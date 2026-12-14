@@ -34,12 +34,14 @@ public sealed class UpdateSignatureVerification
         UpdateSignatureStatus status,
         string message,
         string manifestPath,
-        string? packageSha256 = null)
+        string? packageSha256 = null,
+        string? version = null)
     {
         Status = status;
         Message = message;
         ManifestPath = manifestPath;
         PackageSha256 = packageSha256;
+        Version = version;
     }
 
     public UpdateSignatureStatus Status { get; }
@@ -51,6 +53,8 @@ public sealed class UpdateSignatureVerification
     public string ManifestPath { get; }
 
     public string? PackageSha256 { get; }
+
+    public string? Version { get; }
 }
 
 /// <summary>
@@ -169,6 +173,15 @@ public static class UpdateSignatureVerifier
                     log);
             }
 
+            if (!SemVer.TryParse(manifest.Version, out _))
+            {
+                return Fail(
+                    UpdateSignatureStatus.ManifestInvalid,
+                    $"[Updater] ERROR CRITICO DE FIRMA: La version del manifiesto ('{manifest.Version}') no es un SemVer 2.0.0 valido. Actualizacion cancelada.",
+                    manifestPath,
+                    log);
+            }
+
             string packageFileName = Path.GetFileName(packagePath);
             if (!string.Equals(manifest.FileName, packageFileName, StringComparison.Ordinal))
             {
@@ -231,7 +244,7 @@ public static class UpdateSignatureVerifier
             string successMessage =
                 $"[Updater] Firma ECDsa P-256 (SHA-256) verificada correctamente: paquete '{manifest.FileName}', version '{manifest.Version}', sha256 {packageSha256}.";
             log(successMessage);
-            return new UpdateSignatureVerification(UpdateSignatureStatus.Valid, successMessage, manifestPath, packageSha256);
+            return new UpdateSignatureVerification(UpdateSignatureStatus.Valid, successMessage, manifestPath, packageSha256, manifest.Version);
         }
         catch (Exception ex)
         {

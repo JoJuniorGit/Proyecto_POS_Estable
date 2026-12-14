@@ -51,7 +51,10 @@ public class VerifiedPackageCopyTests : IDisposable
 
         string targetDir = Path.Combine(_tempRoot, "target");
         Directory.CreateDirectory(targetDir);
-        UpdatePackageExtractor.Extract(verifiedPath!, targetDir).DeleteBackup();
+        UpdatePackageExtractor.Extract(
+            verifiedPath!,
+            targetDir,
+            backupBaseDirectory: Path.Combine(_tempRoot, "Backups")).DeleteBackup();
 
         Assert.Equal("VERIFIED-PAYLOAD", File.ReadAllText(Path.Combine(targetDir, "Backend.API.dll")));
 

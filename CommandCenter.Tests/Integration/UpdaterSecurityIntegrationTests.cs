@@ -2,9 +2,11 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.Tasks;
 using CommandCenter.Tests.Unit;
 using UpdaterService;
 using Xunit;
@@ -27,6 +29,8 @@ public class UpdaterSecurityIntegrationTests : IDisposable
     private readonly string _tempRoot;
     private readonly string _targetDir;
     private readonly string _outsideDir;
+    private readonly string _updaterDataRoot;
+    private readonly string _backupsRoot;
     private readonly HashSet<string> _existingBackupDirectories;
 
     public UpdaterSecurityIntegrationTests()
@@ -34,10 +38,13 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         _tempRoot = Path.Combine(Path.GetTempPath(), "UpdaterSecTests_" + Guid.NewGuid().ToString("N"));
         _targetDir = Path.Combine(_tempRoot, "Target");
         _outsideDir = Path.Combine(_tempRoot, "Outside");
+        _updaterDataRoot = Path.Combine(_tempRoot, "UpdaterData");
+        _backupsRoot = UpdaterStateStore.GetBackupsDirectory(_updaterDataRoot);
         _existingBackupDirectories = SnapshotBackupDirectories();
 
         Directory.CreateDirectory(_targetDir);
         Directory.CreateDirectory(_outsideDir);
+        Directory.CreateDirectory(_updaterDataRoot);
     }
 
     public void Dispose()
@@ -71,14 +78,17 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         }
     }
 
-    private static HashSet<string> SnapshotBackupDirectories()
-        => Directory.EnumerateDirectories(Path.GetTempPath(), "PosUpdaterBackup_*")
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> SnapshotBackupDirectories()
+        => Directory.Exists(_backupsRoot)
+            ? Directory.EnumerateDirectories(_backupsRoot).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     private List<string> CollectNewBackupDirectories()
-        => Directory.EnumerateDirectories(Path.GetTempPath(), "PosUpdaterBackup_*")
-            .Where(directory => !_existingBackupDirectories.Contains(directory))
-            .ToList();
+        => Directory.Exists(_backupsRoot)
+            ? Directory.EnumerateDirectories(_backupsRoot)
+                .Where(directory => !_existingBackupDirectories.Contains(directory))
+                .ToList()
+            : new List<string>();
 
     [Fact]
     public void Extract_WithRelativePathTraversal_ThrowsSecurityException_AndDoesNotWriteOutside()
@@ -99,7 +109,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
 
         // Act & Assert
         var ex = Assert.Throws<SecurityException>(() =>
-            UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg)));
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg), backupBaseDirectory: _backupsRoot));
 
         Assert.Contains("[ZipSlip]", ex.Message);
         Assert.False(File.Exists(outsideEscapedFile), "El archivo malicioso NO debe existir fuera del directorio de destino.");
@@ -124,7 +134,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
 
         // Act & Assert
         var ex = Assert.Throws<SecurityException>(() =>
-            UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg)));
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg), backupBaseDirectory: _backupsRoot));
 
         Assert.Contains("[ZipSlip]", ex.Message);
         Assert.Contains(loggedMessages, m => m.Contains("[ZipSlip_AUDIT]"));
@@ -155,7 +165,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         }
 
         // Act
-        UpdatePackageExtractor.Extract(zipPath, _targetDir);
+        UpdatePackageExtractor.Extract(zipPath, _targetDir, backupBaseDirectory: _backupsRoot);
 
         // Assert
         string currentContent = File.ReadAllText(targetConfigFile);
@@ -181,7 +191,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         }
 
         // Act
-        UpdatePackageExtractor.Extract(zipPath, _targetDir);
+        UpdatePackageExtractor.Extract(zipPath, _targetDir, backupBaseDirectory: _backupsRoot);
 
         // Assert
         string extractedSubConfig = Path.Combine(_targetDir, "subdir", "appsettings.Production.json");
@@ -211,7 +221,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         var loggedMessages = new System.Collections.Generic.List<string>();
 
         // Act
-        UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg));
+        UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg), backupBaseDirectory: _backupsRoot);
 
         // Assert
         string targetFile = Path.Combine(_targetDir, "link_outside.txt");
@@ -234,7 +244,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         var loggedMessages = new System.Collections.Generic.List<string>();
 
         var ex = Assert.Throws<SecurityException>(() =>
-            UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg)));
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg), backupBaseDirectory: _backupsRoot));
 
         Assert.Contains("[ZipSlip]", ex.Message);
         Assert.Contains(loggedMessages, m => m.Contains("[ZipSlip_AUDIT]"));
@@ -264,7 +274,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         try
         {
             var ex = Assert.Throws<SecurityException>(() =>
-                UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg)));
+                UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg), backupBaseDirectory: _backupsRoot));
 
             Assert.Contains("[ZipSlip]", ex.Message);
             Assert.Contains(loggedMessages, m => m.Contains("[ZipSlip_AUDIT]"));
@@ -292,7 +302,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             WriteEntry(archive, "Backend.API.dll", "NEW-BINARY");
         }
 
-        UpdatePackageExtractor.Extract(zipPath, _targetDir);
+        UpdatePackageExtractor.Extract(zipPath, _targetDir, backupBaseDirectory: _backupsRoot);
 
         Assert.False(File.Exists(obsoleteRoot), "Un .dll obsoleto ausente del paquete debe eliminarse.");
         Assert.False(File.Exists(obsoleteNested), "La poda debe alcanzar subdirectorios.");
@@ -340,7 +350,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             WriteEntry(archive, "Backend.API.dll", "NEW-BINARY");
         }
 
-        UpdatePackageExtractor.Extract(zipPath, _targetDir);
+        UpdatePackageExtractor.Extract(zipPath, _targetDir, backupBaseDirectory: _backupsRoot);
 
         foreach (var relativePath in preservedFiles)
         {
@@ -370,7 +380,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
 
         // Act
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            UpdatePackageExtractor.Extract(zipPath, _targetDir));
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, backupBaseDirectory: _backupsRoot));
 
         // Assert
         Assert.Contains("raíz de instalación", ex.Message);
@@ -400,7 +410,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
 
         // Act
         var ex = Assert.Throws<InvalidOperationException>(() =>
-            UpdatePackageExtractor.Extract(zipPath, _targetDir));
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, backupBaseDirectory: _backupsRoot));
 
         // Assert
         Assert.Contains("Backend.API.exe", ex.Message);
@@ -422,7 +432,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             WriteEntry(archive, "Backend.API.exe", "SINGLE-FILE-BINARY");
         }
 
-        var transaction = UpdatePackageExtractor.Extract(zipPath, _targetDir);
+        var transaction = UpdatePackageExtractor.Extract(zipPath, _targetDir, backupBaseDirectory: _backupsRoot);
         try
         {
             Assert.Equal("SINGLE-FILE-BINARY", File.ReadAllText(Path.Combine(_targetDir, "Backend.API.exe")));
@@ -445,7 +455,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             WriteEntry(archive, "Backend.API.dll", "DLL-BINARY");
         }
 
-        var transaction = UpdatePackageExtractor.Extract(zipPath, _targetDir);
+        var transaction = UpdatePackageExtractor.Extract(zipPath, _targetDir, backupBaseDirectory: _backupsRoot);
         try
         {
             Assert.Equal("DLL-BINARY", File.ReadAllText(Path.Combine(_targetDir, "Backend.API.dll")));
@@ -491,7 +501,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         var loggedMessages = new System.Collections.Generic.List<string>();
 
         var ex = Record.Exception(() =>
-            UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg)));
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, msg => loggedMessages.Add(msg), backupBaseDirectory: _backupsRoot));
 
         Assert.NotNull(ex);
         Assert.Equal("ORIGINAL-BINARY", File.ReadAllText(replacementTarget));
@@ -530,7 +540,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         }
 
         // Act
-        UpdatePackageExtractor.Extract(zipPath, _targetDir);
+        UpdatePackageExtractor.Extract(zipPath, _targetDir, backupBaseDirectory: _backupsRoot);
 
         // Assert
         Assert.Equal("USER-SECRET", File.ReadAllText(secretsPath));
@@ -645,7 +655,8 @@ public class UpdaterSecurityIntegrationTests : IDisposable
                 "--targetDir", _targetDir,
                 "--package", packagePath
             },
-            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem());
+            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
+            updaterDataRoot: _updaterDataRoot);
 
         Assert.NotEqual(0, exitCode);
         Assert.Empty(Directory.GetFiles(_targetDir, "*", SearchOption.AllDirectories));
@@ -714,7 +725,8 @@ public class UpdaterSecurityIntegrationTests : IDisposable
                 "--package", packagePath,
                 "--hash", new string('0', 64)
             },
-            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem());
+            testPublicKeyPemOverride: releaseKey.ExportSubjectPublicKeyInfoPem(),
+            updaterDataRoot: _updaterDataRoot);
 
         Assert.NotEqual(0, exitCode);
         Assert.Empty(Directory.GetFiles(_targetDir, "*", SearchOption.AllDirectories));
@@ -773,7 +785,9 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             controlService: (action, _, _) => !string.Equals(action, "start", StringComparison.OrdinalIgnoreCase),
             waitForStopped: _ => true,
             waitForRunning: _ => true,
-            stabilityDelay: () => { });
+            stabilityDelay: () => { },
+            healthProbe: (_, _) => Task.FromResult<HttpStatusCode?>(HttpStatusCode.OK),
+            updaterDataRoot: _updaterDataRoot);
 
         Assert.Equal(1, exitCode);
     }
@@ -796,13 +810,15 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             controlService: (_, _, _) => true,
             waitForStopped: _ => true,
             waitForRunning: _ => false,
-            stabilityDelay: () => { });
+            stabilityDelay: () => { },
+            healthProbe: (_, _) => Task.FromResult<HttpStatusCode?>(HttpStatusCode.OK),
+            updaterDataRoot: _updaterDataRoot);
 
         Assert.Equal(1, exitCode);
     }
 
     [Fact]
-    public void ProgramRun_WhenServiceStartsAndStaysRunning_DeletesBackup_AndReturnsZero()
+    public void ProgramRun_WhenServiceStartsAndStaysRunning_RetainsBackupJournalAndState_AndReturnsZero()
     {
         using var releaseKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         string packagePath = UpdaterSignatureTestFactory.CreatePackage(_tempRoot);
@@ -819,11 +835,24 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             controlService: (_, _, _) => true,
             waitForStopped: _ => true,
             waitForRunning: _ => true,
-            stabilityDelay: () => { });
+            stabilityDelay: () => { },
+            healthProbe: (_, _) => Task.FromResult<HttpStatusCode?>(HttpStatusCode.OK),
+            updaterDataRoot: _updaterDataRoot);
 
         Assert.Equal(0, exitCode);
         Assert.True(File.Exists(Path.Combine(_targetDir, "Backend.API.dll")));
-        Assert.Empty(CollectNewBackupDirectories());
+
+        var backupDirectories = CollectNewBackupDirectories();
+        Assert.Single(backupDirectories);
+        var journal = RollbackJournal.Load(backupDirectories[0]);
+        Assert.True(journal.CommitVerified);
+        Assert.NotNull(journal.VerifiedAtUtc);
+        Assert.Equal("1.0.0", journal.TargetVersion);
+
+        string statePath = UpdaterStateStore.GetStateFilePath(_updaterDataRoot);
+        Assert.True(File.Exists(statePath));
+        Assert.True(UpdaterStateStore.TryReadInstalledVersion(_updaterDataRoot, _targetDir, out var installed, out _));
+        Assert.Equal("1.0.0", installed?.Raw);
     }
 
     [Fact]
@@ -869,7 +898,9 @@ public class UpdaterSecurityIntegrationTests : IDisposable
                 waitForStopped: _ => true,
                 // 1er chequeo: arrancó. 2do (estabilidad): crasheó. 3ro: reinicio con binarios previos.
                 waitForRunning: _ => ++runningChecks != 2,
-                stabilityDelay: () => { });
+                stabilityDelay: () => { },
+                healthProbe: (_, _) => Task.FromResult<HttpStatusCode?>(HttpStatusCode.OK),
+                updaterDataRoot: _updaterDataRoot);
         }
         finally
         {
@@ -892,6 +923,9 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         string backupDirectory = backupDirectories[0];
         Assert.True(Directory.Exists(backupDirectory), "El respaldo debe conservarse para diagnóstico tras el rollback.");
         Assert.True(File.Exists(Path.Combine(backupDirectory, "Backend.API.dll")));
+        var journal = RollbackJournal.Load(backupDirectory);
+        Assert.False(journal.CommitVerified);
+        Assert.False(File.Exists(UpdaterStateStore.GetStateFilePath(_updaterDataRoot)));
 
         string console = consoleOutput.ToString();
         Assert.Contains("Rollback", console);
@@ -948,7 +982,9 @@ public class UpdaterSecurityIntegrationTests : IDisposable
             },
             // 1er chequeo: arrancó. 2do (estabilidad): crasheó. 3ro: reinicio con binarios previos.
             waitForRunning: _ => ++runningChecks != 2,
-            stabilityDelay: () => { });
+            stabilityDelay: () => { },
+            healthProbe: (_, _) => Task.FromResult<HttpStatusCode?>(HttpStatusCode.OK),
+            updaterDataRoot: _updaterDataRoot);
 
         Assert.NotEqual(0, exitCode);
         Assert.Equal("PREVIOUS-BINARY", File.ReadAllText(previousDll));
@@ -984,7 +1020,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         }
 
         var ex = Assert.Throws<InvalidDataException>(() =>
-            UpdatePackageExtractor.Extract(zipPath, _targetDir, maxTotalUncompressedBytes: 10));
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, maxTotalUncompressedBytes: 10, backupBaseDirectory: _backupsRoot));
 
         Assert.Contains("uncompressed", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(Path.Combine(_targetDir, "Backend.API.dll")));
@@ -1002,7 +1038,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         }
 
         var ex = Assert.Throws<InvalidDataException>(() =>
-            UpdatePackageExtractor.Extract(zipPath, _targetDir, maxEntries: 1));
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, maxEntries: 1, backupBaseDirectory: _backupsRoot));
 
         Assert.Contains("entries", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -1029,7 +1065,7 @@ public class UpdaterSecurityIntegrationTests : IDisposable
         File.WriteAllBytes(zipPath, zipBytes);
 
         var ex = Assert.Throws<InvalidDataException>(() =>
-            UpdatePackageExtractor.Extract(zipPath, _targetDir, maxTotalUncompressedBytes: 100));
+            UpdatePackageExtractor.Extract(zipPath, _targetDir, maxTotalUncompressedBytes: 100, backupBaseDirectory: _backupsRoot));
 
         Assert.Contains("uncompressed", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(File.Exists(Path.Combine(_targetDir, "Backend.API.dll")));

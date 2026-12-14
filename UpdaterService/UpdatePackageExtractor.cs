@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Security;
+using System.Text;
 
 namespace UpdaterService;
 
@@ -31,8 +33,15 @@ public static class UpdatePackageExtractor
     /// - Registro y auditoría en consola o delegado de log de cualquier intento sospechoso.
     /// </summary>
     public static UpdatePackageTransaction Extract(
-        string packagePath, string targetDir, Action<string>? logAction = null,
-        long maxTotalUncompressedBytes = 1L * 1024 * 1024 * 1024, int maxEntries = 10_000)
+        string packagePath,
+        string targetDir,
+        Action<string>? logAction = null,
+        long maxTotalUncompressedBytes = 1L * 1024 * 1024 * 1024,
+        int maxEntries = 10_000,
+        string? backupBaseDirectory = null,
+        string? sourceVersion = null,
+        string? targetVersion = null,
+        DateTimeOffset? createdAtUtc = null)
     {
         var log = logAction ?? Console.WriteLine;
 
@@ -47,6 +56,11 @@ public static class UpdatePackageExtractor
             canonicalTargetDir += Path.DirectorySeparatorChar;
         }
 
+        string effectiveBackupBaseDir = !string.IsNullOrWhiteSpace(backupBaseDirectory)
+            ? Path.GetFullPath(backupBaseDirectory)
+            : UpdaterStateStore.GetBackupsDirectory(UpdaterStateStore.GetDefaultDataRoot());
+        DateTimeOffset effectiveCreatedAtUtc = createdAtUtc ?? DateTimeOffset.UtcNow;
+
         log($"[Updater] Iniciando extracción segura de '{packagePath}' en '{canonicalTargetDir}'...");
 
         string stagingDir = Path.Combine(Path.GetTempPath(), "PosUpdaterStaging_" + Guid.NewGuid().ToString("N"));
@@ -56,8 +70,16 @@ public static class UpdatePackageExtractor
             var stagedFiles = ExtractToStaging(packagePath, stagingDir, canonicalTargetDir, log, maxTotalUncompressedBytes, maxEntries);
             VerifyStaging(stagingDir, stagedFiles, log);
             EnsureSafeBackendDeployment(canonicalTargetDir, stagedFiles);
-            var transaction = CommitStaging(stagingDir, canonicalTargetDir, log);
+            var transaction = CommitStaging(
+                stagingDir,
+                canonicalTargetDir,
+                effectiveBackupBaseDir,
+                sourceVersion,
+                targetVersion,
+                effectiveCreatedAtUtc,
+                log);
             PruneObsoleteFiles(canonicalTargetDir, stagedFiles, log, transaction);
+            RollbackJournal.SaveAtomic(transaction.BackupDirectory, transaction.Journal);
             log("[Updater] Extracción completada exitosamente.");
             return transaction;
         }
@@ -234,11 +256,26 @@ public static class UpdatePackageExtractor
         }
     }
 
-    private static UpdatePackageTransaction CommitStaging(string stagingDir, string canonicalTargetDir, Action<string> log)
+    private static UpdatePackageTransaction CommitStaging(
+        string stagingDir,
+        string canonicalTargetDir,
+        string backupBaseDirectory,
+        string? sourceVersion,
+        string? targetVersion,
+        DateTimeOffset createdAtUtc,
+        Action<string> log)
     {
         var stagedFiles = Directory.GetFiles(stagingDir, "*", SearchOption.AllDirectories);
-        string backupDir = Path.Combine(Path.GetTempPath(), "PosUpdaterBackup_" + Guid.NewGuid().ToString("N"));
-        var transaction = new UpdatePackageTransaction(backupDir);
+        string sanitizedVersion = SanitizeVersionForDirectoryName(targetVersion);
+        string backupFolderName = $"{createdAtUtc.UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}_{sanitizedVersion}_{Guid.NewGuid().ToString("N")[..8]}";
+        string backupDir = Path.Combine(backupBaseDirectory, backupFolderName);
+        string normalizedTargetDir = canonicalTargetDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var transaction = new UpdatePackageTransaction(
+            backupDir,
+            normalizedTargetDir,
+            sourceVersion,
+            string.IsNullOrWhiteSpace(targetVersion) ? "unknown" : targetVersion,
+            createdAtUtc);
 
         Directory.CreateDirectory(backupDir);
         try
@@ -246,6 +283,7 @@ public static class UpdatePackageExtractor
             foreach (var stagedFile in stagedFiles)
             {
                 string relativePath = Path.GetRelativePath(stagingDir, stagedFile);
+                string normalizedRelativePath = NormalizeRelativePath(relativePath);
                 string destinationPath = Path.GetFullPath(Path.Combine(canonicalTargetDir, relativePath));
                 if (!destinationPath.StartsWith(canonicalTargetDir, StringComparison.OrdinalIgnoreCase))
                 {
@@ -257,8 +295,7 @@ public static class UpdatePackageExtractor
                 string? destinationDirectory = Path.GetDirectoryName(destinationPath);
                 if (destinationDirectory != null && !Directory.Exists(destinationDirectory))
                 {
-                    Directory.CreateDirectory(destinationDirectory);
-                    transaction.RegisterCreatedDirectory(destinationDirectory);
+                    CreateDirectoriesWithJournal(canonicalTargetDir, destinationDirectory, transaction);
                 }
 
                 if (File.Exists(destinationPath))
@@ -271,11 +308,11 @@ public static class UpdatePackageExtractor
                     }
 
                     File.Copy(destinationPath, backupPath, overwrite: true);
-                    transaction.RegisterReplacedFile(destinationPath, backupPath);
+                    transaction.RegisterReplacedFile(destinationPath, backupPath, normalizedRelativePath);
                 }
                 else
                 {
-                    transaction.RegisterCreatedFile(destinationPath);
+                    transaction.RegisterCreatedFile(destinationPath, normalizedRelativePath);
                 }
 
                 File.Copy(stagedFile, destinationPath, overwrite: true);
@@ -291,14 +328,75 @@ public static class UpdatePackageExtractor
             }
             else
             {
+                try
+                {
+                    RollbackJournal.SaveAtomic(backupDir, transaction.Journal);
+                }
+                catch (Exception journalEx)
+                {
+                    log($"[Updater] [AVISO] No se pudo guardar el journal tras restauración incompleta: {journalEx.Message}");
+                }
                 log($"[Updater] [AVISO] Restauración incompleta. Respaldo conservado en: '{backupDir}'");
             }
             throw;
         }
 
         log("[Updater] Binarios reemplazados con respaldo verificado del contenido previo.");
-        log($"[Updater] Respaldo temporal de binarios previos: '{backupDir}' (se elimina solo tras un inicio saludable).");
+        log($"[Updater] Respaldo de binarios previos: '{backupDir}' (conservado según política de retención).");
         return transaction;
+    }
+
+    private static void CreateDirectoriesWithJournal(
+        string canonicalTargetDir,
+        string destinationDirectory,
+        UpdatePackageTransaction transaction)
+    {
+        string relativeDir = Path.GetRelativePath(canonicalTargetDir, destinationDirectory);
+        if (string.IsNullOrWhiteSpace(relativeDir) || relativeDir == ".")
+        {
+            return;
+        }
+
+        string currentPath = canonicalTargetDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        foreach (string segment in relativeDir.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            currentPath = Path.Combine(currentPath, segment);
+            if (!Directory.Exists(currentPath))
+            {
+                Directory.CreateDirectory(currentPath);
+                string normalizedRelativeDir = NormalizeRelativePath(Path.GetRelativePath(canonicalTargetDir, currentPath));
+                transaction.RegisterCreatedDirectory(currentPath, normalizedRelativeDir);
+            }
+        }
+    }
+
+    private static string SanitizeVersionForDirectoryName(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return "unknown";
+        }
+
+        var builder = new StringBuilder(version.Length);
+        foreach (char ch in version.Trim())
+        {
+            if (builder.Length >= 64)
+            {
+                break;
+            }
+
+            if (ch is (>= '0' and <= '9') or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '.' or '-' or '_')
+            {
+                builder.Append(ch);
+            }
+            else
+            {
+                builder.Append('_');
+            }
+        }
+
+        string sanitized = builder.ToString().Trim('.');
+        return string.IsNullOrEmpty(sanitized) ? "unknown" : sanitized;
     }
 
     // Destination content that must survive an update even when it is not part of the API package:
@@ -384,7 +482,7 @@ public static class UpdatePackageExtractor
                 }
 
                 File.Move(filePath, backupPath);
-                transaction.RegisterPrunedFile(filePath, backupPath);
+                transaction.RegisterPrunedFile(filePath, backupPath, relativePath);
                 removed++;
                 log($"[Updater] Moved obsolete file to backup for potential rollback: {relativePath}");
             }
@@ -421,7 +519,7 @@ public static class UpdatePackageExtractor
             || fileName.StartsWith("UpdaterService.", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void EnsureNoReparsePointComponents(string canonicalTargetDir, string destinationPath, string entryName, Action<string> log)
+    internal static void EnsureNoReparsePointComponents(string canonicalTargetDir, string destinationPath, string entryName, Action<string> log)
     {
         string relativePath = Path.GetRelativePath(canonicalTargetDir, destinationPath);
         var segments = relativePath.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
@@ -483,9 +581,23 @@ public sealed class UpdatePackageTransaction
     private readonly List<string> _createdFiles = new();
     private readonly List<string> _createdDirectories = new();
 
-    internal UpdatePackageTransaction(string backupDirectory)
+    internal UpdatePackageTransaction(
+        string backupDirectory,
+        string targetDir,
+        string? sourceVersion,
+        string targetVersion,
+        DateTimeOffset createdAtUtc)
     {
         BackupDirectory = backupDirectory;
+        Journal = new RollbackJournal
+        {
+            SchemaVersion = RollbackJournal.CurrentSchemaVersion,
+            SourceVersion = sourceVersion,
+            TargetVersion = targetVersion,
+            CreatedAtUtc = createdAtUtc,
+            TargetDir = targetDir,
+            CommitVerified = false
+        };
     }
 
     public string BackupDirectory { get; }
@@ -494,15 +606,38 @@ public sealed class UpdatePackageTransaction
 
     public IReadOnlyList<string> CreatedDirectories => _createdDirectories;
 
-    internal void RegisterReplacedFile(string destinationPath, string backupPath)
-        => _restorableFiles.Add((destinationPath, backupPath));
+    internal RollbackJournal Journal { get; }
 
-    internal void RegisterPrunedFile(string destinationPath, string backupPath)
-        => _restorableFiles.Add((destinationPath, backupPath));
+    internal void RegisterReplacedFile(string destinationPath, string backupPath, string relativePath)
+    {
+        _restorableFiles.Add((destinationPath, backupPath));
+        Journal.ReplacedFiles.Add(relativePath);
+    }
 
-    internal void RegisterCreatedFile(string destinationPath) => _createdFiles.Add(destinationPath);
+    internal void RegisterPrunedFile(string destinationPath, string backupPath, string relativePath)
+    {
+        _restorableFiles.Add((destinationPath, backupPath));
+        Journal.PrunedFiles.Add(relativePath);
+    }
 
-    internal void RegisterCreatedDirectory(string directoryPath) => _createdDirectories.Add(directoryPath);
+    internal void RegisterCreatedFile(string destinationPath, string relativePath)
+    {
+        _createdFiles.Add(destinationPath);
+        Journal.CreatedFiles.Add(relativePath);
+    }
+
+    internal void RegisterCreatedDirectory(string directoryPath, string relativePath)
+    {
+        _createdDirectories.Add(directoryPath);
+        Journal.CreatedDirectories.Add(relativePath);
+    }
+
+    public void MarkCommitVerified(DateTimeOffset verifiedAtUtc)
+    {
+        Journal.CommitVerified = true;
+        Journal.VerifiedAtUtc = verifiedAtUtc;
+        RollbackJournal.SaveAtomic(BackupDirectory, Journal);
+    }
 
     /// <summary>
     /// Restaura los archivos reemplazados y podados desde el respaldo, elimina los archivos y
