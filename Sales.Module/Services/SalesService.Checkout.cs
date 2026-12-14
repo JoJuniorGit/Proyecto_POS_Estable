@@ -544,6 +544,22 @@ public partial class SalesService
                     return sale.InvoiceNumber.Value;
                 }
 
+                if (_inventoryService != null && sale.Items != null && sale.Items.Count > 0)
+                {
+                    var distinctProductIds = sale.Items
+                        .Select(i => i.ProductId)
+                        .Distinct()
+                        .ToList();
+                    var products = await _inventoryService.GetSaleProductsByIdsAsync(distinctProductIds, cancellationToken);
+                    if (products != null)
+                    {
+                        foreach (var product in products)
+                        {
+                            EnsureProductAvailableForSale(product);
+                        }
+                    }
+                }
+
                 EnsureHoldClaimAccess(sale, actingUserId);
 
                 if (allowFinancedRemainder && !sale.CustomerId.HasValue)

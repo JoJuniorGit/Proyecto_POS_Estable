@@ -31,26 +31,15 @@ public partial class SalesService
         int activeSessionId,
         CancellationToken cancellationToken)
     {
-        if (remainingBalanceBsS >= -toleranceBsS)
+        var (changeUsd, changeBsS) = CheckoutCalculationService.ComputeValidatedCashChange(
+            -remainingBalanceBsS,
+            cashPaidBsS,
+            sale.TotalUSD,
+            exchangeRate,
+            toleranceBsS);
+        if (changeBsS <= 0m)
         {
             return;
-        }
-
-        decimal changeBsS = Math.Abs(remainingBalanceBsS);
-        if (cashPaidBsS <= 0m || changeBsS > cashPaidBsS + toleranceBsS)
-        {
-            throw new ArgumentException("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.");
-        }
-
-        if (changeBsS > cashPaidBsS)
-        {
-            changeBsS = cashPaidBsS;
-        }
-
-        decimal changeUsd = PricingCalculator.ToUSD(changeBsS, exchangeRate);
-        if (changeUsd > 100m && changeUsd > sale.TotalUSD)
-        {
-            throw new ArgumentException($"El sobrepago o vuelto requerido (${changeUsd:F2} USD) excede los límites operacionales de seguridad.");
         }
 
         // El vuelto se entrega en la moneda local de la gaveta: Single usa la primaria y

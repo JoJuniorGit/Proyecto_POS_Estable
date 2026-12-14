@@ -36,6 +36,34 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             ? PricingCalculator.RoundToDigital(paidBsSMinusTotalBsS)
             : 0m;
 
+    internal static (decimal ChangeUsd, decimal ChangeBsS) ComputeValidatedCashChange(
+        decimal excessBsS,
+        decimal cashPaidBsS,
+        decimal saleTotalUsd,
+        decimal exchangeRate,
+        decimal toleranceBsS)
+    {
+        decimal roundedExcessBsS = PricingCalculator.RoundToDigital(excessBsS);
+        if (roundedExcessBsS <= toleranceBsS)
+        {
+            return (0m, 0m);
+        }
+
+        if (cashPaidBsS <= 0m || roundedExcessBsS > cashPaidBsS + toleranceBsS)
+        {
+            throw new ArgumentException("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.");
+        }
+
+        decimal changeBsS = roundedExcessBsS > cashPaidBsS ? cashPaidBsS : roundedExcessBsS;
+        decimal changeUsd = PricingCalculator.ToUSD(changeBsS, exchangeRate);
+        if (changeUsd > 100m && changeUsd > saleTotalUsd)
+        {
+            throw new ArgumentException($"El sobrepago o vuelto requerido (${changeUsd:F2} USD) excede los límites operacionales de seguridad.");
+        }
+
+        return (changeUsd, changeBsS);
+    }
+
     private readonly ISalesService _salesService;
     private readonly ISystemSettingsService? _settingsService;
     // 8.211-T3c3c1 (S5): the preview mirrors the active pricing currency so VES-only cash rules
@@ -142,14 +170,12 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         // contra el total EFECTIVO en el dominio Bs.S. Exacto al efectivo => sin vuelto (el escalón
         // de la política no se devuelve); por encima => SOLO el exceso contra el efectivo. Con
         // ExactMath (efectivo == canónico) los montos coinciden con el contrato previo.
-        decimal changeUsd = 0m;
-        decimal changeBsS = 0m;
-        decimal paidBsSExcess = PricingCalculator.RoundToDigital(paidBsSMinusTotalBsS);
-        if (paidBsSExcess > toleranceBsS)
-        {
-            changeBsS = paidBsSExcess;
-            changeUsd = PricingCalculator.ToUSD(changeBsS, rate);
-        }
+        var (changeUsd, changeBsS) = ComputeValidatedCashChange(
+            paidBsSMinusTotalBsS,
+            paymentTotals.CashPaidBsS,
+            totalUsd,
+            rate,
+            toleranceBsS);
 
         // 8.186-T3 (S2): el USD efectivo es el inverso del MISMO TotalBsS efectivo devuelto, con
         // la MISMA tasa del preview (garantía: EffectiveTotalUSD == round(TotalBsS / rate, 4));
