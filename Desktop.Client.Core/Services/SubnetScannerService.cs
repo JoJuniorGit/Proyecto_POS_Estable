@@ -68,26 +68,7 @@ public class SubnetScannerService : ISubnetScannerService
     /// request-aware callback contract.
     /// </summary>
     internal static HttpClientHandler CreateScannerHandler()
-    {
-        var handler = new HttpClientHandler();
-        handler.ServerCertificateCustomValidationCallback = (request, certificate, _, errors) =>
-        {
-            if (request?.RequestUri is not { } uri)
-            {
-                return errors == System.Net.Security.SslPolicyErrors.None;
-            }
-
-            // El callback TLS real siempre entrega certificado; el caso nulo conserva el contrato
-            // request-aware del handler sin debilitar la validación de certificados presentados.
-            if (certificate is null)
-            {
-                return errors == System.Net.Security.SslPolicyErrors.None;
-            }
-
-            return CertificatePinning.IsTrusted(uri.Host, certificate, errors, uri.Port);
-        };
-        return handler;
-    }
+        => CertificatePinning.CreateHttpClientHandler(allowNullCertificateWhenPolicyClean: true);
 
     internal static HttpClientHandler CreateDiscoveryHandler()
     {

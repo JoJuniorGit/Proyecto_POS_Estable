@@ -385,6 +385,9 @@ public static class CertificatePinning
     public static string? LastFailure => Validator.LastFailure;
 
     public static HttpClientHandler CreateHttpClientHandler()
+        => CreateHttpClientHandler(allowNullCertificateWhenPolicyClean: false);
+
+    public static HttpClientHandler CreateHttpClientHandler(bool allowNullCertificateWhenPolicyClean = false)
     {
         var handler = new HttpClientHandler();
         handler.ServerCertificateCustomValidationCallback = (request, certificate, _, errors) =>
@@ -393,6 +396,11 @@ public static class CertificatePinning
             if (uri is null)
             {
                 return errors == SslPolicyErrors.None;
+            }
+
+            if (certificate is null)
+            {
+                return allowNullCertificateWhenPolicyClean && errors == SslPolicyErrors.None;
             }
 
             return Validator.IsTrusted(uri.Host, certificate, errors, uri.Port);

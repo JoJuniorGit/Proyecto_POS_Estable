@@ -26,6 +26,40 @@ public class SubnetScannerTlsTests
 
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://localhost:5001/api/health");
         Assert.True(callback!(request, null, null, SslPolicyErrors.None));
+        Assert.False(callback!(request, null, null, SslPolicyErrors.RemoteCertificateChainErrors));
+    }
+
+    [Fact]
+    public void CreateHttpClientHandler_Default_RejectsNullCertificateEvenWhenPolicyClean()
+    {
+        Func<HttpMessageHandler> factory = CertificatePinning.CreateHttpClientHandler;
+        using var handler = Assert.IsType<HttpClientHandler>(factory());
+        var callback = handler.ServerCertificateCustomValidationCallback;
+
+        Assert.NotNull(callback);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://localhost:5001/api/health");
+        Assert.False(callback!(request, null, null, SslPolicyErrors.None));
+        Assert.False(callback!(request, null, null, SslPolicyErrors.RemoteCertificateNotAvailable));
+    }
+
+    [Theory]
+    [InlineData(false, SslPolicyErrors.None, false)]
+    [InlineData(false, SslPolicyErrors.RemoteCertificateNotAvailable, false)]
+    [InlineData(true, SslPolicyErrors.None, true)]
+    [InlineData(true, SslPolicyErrors.RemoteCertificateNotAvailable, false)]
+    public void CreateHttpClientHandler_AllowNullFlag_ControlsNullCertificatePolicy(
+        bool allowNullCertificateWhenPolicyClean,
+        SslPolicyErrors errors,
+        bool expected)
+    {
+        using var handler = CertificatePinning.CreateHttpClientHandler(allowNullCertificateWhenPolicyClean);
+        var callback = handler.ServerCertificateCustomValidationCallback;
+
+        Assert.NotNull(callback);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://localhost:5001/api/health");
+        Assert.Equal(expected, callback!(request, null, null, errors));
     }
 
     [Fact]
