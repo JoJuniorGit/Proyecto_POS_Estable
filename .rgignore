@@ -1,6 +1,5 @@
 # Exclude historical archives and mirror skill directories from agent search noise.
 # All files remain tracked in Git and readable via direct file path.
-openspec/changes/archive/
-odd/tasks/
+docs/process/
 .agent/
 .gemini/
