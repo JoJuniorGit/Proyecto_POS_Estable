@@ -1,1 +1,0 @@
-import{M as e,Q as t,n,t as r}from"./AccessDenied-Ckoinbmj.js";var i=t();function a({view:t,message:a,children:o}){let{user:s}=e();return n(s?.role,t)?o:(0,i.jsx)(r,{message:a})}export{a as t};

@@ -23,7 +23,7 @@
 
 ## 6.2. Pipeline CI/CD (`ci.yml`)
 
-1. **Frontend:** `npm run lint` (`oxlint`) + `npm --prefix Web.Frontend test` (lotes `<= 1000` pruebas, timeout `15000 ms` por test y watchdog `90000 ms` por lote) + `npm run build` + `git diff --exit-code -- Backend.API/wwwroot`.
+1. **Frontend:** `npm run lint` (`oxlint`) + `npm --prefix Web.Frontend test` (lotes `<= 1000` pruebas, timeout `15000 ms` por test y watchdog `90000 ms` por lote) + `npm run build` + aserción en CI de que `Backend.API/wwwroot/index.html` y `Backend.API/wwwroot/assets` existen y no están vacíos. `Backend.API/wwwroot/` es **generado en build/release time** (`npm --prefix Web.Frontend run build` / `scripts/build-release.ps1`), **no se versiona** (ignorado en `.gitignore`); el target `CheckWebBundleBeforePublish` de `Backend.API.csproj` falla el publish si el bundle falta (escape: `-p:SkipWebBundleCheck=true`).
 2. **Backend:** Compilación Release con `TreatWarningsAsErrors=true`.
 3. **Suite Completa:** `pwsh scripts/Run-DotNetTestsBatched.ps1 -MaxBatchSize 1000 -Lane All -NoBuild -TestHangSeconds 30` + recolección/gate de cobertura XML (`dotnet test ... --blame-hang --blame-hang-timeout 30s --blame-hang-dump-type none` y `scripts/check-coverage.py`).
 
