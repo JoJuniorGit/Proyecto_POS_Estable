@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { formatProductDisplayPrice, parseAmount, amountToCents } from './formatters.js';
+import { formatProductDisplayPrice, parseAmount, parseDecimalStrict, amountToCents } from './formatters.js';
 
 describe('formatters.js formatProductDisplayPrice', () => {
   it('1. Returns "—" for group header with independent pricing', () => {
@@ -199,5 +199,37 @@ describe('formatters.js parseAmount thousands rule [14B/S1]', () => {
     assert.strictEqual(parseAmount('1,234.56'), 1234.56);
     assert.strictEqual(parseAmount('1,234,567.89'), 1234567.89);
     assert.strictEqual(parseAmount('1,234,567'), 1234567);
+  });
+});
+
+describe('formatters.js parseAmount decimal / USD mode [Task #5]', () => {
+  it('1. treats a single dot or comma as decimal in decimal and USD modes', () => {
+    assert.strictEqual(parseAmount('1.500', { mode: 'decimal' }), 1.5);
+    assert.strictEqual(parseAmount('1.500', { currency: 'USD' }), 1.5);
+    assert.strictEqual(parseAmount('1.500', 'USD'), 1.5);
+    assert.strictEqual(parseAmount('1.500', 'decimal'), 1.5);
+    assert.strictEqual(parseAmount('12,50', { mode: 'decimal' }), 12.5);
+    assert.strictEqual(parseAmount('36.500', { mode: 'decimal' }), 36.5);
+    assert.strictEqual(amountToCents('1.500', { mode: 'decimal' }), 150);
+    assert.strictEqual(amountToCents('12,50', { currency: 'USD' }), 1250);
+  });
+
+  it('2. still parses multi-separator thousands grouping and rejects invalid groupings', () => {
+    assert.strictEqual(parseAmount('1.234,56', { mode: 'decimal' }), 1234.56);
+    assert.strictEqual(parseAmount('1,234.56', { mode: 'decimal' }), 1234.56);
+    assert.strictEqual(parseAmount('1.2.3', { mode: 'decimal' }), 0);
+    assert.strictEqual(parseAmount('12,34.56', { currency: 'USD' }), 0);
+  });
+
+  it('3. parseDecimalStrict distinguishes blank, valid zero and invalid text', () => {
+    assert.strictEqual(parseDecimalStrict(''), null);
+    assert.strictEqual(parseDecimalStrict('   '), null);
+    assert.strictEqual(parseDecimalStrict(null), null);
+    assert.strictEqual(parseDecimalStrict('0'), 0);
+    assert.strictEqual(parseDecimalStrict('0,00'), 0);
+    assert.strictEqual(parseDecimalStrict('12,50'), 12.5);
+    assert.strictEqual(parseDecimalStrict('1.500'), 1.5);
+    assert.ok(Number.isNaN(parseDecimalStrict('abc')));
+    assert.ok(Number.isNaN(parseDecimalStrict('1.2.3')));
   });
 });

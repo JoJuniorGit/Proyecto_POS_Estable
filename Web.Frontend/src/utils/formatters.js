@@ -143,25 +143,31 @@ export function formatUSD(amount, decimals = 2, format = getCurrencyFormat(), pr
   return `${symbol} ${formatAmount(amount, format, decimals)}`;
 }
 
+function resolveParseMode(options) {
+  if (!options) return 'local';
+  if (typeof options === 'string') {
+    const normalized = options.trim().toUpperCase();
+    return normalized === 'DECIMAL' || normalized === 'USD' ? 'decimal' : 'local';
+  }
+  if (options.mode === 'decimal') return 'decimal';
+  if (typeof options.currency === 'string' && options.currency.trim().toUpperCase() === 'USD') {
+    return 'decimal';
+  }
+  return 'local';
+}
+
 /**
- * Parsea cadenas numéricas de forma flexible y segura:
- * Regla:
- * - Vacío, nulo, inválido -> 0
- * - Sin separadores -> entero ("72915" -> 72915.00)
- * - El patrón `^\d{1,3}(\.\d{3})+(,\d+)?$` es SIEMPRE miles:
- *   "1.500" -> 1500, "1.234" -> 1234, "12.345,67" -> 12345.67
- * - Un solo separador (punto o coma) -> se asume decimal ("172,94" -> 172.94, "172.94" -> 172.94)
- * - Dos o más separadores -> solo se aceptan formatos con grupos de miles válidos:
- *   "172.786,94" -> 172786.94
- *   "172,786.94" -> 172786.94
- *   "1.234.567,89" -> 1234567.89
- *   "1,234,567.89" -> 1234567.89
- * - Caracteres inválidos, separadores dobles continuos o secuencias mal agrupadas (ej. ",,", "..", "1,2,3", "1.2.3") -> 0
+ * Parsea cadenas numéricas de forma flexible y segura según el modo de entrada:
+ * - 'local' (default): preserva la regla inequívoca VE (`"1.500"` -> 1500, `"12.345,67"` -> 12345.67).
+ * - 'decimal' (o currency `'USD'`): un único separador `.` o `,` es SIEMPRE decimal (`"1.500"` -> 1.5,
+ *   `"12,50"` -> 12.5, `"36.500"` -> 36.5), conservando agrupamientos multi-separador válidos
+ *   (`"1.234,56"` y `"1,234.56"` -> 1234.56) y rechazando secuencias inválidas (`"1.2.3"` -> 0).
  *
  * @param {number|string} rawValue
+ * @param {{ mode?: 'local'|'decimal', currency?: string }|string} [options]
  * @returns {number}
  */
-export function parseAmount(rawValue) {
+export function parseAmount(rawValue, options = {}) {
   if (rawValue === null || rawValue === undefined) return 0;
   if (typeof rawValue === 'number') return isNaN(rawValue) ? 0 : rawValue;
 
@@ -197,10 +203,17 @@ export function parseAmount(rawValue) {
     return isNaN(num) ? 0 : (isNegative ? -num : num);
   }
 
+  const parseMode = resolveParseMode(options);
   const matches = str.match(/[,.]/g) || [];
 
-  // Regla inequívoca (S1): punto en grupos de 3 y coma decimal opcional es SIEMPRE miles.
-  // Se evalúa antes del caso de un solo separador para que "1.500" no caiga en 1.5.
+  // En modo decimal/USD, un único separador (. o ,) es siempre decimal ("1.500" -> 1.5).
+  if (parseMode === 'decimal' && matches.length === 1) {
+    const num = parseFloat(str.replace(',', '.'));
+    return isNaN(num) ? 0 : (isNegative ? -num : num);
+  }
+
+  // Regla inequívoca (S1): punto en grupos de 3 y coma decimal opcional es miles.
+  // En modo local se evalúa antes del caso de un solo separador para que "1.500" no caiga en 1.5.
   if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(str)) {
     const [intPartRaw, decPartRaw] = str.split(',');
     const normalized = `${intPartRaw.replace(/\./g, '')}${decPartRaw ? `.${decPartRaw}` : ''}`;
@@ -228,10 +241,28 @@ export function parseAmount(rawValue) {
 }
 
 /**
+ * Parsea un número en modo decimal estricto conservando `null` para vacío y `NaN` para
+ * entradas inválidas (como `"abc"` o `"1.2.3"`), evitando confundir texto inválido con `0`.
+ * @param {number|string|null|undefined} rawValue
+ * @returns {number|null}
+ */
+export function parseDecimalStrict(rawValue) {
+  if (rawValue === null || rawValue === undefined) return null;
+  if (typeof rawValue === 'number') return Number.isFinite(rawValue) ? rawValue : NaN;
+  const trimmed = String(rawValue).trim();
+  if (!trimmed) return null;
+  const parsed = parseAmount(trimmed, { mode: 'decimal' });
+  if (parsed === 0 && !/^-?(?:Bs\.S|Bs|\$)?\s*(?:0+(?:[.,]0*)?|[.,]0+)$/i.test(trimmed)) {
+    return NaN;
+  }
+  return Object.is(parsed, -0) ? 0 : parsed;
+}
+
+/**
  * Alias de compatibilidad hacia atrás
  */
-export function parseFormattedNumber(val) {
-  return parseAmount(val);
+export function parseFormattedNumber(val, options = {}) {
+  return parseAmount(val, options);
 }
 
 /**
@@ -240,10 +271,11 @@ export function parseFormattedNumber(val) {
  * monetario redondeado al céntimo más próximo (regla única usada por AtmAmountInput y
  * PaymentForm para que ambos redondeen idéntico).
  * @param {number|string} rawValue
+ * @param {{ mode?: 'local'|'decimal', currency?: string }|string} [options]
  * @returns {number} centésimas (ej: "172.786" -> 17279)
  */
-export function amountToCents(rawValue) {
-  const num = parseAmount(rawValue);
+export function amountToCents(rawValue, options = {}) {
+  const num = parseAmount(rawValue, options);
   if (!isFinite(num)) return 0;
   return Math.round(roundUsd(num) * 100);
 }

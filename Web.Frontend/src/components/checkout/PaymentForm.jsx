@@ -29,9 +29,9 @@ export function resolveCashAmountRules({ mode, secondaryCurrencyCode } = {}) {
  * @param {{ isCashSelected?: boolean, requiresIntegerCash?: boolean }} rules
  * @returns {{ parsedCents: number, isValidNum: boolean, isIntegerOrZeroDecimal: boolean, isAmountValid: boolean, hasDecimalError: boolean }}
  */
-export function validatePaymentAmountText(amountText, { isCashSelected = false, requiresIntegerCash = false } = {}) {
+export function validatePaymentAmountText(amountText, { isCashSelected = false, requiresIntegerCash = false, isUsd = false } = {}) {
   const trimmedAmountText = String(amountText ?? '').trim();
-  const parsedCents = amountToCents(trimmedAmountText);
+  const parsedCents = amountToCents(trimmedAmountText, { mode: isUsd ? 'decimal' : 'local' });
   const hasInvalidFormat = trimmedAmountText === '' || /[^\d.,]/.test(trimmedAmountText);
   const isValidNum = !hasInvalidFormat && parsedCents > 0;
   const isIntegerOrZeroDecimal = isValidNum && (parsedCents % 100) === 0;
@@ -179,7 +179,11 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
     isValidNum,
     isAmountValid,
     hasDecimalError,
-  } = validatePaymentAmountText(amountText, { isCashSelected, requiresIntegerCash: requiresIntegerInput });
+  } = validatePaymentAmountText(amountText, {
+    isCashSelected,
+    requiresIntegerCash: requiresIntegerInput,
+    isUsd: isUsdMethod,
+  });
 
   // Integración con el mensaje de validación nativo de HTML5 (Validation Bubble)
   useEffect(() => {

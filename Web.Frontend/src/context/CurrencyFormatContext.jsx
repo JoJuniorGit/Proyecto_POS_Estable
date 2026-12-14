@@ -112,8 +112,8 @@ export function CurrencyFormatProvider({ children }) {
     return formatUSDUtil(val, decimals, currencyFormat);
   }, [currencyFormat]);
 
-  const parseAmount = useCallback((val) => {
-    return parseAmountUtil(val);
+  const parseAmount = useCallback((val, options) => {
+    return parseAmountUtil(val, options);
   }, []);
 
   const value = {

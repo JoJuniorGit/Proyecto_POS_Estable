@@ -38,7 +38,7 @@ import './credit-advances.css';
  */
 export function resolveSinglePaymentUsd(amountText, inputCurrencyCode, todayRate, dueUSD = null) {
   return creditPaymentAmountToUsd(
-    parseCreditAmount(amountText),
+    parseCreditAmount(amountText, inputCurrencyCode),
     inputCurrencyCode,
     todayRate,
     dueUSD
@@ -55,7 +55,7 @@ export function resolveSinglePaymentUsd(amountText, inputCurrencyCode, todayRate
  * @returns {{ amountUSD: number, amountLocal: number } | null}
  */
 export function resolveTypedPaymentEquivalent(amountText, inputCurrencyCode, todayRate) {
-  const typed = parseCreditAmount(amountText);
+  const typed = parseCreditAmount(amountText, inputCurrencyCode);
   if (typed <= 0) return null;
 
   if (inputCurrencyCode === 'USD') {
@@ -194,7 +194,7 @@ export default function CreditPaymentModal({
   const typedEquivalent = isDual
     ? resolveTypedPaymentEquivalent(amountText, inputCurrencyCode, todayRate)
     : null;
-  const singleLocalAmount = isUsdInput ? 0 : parseCreditAmount(amountText);
+  const singleLocalAmount = isUsdInput ? 0 : parseCreditAmount(amountText, inputCurrencyCode);
   const singleTotals = creditPaymentOriginTotals(
     [{ amountUSD: singleAmountUSD, amountLocal: singleLocalAmount }],
     todayRate,
@@ -296,7 +296,7 @@ export default function CreditPaymentModal({
 
     if (nextCurrency !== inputCurrencyCode) {
       const currentUsd = creditPaymentAmountToUsd(
-        parseCreditAmount(amountText),
+        parseCreditAmount(amountText, inputCurrencyCode),
         inputCurrencyCode,
         todayRate
       );
@@ -312,7 +312,7 @@ export default function CreditPaymentModal({
     setSubmitError(null);
     if (currency === 'USD') {
       if (!creditPocket.showsUsdPocket || availablePocketUsd <= 0 || mixedRemainingDueUSD <= 0) return;
-      const typed = parseCreditAmount(creditUsdText);
+      const typed = parseCreditAmount(creditUsdText, 'USD');
       const debit = typed > 0 ? roundUsd(typed) : Math.min(availablePocketUsd, roundUsd(mixedRemainingDueUSD));
       if (debit <= 0 || debit > availablePocketUsd + 0.0001) return;
       const appliedUsd = Math.abs(debit - mixedRemainingDueUSD) <= 0.005 ? mixedRemainingDueUSD : debit;
@@ -335,7 +335,7 @@ export default function CreditPaymentModal({
     }
 
     if (!creditPocket.showsLocalPocket || availablePocketLocal <= 0 || todayRate <= 0 || mixedRemainingDueUSD <= 0) return;
-    const typed = parseCreditAmount(creditLocalText);
+    const typed = parseCreditAmount(creditLocalText, localPocketCode);
     const remLocal = receivableBsSProyeccion(mixedRemainingDueUSD, todayRate);
     const debit = typed > 0 ? roundBs(typed) : Math.min(availablePocketLocal, remLocal);
     if (debit <= 0 || debit > availablePocketLocal + 0.01) return;

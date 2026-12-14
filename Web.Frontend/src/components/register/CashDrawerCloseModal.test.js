@@ -125,4 +125,9 @@ describe('CashDrawerCloseModal [T5]', () => {
     assert.doesNotMatch(html, /modal-header-pill/);
     assert.doesNotMatch(html, /Bs\.S/);
   });
+
+  it('7. parses the optional USD field in decimal mode on blur', () => {
+    assert.match(source, /blurFormat\(usdText, setUsdText, \{ mode: 'decimal' \}\)/);
+    assert.match(source, /blurFormat\(localText, setLocalText\)/);
+  });
 });

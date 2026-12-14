@@ -1,5 +1,6 @@
 import { api } from './api';
 import { createIdempotencyKey } from './pettyCashApi';
+import { MONETARY_MODE_SINGLE } from '../utils/monetaryProfile';
 
 /**
  * 8.212-WU5: client contract for the per-physical-method drawer balances and the method-aware
@@ -21,19 +22,25 @@ export function buildCashAdvancePayload({
   paymentMethodName,
   isTransfer,
   exchangeRate,
+  mode,
   dispensedCashPaymentMethodId = null,
   dispensedAmount = null,
   receivedPaymentMethodId = null,
   cashierId = null,
   userName = null,
 } = {}) {
+  const rate = mode === MONETARY_MODE_SINGLE ? 1 : Number(exchangeRate);
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error('No hay una tasa de cambio vigente. Sincronice o configure la tasa antes de continuar.');
+  }
+
   const payload = {
     sessionId,
     requestedAmountLocal: Number(requestedAmountLocal) || 0,
     paymentMethodId,
     paymentMethodName: paymentMethodName || '',
     isTransfer: Boolean(isTransfer),
-    exchangeRate: Number(exchangeRate) || 1,
+    exchangeRate: rate,
     cashierId,
     userName,
   };

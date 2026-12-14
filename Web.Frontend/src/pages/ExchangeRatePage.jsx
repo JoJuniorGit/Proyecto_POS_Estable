@@ -106,7 +106,7 @@ export function evaluateExchangeRateDraft(rawText, currentRate) {
     return { valid: false, dirty: false, value: 0 };
   }
 
-  const value = parseAmount(text);
+  const value = parseAmount(text, { mode: 'decimal' });
   if (!Number.isFinite(value) || value <= 0) {
     return { valid: false, dirty: false, value: 0 };
   }

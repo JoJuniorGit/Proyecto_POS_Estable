@@ -134,6 +134,7 @@ describe('Bloque 8 — 21 tasa de cambio: lógica de borrador y formato', () => 
     assert.deepStrictEqual(evaluateExchangeRateDraft('50,0000', 50), { valid: true, dirty: false, value: 50 });
     assert.deepStrictEqual(evaluateExchangeRateDraft('50,0001', 50), { valid: true, dirty: true, value: 50.0001 });
     assert.deepStrictEqual(evaluateExchangeRateDraft('50,00001', 50), { valid: false, dirty: false, value: 0 });
+    assert.deepStrictEqual(evaluateExchangeRateDraft('36.500', 36), { valid: true, dirty: true, value: 36.5 });
   });
 
   it('5. conserva hasta 4 decimales sin truncar a 2', () => {

@@ -5,14 +5,10 @@
  * Single & Dual monetary profiles, stable Idempotency-Key across 403 -> startWait -> retry).
  */
 import { ceilToTwoDecimals, roundBs, roundUsd4 } from '../../utils/money.js';
+import { parseDecimalStrict } from '../../utils/formatters.js';
 
 export function parsePositiveNumber(raw) {
-  if (raw === null || raw === undefined) return null;
-  const normalized = String(raw).trim().replace(',', '.');
-  if (!normalized) return null;
-  const num = Number(normalized);
-  if (!Number.isFinite(num)) return NaN;
-  return num;
+  return parseDecimalStrict(raw);
 }
 
 export const MAX_QUANTITY_DECIMALS = 3;

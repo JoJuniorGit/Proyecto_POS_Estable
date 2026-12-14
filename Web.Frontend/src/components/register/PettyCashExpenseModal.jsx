@@ -268,6 +268,7 @@ export default function PettyCashExpenseModal({
                 id="petty-cash-amount"
                 value={amount}
                 onChange={(numeric) => setAmount(numeric)}
+                currency={isUsd ? 'USD' : localCurrencyCode}
                 prefix={isUsd ? usdCurrencySymbol : localCurrencySymbol}
                 disabled={loading}
                 data-autofocus

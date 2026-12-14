@@ -88,13 +88,13 @@ export default function CashDrawerCloseModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
-  function blurFormat(text, setter) {
+  function blurFormat(text, setter, parseOptions = { mode: 'local' }) {
     const trimmed = text.trim();
     if (!trimmed) {
       setter('');
       return;
     }
-    setter(formatAmount(amountToCents(trimmed) / 100, undefined, 2));
+    setter(formatAmount(amountToCents(trimmed, parseOptions) / 100, undefined, 2));
   }
 
   async function handleSubmit(event) {
@@ -275,7 +275,7 @@ export default function CashDrawerCloseModal({
                         setUsdText(sanitizeAmountText(e.target.value));
                         if (error) setError('');
                       }}
-                      onBlur={() => blurFormat(usdText, setUsdText)}
+                      onBlur={() => blurFormat(usdText, setUsdText, { mode: 'decimal' })}
                       disabled={loading}
                     />
                   </div>

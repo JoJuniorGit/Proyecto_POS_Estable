@@ -31,7 +31,7 @@ function visibleText(html) {
   return html.replace(/<!--[\s\S]*?-->/g, '');
 }
 
-function render() {
+function render(overrides = {}) {
   return visibleText(renderToString(
     React.createElement(CashInModal, {
       isOpen: true,
@@ -40,6 +40,7 @@ function render() {
       exchangeRate: 50,
       user: { id: 1, name: 'Admin' },
       onSuccess: () => {},
+      ...overrides,
     })
   ));
 }
@@ -97,8 +98,45 @@ describe('CashInModal — moneda local y precisión [8.211-T4b2b2a]', () => {
     assert.match(source, /type: 0, \/\/ Income/);
     assert.match(source, /source: 5, \/\/ CashIn/);
     assert.match(source, /description: formattedDescription/);
-    assert.match(source, /exchangeRate: exchangeRate \|\| 1/);
+    assert.match(source, /const isSingleMode = mode === MONETARY_MODE_SINGLE/);
+    assert.match(source, /const effectiveExchangeRate = isSingleMode \? 1 : Number\(exchangeRate\)/);
+    assert.match(source, /const hasRate = effectiveExchangeRate > 0/);
+    assert.match(source, /if \(!hasRate\)/);
+    assert.match(source, /exchangeRate: effectiveExchangeRate/);
+    assert.doesNotMatch(source, /exchangeRate\s*\|\|\s*1/);
     assert.match(source, /requiresIntegerCash && \(!Number\.isInteger\(numAmount\) \|\| numAmount % 1 !== 0\)/);
     assert.match(source, /'Idempotency-Key': cashKeyHolderRef\.current\.getOrCreateKey\(\)/);
+  });
+
+  it('4. blocks submission and warns when exchangeRate is 0, null or undefined', () => {
+    useProfile({
+      mode: 'Dual',
+      primaryCurrencyCode: 'USD',
+      primaryCurrencySymbol: '$',
+      secondaryCurrencyCode: 'VES',
+      secondaryCurrencySymbol: 'Bs.S',
+      isConfigured: true,
+    });
+
+    for (const rate of [0, null, undefined]) {
+      const html = render({ exchangeRate: rate });
+      assert.match(html, /data-testid="cash-in-missing-rate"/);
+      assert.match(html, /No hay una tasa de cambio vigente cargada/);
+      const submitTag = html.match(/<button[^>]*data-testid="cash-in-submit"[^>]*>/)?.[0] ?? '';
+      assert.match(submitTag, /disabled/);
+    }
+  });
+
+  it('5. Single mode does not warn about a missing rate when exchangeRate is 0 (sends 1)', () => {
+    useProfile({
+      mode: 'Single',
+      primaryCurrencyCode: 'COP',
+      primaryCurrencySymbol: 'COP',
+      secondaryCurrencyCode: null,
+      secondaryCurrencySymbol: null,
+      isConfigured: true,
+    });
+    const html = render({ exchangeRate: 0 });
+    assert.doesNotMatch(html, /data-testid="cash-in-missing-rate"/);
   });
 });

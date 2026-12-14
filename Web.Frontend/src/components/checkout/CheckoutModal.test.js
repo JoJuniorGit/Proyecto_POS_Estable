@@ -5,7 +5,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import CheckoutModal, { buildCheckoutAttemptSignature, shouldSwitchCreditToCash } from './CheckoutModal.jsx';
+import CheckoutModal, {
+  CheckoutBalanceCard,
+  buildCheckoutAttemptSignature,
+  resolveCheckoutChangeDue,
+  shouldSwitchCreditToCash,
+} from './CheckoutModal.jsx';
 import { createCheckoutKeyHolder, createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { CartProvider } from '../../context/CartContext';
 import { ExchangeRateProvider } from '../../context/ExchangeRateContext';
@@ -276,5 +281,164 @@ describe('CheckoutModal 01 micro-details', () => {
     assert.match(lightActive[1], /color: #FFFFFF/);
     assert.ok(darkActive, 'the dark active segmented override must exist');
     assert.match(darkActive[1], /color: #FFFFFF/);
+  });
+});
+
+describe('CheckoutModal canonical change due [Task #4]', () => {
+  const formatPrimaryUsd = (amount) => `$ ${Number(amount).toFixed(2).replace('.', ',')}`;
+  const formatSecondaryBs = (amount) => `Bs.S ${Number(amount).toFixed(2).replace('.', ',')}`;
+  const formatSingleCop = (amount) => `COP ${Number(amount).toFixed(2).replace('.', ',')}`;
+
+  it('derives change due only from a fresh regular cash preview', () => {
+    const preview = { changeDueBsS: 250, changeDueUSD: 5 };
+
+    assert.deepStrictEqual(
+      resolveCheckoutChangeDue({
+        preview,
+        hasFreshPreview: true,
+        isExchangeMode: false,
+        overrideSale: null,
+        effectiveCreditMode: false,
+      }),
+      { changeDueBsS: 250, changeDueUsd: 5, hasChangeDue: true }
+    );
+
+    assert.deepStrictEqual(
+      resolveCheckoutChangeDue({
+        preview,
+        hasFreshPreview: false,
+        isExchangeMode: false,
+        overrideSale: null,
+        effectiveCreditMode: false,
+      }),
+      { changeDueBsS: 0, changeDueUsd: 0, hasChangeDue: false }
+    );
+
+    assert.deepStrictEqual(
+      resolveCheckoutChangeDue({
+        preview: { changeDueBsS: 0, changeDueUSD: 0 },
+        hasFreshPreview: true,
+        isExchangeMode: false,
+        overrideSale: null,
+        effectiveCreditMode: false,
+      }),
+      { changeDueBsS: 0, changeDueUsd: 0, hasChangeDue: false }
+    );
+
+    for (const flags of [
+      { isExchangeMode: true, overrideSale: null, effectiveCreditMode: false },
+      { isExchangeMode: false, overrideSale: { id: 9 }, effectiveCreditMode: false },
+      { isExchangeMode: false, overrideSale: null, effectiveCreditMode: true },
+    ]) {
+      assert.strictEqual(
+        resolveCheckoutChangeDue({ preview, hasFreshPreview: true, ...flags }).hasChangeDue,
+        false
+      );
+    }
+  });
+
+  it('renders change due with Ref in Dual mode on overpayment', () => {
+    const derived = resolveCheckoutChangeDue({
+      preview: { changeDueBsS: 250, changeDueUSD: 5 },
+      hasFreshPreview: true,
+      isExchangeMode: false,
+      overrideSale: null,
+      effectiveCreditMode: false,
+    });
+    const html = renderToString(
+      <CheckoutBalanceCard
+        displayTotalBsS={1000}
+        effectiveTotalUsd={20}
+        paidBsS={1250}
+        paidUsd={25}
+        remainingBsS={0}
+        effectiveRemainingUsd={0}
+        hasRemaining={false}
+        changeDueBsS={derived.changeDueBsS}
+        changeDueUsd={derived.changeDueUsd}
+        hasChangeDue={derived.hasChangeDue}
+        isDual
+        primaryCurrencyCode="USD"
+        formatPrimary={formatPrimaryUsd}
+        formatSecondary={formatSecondaryBs}
+      />
+    ).replace(/<!-- -->/g, '');
+
+    assert.match(html, /data-testid="checkout-change-due"/);
+    assert.match(html, /Vuelto a entregar/);
+    assert.match(html, /Bs\.S 250,00/);
+    assert.match(html, /Ref: \$ 5,00 USD/);
+  });
+
+  it('renders change due without Ref in Single mode and hides when 0 or stale', () => {
+    const derived = resolveCheckoutChangeDue({
+      preview: { changeDueBsS: 0, changeDueUSD: 5 },
+      hasFreshPreview: true,
+      isExchangeMode: false,
+      overrideSale: null,
+      effectiveCreditMode: false,
+    });
+    const singleHtml = renderToString(
+      <CheckoutBalanceCard
+        displayTotalBsS={15}
+        effectiveTotalUsd={15}
+        paidBsS={20}
+        paidUsd={20}
+        remainingBsS={0}
+        effectiveRemainingUsd={0}
+        hasRemaining={false}
+        changeDueBsS={derived.changeDueBsS}
+        changeDueUsd={derived.changeDueUsd}
+        hasChangeDue={derived.hasChangeDue}
+        isDual={false}
+        primaryCurrencyCode="COP"
+        formatPrimary={formatSingleCop}
+        formatSecondary={formatSingleCop}
+      />
+    ).replace(/<!-- -->/g, '');
+
+    assert.match(singleHtml, /data-testid="checkout-change-due"/);
+    assert.match(singleHtml, /COP 5,00/);
+    assert.doesNotMatch(singleHtml, /Ref:/);
+
+    const zeroDerived = resolveCheckoutChangeDue({
+      preview: { changeDueBsS: 0, changeDueUSD: 0 },
+      hasFreshPreview: true,
+      isExchangeMode: false,
+      overrideSale: null,
+      effectiveCreditMode: false,
+    });
+    const zeroHtml = renderToString(
+      <CheckoutBalanceCard
+        changeDueBsS={zeroDerived.changeDueBsS}
+        changeDueUsd={zeroDerived.changeDueUsd}
+        hasChangeDue={zeroDerived.hasChangeDue}
+        isDual
+        primaryCurrencyCode="USD"
+        formatPrimary={formatPrimaryUsd}
+        formatSecondary={formatSecondaryBs}
+      />
+    );
+    assert.doesNotMatch(zeroHtml, /data-testid="checkout-change-due"/);
+
+    const staleDerived = resolveCheckoutChangeDue({
+      preview: { changeDueBsS: 250, changeDueUSD: 5 },
+      hasFreshPreview: false,
+      isExchangeMode: false,
+      overrideSale: null,
+      effectiveCreditMode: false,
+    });
+    const staleHtml = renderToString(
+      <CheckoutBalanceCard
+        changeDueBsS={staleDerived.changeDueBsS}
+        changeDueUsd={staleDerived.changeDueUsd}
+        hasChangeDue={staleDerived.hasChangeDue}
+        isDual
+        primaryCurrencyCode="USD"
+        formatPrimary={formatPrimaryUsd}
+        formatSecondary={formatSecondaryBs}
+      />
+    );
+    assert.doesNotMatch(staleHtml, /data-testid="checkout-change-due"/);
   });
 });

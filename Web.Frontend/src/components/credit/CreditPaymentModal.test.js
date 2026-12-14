@@ -11,8 +11,8 @@ import CreditPaymentModal, { resolveSinglePaymentUsd, resolveTypedPaymentEquival
 import { creditPaymentOriginTotals } from './creditLogic';
 
 describe('CreditPaymentModal amount path [14B/S1]', () => {
-  it('1. parses thousands formats in USD input', () => {
-    assert.strictEqual(resolveSinglePaymentUsd('1.500', 'USD', 0), 1500);
+  it('1. parses decimal and grouped formats in USD input', () => {
+    assert.strictEqual(resolveSinglePaymentUsd('1.500', 'USD', 0), 1.5);
     assert.strictEqual(resolveSinglePaymentUsd('12.345,67', 'USD', 0), 12345.67);
     assert.strictEqual(resolveSinglePaymentUsd('1,50', 'USD', 0), 1.5);
   });

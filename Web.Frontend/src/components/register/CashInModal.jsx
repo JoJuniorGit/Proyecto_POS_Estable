@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import Modal from '../ui/Modal';
-import { ArrowDownLeft, Loader2, AlertCircle } from 'lucide-react';
+import { ArrowDownLeft, Loader2, AlertCircle, AlertTriangle } from 'lucide-react';
 import { api } from '../../services/api';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { createCheckoutKeyHolder } from '../../utils/idempotency';
+import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
 import { isCashTransactionDraftValid, resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
 import './RegisterModals.css';
@@ -23,6 +24,9 @@ export default function CashInModal({ isOpen, onClose, sessionId, exchangeRate, 
   if (!cashKeyHolderRef.current) {
     cashKeyHolderRef.current = createCheckoutKeyHolder();
   }
+  const isSingleMode = mode === MONETARY_MODE_SINGLE;
+  const effectiveExchangeRate = isSingleMode ? 1 : Number(exchangeRate);
+  const hasRate = effectiveExchangeRate > 0;
 
   const handleClose = () => {
     cashKeyHolderRef.current.reset();
@@ -45,6 +49,11 @@ export default function CashInModal({ isOpen, onClose, sessionId, exchangeRate, 
 
     if (!sessionId) {
       setError('No se detectó una sesión de caja activa. Por favor actualice la página.');
+      return;
+    }
+
+    if (!hasRate) {
+      setError('No hay una tasa de cambio vigente. Sincronice o configure la tasa antes de continuar.');
       return;
     }
 
@@ -71,7 +80,7 @@ export default function CashInModal({ isOpen, onClose, sessionId, exchangeRate, 
         type: 0, // Income
         source: 5, // CashIn
         description: formattedDescription,
-        exchangeRate: exchangeRate || 1
+        exchangeRate: effectiveExchangeRate
       }, {
         headers: {
           'Idempotency-Key': cashKeyHolderRef.current.getOrCreateKey(),
@@ -91,7 +100,7 @@ export default function CashInModal({ isOpen, onClose, sessionId, exchangeRate, 
   const charCount = reason.length;
   const auditUserName = user?.name || user?.fullName || 'Admin';
   const auditReason = (reason.trim() || 'Ingreso de Caja').slice(0, 40);
-  const canSubmit = isCashTransactionDraftValid({ amountText: amountBsS, reason, requiresIntegerCash });
+  const canSubmit = isCashTransactionDraftValid({ amountText: amountBsS, reason, requiresIntegerCash }) && hasRate;
 
   return (
     <Modal
@@ -121,6 +130,13 @@ export default function CashInModal({ isOpen, onClose, sessionId, exchangeRate, 
       )}
     >
       <form id="cash-in-form" onSubmit={handleSubmit} className="cf-form">
+        {isOpen && !hasRate && (
+          <div className="regmod-alert regmod-alert--warning" role="alert" data-testid="cash-in-missing-rate">
+            <AlertTriangle size={16} />
+            <span>No hay una tasa de cambio vigente cargada. Sincronice o configure la tasa antes de registrar un ingreso.</span>
+          </div>
+        )}
+
         {error && (
           <div className="cf-error" role="alert">
             <AlertCircle size={16} />

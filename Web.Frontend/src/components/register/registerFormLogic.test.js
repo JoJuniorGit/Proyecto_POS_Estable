@@ -168,6 +168,31 @@ describe('registerFormLogic — anulación y cierre', () => {
       }),
       { actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: 20 }
     );
+
+    assert.strictEqual(
+      validateCashDrawerCloseDraft({ actualClosingBalanceLocal: 100, actualClosingBalanceUsd: '12,50' }),
+      null
+    );
+    assert.match(
+      validateCashDrawerCloseDraft({ actualClosingBalanceLocal: 100, actualClosingBalanceUsd: 'abc' }),
+      /conteo válido de efectivo USD/
+    );
+    assert.deepStrictEqual(
+      buildCashDrawerClosePayload({
+        actualClosingBalanceLocal: 1250.5,
+        actualClosingBalanceUsd: '12,50',
+        currentExchangeRate: 36.5,
+      }),
+      { actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: 12.5 }
+    );
+    assert.deepStrictEqual(
+      buildCashDrawerClosePayload({
+        actualClosingBalanceLocal: 1250.5,
+        actualClosingBalanceUsd: '1.500',
+        currentExchangeRate: 36.5,
+      }),
+      { actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: 1.5 }
+    );
   });
 });
 

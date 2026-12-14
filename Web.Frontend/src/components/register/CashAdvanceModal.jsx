@@ -16,6 +16,7 @@ import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
 import { bsToUsd, roundBs } from '../../utils/money';
+import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
 import './RegisterModals.css';
 
 const COMMISSION_UNAVAILABLE_MESSAGE = 'No se pudo obtener la comisión configurada del servidor. No se puede procesar el adelanto.';
@@ -73,6 +74,9 @@ export default function CashAdvanceModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successInfo, setSuccessInfo] = useState(null);
+  const isSingleMode = mode === MONETARY_MODE_SINGLE;
+  const effectiveExchangeRate = isSingleMode ? 1 : Number(exchangeRate);
+  const hasRate = effectiveExchangeRate > 0;
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -167,7 +171,7 @@ export default function CashAdvanceModal({
   const { hasResolvedCommission, commissionBsS, totalChargedBsS, totalChargedUsd } = computeAdvanceSummary({
     amountBsS: numRequested,
     percentage: commissionPercentage,
-    exchangeRate,
+    exchangeRate: effectiveExchangeRate,
   });
 
   const commissionLabel = hasResolvedCommission
@@ -188,6 +192,11 @@ export default function CashAdvanceModal({
 
     if (!sessionId) {
       setError('No se detectó una sesión de caja activa. Por favor actualice la página.');
+      return;
+    }
+
+    if (!hasRate) {
+      setError('No hay una tasa de cambio vigente. Sincronice o configure la tasa antes de continuar.');
       return;
     }
 
@@ -230,7 +239,8 @@ export default function CashAdvanceModal({
         paymentMethodId: selectedMethod.id,
         paymentMethodName: selectedMethod.name,
         isTransfer,
-        exchangeRate: exchangeRate || 1,
+        exchangeRate: effectiveExchangeRate,
+        mode,
         cashierId: user?.id,
         userName: user?.name || user?.fullName || 'Usuario',
         dispensedCashPaymentMethodId: selectedDispensedMethod?.paymentMethodId ?? null,
@@ -267,7 +277,7 @@ export default function CashAdvanceModal({
         type="submit"
         form="cash-advance-form"
         className="regmod-btn regmod-btn--primary"
-        disabled={loading || numRequested <= 0 || !hasResolvedCommission || (hasPhysicalMethods && !selectedDispensedMethod)}
+        disabled={loading || numRequested <= 0 || !hasResolvedCommission || !hasRate || (hasPhysicalMethods && !selectedDispensedMethod)}
       >
         {loading && <Loader2 size={16} className="animate-spin" />}
         Procesar adelanto
@@ -301,6 +311,13 @@ export default function CashAdvanceModal({
             <span className="regmod-availability-label">Disponible en método físico</span>
             <span className="regmod-availability-value">{availableDisplay}</span>
           </div>
+
+          {isOpen && !hasRate && (
+            <div className="regmod-alert regmod-alert--warning" role="alert" data-testid="cash-advance-missing-rate">
+              <AlertTriangle size={16} />
+              <span>No hay una tasa de cambio vigente cargada. Sincronice o configure la tasa antes de procesar un adelanto.</span>
+            </div>
+          )}
 
           {error && error !== COMMISSION_UNAVAILABLE_MESSAGE && (
             <div className="regmod-alert regmod-alert--danger" role="alert">

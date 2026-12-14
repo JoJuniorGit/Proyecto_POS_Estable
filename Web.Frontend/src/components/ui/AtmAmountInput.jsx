@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCurrencyFormat } from '../../context/CurrencyFormatContext';
-import { amountToCents } from '../../utils/formatters';
+import { amountToCents, parseAmount as parseAmountUtil } from '../../utils/formatters';
 import './AtmAmountInput.css';
 
 export default function AtmAmountInput({
@@ -13,15 +13,20 @@ export default function AtmAmountInput({
   autoFocus = false,
   prefix = '',
   allowDecimals = true,
+  currency,
+  parseMode = 'local',
   onBlur: externalOnBlur,
   onFocus: externalOnFocus,
   ...props
 }) {
-  const { currencyFormat, formatAmount, parseAmount } = useCurrencyFormat();
+  const { currencyFormat, formatAmount } = useCurrencyFormat();
   const [displayValue, setDisplayValue] = useState('');
   const isFocusedRef = useRef(false);
   const inputRef = useRef(null);
   const decimals = allowDecimals ? 2 : 0;
+  const resolvedParseMode = parseMode === 'decimal' || String(currency || '').trim().toUpperCase() === 'USD'
+    ? 'decimal'
+    : 'local';
 
   // Placeholder por defecto según el formato oficial activo si no se pasa uno explícito
   const activePlaceholder = placeholder || (currencyFormat === 'Venezuelan' ? '0,00' : '0.00');
@@ -35,14 +40,14 @@ export default function AtmAmountInput({
     } else if (typeof value === 'number') {
       setDisplayValue(value > 0 ? formatAmount(value, decimals) : '');
     } else {
-      const num = parseAmount(value);
+      const num = parseAmountUtil(value, { mode: resolvedParseMode });
       if (!isNaN(num) && num > 0) {
         setDisplayValue(formatAmount(num, decimals));
       } else {
         setDisplayValue('');
       }
     }
-  }, [value, decimals, currencyFormat, formatAmount, parseAmount]);
+  }, [value, decimals, currencyFormat, formatAmount, resolvedParseMode]);
 
   const handleChange = (e) => {
     const rawText = e.target.value;
@@ -54,7 +59,7 @@ export default function AtmAmountInput({
 
     if (onChange) {
       // 8.9-M18: normalización canónica a centésimas (idéntica a PaymentForm).
-      const numeric = amountToCents(cleaned) / 100;
+      const numeric = amountToCents(cleaned, { mode: resolvedParseMode }) / 100;
       onChange(numeric, cleaned);
     }
   };
@@ -77,7 +82,7 @@ export default function AtmAmountInput({
       if (onChange) onChange(0, '');
     } else {
       // 8.9-M18: misma normalización en centésimas que en handleChange.
-      const num = amountToCents(rawText) / 100;
+      const num = amountToCents(rawText, { mode: resolvedParseMode }) / 100;
       if (!isNaN(num) && num > 0) {
         const formatted = formatAmount(num, decimals);
         setDisplayValue(formatted);

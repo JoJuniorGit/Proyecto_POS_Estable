@@ -107,7 +107,7 @@ export default function CreditProfilePanel({ customer, canEdit = false }) {
 
     const payload = {
       isCreditEnabled: form.isCreditEnabled,
-      creditLimitUSD: parseAmount(form.creditLimitUSD),
+      creditLimitUSD: parseAmount(form.creditLimitUSD, { mode: 'decimal' }),
       paymentTermDays: Number(form.paymentTermDays),
       creditGraceDays: Number(form.creditGraceDays),
       creditNotes: form.creditNotes,

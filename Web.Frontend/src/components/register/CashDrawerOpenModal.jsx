@@ -225,6 +225,7 @@ export default function CashDrawerOpenModal({
                     id={`cash-drawer-open-method-${method.id}`}
                     value={methodAmounts[method.id] ?? 0}
                     onChange={(numeric) => setMethodAmounts((current) => ({ ...current, [method.id]: numeric }))}
+                    currency={methodCurrencyCode(method)}
                     prefix={symbolFor(methodCurrencyCode(method)) || methodLabel(method)}
                     placeholder="0,00"
                     disabled={loading}
@@ -245,6 +246,7 @@ export default function CashDrawerOpenModal({
                   id="cash-drawer-open-local"
                   value={localAmount}
                   onChange={(numeric) => setLocalAmount(numeric)}
+                  currency={localCurrencyCode}
                   prefix={localCurrencySymbol}
                   placeholder="0,00"
                   disabled={loading}
@@ -263,6 +265,7 @@ export default function CashDrawerOpenModal({
                     id="cash-drawer-open-usd"
                     value={usdAmount}
                     onChange={(numeric) => setUsdAmount(numeric)}
+                    currency="USD"
                     prefix={usdCurrencySymbol}
                     placeholder="0,00"
                     disabled={loading}

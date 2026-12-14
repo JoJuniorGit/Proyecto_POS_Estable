@@ -12,6 +12,10 @@
   font-size: 1.15rem;
 }
 
+:root .chk-font-change {
+  font-size: 1.1rem;
+}
+
 :root .chk-pickup-box {
   padding: 12px 14px;
   border-radius: 8px;
@@ -308,12 +312,16 @@
 
 .chk-tone-ok { color: #047857; }
 .chk-tone-danger { color: #DC2626; }
+.chk-tone-change { color: #0369A1; }
 :root[data-theme="dark"] .chk-tone-ok { color: #34D399; }
 :root[data-theme="dark"] .chk-tone-danger { color: #F87171; }
+:root[data-theme="dark"] .chk-tone-change { color: #38BDF8; }
 .chk-tone-ok .chk-balance-values .text-xs,
-.chk-tone-danger .chk-balance-values .text-xs { color: #64748B; }
+.chk-tone-danger .chk-balance-values .text-xs,
+.chk-tone-change .chk-balance-values .text-xs { color: #64748B; }
 :root[data-theme="dark"] .chk-tone-ok .chk-balance-values .text-xs,
-:root[data-theme="dark"] .chk-tone-danger .chk-balance-values .text-xs { color: #94A3B8; }
+:root[data-theme="dark"] .chk-tone-danger .chk-balance-values .text-xs,
+:root[data-theme="dark"] .chk-tone-change .chk-balance-values .text-xs { color: #94A3B8; }
 
 .chk-divider {
   height: 1px;

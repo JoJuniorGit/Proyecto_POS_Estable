@@ -205,4 +205,19 @@ describe('PaymentForm amount parsing and cash validation [14B/S1]', () => {
       assert.strictEqual(result.isAmountValid, false);
     }
   });
+
+  it('7. parses USD payment inputs in decimal mode ("1.500" -> 1.50)', () => {
+    const usdDot = validatePaymentAmountText('1.500', { isCashSelected: true, isUsd: true });
+    assert.strictEqual(usdDot.parsedCents, 150);
+    assert.strictEqual(usdDot.isValidNum, true);
+    assert.strictEqual(usdDot.isAmountValid, true);
+
+    const usdComma = validatePaymentAmountText('12,50', { isCashSelected: false, isUsd: true });
+    assert.strictEqual(usdComma.parsedCents, 1250);
+    assert.strictEqual(usdComma.isAmountValid, true);
+
+    const usdGrouped = validatePaymentAmountText('1.234,56', { isCashSelected: false, isUsd: true });
+    assert.strictEqual(usdGrouped.parsedCents, 123456);
+    assert.strictEqual(usdGrouped.isAmountValid, true);
+  });
 });

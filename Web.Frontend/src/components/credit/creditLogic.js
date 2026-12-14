@@ -492,11 +492,13 @@ export function canReturnReceivable(item) {
 export const RECEIVABLE_STATUS_OPTIONS = Object.freeze(['Todas las pendientes', 'Vigente', 'Parcial', 'En mora']);
 
 /**
- * Parsea el monto USD capturado por el operador (acepta coma decimal y separadores de miles)
+ * Parsea el monto capturado por el operador según la moneda (`'USD'` usa modo decimal para que
+ * `"1.500"` sea 1.5; monedas locales como `'VES'`/`'COP'` conservan miles VE `"1.500"` -> 1500)
  * y lo fija a 4dp (precisión de la deuda); el servidor revalida el saldo real.
  */
-export function parseCreditAmount(rawValue) {
-  const parsed = parseAmount(rawValue);
+export function parseCreditAmount(rawValue, currencyCode = 'VES') {
+  const mode = normalizeCurrencyCode(currencyCode) === 'USD' ? 'decimal' : 'local';
+  const parsed = parseAmount(rawValue, { mode });
   if (!Number.isFinite(parsed)) return 0;
   return roundUsd4(parsed);
 }

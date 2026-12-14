@@ -322,10 +322,13 @@ describe('creditLogic — abono CxC (FIFO y facturas explícitas)', () => {
     assert.strictEqual(parseCreditAmount('0.00005'), 0.0001);
   });
 
-  it('19b. 14B/S1: parses thousands formats without corrupting the captured amount', () => {
+  it('19b. 14B/S1: parses local thousands formats and USD decimal formats accurately', () => {
     assert.strictEqual(parseCreditAmount('1.500'), 1500);
+    assert.strictEqual(parseCreditAmount('1.500', 'VES'), 1500);
+    assert.strictEqual(parseCreditAmount('1.500', 'USD'), 1.5);
     assert.strictEqual(parseCreditAmount('1.234'), 1234);
     assert.strictEqual(parseCreditAmount('12.345,67'), 12345.67);
+    assert.strictEqual(parseCreditAmount('12.345,67', 'USD'), 12345.67);
     assert.strictEqual(parseCreditAmount('1,50'), 1.5);
     assert.strictEqual(parseCreditAmount('-1.500'), -1500);
   });

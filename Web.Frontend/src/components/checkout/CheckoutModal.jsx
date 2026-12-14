@@ -330,6 +330,100 @@ export function resolveDisplayTotalBsS({
 }
 
 /**
+ * Deriva el vuelto canónico desde el preview fresco del backend en ventas regulares de contado.
+ * Se suprime en Cambio por Mercancía (usa su propia tarjeta), cuentas abiertas y modo Crédito.
+ */
+export function resolveCheckoutChangeDue({
+  preview,
+  hasFreshPreview,
+  isExchangeMode,
+  overrideSale,
+  effectiveCreditMode,
+} = {}) {
+  if (isExchangeMode || overrideSale || effectiveCreditMode || !hasFreshPreview || !preview) {
+    return { changeDueBsS: 0, changeDueUsd: 0, hasChangeDue: false };
+  }
+  const changeDueBsS = typeof preview.changeDueBsS === 'number' ? Math.max(0, preview.changeDueBsS) : 0;
+  const changeDueUsd = typeof preview.changeDueUSD === 'number' ? Math.max(0, preview.changeDueUSD) : 0;
+  const hasChangeDue = changeDueBsS > 0.009 || changeDueUsd > 0.005;
+  return { changeDueBsS, changeDueUsd, hasChangeDue };
+}
+
+/**
+ * Tarjeta de balance del checkout. Exportada para verificar en SSR tanto los totales como el
+ * vuelto canónico en regímenes Single y Dual sin duplicar marcado.
+ */
+export function CheckoutBalanceCard({
+  overrideSale = null,
+  displayTotalBsS = 0,
+  effectiveTotalUsd = 0,
+  paidBsS = 0,
+  paidUsd = 0,
+  remainingBsS = 0,
+  effectiveRemainingUsd = 0,
+  hasRemaining = false,
+  changeDueBsS = 0,
+  changeDueUsd = 0,
+  hasChangeDue = false,
+  isDual = false,
+  primaryCurrencyCode = 'USD',
+  formatPrimary,
+  formatSecondary,
+}) {
+  return (
+    <div className="chk-card chk-balance">
+      <div className="chk-balance-row">
+        <span className="chk-balance-label">{overrideSale ? 'Saldo pendiente' : 'Total venta'}</span>
+        <div className="chk-balance-values">
+          <div className="font-bold chk-balance-main chk-font-total">{formatSecondary(displayTotalBsS || 0)}</div>
+          {isDual && (
+            <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveTotalUsd)} {primaryCurrencyCode}</div>
+          )}
+        </div>
+      </div>
+
+      <div className="chk-balance-row">
+        <span className="chk-balance-label">Pagado ahora</span>
+        <div className="chk-balance-values chk-tone-ok">
+          <div className="font-bold chk-balance-main chk-font-paid">{formatSecondary(paidBsS)}</div>
+          {isDual && (
+            <div className="text-xs text-muted font-medium">Ref: {formatPrimary(paidUsd)} {primaryCurrencyCode}</div>
+          )}
+        </div>
+      </div>
+
+      <div className="chk-divider" />
+
+      <div className="chk-balance-row">
+        <span className="chk-balance-label">Restante tras cobro</span>
+        <div className={`chk-balance-values ${hasRemaining ? 'chk-tone-danger' : 'chk-tone-ok'}`}>
+          <div className="font-bold chk-balance-main chk-font-remaining">{formatSecondary(remainingBsS)}</div>
+          {isDual && (
+            <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveRemainingUsd)} {primaryCurrencyCode}</div>
+          )}
+        </div>
+      </div>
+
+      {hasChangeDue && (
+        <div className="chk-balance-row chk-balance-row--change" data-testid="checkout-change-due">
+          <span className="chk-balance-label">Vuelto a entregar</span>
+          <div className="chk-balance-values chk-tone-change">
+            <div className="font-bold chk-balance-main chk-font-change">
+              {formatSecondary(changeDueBsS > 0 ? changeDueBsS : changeDueUsd)}
+            </div>
+            {isDual && (
+              <div className="text-xs text-muted font-medium">
+                Ref: {formatPrimary(changeDueUsd)} {primaryCurrencyCode}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
  * 8.187-T5 (S2/S4/S6): selector puro del modo Crédito del checkout web. Convierte el estado del
  * modal (preview canónico, perfil crediticio y totales exhibidos) en la vista de financiamiento:
  * monto financiado server-first, vencimiento estimado, bloqueos de perfil y sobregiro. En modo
@@ -743,6 +837,13 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   // Un pago completo convierte la operación a Contado de inmediato, incluso antes de que el
   // efecto sincronice el segmented control. En modo Cambio por Mercancía no aplica crédito CxC.
   const effectiveCreditMode = !isExchangeMode && isCreditMode && !effectiveIsFullLiquidation;
+  const { changeDueBsS, changeDueUsd, hasChangeDue } = resolveCheckoutChangeDue({
+    preview,
+    hasFreshPreview,
+    isExchangeMode,
+    overrideSale,
+    effectiveCreditMode,
+  });
 
   useEffect(() => {
     if (shouldSwitchCreditToCash({ isCreditMode, isFullLiquidation })) {
@@ -1476,39 +1577,23 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
               </div>
             )}
 
-            <div className="chk-card chk-balance">
-              <div className="chk-balance-row">
-                <span className="chk-balance-label">{overrideSale ? 'Saldo pendiente' : 'Total venta'}</span>
-                <div className="chk-balance-values">
-                  <div className="font-bold chk-balance-main chk-font-total">{formatSecondary(displayTotalBsS || 0)}</div>
-                  {isDual && (
-                    <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveTotalUsd)} {primaryCurrencyCode}</div>
-                  )}
-                </div>
-              </div>
-
-              <div className="chk-balance-row">
-                <span className="chk-balance-label">Pagado ahora</span>
-                <div className="chk-balance-values chk-tone-ok">
-                  <div className="font-bold chk-balance-main chk-font-paid">{formatSecondary(paidBsS)}</div>
-                  {isDual && (
-                    <div className="text-xs text-muted font-medium">Ref: {formatPrimary(paidUsd)} {primaryCurrencyCode}</div>
-                  )}
-                </div>
-              </div>
-
-              <div className="chk-divider" />
-
-              <div className="chk-balance-row">
-                <span className="chk-balance-label">Restante tras cobro</span>
-                <div className={`chk-balance-values ${hasRemaining ? 'chk-tone-danger' : 'chk-tone-ok'}`}>
-                  <div className="font-bold chk-balance-main chk-font-remaining">{formatSecondary(remainingBsS)}</div>
-                  {isDual && (
-                    <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveRemainingUsd)} {primaryCurrencyCode}</div>
-                  )}
-                </div>
-              </div>
-            </div>
+            <CheckoutBalanceCard
+              overrideSale={overrideSale}
+              displayTotalBsS={displayTotalBsS}
+              effectiveTotalUsd={effectiveTotalUsd}
+              paidBsS={paidBsS}
+              paidUsd={paidUsd}
+              remainingBsS={remainingBsS}
+              effectiveRemainingUsd={effectiveRemainingUsd}
+              hasRemaining={hasRemaining}
+              changeDueBsS={changeDueBsS}
+              changeDueUsd={changeDueUsd}
+              hasChangeDue={hasChangeDue}
+              isDual={isDual}
+              primaryCurrencyCode={primaryCurrencyCode}
+              formatPrimary={formatPrimary}
+              formatSecondary={formatSecondary}
+            />
 
             {effectiveCreditMode && (
               <CheckoutCreditPanel

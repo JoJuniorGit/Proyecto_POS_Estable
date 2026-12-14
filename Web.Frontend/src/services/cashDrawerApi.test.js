@@ -97,4 +97,33 @@ describe('cashDrawerApi - 8.212-WU5', () => {
     assert.doesNotMatch(message, /\(\s*\)/);
     assert.match(message, /^Existencia insuficiente en Efectivo Bs\.S: disponible 500,00, requerido 700,00\.$/);
   });
+
+  it('sends exchangeRate 1 in Single mode even when the loaded rate is missing', () => {
+    const payload = buildCashAdvancePayload({
+      sessionId: 1,
+      requestedAmountLocal: 100,
+      paymentMethodId: 2,
+      paymentMethodName: 'Transferencia',
+      isTransfer: true,
+      exchangeRate: 0,
+      mode: 'Single',
+    });
+
+    assert.equal(payload.exchangeRate, 1);
+  });
+
+  it('rejects missing or non-positive exchangeRate in buildCashAdvancePayload instead of falling back to 1', () => {
+    for (const badRate of [0, -10, null, undefined]) {
+      assert.throws(() => {
+        buildCashAdvancePayload({
+          sessionId: 1,
+          requestedAmountLocal: 100,
+          paymentMethodId: 2,
+          paymentMethodName: 'Transferencia',
+          isTransfer: true,
+          exchangeRate: badRate,
+        });
+      }, /tasa de cambio vigente/);
+    }
+  });
 });

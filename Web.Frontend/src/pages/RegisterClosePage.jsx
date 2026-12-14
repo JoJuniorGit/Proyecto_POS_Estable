@@ -616,6 +616,7 @@ function RegisterClosePageContent() {
                           className="input-field rcl-amount-field"
                           value={declaredAmounts[method.id] !== undefined ? declaredAmounts[method.id] : ''}
                           onChange={(numericVal) => handleAmountChange(method.id, numericVal)}
+                          currency={currency}
                           placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
                           aria-label={`Monto declarado en ${currencyLabel}`}
                         />
@@ -651,6 +652,7 @@ function RegisterClosePageContent() {
                       className="input-field rcl-amount-field"
                       value={actualClosingBalanceUsd}
                       onChange={(numericVal) => handleUsdAmountChange(numericVal)}
+                      currency="USD"
                       placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
                       aria-label={`Arqueo físico en ${usdCurrencyLabel}`}
                     />

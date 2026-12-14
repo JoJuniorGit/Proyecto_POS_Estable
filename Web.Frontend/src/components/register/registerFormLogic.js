@@ -11,6 +11,7 @@ import {
 } from '../../utils/monetaryProfile';
 import { CashTransactionSource } from '../../constants/cashTransactionSource';
 import { bsToUsd, roundBs, roundUsd, roundUsd4 } from '../../utils/money';
+import { parseAmount, parseDecimalStrict } from '../../utils/formatters';
 
 /**
  * T5 (Paso 13 / 8.188): lógica pura de presentación de los formularios de caja en el POS web.
@@ -244,7 +245,7 @@ function isBlank(value) {
  * entero cuando la moneda local lo exige, y el concepto no puede quedar vacío.
  */
 export function isCashTransactionDraftValid({ amountText, reason, requiresIntegerCash = false } = {}) {
-  const amount = parseFloat(amountText);
+  const amount = parseAmount(amountText, { mode: 'decimal' });
   if (!Number.isFinite(amount) || amount <= 0) return false;
   if (requiresIntegerCash && !Number.isInteger(amount)) return false;
   return typeof reason === 'string' && reason.trim().length > 0;
@@ -426,11 +427,9 @@ export function validateCashDrawerCloseDraft({
     return `Ingrese un conteo válido de efectivo ${localCurrencyLabel} (mayor o igual a cero).`;
   }
 
-  if (!isBlank(actualClosingBalanceUsd)) {
-    const usd = Number(actualClosingBalanceUsd);
-    if (!Number.isFinite(usd) || usd < 0) {
-      return `Ingrese un conteo válido de efectivo ${usdCurrencyLabel} (mayor o igual a cero) o déjelo vacío.`;
-    }
+  const usd = parseDecimalStrict(actualClosingBalanceUsd);
+  if (usd !== null && (!Number.isFinite(usd) || usd < 0)) {
+    return `Ingrese un conteo válido de efectivo ${usdCurrencyLabel} (mayor o igual a cero) o déjelo vacío.`;
   }
 
   return null;
@@ -442,13 +441,13 @@ export function buildCashDrawerClosePayload({
   actualClosingBalanceUsd,
   currentExchangeRate,
 } = {}) {
-  const rawUsd = actualClosingBalanceUsd;
-  const hasUsd = !isBlank(rawUsd) && Number.isFinite(Number(rawUsd));
+  const parsedUsd = parseDecimalStrict(actualClosingBalanceUsd);
+  const hasUsd = parsedUsd !== null && Number.isFinite(parsedUsd) && parsedUsd >= 0;
 
   return {
     actualClosingBalanceLocal: Number(actualClosingBalanceLocal) || 0,
     currentExchangeRate: Number(currentExchangeRate) || 0,
-    actualClosingBalanceUsd: hasUsd ? Number(rawUsd) : null,
+    actualClosingBalanceUsd: hasUsd ? parsedUsd : null,
   };
 }
 
