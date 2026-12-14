@@ -288,7 +288,6 @@ public class OutboxProcessorJobTests
             55,
             50m,
             payments,
-            roundingAdjustment: 0m,
             cashierId: 1,
             isPendingPickup: false,
             idempotencyKey: "unique-key-xyz-123");
@@ -397,6 +396,105 @@ public class OutboxProcessorJobTests
         Assert.Contains(remainingMessages, m => m.Id == oldPendingId);
         Assert.Contains(remainingMessages, m => m.Id == oldFailedId);
         Assert.Contains(remainingMessages, m => m.Id == oldDeadLetterId);
+    }
+
+    [Theory]
+    [InlineData(-1, 2)]
+    [InlineData(0, 2)]
+    [InlineData(1, 4)]
+    [InlineData(2, 8)]
+    [InlineData(3, 16)]
+    [InlineData(4, 30)]
+    [InlineData(10, 30)]
+    public void ComputeNextPollDelay_AppliesExponentialBackoffWithCap(int consecutiveIdleTicks, int expectedSeconds)
+    {
+        Assert.Equal(
+            TimeSpan.FromSeconds(expectedSeconds),
+            OutboxProcessorJob.ComputeNextPollDelay(consecutiveIdleTicks));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WhenIdle_AppliesExponentialBackoffAndResetsOnNewMessage()
+    {
+        string dbName = Guid.NewGuid().ToString();
+        using (var seedContext = CreateInMemoryDbContext(dbName))
+        {
+            await seedContext.Database.EnsureCreatedAsync();
+        }
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped(_ => CreateInMemoryDbContext(dbName));
+        services.AddSingleton(CreateHubContext());
+
+        using var serviceProvider = services.BuildServiceProvider();
+        var recordedDelays = new List<TimeSpan>();
+        var messageId = Guid.NewGuid();
+        var loopCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task FakeDelayAsync(TimeSpan delay, CancellationToken ct)
+        {
+            recordedDelays.Add(delay);
+
+            if (recordedDelays.Count == 5)
+            {
+                // Después de 5 ticks vacíos (4s -> 8s -> 16s -> 30s -> 30s), encolamos un
+                // mensaje pendiente para verificar el reset inmediato a MinPollInterval (2s).
+                using var enqueueContext = CreateInMemoryDbContext(dbName);
+                enqueueContext.OutboxMessages.Add(new OutboxMessage
+                {
+                    Id = messageId,
+                    EventType = "SaleCompleted",
+                    Payload = JsonSerializer.Serialize(new { SaleId = 77, InvoiceNumber = 770 }),
+                    CreatedAtUtc = DateTime.UtcNow.AddSeconds(-5),
+                    NextRetryUtc = DateTime.UtcNow.AddSeconds(-1),
+                    Status = OutboxMessage.PendingStatus,
+                    RetryCount = 0
+                });
+                await enqueueContext.SaveChangesAsync(ct);
+            }
+            else if (recordedDelays.Count >= 6)
+            {
+                loopCompleted.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+        }
+
+        var job = new OutboxProcessorJob(
+            serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+            Mock.Of<ILogger<OutboxProcessorJob>>(),
+            delayAsync: FakeDelayAsync,
+            initialStartupDelay: TimeSpan.Zero);
+
+        using var testTimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await job.StartAsync(CancellationToken.None);
+        try
+        {
+            await loopCompleted.Task.WaitAsync(testTimeoutCts.Token);
+        }
+        finally
+        {
+            await job.StopAsync(CancellationToken.None);
+        }
+
+        Assert.Equal(
+            new[]
+            {
+                TimeSpan.FromSeconds(4),
+                TimeSpan.FromSeconds(8),
+                TimeSpan.FromSeconds(16),
+                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(30),
+                TimeSpan.FromSeconds(2)
+            },
+            recordedDelays);
+
+        using var verifyContext = CreateInMemoryDbContext(dbName);
+        var processed = await verifyContext.OutboxMessages.FindAsync(messageId);
+        Assert.NotNull(processed);
+        Assert.Equal("Processed", processed.Status);
+        Assert.NotNull(processed.ProcessedAtUtc);
+        Assert.Null(processed.ErrorMessage);
     }
 }
 
