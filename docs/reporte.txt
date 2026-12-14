@@ -22364,3 +22364,27 @@ D. RESIDUAL
 D1. La bandera -CollectCoverage de Run-DotNetTestsBatched.ps1 solo la ejercita CI en esta ronda (la compuerta local corrio la misma lane sin la bandera); el primer run de CI con cobertura embebida queda como verificacion efectiva.
 D2. Los mirrors .agent/.gemini y nssm.exe permanecen en disco local ignorados por git; un clon fresco debe correr sync-skills.ps1 (opcional -IncludeGemini) y download-nssm.ps1 / build-release para regenerarlos.
 D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+
+ANEXO CLXIII: HARDENING FINANCIERO RONDA 8 (tasa BCV, adelantos, agregacion SQL, vuelto, dust, idempotencia) (2026-12-14)
+
+A. ALCANCE
+A1. Tasa BCV: ExchangeRateWriteService exige IExchangeRateRecalculationState por ctor (fuera el singleton estatico Shared; el registro DI singleton ya existia) y ante fallo de propagacion posterior a guardar la tasa ya no traga la excepcion: marca el estado dirty y loguea warning para reintentar en la proxima sincronizacion; OperationCanceledException se propaga.
+A2. Adelantos de efectivo: el balance legacy de sesiones sin filas WU1 se valida en la moneda efectivamente dispensada (GetPhysicalBalanceAsync USD/BsS segun sides.DispensedCurrency) en vez del agregado local; y desaparece el fallback que ante KeyNotFoundException del producto de adelanto inventaba productId=1.
+A3. Agregacion SQL en caja/cierre: CashDrawerService y DailyClosureService suman los movimientos fisicos en SQL con GROUP BY (Type/Source/CurrencyCode; AmountUsd con fallback AmountLocal/ExchangeRate cuando AmountUsd=0) en proveedores no-SQLite; SQLite conserva la proyeccion por fila para paridad con sus tests.
+A4. Checkout: ComputeValidatedCashChange compartido en CheckoutCalculationService lo usan preview y SalesService.Checkout.Change (el vuelto solo puede salir de efectivo fisico entregado, con tolerancia y doble tope de USD 100/total de la venta); al cerrar se rechequea EnsureProductAvailableForSale por producto distinto dentro del claim, antes de EnsureHoldClaimAccess.
+A5. Credito: tras el trim de dust del ultimo tender se recalculan ExplicitLocalAmount y PocketDebitAmount en la moneda del credito (USD: debito a 2dp y local derivado; otra moneda: ambos al local recomputado; sin moneda de credito: local explicito derivado), evitando desfasajes de bolsillo.
+A6. Importacion masiva de productos: el endpoint pasa de ResolveIfPresentAsync a ResolveAsync, es decir exige Idempotency-Key en vez de operar sin llave cuando falta.
+
+B. ARCHIVOS
+B1. ba7176b fix(exchange-rate): Backend.API/Services/ExchangeRateWriteService.cs + Builders/ControllerFactory.cs, Unit/ExchangeRateDirtyRetryTests.cs, Unit/ExchangeRateJobTests.cs, Unit/ExchangeRateManualLockTests.cs, Unit/ExchangeRateReferenceBoundaryTests.cs, Unit/Lote20InfrastructureTests.cs, Integration/Lote12BcvExchangeRatePostgresTests.cs. 1889f12 fix(cash-advance): CashAdvanceCoordinator.MethodAware.cs, SalesService.CashAdvance.cs + CashAdvanceFallbackCurrencyTests.cs (nuevo).
+B2. f0254f6 perf(cash-drawer): CashDrawerService.cs, DailyClosureService.cs + CashDrawerAndDailyClosureAggregationTests.cs (nuevo). ce2dd14 fix(checkout): CheckoutCalculationService.cs, SalesService.Checkout.cs, SalesService.Checkout.Change.cs + CheckoutAuditHardeningTests.cs (nuevo). 10b870c fix(credit): SalesService.CreditPayments.cs + CreditPaymentWalletDustTests.cs (nuevo). 5df3865 fix(products): ProductsController.ImportExport.cs + ProductsControllerBulkImportIdempotencyTests.cs (nuevo).
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre HEAD 5df3865 -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release sobre el mismo HEAD -> 6310/6310, 11/11 lotes PASS. Focalizadas de las 9 clases tocadas/nuevas (sin la Postgres) -> 87/87.
+C3. Lane Postgres no ejecutada en este entorno (TEST_POSTGRES_CONNECTION ausente); Lote12BcvExchangeRatePostgresTests compila dentro de la suite pero su ejecucion real queda para CI. Web.Frontend sin cambios.
+
+D. RESIDUAL
+D1. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo commiteado (unidades disjuntas por archivo salvo ControllerFactory, que va con A1).
+D2. La rama SQLite de la agregacion conserva la semantica por fila anterior; la agregacion GROUP BY solo corre en Npgsql y su paridad numerica con SQLite queda cubierta por los tests de agregacion en ambos motores disponibles localmente.
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
