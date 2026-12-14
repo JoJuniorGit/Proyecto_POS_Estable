@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.DTOs;
 using Core.Entities;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using System;
 using System.Collections.Generic;
@@ -521,8 +522,7 @@ public partial class CustomerManagementViewModel : ObservableObject, IDisposable
     {
         request = new CreditProfileUpdateClientDto();
 
-        if (!decimal.TryParse(CreditLimitText, System.Globalization.NumberStyles.Any,
-                System.Globalization.CultureInfo.InvariantCulture, out decimal creditLimit)
+        if (!DesktopMoneyParser.TryParse(CreditLimitText, out decimal creditLimit)
             || creditLimit < 0m)
         {
             _dialogService.ShowWarning("Perfil Crediticio", "El límite de crédito debe ser un monto no negativo.");

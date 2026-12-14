@@ -15,6 +15,7 @@ using Core.Helpers;
 using Core.Logging;
 using Desktop.Client.Navigation;
 using Desktop.Client.Services;
+using Desktop.Client.Validation;
 
 namespace Desktop.Client.ViewModels;
 
@@ -532,9 +533,12 @@ public partial class StockCountViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!FlexibleDecimalParser.TryParse(input, out var quantity) || quantity < 0m)
+        string? error = null;
+        if (string.IsNullOrWhiteSpace(input)
+            || !QuantityInputParser.TryParse(input.Trim(), allowDecimals: true, QuantityInputParser.DefaultMaxDecimalPlaces, out var quantity, out error)
+            || quantity < 0m)
         {
-            _dialogService.ShowWarning("Cantidad inválida", "Ingrese una cantidad mayor o igual a cero.");
+            _dialogService.ShowWarning("Cantidad inválida", error ?? "Ingrese una cantidad mayor o igual a cero.");
             return;
         }
 

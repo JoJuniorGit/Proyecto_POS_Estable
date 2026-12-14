@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using System;
 using System.Collections.Generic;
@@ -654,22 +655,12 @@ public partial class BulkPriceEditDialogViewModel : ObservableObject, IDisposabl
     {
         value = 0m;
         var trimmed = text?.Trim();
-        if (string.IsNullOrEmpty(trimmed))
+        if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('-'))
         {
             return false;
         }
 
-        var normalized = trimmed.Replace(',', '.');
-        if (normalized.Count(c => c == '.') > 1)
-        {
-            return false;
-        }
-
-        return decimal.TryParse(
-            normalized,
-            NumberStyles.AllowDecimalPoint,
-            CultureInfo.InvariantCulture,
-            out value);
+        return DesktopMoneyParser.TryParse(trimmed, out value);
     }
 }
 

@@ -400,7 +400,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Interpreta el conteo USD: vacio = sin conteo (null), texto invalido o negativo = error de
-    /// validacion. Reutiliza el parser tolerante del Core (es-VE/internacional).
+    /// validacion. Usa DesktopMoneyParser (UI): un solo separador es siempre decimal ("1.500" -> 1.5).
     /// </summary>
     public bool TryGetActualClosingBalanceUsd(out decimal? amount, out string? error)
     {
@@ -418,7 +418,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             return true;
         }
 
-        if (!FlexibleDecimalParser.TryParse(ActualClosingBalanceUsdText, out decimal parsed))
+        if (!DesktopMoneyParser.TryParse(ActualClosingBalanceUsdText, out decimal parsed))
         {
             error = HasUsdActivity
                 ? $"Ingrese un conteo {CurrencyDisplay.PrimaryCurrencyCode} válido."

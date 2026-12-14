@@ -7,6 +7,7 @@ using Core.Logging;
 using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
+using Desktop.Client.Validation;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -496,11 +497,11 @@ public partial class CartViewModel : ObservableObject, System.IDisposable
 
     public Task CommitItemQuantityFromTextAsync(int itemId, string? rawText)
     {
-        decimal q = 0m;
-        if (!decimal.TryParse(rawText, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out q))
-        {
-            _ = decimal.TryParse(rawText, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.CurrentCulture, out q);
-        }
+        var item = CurrentSale?.Items.FirstOrDefault(i => i.Id == itemId);
+        bool allowDecimals = item == null || item.IsFractional || item.UnitOfMeasure != Core.Entities.UnitOfMeasureType.Und;
+        decimal q = QuantityInputParser.TryParse(rawText?.Trim(), allowDecimals, QuantityInputParser.DefaultMaxDecimalPlaces, out decimal parsed, out _)
+            ? parsed
+            : 0m;
 
         // DataGrid_CellEditEnding is fire-and-forget. Keep the in-flight task so any cart
         // mutation that flushes pending edits waits for the single-item commit instead of

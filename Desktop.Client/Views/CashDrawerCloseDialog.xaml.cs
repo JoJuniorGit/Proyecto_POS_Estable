@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Windows;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.Views;
@@ -64,22 +65,7 @@ public partial class CashDrawerCloseDialog : Window
     }
 
     private static bool TryParseAmount(string? text, out decimal value)
-    {
-        value = 0m;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return false;
-        }
-
-        string clean = text.Trim();
-        if (clean.Contains(',') && !clean.Contains('.'))
-        {
-            clean = clean.Replace(',', '.');
-        }
-
-        return decimal.TryParse(clean, NumberStyles.Any, CultureInfo.InvariantCulture, out value)
-            || decimal.TryParse(clean, NumberStyles.Any, CultureInfo.CurrentCulture, out value);
-    }
+        => DesktopMoneyParser.TryParse(text, out value);
 
     private void ShowError(string message)
     {

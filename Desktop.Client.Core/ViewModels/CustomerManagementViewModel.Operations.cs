@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Desktop.Client.Helpers;
 using System;
 using System.Threading.Tasks;
 
@@ -65,8 +66,7 @@ public partial class CustomerManagementViewModel
             return;
         }
 
-        decimal.TryParse(CreditLimitText, System.Globalization.NumberStyles.Any,
-            System.Globalization.CultureInfo.InvariantCulture, out decimal creditLimit);
+        decimal creditLimit = DesktopMoneyParser.ParseOrZero(CreditLimitText);
 
         IsSavingCustomer = true;
         IsLoading = true;
@@ -148,7 +148,7 @@ public partial class CustomerManagementViewModel
                 CedulaOrRif = CedulaOrRif.Trim(),
                 Name = Name.Trim(),
                 Phone = Phone.Trim(),
-                CreditLimitUSD = decimal.TryParse(CreditLimitText, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var limit) ? limit : 0m,
+                CreditLimitUSD = DesktopMoneyParser.ParseOrZero(CreditLimitText),
                 IsActive = newStatus
             });
 

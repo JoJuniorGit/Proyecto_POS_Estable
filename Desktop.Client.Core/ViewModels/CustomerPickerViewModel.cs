@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.DTOs;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using System;
 using System.Collections.Generic;
@@ -505,8 +506,7 @@ public partial class CustomerPickerViewModel : ObservableObject, IDisposable
         if (!ValidateCreateForm())
             return;
 
-        decimal.TryParse(NewCreditLimitText, System.Globalization.NumberStyles.Any,
-            System.Globalization.CultureInfo.InvariantCulture, out decimal creditLimit);
+        decimal creditLimit = DesktopMoneyParser.ParseOrZero(NewCreditLimitText);
 
         IsCreating = true;
         try

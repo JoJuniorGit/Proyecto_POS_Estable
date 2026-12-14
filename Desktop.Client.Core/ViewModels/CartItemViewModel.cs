@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Core.DTOs;
 using Desktop.Client.Helpers;
+using Desktop.Client.Validation;
 using System;
 
 namespace Desktop.Client.ViewModels;
@@ -131,8 +132,8 @@ public partial class CartItemViewModel : ObservableObject
     private void OnQuantityTextChanged(string value)
     {
         _wasEdited = true;
-        if (decimal.TryParse(value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal q) ||
-            decimal.TryParse(value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.CurrentCulture, out q))
+        bool allowDecimals = _saleItem.IsFractional || _saleItem.UnitOfMeasure != Core.Entities.UnitOfMeasureType.Und;
+        if (QuantityInputParser.TryParse(value?.Trim(), allowDecimals, QuantityInputParser.DefaultMaxDecimalPlaces, out decimal q, out _))
         {
             _saleItem.Quantity = Math.Round(q, 3, MidpointRounding.AwayFromZero);
         }

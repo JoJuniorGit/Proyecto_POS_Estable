@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -17,6 +18,7 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
     private readonly IPaymentService _paymentService;
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
+    private readonly IdempotentAttemptKey _refundAttempt = new();
     private List<PaymentMethodDto> _cashMethods = new();
 
     public event EventHandler<bool>? RequestClose;
@@ -233,18 +235,29 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
 
         IsSubmitting = true;
         ErrorMessage = null;
+        var amount = Math.Round(ParsedAmount, 2, MidpointRounding.AwayFromZero);
+        var reason = Reason.Trim();
+        var signature = IdempotentAttemptSignature.Build(new
+        {
+            Detail.CustomerId,
+            Currency = SelectedCurrency!.Code,
+            Amount = amount,
+            DispensedCashPaymentMethodId = SelectedCashMethod!.Id,
+            Reason = reason
+        });
         var request = new RefundCustomerAdvanceRequest
         {
             Currency = SelectedCurrency!.Code,
-            Amount = Math.Round(ParsedAmount, 2, MidpointRounding.AwayFromZero),
+            Amount = amount,
             DispensedCashPaymentMethodId = SelectedCashMethod!.Id,
-            Reason = Reason.Trim(),
-            IdempotencyKey = Guid.NewGuid().ToString("N")
+            Reason = reason,
+            IdempotencyKey = _refundAttempt.GetOrCreate(signature)
         };
 
         try
         {
             Result = await _customerCreditService.RefundAdvanceCashAsync(Detail.CustomerId, request);
+            _refundAttempt.Reset();
             RequestClose?.Invoke(this, true);
         }
         catch (CustomerAdvanceRefundAuthorizationException authEx)
@@ -253,6 +266,7 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            _refundAttempt.ResetIfConfirmedRejection(ex);
             ErrorMessage = ex.Message;
         }
         finally
@@ -288,12 +302,14 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            _refundAttempt.ResetIfConfirmedRejection(ex);
             ErrorMessage = $"No se pudo solicitar autorización de Administrador: {ex.Message}";
             return;
         }
 
         if (waitResult?.Outcome == AuthorizationWaitOutcome.Granted && authorizedResult != null)
         {
+            _refundAttempt.Reset();
             Result = authorizedResult;
             RequestClose?.Invoke(this, true);
             return;
@@ -314,6 +330,7 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
     [RelayCommand]
     private void Cancel()
     {
+        _refundAttempt.Reset();
         Result = null;
         RequestClose?.Invoke(this, false);
     }
@@ -364,26 +381,7 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
         return raw.Length == 0 ? null : raw;
     }
 
-    private static decimal ParseAmount(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return 0m;
-
-        string clean = text.Trim();
-        int lastComma = clean.LastIndexOf(',');
-        int lastDot = clean.LastIndexOf('.');
-
-        // El separador decimal es el último separador presente: el otro es de miles.
-        if (lastComma > lastDot)
-        {
-            clean = clean.Replace(".", string.Empty).Replace(',', '.');
-        }
-        else if (lastDot > lastComma)
-        {
-            clean = clean.Replace(",", string.Empty);
-        }
-
-        return decimal.TryParse(clean, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : 0m;
-    }
+    private static decimal ParseAmount(string? text) => DesktopMoneyParser.ParseOrZero(text);
 }
 
 public sealed record AdvanceCurrencyChoice(string Code, string Label, bool IsPrimaryPocket = false)

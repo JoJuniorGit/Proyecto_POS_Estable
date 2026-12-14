@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.Diagnostics;
 using Core.Helpers;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using System;
 using System.Collections.Generic;
@@ -695,7 +696,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
             methodBalances = new System.Collections.Generic.List<OpenSessionMethodBalanceClientRequest>();
             foreach (var entry in OpeningPhysicalMethods)
             {
-                if (!FlexibleDecimalParser.TryParse(entry.AmountText, out decimal amount) || amount < 0m)
+                if (!DesktopMoneyParser.TryParse(entry.AmountText, out decimal amount) || amount < 0m)
                 {
                     _dialogService?.ShowWarning(
                         "Apertura de Caja",
@@ -721,7 +722,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
         }
         else
         {
-            if (!FlexibleDecimalParser.TryParse(OpeningBalanceLocalText, out local) || local < 0m)
+            if (!DesktopMoneyParser.TryParse(OpeningBalanceLocalText, out local) || local < 0m)
             {
                 _dialogService?.ShowWarning(
                     "Apertura de Caja",
@@ -729,7 +730,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            if (!FlexibleDecimalParser.TryParse(OpeningBalanceUsdText, out usd) || usd < 0m)
+            if (!DesktopMoneyParser.TryParse(OpeningBalanceUsdText, out usd) || usd < 0m)
             {
                 _dialogService?.ShowWarning(
                     "Apertura de Caja",

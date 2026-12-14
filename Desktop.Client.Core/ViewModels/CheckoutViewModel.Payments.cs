@@ -145,32 +145,7 @@ public partial class CheckoutViewModel
         AmountBsSText = CurrencyDisplay.Number(balance, 2);
     }
 
-    public static decimal ParseAmount(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return 0m;
-        string clean = text.Trim();
-
-        // 44-checkout: acepta ambos formatos monetarios (1.234,56 y 1,234.56) además de la
-        // coma decimal simple, para que el monto sugerido formateado no rompa al agregarse.
-        if (clean.Contains(',') && clean.Contains('.'))
-        {
-            clean = clean.LastIndexOf(',') > clean.LastIndexOf('.')
-                ? clean.Replace(".", string.Empty).Replace(',', '.')
-                : clean.Replace(",", string.Empty);
-        }
-        else if (clean.Contains(','))
-        {
-            clean = clean.Replace(',', '.');
-        }
-
-        if (decimal.TryParse(clean, NumberStyles.Any, CultureInfo.InvariantCulture, out var valInvariant))
-            return valInvariant;
-
-        if (decimal.TryParse(clean, NumberStyles.Any, CultureInfo.CurrentCulture, out var valCurrent))
-            return valCurrent;
-
-        return 0m;
-    }
+    public static decimal ParseAmount(string text) => DesktopMoneyParser.ParseOrZero(text);
 
     private void ShowWarning(string title, string message)
     {

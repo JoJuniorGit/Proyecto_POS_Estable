@@ -665,33 +665,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         string.Equals(code, "VES", StringComparison.OrdinalIgnoreCase) ? "Bs.S" : code ?? string.Empty;
 
     /// <summary>Acepta el formato configurado del POS y capturas con punto decimal.</summary>
-    private static decimal ParseAmount(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return 0m;
-        }
-
-        string clean = text.Trim();
-        int lastComma = clean.LastIndexOf(',');
-        int lastDot = clean.LastIndexOf('.');
-
-        if (lastComma >= 0 && lastDot >= 0)
-        {
-            clean = lastComma > lastDot
-                ? clean.Replace(".", string.Empty).Replace(',', '.')
-                : clean.Replace(",", string.Empty);
-        }
-        else if (lastComma >= 0)
-        {
-            clean = clean.Replace(".", string.Empty).Replace(',', '.');
-        }
-
-        return decimal.TryParse(clean, System.Globalization.NumberStyles.Number,
-            System.Globalization.CultureInfo.InvariantCulture, out decimal value)
-            ? value
-            : 0m;
-    }
+    private static decimal ParseAmount(string? text) => DesktopMoneyParser.ParseOrZero(text);
 
     public void Dispose()
     {

@@ -226,12 +226,11 @@ public partial class ReturnLineEntryViewModel : ObservableObject
 
     private static decimal ParseNonNegative(string? text, bool allowFraction)
     {
-        if (string.IsNullOrWhiteSpace(text)) return 0m;
-        string norm = text.Trim().Replace(',', '.');
-        if (!decimal.TryParse(norm, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal val) || val < 0m)
+        if (!DesktopMoneyParser.TryParse(text, out decimal val) || val < 0m)
         {
             return 0m;
         }
+
         return allowFraction ? Math.Round(val, 3, MidpointRounding.AwayFromZero) : Math.Truncate(val);
     }
 }

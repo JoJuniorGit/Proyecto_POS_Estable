@@ -548,13 +548,7 @@ public partial class ManualPriceDialogViewModel : ObservableObject
             return true;
         }
 
-        var normalized = trimmed.Replace(',', '.');
-        if (normalized.Count(c => c == '.') > 1)
-        {
-            return false;
-        }
-
-        if (decimal.TryParse(normalized, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed))
+        if (DesktopMoneyParser.TryParse(trimmed, out var parsed))
         {
             amount = parsed;
             return true;

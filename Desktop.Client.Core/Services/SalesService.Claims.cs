@@ -39,7 +39,14 @@ public partial class SalesService
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ApiErrorParser.ThrowMappedAsync(response, $"Error del servidor ({(int)response.StatusCode})", cancellationToken, static (_, msg) => new InvalidOperationException(msg), bodyExceptionFactory: ApiErrorParser.TryMapClaimConflict);
+            await ApiErrorParser.ThrowMappedAsync(
+                response,
+                $"Error del servidor ({(int)response.StatusCode})",
+                cancellationToken,
+                static (code, msg) => (int)code >= 500
+                    ? new HttpRequestException(msg, null, code)
+                    : new InvalidOperationException(msg),
+                bodyExceptionFactory: ApiErrorParser.TryMapClaimConflict);
         }
 
         return await response.Content.ReadFromJsonAsync<DeliveryReceiptClientDto>(cancellationToken: cancellationToken)

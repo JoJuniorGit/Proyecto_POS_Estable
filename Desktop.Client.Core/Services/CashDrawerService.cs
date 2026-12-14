@@ -15,6 +15,7 @@ public class CashDrawerService : ICashDrawerService
     private readonly IdempotentAttemptKey _openAttempt = new();
     private readonly IdempotentAttemptKey _closeAttempt = new();
     private readonly IdempotentAttemptKey _transactionAttempt = new();
+    private readonly IdempotentAttemptKey _cashAdvanceAttempt = new();
 
     public CashDrawerService(HttpClient httpClient)
     {
@@ -224,7 +225,32 @@ public class CashDrawerService : ICashDrawerService
             request["ReceivedPaymentMethodId"] = receivedPaymentMethodId.Value;
         }
 
-        var response = await _httpClient.PostAsJsonAsync("api/cashdrawer/cash-advance", request);
+        // ExchangeRate is excluded so a rate tick between retries never rotates the key and duplicates payout.
+        var signature = IdempotentAttemptSignature.Build(new
+        {
+            SessionId = sessionId,
+            RequestedAmountLocal = requestedAmountLocal,
+            PaymentMethodId = paymentMethodId,
+            PaymentMethodName = paymentMethodName,
+            IsTransfer = isTransfer,
+            DispensedCashPaymentMethodId = dispensedCashPaymentMethodId,
+            DispensedAmount = dispensedAmount,
+            ReceivedPaymentMethodId = receivedPaymentMethodId
+        });
+        var idempotencyKey = _cashAdvanceAttempt.GetOrCreate(signature);
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/cashdrawer/cash-advance")
+        {
+            Content = JsonContent.Create(request)
+        };
+        httpRequest.Headers.Add("Idempotency-Key", idempotencyKey);
+
+        using var response = await _httpClient.SendAsync(httpRequest);
+        if ((int)response.StatusCode is >= 200 and < 300 or >= 400 and < 500)
+        {
+            _cashAdvanceAttempt.Reset();
+        }
+
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<CashAdvanceResultClientDto>();
     }

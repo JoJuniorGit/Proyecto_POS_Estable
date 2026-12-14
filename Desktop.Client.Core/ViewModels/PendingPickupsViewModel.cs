@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.Helpers;
 using Core.Logging;
+using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Presentation;
 using Desktop.Client.Services;
@@ -27,6 +28,7 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
     private readonly UserSession? _userSession;
     private readonly ISalesReturnClientService? _salesReturnService;
     private readonly ClaimLeaseController _claimLease;
+    private readonly IdempotentAttemptKey _deliverAttempt = new();
 
     [ObservableProperty]
     private bool _isLoading;
@@ -866,7 +868,16 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
         try
         {
             var claimToken = _claimLease.ActiveClaimToken;
-            var idempotencyKey = Guid.NewGuid().ToString("N");
+            // Exclude claimToken so re-acquiring the lease after a network failure preserves the idempotency key.
+            var signature = IdempotentAttemptSignature.Build(new
+            {
+                pickup.SaleId,
+                Items = requestedItems
+                    .OrderBy(i => i.SaleItemId)
+                    .Select(i => new { i.SaleItemId, i.Quantity }),
+                Notes = dialogResult!.Notes
+            });
+            var idempotencyKey = _deliverAttempt.GetOrCreate(signature);
             var receipt = claimToken.HasValue
                 ? await _salesService.DeliverPartialAsync(
                     pickup.SaleId,
@@ -880,6 +891,7 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
                     dialogResult!.Notes,
                     idempotencyKey);
 
+            _deliverAttempt.Reset();
             _claimLease.ClearAfterServerCompletion(pickup.SaleId);
             IsLoading = false;
             await EnsureLoadedAsync();
@@ -900,6 +912,7 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
         }
         catch (ClaimConflictException ex)
         {
+            _deliverAttempt.Reset();
             _claimLease.ClearAfterServerCompletion(pickup.SaleId);
             _dialogService.ShowError("Conflicto de gestión", ex.Message);
             IsLoading = false;
@@ -907,6 +920,7 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
         }
         catch (Exception ex)
         {
+            _deliverAttempt.ResetIfConfirmedRejection(ex);
             _dialogService.ShowError("Error", ex.Message);
             IsLoading = false;
             if (!ownsBeforeDialog)

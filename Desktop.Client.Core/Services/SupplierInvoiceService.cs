@@ -12,12 +12,14 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Desktop.Client.Helpers;
 
 namespace Desktop.Client.Services;
 
 public partial class SupplierInvoiceService : ISupplierInvoiceService
 {
     private readonly HttpClient _httpClient;
+    private readonly IdempotentAttemptKey _confirmAttempt = new();
     private readonly object _stageIdempotencyLock = new();
     private string? _stagePayloadSignature;
     private string? _stageIdempotencyKey;
@@ -241,12 +243,24 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        string signature = IdempotentAttemptSignature.Build(new
+        {
+            InvoiceId = invoiceId,
+            Request = request
+        });
+        string key = $"inv-conf-{invoiceId}-{_confirmAttempt.GetOrCreate(signature)}";
+
         using var message = new HttpRequestMessage(HttpMethod.Post, $"api/supplier-invoices/{invoiceId}/confirm")
         {
             Content = JsonContent.Create(request)
         };
-        message.Headers.Add("Idempotency-Key", $"inv-conf-{invoiceId}-{Guid.NewGuid():N}");
+        message.Headers.Add("Idempotency-Key", key);
         using var response = await _httpClient.SendAsync(message, cancellationToken);
+        if ((int)response.StatusCode is >= 200 and < 300 or >= 400 and < 500)
+        {
+            _confirmAttempt.Reset();
+        }
+
         response.EnsureSuccessStatusCode();
         return await ReadRequiredResponseAsync<SupplierInvoiceDetailDto>(response, cancellationToken);
     }

@@ -295,20 +295,6 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         System.Threading.CancellationToken cancellationToken = default)
         => HoldSaleAsync(saleId, request, idempotencyKey);
 
-    public async Task<SaleDto> AddPaymentToHoldSaleAsync(int saleId, AddPaymentRequestDto request)
-    {
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/payments")
-        {
-            Content = JsonContent.Create(request)
-        };
-        httpRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
-        var response = await _httpClient.SendAsync(httpRequest);
-        await response.EnsureSuccessWithApiErrorAsync("Error del servidor");
-        var sale = await response.Content.ReadFromJsonAsync<SaleDto>() ?? throw new System.Exception("Failed to add payment.");
-        SetCurrentSale(sale);
-        return sale;
-    }
-
     public async Task<SaleDto> AddPaymentsBatchToHoldSaleAsync(
         int saleId,
         IReadOnlyList<AddPaymentRequestDto> payments,

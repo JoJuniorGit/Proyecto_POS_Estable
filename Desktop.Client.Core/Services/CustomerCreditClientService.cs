@@ -81,7 +81,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo registrar el anticipo del cliente.", cancellationToken);
+            await ThrowMappedCreditErrorAsync(response, "No se pudo registrar el anticipo del cliente.", cancellationToken);
         }
 
         return await response.Content.ReadFromJsonAsync<RegisterCustomerAdvanceResultDto>(JsonOptions, cancellationToken)
@@ -106,7 +106,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo anular el anticipo.", cancellationToken);
+            await ThrowMappedCreditErrorAsync(response, "No se pudo anular el anticipo.", cancellationToken);
         }
 
         return await response.Content.ReadFromJsonAsync<VoidCustomerAdvanceResultDto>(JsonOptions, cancellationToken)
@@ -147,7 +147,7 @@ public class CustomerCreditClientService : ICustomerCreditClientService
 
         if (!response.IsSuccessStatusCode)
         {
-            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo ejecutar el retiro de efectivo.", cancellationToken);
+            await ThrowMappedCreditErrorAsync(response, "No se pudo ejecutar el retiro de efectivo.", cancellationToken);
         }
 
         return await response.Content.ReadFromJsonAsync<RefundCustomerAdvanceResultDto>(JsonOptions, cancellationToken)
@@ -198,6 +198,29 @@ public class CustomerCreditClientService : ICustomerCreditClientService
         {
             return 0;
         }
+    }
+
+    private static Task ThrowMappedCreditErrorAsync(
+        HttpResponseMessage response,
+        string fallback,
+        CancellationToken cancellationToken)
+    {
+        if ((int)response.StatusCode >= 500)
+        {
+            return ThrowServerErrorAsync(response, fallback, cancellationToken);
+        }
+
+        return ApiErrorParser.ThrowMappedAsync(response, fallback, cancellationToken);
+    }
+
+    private static async Task ThrowServerErrorAsync(
+        HttpResponseMessage response,
+        string fallback,
+        CancellationToken cancellationToken)
+    {
+        string body = await response.Content.ReadAsStringAsync(cancellationToken);
+        string message = ApiErrorParser.FromBody(body, fallback);
+        throw new HttpRequestException(message, null, response.StatusCode);
     }
 
     private static string BuildListQuery(CustomerCreditFilterDto filter)

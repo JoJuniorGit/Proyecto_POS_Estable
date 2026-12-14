@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.Views;
@@ -131,17 +132,7 @@ public partial class PaymentMethodCreationDialog : Window
     }
 
     private static bool TryParseDecimal(string raw, out decimal value)
-    {
-        value = 0m;
-        var text = (raw ?? string.Empty).Trim();
-        if (text.Length == 0)
-        {
-            return false;
-        }
-
-        return decimal.TryParse(text, NumberStyles.Any, CultureInfo.CurrentCulture, out value)
-            || decimal.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out value);
-    }
+        => DesktopMoneyParser.TryParse(raw, out value);
 
     private void ShowError(string message)
     {

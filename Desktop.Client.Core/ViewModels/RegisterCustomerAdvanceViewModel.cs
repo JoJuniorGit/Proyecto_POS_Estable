@@ -21,6 +21,7 @@ public partial class RegisterCustomerAdvanceViewModel : ObservableObject, IDispo
     private readonly IPaymentService _paymentService;
     private readonly ICustomerCreditClientService _customerCreditService;
     private readonly IDialogService _dialogService;
+    private readonly IdempotentAttemptKey _registerAttempt = new();
     private CancellationTokenSource? _searchCts;
     private int _balancesVersion;
     private List<PaymentMethodDto> _allActiveMethods = new();
@@ -297,21 +298,35 @@ public partial class RegisterCustomerAdvanceViewModel : ObservableObject, IDispo
         ErrorMessage = null;
         try
         {
+            var amount = Math.Round(ParsedAmount, 2, MidpointRounding.AwayFromZero);
+            var paymentReference = string.IsNullOrWhiteSpace(PaymentReference) ? null : PaymentReference.Trim();
+            var notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim();
+            var signature = IdempotentAttemptSignature.Build(new
+            {
+                CustomerId = SelectedCustomer!.Id,
+                PaymentMethodId = SelectedMethod!.Id,
+                Amount = amount,
+                PaymentReference = paymentReference,
+                Notes = notes
+            });
+
             var request = new RegisterCustomerAdvanceRequest
             {
                 CustomerId = SelectedCustomer!.Id,
                 PaymentMethodId = SelectedMethod!.Id,
-                Amount = Math.Round(ParsedAmount, 2, MidpointRounding.AwayFromZero),
-                PaymentReference = string.IsNullOrWhiteSpace(PaymentReference) ? null : PaymentReference.Trim(),
-                Notes = string.IsNullOrWhiteSpace(Notes) ? null : Notes.Trim(),
-                IdempotencyKey = Guid.NewGuid().ToString("N")
+                Amount = amount,
+                PaymentReference = paymentReference,
+                Notes = notes,
+                IdempotencyKey = _registerAttempt.GetOrCreate(signature)
             };
 
             Result = await _customerCreditService.RegisterAdvanceAsync(request);
+            _registerAttempt.Reset();
             RequestClose?.Invoke(this, true);
         }
         catch (Exception ex)
         {
+            _registerAttempt.ResetIfConfirmedRejection(ex);
             ErrorMessage = ex.Message;
         }
         finally
@@ -323,6 +338,7 @@ public partial class RegisterCustomerAdvanceViewModel : ObservableObject, IDispo
     [RelayCommand]
     private void Cancel()
     {
+        _registerAttempt.Reset();
         Result = null;
         RequestClose?.Invoke(this, false);
     }
@@ -466,13 +482,7 @@ public partial class RegisterCustomerAdvanceViewModel : ObservableObject, IDispo
         ConfirmCommand.NotifyCanExecuteChanged();
     }
 
-    private static decimal ParseAmount(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return 0m;
-        string clean = text.Trim();
-        if (clean.Contains(',') && !clean.Contains('.')) clean = clean.Replace(',', '.');
-        return decimal.TryParse(clean, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : 0m;
-    }
+    private static decimal ParseAmount(string? text) => DesktopMoneyParser.ParseOrZero(text);
 
     public void Dispose()
     {
