@@ -468,3 +468,10 @@ Web.Frontend/playwright-report/
 Web.Frontend/test-results/
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+
+# Mirror skill directories synced from .opencode/skills (scripts/sync-skills.ps1)
+.agent/skills/
+.gemini/skills/
+
+# NSSM binary acquired via installer/download-nssm.ps1 (SHA-256 pinned)
+installer/nssm.exe
