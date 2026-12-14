@@ -24,6 +24,8 @@ public class HealthController : ControllerBase
     private readonly Backend.API.Metrics.RequestMetricsRegistry _requestMetrics;
     private readonly ISystemSettingsService? _settingsService;
     private readonly TlsCertificateInfo? _tlsCertificateInfo;
+    private readonly IHealthProbeCache? _probeCache;
+    private readonly Func<bool> _isStartupReady;
 
     public HealthController(
         ISalesHealthProbe salesHealthProbe,
@@ -32,7 +34,9 @@ public class HealthController : ControllerBase
         IWebHostEnvironment environment,
         Backend.API.Metrics.RequestMetricsRegistry requestMetrics,
         ISystemSettingsService? settingsService = null,
-        TlsCertificateInfo? tlsCertificateInfo = null)
+        TlsCertificateInfo? tlsCertificateInfo = null,
+        IHealthProbeCache? probeCache = null,
+        Func<bool>? isStartupReady = null)
     {
         _salesHealthProbe = salesHealthProbe;
         _inventoryHealthProbe = inventoryHealthProbe;
@@ -41,6 +45,8 @@ public class HealthController : ControllerBase
         _requestMetrics = requestMetrics;
         _settingsService = settingsService;
         _tlsCertificateInfo = tlsCertificateInfo;
+        _probeCache = probeCache;
+        _isStartupReady = isStartupReady ?? (() => Backend.API.Startup.StartupReadiness.IsReady);
     }
 
     [AllowAnonymous]
@@ -48,7 +54,7 @@ public class HealthController : ControllerBase
     [HttpGet("api/health")]
     public async Task<IActionResult> CheckHealthAsync(CancellationToken cancellationToken = default)
     {
-        if (!Backend.API.Startup.StartupReadiness.IsReady)
+        if (!_isStartupReady())
         {
             return StatusCode((int)HttpStatusCode.ServiceUnavailable, new HealthStatusDto
             {
@@ -60,22 +66,21 @@ public class HealthController : ControllerBase
             });
         }
 
+        if (_probeCache?.IsHealthyCached() == true)
+        {
+            return CreateHealthyResult();
+        }
+
         try
         {
             bool canConnect = await _salesHealthProbe.CanConnectAsync(cancellationToken);
             if (canConnect)
             {
-                // 8.9-L9: el endpoint de salud es anónimo (lo usan el escaneo LAN y el polling
-                // de conectividad); por ello NO se expone la versión exacta del servidor.
-                return Ok(new HealthStatusDto
-                {
-                    Status = "Healthy",
-                    Service = "Proyecto_POS_Server",
-                    Database = "Connected",
-                    Timestamp = DateTime.UtcNow.ToString("o")
-                });
+                _probeCache?.RecordHealthy();
+                return CreateHealthyResult();
             }
 
+            _probeCache?.Invalidate();
             return StatusCode((int)HttpStatusCode.ServiceUnavailable, new HealthStatusDto
             {
                 Status = "Unhealthy",
@@ -87,6 +92,7 @@ public class HealthController : ControllerBase
         }
         catch (Exception ex)
         {
+            _probeCache?.Invalidate();
             Core.Logging.AppLogger.LogStart($"[HEALTH_CHECK_ERROR] Error al verificar la salud de la base de datos: {ex.Message}");
             return StatusCode((int)HttpStatusCode.ServiceUnavailable, new HealthStatusDto
             {
@@ -98,6 +104,16 @@ public class HealthController : ControllerBase
             });
         }
     }
+
+    // 8.9-L9: el endpoint de salud es anónimo (lo usan el escaneo LAN y el polling
+    // de conectividad); por ello NO se expone la versión exacta del servidor.
+    private OkObjectResult CreateHealthyResult() => Ok(new HealthStatusDto
+    {
+        Status = "Healthy",
+        Service = "Proyecto_POS_Server",
+        Database = "Connected",
+        Timestamp = DateTime.UtcNow.ToString("o")
+    });
 
     [HttpGet("api/health/metrics")]
     [Authorize(Roles = "Admin,Manager")]
