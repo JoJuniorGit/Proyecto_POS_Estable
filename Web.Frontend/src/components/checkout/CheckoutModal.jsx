@@ -2,7 +2,7 @@ import { useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle,
 
 import { bsToUsd, roundBs, roundUsd, roundUsd4 } from '../../utils/money.js';
 import { formatNumberEs } from '../../utils/formatters';
-import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
+import { createIdempotentAttemptHolder, makeUid } from '../../utils/idempotency.js';
 import { isUncertainRequestError } from '../../services/api';
 import { resolveUserFacingError } from '../../utils/userFacingError';
 import { isDefaultSaleCustomer } from '../../utils/customer';
@@ -960,7 +960,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       }
       const applyBsS = Math.min(remainingBsS > 0 ? remainingBsS : Number.MAX_SAFE_INTEGER, roundBs(applyUsd * rateToUse));
       setPayments((prev) => [...prev, {
-        uid: `cred-usd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        uid: makeUid('cred-usd'),
         methodId: 0,
         isCustomerCredit: true,
         customerCreditCurrency: 'USD',
@@ -986,7 +986,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     }
     const applyUsd = roundUsd4(bsToUsd(applyBsS, rateToUse));
     setPayments((prev) => [...prev, {
-      uid: `cred-${localCreditCode.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      uid: makeUid(`cred-${localCreditCode.toLowerCase()}`),
       methodId: 0,
       isCustomerCredit: true,
       customerCreditCurrency: localCreditCode,

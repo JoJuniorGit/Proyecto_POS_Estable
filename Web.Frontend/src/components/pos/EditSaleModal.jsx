@@ -4,7 +4,7 @@ import SearchBar from './SearchBar';
 import QuantityInput from './QuantityInput';
 import { updateSaleItems } from '../../services/salesApi';
 import { formatNumberEs, formatQuantity } from '../../utils/formatters';
-import { roundBs, roundUsd, roundUsd4, usdToBs } from '../../utils/money';
+import { roundBs, roundQty, roundUsd, roundUsd4, usdToBs } from '../../utils/money';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { Trash2, AlertTriangle, Save, Loader2, Plus, Minus, Pencil, Lock } from 'lucide-react';
 import '../register/RegisterModals.css';
@@ -132,7 +132,7 @@ export function updateItemQuantity(items, idx, newQty, rate) {
     (current.unitOfMeasure && current.unitOfMeasure !== 'Und' && current.unitOfMeasure !== 0)
   );
   const qty = isNaN(rawNum) ? 1 : rawNum;
-  const validatedQty = isFrac ? Math.round(qty * 1000) / 1000 : Math.max(1, Math.trunc(qty));
+  const validatedQty = isFrac ? roundQty(qty) : Math.max(1, Math.trunc(qty));
 
   const updated = [...items];
   updated[idx] = repriceLine({ ...current, quantity: validatedQty }, rate);
@@ -164,7 +164,7 @@ export function addOrIncrementProduct(items, prod, accountRate, isWholesaleSale 
     const updated = [...items];
     const current = updated[existingIdx];
     const step = !current.isFractional ? 1 : (current.unitOfMeasure === 'Grs' || current.unitOfMeasure === 'Ml' ? 100 : current.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
-    const newQty = Math.round(((Number(current.quantity) || 0) + step) * 1000) / 1000;
+    const newQty = roundQty((Number(current.quantity) || 0) + step);
 
     updated[existingIdx] = repriceLine({ ...current, quantity: newQty }, accountRate);
     return updated;
@@ -477,8 +477,8 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
       const step = resolveItemStep(current);
       const currentQty = Number(current.quantity) || 0;
       const newQty = direction > 0
-        ? Math.round((currentQty + step) * 1000) / 1000
-        : Math.max(step, Math.round((currentQty - step) * 1000) / 1000);
+        ? roundQty(currentQty + step)
+        : Math.max(step, roundQty(currentQty - step));
       return updateItemQuantity(prev, idx, newQty, accountRate);
     });
   };
@@ -751,7 +751,7 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
                             className="qty-btn"
                             disabled={item.quantity <= step}
                             onClick={() => {
-                              const newQty = Math.max(step, Math.round(((Number(item.quantity) || 0) - step) * 1000) / 1000);
+                              const newQty = Math.max(step, roundQty((Number(item.quantity) || 0) - step));
                               handleUpdateQuantity(idx, newQty);
                             }}
                             title={item.quantity <= step ? "Cantidad mínima" : "Disminuir cantidad"}
@@ -771,7 +771,7 @@ export default function EditSaleModal({ isOpen, onClose, sale, exchangeRate, onS
                             type="button"
                             className="qty-btn"
                             onClick={() => {
-                              const newQty = Math.round(((Number(item.quantity) || 0) + step) * 1000) / 1000;
+                              const newQty = roundQty((Number(item.quantity) || 0) + step);
                               handleUpdateQuantity(idx, newQty);
                             }}
                             title="Aumentar cantidad"

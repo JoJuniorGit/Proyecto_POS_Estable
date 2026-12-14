@@ -1,14 +1,16 @@
 /**
- * Precision-safe AwayFromZero rounding at a fixed scale. The 12-significant-digit snap
+ * Precision-safe AwayFromZero rounding at a fixed decimal scale. The 12-significant-digit snap
  * cancels IEEE-754 midpoint drift (e.g. 1.005 * 100 = 100.499999...) so a decimal
  * midpoint rounds like the backend `MidpointRounding.AwayFromZero`, including negatives.
- * @param {number} value
- * @param {number} factor
+ * @param {number|string} value
+ * @param {number} [decimals=2]
  * @returns {number}
  */
-function roundAwayFromZero(value, factor) {
-  if (value === 0) return 0;
-  const rounded = (Math.sign(value) * Math.round(Number((Math.abs(value) * factor).toPrecision(12)))) / factor;
+export function roundAwayFromZero(value, decimals = 2) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num === 0) return 0;
+  const factor = 10 ** decimals;
+  const rounded = (Math.sign(num) * Math.round(Number((Math.abs(num) * factor).toPrecision(12)))) / factor;
   return rounded === 0 ? 0 : rounded;
 }
 
@@ -18,9 +20,7 @@ function roundAwayFromZero(value, factor) {
  * @returns {number}
  */
 export function roundUsd(amount) {
-  const num = Number(amount);
-  if (!Number.isFinite(num)) return 0;
-  return roundAwayFromZero(num, 100);
+  return roundAwayFromZero(amount, 2);
 }
 
 // Bs.S rounding is identical to USD rounding; alias keeps every call site untouched.
@@ -33,9 +33,16 @@ export { roundUsd as roundBs };
  * @returns {number}
  */
 export function roundUsd4(amount) {
-  const num = Number(amount);
-  if (!Number.isFinite(num)) return 0;
-  return roundAwayFromZero(num, 10000);
+  return roundAwayFromZero(amount, 4);
+}
+
+/**
+ * Rounds a quantity to 3 decimal places, AwayFromZero.
+ * @param {number|string} value
+ * @returns {number}
+ */
+export function roundQty(value) {
+  return roundAwayFromZero(value, 3);
 }
 
 /**

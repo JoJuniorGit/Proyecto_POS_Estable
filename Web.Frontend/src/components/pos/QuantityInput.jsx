@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { roundQty } from '../../utils/money';
 
 export function shouldSyncQuantityFromProps(isFocused, currentQty) {
   return !isFocused
@@ -32,7 +33,7 @@ export function applyQuantityDraft(inputStr, isFractional) {
   }
 
   const parsedFloat = parseFloat(inputStr.replace(',', '.'));
-  const rounded = Math.round(parsedFloat * 1000) / 1000;
+  const rounded = roundQty(parsedFloat);
   const numeric = !isNaN(parsedFloat) && parsedFloat > 0;
   return { localVal: inputStr, draftQty: numeric ? rounded : undefined, notifyDraft: numeric };
 }
@@ -53,7 +54,7 @@ export function resolveQuantityCommit(localVal, { isFractional, currentQty, defa
   const parsed = parseFloat(localVal.replace(',', '.'));
   if (isNaN(parsed) || parsed <= 0) return defaultQty;
   if (!isFractional) return Math.max(1, Math.trunc(parsed));
-  return Math.round(parsed * 1000) / 1000;
+  return roundQty(parsed);
 }
 
 /** 14B/S4: solo se emite onUpdateQty cuando el valor difiere del prop y del último commit. */

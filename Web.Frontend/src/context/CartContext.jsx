@@ -13,7 +13,7 @@ import {
   updatePriceList,
 } from '../services/salesApi';
 import { getLineAmounts } from '../utils/formatters';
-import { bsToUsd } from '../utils/money';
+import { bsToUsd, roundQty } from '../utils/money';
 import { hasOrphanedSnapshot, readRecoverySnapshot, saveRecoverySnapshot, clearRecoverySnapshot, isSnapshotOwnedByCashier } from '../utils/saleRecovery';
 import { detectOtherTab, startTabPresenceResponder } from '../utils/tabPresence';
 
@@ -561,7 +561,7 @@ export function CartProvider({ children }) {
     const currentItems = currentSale.items || [];
     const targetItem = currentItems.find(i => i.id === itemId);
     const isFrac = Boolean(targetItem?.isFractional);
-    const validatedQty = isFrac ? Math.round(newQuantity * 1000) / 1000 : Math.max(1, Math.trunc(newQuantity));
+    const validatedQty = isFrac ? roundQty(newQuantity) : Math.max(1, Math.trunc(newQuantity));
 
     if (currentSale.status === 'OnHold') {
       const prospectiveItems = currentItems.map(i => i.id === itemId ? { ...i, quantity: validatedQty, subtotal: validatedQty * i.unitPrice } : i);

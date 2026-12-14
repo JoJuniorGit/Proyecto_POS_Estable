@@ -1,21 +1,16 @@
+import { makeUid } from './idempotency.js';
+
 const CLAIM_SESSION_KEY = 'pos_claim_session_id';
 const CLAIM_TERMINAL_KEY = 'pos_terminal_label';
 
 let memorySessionId = null;
-
-function createUuid() {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `web-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-}
 
 export function getClaimSessionId() {
   if (typeof window !== 'undefined' && window.sessionStorage) {
     try {
       let existing = window.sessionStorage.getItem(CLAIM_SESSION_KEY);
       if (!existing) {
-        existing = createUuid();
+        existing = makeUid('web');
         window.sessionStorage.setItem(CLAIM_SESSION_KEY, existing);
       }
       memorySessionId = existing;
@@ -26,13 +21,13 @@ export function getClaimSessionId() {
   }
 
   if (!memorySessionId) {
-    memorySessionId = createUuid();
+    memorySessionId = makeUid('web');
   }
   return memorySessionId;
 }
 
 export function resetClaimSessionId() {
-  const next = createUuid();
+  const next = makeUid('web');
   memorySessionId = next;
   if (typeof window !== 'undefined' && window.sessionStorage) {
     try {

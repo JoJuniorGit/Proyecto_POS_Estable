@@ -2,7 +2,7 @@
 // redondeo AwayFromZero de `PricingCalculator.EffectiveUsdFromBsS` del backend.
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { bsToUsd, ceilToTwoDecimals, roundBs, roundUsd, roundUsd4, usdToBs } from './money.js';
+import { bsToUsd, ceilToTwoDecimals, roundAwayFromZero, roundBs, roundQty, roundUsd, roundUsd4, usdToBs } from './money.js';
 
 describe('money.js bsToUsd [14B/S4]', () => {
   it('1. preserves 4-decimal precision', () => {
@@ -110,5 +110,27 @@ describe('money.js precision-safe Ceiling and 4dp AwayFromZero [Audit Round 4 #1
     assert.strictEqual(roundUsd(-0.001), 0);
     assert.strictEqual(roundUsd4(-0.00001), 0);
     assert.strictEqual(ceilToTwoDecimals(-0.001), 0);
+  });
+});
+
+describe('money.js roundAwayFromZero and roundQty [Audit #4/#5]', () => {
+  it('14. roundAwayFromZero supports arbitrary decimal places with AwayFromZero and -0 normalization', () => {
+    assert.strictEqual(roundAwayFromZero(1.005), 1.01);
+    assert.strictEqual(roundAwayFromZero(-1.005), -1.01);
+    assert.strictEqual(roundAwayFromZero(2.5, 0), 3);
+    assert.strictEqual(roundAwayFromZero(-2.5, 0), -3);
+    assert.strictEqual(roundAwayFromZero(0.03125, 4), 0.0313);
+    assert.strictEqual(roundAwayFromZero(-0.001, 2), 0);
+    assert.strictEqual(roundAwayFromZero('abc', 3), 0);
+    assert.strictEqual(roundAwayFromZero(Infinity, 2), 0);
+  });
+
+  it('15. roundQty rounds quantities to 3 decimals AwayFromZero', () => {
+    assert.strictEqual(roundQty(0.5005), 0.501);
+    assert.strictEqual(roundQty(-0.5005), -0.501);
+    assert.strictEqual(roundQty(1.2344), 1.234);
+    assert.strictEqual(roundQty(0.1 + 0.2), 0.3);
+    assert.strictEqual(roundQty(-0.0001), 0);
+    assert.strictEqual(roundQty(NaN), 0);
   });
 });

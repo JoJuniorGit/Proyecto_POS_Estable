@@ -3,12 +3,30 @@
 // la MISMA clave), rota cuando el cajero edita el intento y se limpia solo tras un 2xx confirmado
 // o el cierre/descarte explícito del modal. Centralizado para eliminar generadores ad-hoc.
 
+function generateRandomToken() {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID();
+  }
+  if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    cryptoApi.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  throw new Error('Web Crypto API (randomUUID or getRandomValues) is required.');
+}
+
+export function makeUid(prefix = 'id') {
+  const cleanPrefix = String(prefix ?? '')
+    .trim()
+    .replace(/[^A-Za-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'id';
+  return `${cleanPrefix}-${generateRandomToken()}`;
+}
+
 export function generateIdempotencyKey(prefix = 'idem') {
   const safePrefix = String(prefix ?? '').trim().replace(/[^A-Za-z0-9._-]/g, '-') || 'idem';
-  const uuid = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-  return `${safePrefix}-${uuid}`;
+  return `${safePrefix}-${generateRandomToken()}`;
 }
 
 function normalizeSignature(signature) {

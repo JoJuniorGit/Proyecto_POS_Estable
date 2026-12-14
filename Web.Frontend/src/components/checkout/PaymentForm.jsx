@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { amountToCents } from '../../utils/formatters';
 import { bsToUsd, resolveSuggestedPaymentAmount, roundBs, roundUsd } from '../../utils/money';
+import { makeUid } from '../../utils/idempotency.js';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode, MONETARY_MODE_DUAL, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import './PaymentForm.css';
@@ -100,7 +101,7 @@ export function buildPaymentFormEntry({
     : roundUsd(bsToUsd(finalAmount, rate));
 
   return {
-    uid: uid || `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+    uid: uid || makeUid('pay'),
     methodId: selectedMethod.id,
     methodName: selectedMethod.name,
     isCash: selectedMethod.isCash,

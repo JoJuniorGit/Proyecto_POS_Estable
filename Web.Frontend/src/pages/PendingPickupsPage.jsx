@@ -9,7 +9,7 @@ import {
 } from '../services/pendingPickupApi';
 import { resolvePaginationState } from '../services/api';
 import { formatNumberEs, formatQuantity, effectiveTotalUsd } from '../utils/formatters';
-import { roundUsd, roundUsd4 } from '../utils/money';
+import { roundAwayFromZero } from '../utils/money';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { useAuth } from '../context/AuthContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
@@ -84,13 +84,6 @@ function toFiniteNumber(value, fallback = 0) {
   return Number.isFinite(number) ? number : fallback;
 }
 
-function roundTo(value, decimals) {
-  if (decimals === 2) return roundUsd(value);
-  if (decimals === 4) return roundUsd4(value);
-  const factor = 10 ** decimals;
-  return Math.round((value + Number.EPSILON) * factor) / factor;
-}
-
 /**
  * Equivalente web de `PendingPickupClientDto`: cantidad total, entregada y pendiente por factura.
  * Prefiere los agregados del DTO y cae a las líneas cuando la respuesta no los trae.
@@ -110,7 +103,7 @@ function getPickupProgressMetrics(pickup) {
   const pending = Math.max(0, total - delivered);
   const percent = total > 0 ? Math.min(100, Math.max(0, (delivered / total) * 100)) : 0;
 
-  return { total, delivered, pending, percent: roundTo(percent, 2) };
+  return { total, delivered, pending, percent: roundAwayFromZero(percent, 2) };
 }
 
 /**
@@ -140,12 +133,12 @@ function getPendingValue(pickup) {
     pendingBsS = totalBsS * pending / total;
   }
 
-  const local = Math.min(totalBsS, Math.max(0, roundTo(pendingBsS, 2)));
+  const local = Math.min(totalBsS, Math.max(0, roundAwayFromZero(pendingBsS, 2)));
   const appliedRate = toFiniteNumber(pickup?.appliedRate);
   const primary = appliedRate > 0
-    ? roundTo(local / appliedRate, 4)
+    ? roundAwayFromZero(local / appliedRate, 4)
     : total > 0
-      ? roundTo(effectiveTotalUsd(pickup) * pending / total, 4)
+      ? roundAwayFromZero(effectiveTotalUsd(pickup) * pending / total, 4)
       : 0;
 
   return { local, primary };
@@ -636,11 +629,11 @@ function PendingPickupsPageContent() {
     return {
       activeCustody: pickups.length,
       distinctCustomers: customerKeys.size,
-      unitsToDeliver: roundTo(unitsToDeliver, 3),
+      unitsToDeliver: roundAwayFromZero(unitsToDeliver, 3),
       pendingLines,
       partialPickups,
-      custodyLocal: roundTo(custodyLocal, 2),
-      custodyPrimary: roundTo(custodyPrimary, 4),
+      custodyLocal: roundAwayFromZero(custodyLocal, 2),
+      custodyPrimary: roundAwayFromZero(custodyPrimary, 4),
     };
   }, [pickups]);
 

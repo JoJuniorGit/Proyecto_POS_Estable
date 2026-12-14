@@ -3,6 +3,7 @@ import { CheckCircle, ChevronDown, Info, Loader2, PackageCheck, X } from 'lucide
 import { buildDeliveryPayload, clampQuantity, isConfirmEnabled } from '../../utils/deliveryProgress';
 import { formatQuantity } from '../../utils/formatters';
 import { createCheckoutKeyHolder } from '../../utils/idempotency.js';
+import { roundQty } from '../../utils/money';
 import Modal from '../ui/Modal';
 import './PartialDeliveryModal.css';
 
@@ -11,11 +12,6 @@ export const NOTES_MAX_LENGTH = 300;
 function quantityOrZero(value) {
   const quantity = Number(value);
   return Number.isFinite(quantity) && quantity > 0 ? quantity : 0;
-}
-
-function roundQuantity(value) {
-  const rounded = Math.round((Number(value) + Number.EPSILON) * 1000) / 1000;
-  return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 function deriveAllowsDecimals(totalQuantity, deliveredQuantity, pendingQuantity) {
@@ -67,7 +63,7 @@ export function reconcileDeliveryRows(items, previousRows, prefillPending) {
 export function fillAllWithPending(rows = []) {
   return rows.map((row) => (
     quantityOrZero(row.pendingQuantity) > 0
-      ? { ...row, quantity: roundQuantity(quantityOrZero(row.pendingQuantity)), isInvalid: false }
+      ? { ...row, quantity: roundQty(quantityOrZero(row.pendingQuantity)), isInvalid: false }
       : { ...row, quantity: 0, isInvalid: false }
   ));
 }
@@ -78,7 +74,7 @@ export function clearAllQuantities(rows = []) {
 
 export function fillRowWithPending(rows = [], saleItemId) {
   return rows.map((row) => (row.saleItemId === saleItemId && quantityOrZero(row.pendingQuantity) > 0
-    ? { ...row, quantity: roundQuantity(quantityOrZero(row.pendingQuantity)), isInvalid: false }
+    ? { ...row, quantity: roundQty(quantityOrZero(row.pendingQuantity)), isInvalid: false }
     : row));
 }
 
@@ -114,9 +110,9 @@ export function formatProgressSummary(pendingCount, completedCount) {
 }
 
 export function calculateRemaining(row) {
-  const pending = roundQuantity(quantityOrZero(row?.pendingQuantity));
-  const quantity = roundQuantity(quantityOrZero(row?.quantity));
-  const remaining = roundQuantity(Math.max(0, pending - quantity));
+  const pending = roundQty(quantityOrZero(row?.pendingQuantity));
+  const quantity = roundQty(quantityOrZero(row?.quantity));
+  const remaining = roundQty(Math.max(0, pending - quantity));
 
   if (remaining === 0) {
     return { kind: 'complete', remaining, label: '✓ Completa hoy' };
@@ -131,8 +127,8 @@ export function calculateRemaining(row) {
 
 export function calculateDispatchSummary(rows = []) {
   const pendingRows = (Array.isArray(rows) ? rows : []).filter((row) => quantityOrZero(row?.pendingQuantity) > 0);
-  const totalPending = roundQuantity(pendingRows.reduce((sum, row) => sum + quantityOrZero(row.pendingQuantity), 0));
-  const totalDelivering = roundQuantity(pendingRows.reduce((sum, row) => sum + quantityOrZero(row.quantity), 0));
+  const totalPending = roundQty(pendingRows.reduce((sum, row) => sum + quantityOrZero(row.pendingQuantity), 0));
+  const totalDelivering = roundQty(pendingRows.reduce((sum, row) => sum + quantityOrZero(row.quantity), 0));
   const isFull = totalPending > 0 && totalDelivering >= totalPending;
   const kind = totalDelivering <= 0 ? 'empty' : isFull ? 'full' : 'partial';
   const unitLabel = totalPending === 1 ? 'unidad' : 'unidades';

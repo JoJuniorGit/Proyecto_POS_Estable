@@ -1,6 +1,6 @@
 // Reglas puras de cantidad para el registro de devoluciones (S3/S4/S6/S7).
 // Sin React ni JSX: el modal y las pruebas focales comparten exactamente la misma verdad.
-import { roundUsd4 } from '../../utils/money.js';
+import { roundQty, roundUsd4 } from '../../utils/money.js';
 
 const MAX_DECIMALS = 3;
 const QTY_TOLERANCE = 0.0005;
@@ -118,7 +118,7 @@ export function clampQty(value, max, allowsDecimals) {
   if (allowsDecimals) {
     // El máximo se recorta hacia abajo: el input admite 3 decimales y nunca debe
     // superar una disponibilidad de 4 decimales devuelta por el backend.
-    const roundedValue = Math.round(numericValue * 1000) / 1000;
+    const roundedValue = roundQty(numericValue);
     return Math.min(roundedValue, floorQtyScale(safeMax));
   }
 
@@ -194,8 +194,8 @@ export function buildReturnLinePayload(item, reingresoValue, mermaValue) {
     return { ...emptyResult, error: INTEGER_ONLY_MESSAGE };
   }
 
-  const reingreso = allowsDecimals ? Math.round(rawReingreso * 1000) / 1000 : Math.trunc(rawReingreso);
-  const merma = allowsDecimals ? Math.round(rawMerma * 1000) / 1000 : Math.trunc(rawMerma);
+  const reingreso = allowsDecimals ? roundQty(rawReingreso) : Math.trunc(rawReingreso);
+  const merma = allowsDecimals ? roundQty(rawMerma) : Math.trunc(rawMerma);
 
   if (reingreso + merma > totalAvail + QTY_TOLERANCE) {
     return {

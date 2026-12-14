@@ -4,6 +4,7 @@ import QuantityInput from './QuantityInput';
 import { useCart, selectEffectiveRate } from '../../context/CartContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { getLineAmounts } from '../../utils/formatters';
+import { roundQty } from '../../utils/money';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import './CartTable.css';
 
@@ -67,7 +68,7 @@ export default function CartTable({ items, selectedItemId, onSelectItem, onUpdat
                           className="qty-btn"
                           disabled={isAtMin}
                           onClick={() => {
-                            const newQty = Math.round((item.quantity - step) * 1000) / 1000;
+                            const newQty = roundQty(item.quantity - step);
                             if (newQty >= step) {
                               updateQty?.(item.id, newQty);
                             }
@@ -84,7 +85,7 @@ export default function CartTable({ items, selectedItemId, onSelectItem, onUpdat
                       className="qty-btn"
                       onClick={() => {
                         const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
-                        const newQty = Math.round((item.quantity + step) * 1000) / 1000;
+                        const newQty = roundQty(item.quantity + step);
                         updateQty?.(item.id, newQty);
                       }}
                       title="Aumentar cantidad"

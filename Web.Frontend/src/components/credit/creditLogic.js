@@ -1,5 +1,5 @@
 import { formatUSD, parseAmount } from '../../utils/formatters';
-import { roundBs, roundUsd, roundUsd4 } from '../../utils/money';
+import { roundAwayFromZero, roundBs, roundUsd4 } from '../../utils/money';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { normalizeRole } from '../../navigation/roleViews';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
@@ -276,16 +276,6 @@ export function requiresCreditPaymentReference(method) {
   return normalized.includes('transferencia') || normalized.includes('pago movil');
 }
 
-function roundPayment(value, decimals = 2) {
-  const numeric = Number(value) || 0;
-  if (decimals === 4) return roundUsd4(numeric);
-  if (decimals === 2) return roundUsd(numeric);
-  const factor = 10 ** decimals;
-  if (numeric === 0) return 0;
-  const rounded = (Math.sign(numeric) * Math.round(Number((Math.abs(numeric) * factor).toPrecision(12)))) / factor;
-  return rounded === 0 ? 0 : rounded;
-}
-
 /**
  * Moneda de captura del abono: la local del perfil, salvo que el método opere en USD.
  * En Dual la local es la secundaria; en Single es la primaria. Sin tasa para una local
@@ -327,7 +317,7 @@ export function creditPaymentAmountToUsd(amount, currencyCode, todayRate, dueUSD
   const hasDue = Number.isFinite(due) && due > 0;
 
   if (code === 'USD') {
-    const value = roundPayment(raw, 4);
+    const value = roundAwayFromZero(raw, 4);
     return hasDue && Math.abs(value - due) <= 0.005 ? due : value;
   }
 
@@ -336,11 +326,11 @@ export function creditPaymentAmountToUsd(amount, currencyCode, todayRate, dueUSD
     return 0;
   }
 
-  if (hasDue && Math.abs(roundPayment(raw, 2) - roundPayment(due * rate, 2)) <= 0.005) {
+  if (hasDue && Math.abs(roundAwayFromZero(raw, 2) - roundAwayFromZero(due * rate, 2)) <= 0.005) {
     return due;
   }
 
-  return roundPayment(raw / rate, 4);
+  return roundAwayFromZero(raw / rate, 4);
 }
 
 /**
@@ -357,11 +347,11 @@ export function creditPaymentAmountFromUsd(amountUsd, currencyCode, todayRate) {
   }
 
   if ((normalizeCurrencyCode(currencyCode) || 'USD') === 'USD') {
-    return roundPayment(raw, 2);
+    return roundAwayFromZero(raw, 2);
   }
 
   const rate = Number(todayRate) || 0;
-  return rate > 0 ? roundPayment(raw * rate, 2) : 0;
+  return rate > 0 ? roundAwayFromZero(raw * rate, 2) : 0;
 }
 
 /**
@@ -434,7 +424,7 @@ export function creditPaymentOriginTotals(legs, todayRate, totalOpenUSD = null) 
 
   for (const leg of legs || []) {
     const local = Number(leg?.amountLocal) || 0;
-    const usd = Number(leg?.amountUSD) || (local > 0 && rate > 0 ? roundPayment(local / rate, 4) : 0);
+    const usd = Number(leg?.amountUSD) || (local > 0 && rate > 0 ? roundAwayFromZero(local / rate, 4) : 0);
 
     if (local > 0) {
       totalUSD += usd;
@@ -446,13 +436,13 @@ export function creditPaymentOriginTotals(legs, todayRate, totalOpenUSD = null) 
   }
 
   const open = Number(totalOpenUSD);
-  const roundedBsS = roundPayment(totalBsS, 2);
+  const roundedBsS = roundAwayFromZero(totalBsS, 2);
 
   return {
-    totalUSD: roundPayment(totalUSD, 4),
+    totalUSD: roundAwayFromZero(totalUSD, 4),
     totalBsS: roundedBsS,
     remainingBsS: Number.isFinite(open)
-      ? Math.max(0, roundPayment(receivableBsSProyeccion(open, rate) - roundedBsS, 2))
+      ? Math.max(0, roundAwayFromZero(receivableBsSProyeccion(open, rate) - roundedBsS, 2))
       : null,
   };
 }

@@ -4,7 +4,7 @@ import { getCreditReceivables, registerCreditPayment } from '../../services/cred
 import { getCustomerBalances } from '../../services/customerCreditApi';
 import { getActivePaymentMethods } from '../../services/paymentApi';
 import { isClaimConflictError } from '../../utils/resourceLock';
-import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
+import { createIdempotentAttemptHolder, makeUid } from '../../utils/idempotency.js';
 import {
   creditPaymentAmountFromUsd,
   creditPaymentAmountToUsd,
@@ -321,7 +321,7 @@ export default function CreditPaymentModal({
         return;
       }
       setMixedLines((prev) => [...prev, {
-        uid: `c-usd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        uid: makeUid('c-usd'),
         paymentMethodId: null,
         customerCreditCurrency: 'USD',
         methodName: `Saldo a Favor (${primaryPocketSymbol})`,
@@ -347,7 +347,7 @@ export default function CreditPaymentModal({
       return;
     }
     setMixedLines((prev) => [...prev, {
-      uid: `c-${localPocketCode.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      uid: makeUid(`c-${localPocketCode.toLowerCase()}`),
       paymentMethodId: null,
       customerCreditCurrency: localPocketCode,
       methodName: `Saldo a Favor (${localPocketSymbol})`,
@@ -372,7 +372,7 @@ export default function CreditPaymentModal({
       return;
     }
     setMixedLines((prev) => [...prev, {
-      uid: `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      uid: makeUid('m'),
       paymentMethodId: selectedMethod.id,
       customerCreditCurrency: null,
       methodName: selectedMethod.name,
