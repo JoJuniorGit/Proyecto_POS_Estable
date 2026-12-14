@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Desktop.Client.Services;
@@ -1139,5 +1141,66 @@ public class PendingPickupsViewModelTests
             It.IsAny<string?>(),
             It.IsAny<string>(),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmPickupAsync_IdempotencyKey_PreservesAcross5xxAndClaimReacquire_RotatesAfter4xxOrSuccess()
+    {
+        var pickup = CreatePickup(42, totalUnits: 3m);
+        var claimTokens = new Queue<Guid>(new[] { Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid() });
+        _salesServiceMock
+            .Setup(s => s.ClaimPendingPickupAsync(42, It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new ResourceClaimClientDto
+            {
+                ResourceId = 42,
+                ClaimToken = claimTokens.Dequeue(),
+                ExpiresAt = DateTime.UtcNow.AddMinutes(5)
+            });
+
+        _salesServiceMock
+            .Setup(s => s.GetPendingPickupsPagedAsync(25, 0, null, null, null))
+            .ReturnsAsync((new List<PendingPickupClientDto> { pickup }, 1, 1, 0));
+
+        _dialogServiceMock
+            .Setup(d => d.ShowPartialDeliveryDialogAsync(It.IsAny<PendingPickupClientDto>()))
+            .ReturnsAsync(() => new PartialDeliveryDialogResult
+            {
+                Items = new List<PartialDeliveryItemRequestDto> { new() { SaleItemId = 142, Quantity = 1m } },
+                Notes = "Retiro parcial"
+            });
+
+        var capturedKeys = new List<string>();
+        var outcomes = new Queue<Func<DeliveryReceiptClientDto>>(new Func<DeliveryReceiptClientDto>[]
+        {
+            () => throw new HttpRequestException("503", null, HttpStatusCode.ServiceUnavailable),
+            () => new DeliveryReceiptClientDto { SaleId = 42, DeliveryId = 10, DeliveryStatus = "PartiallyDelivered" },
+            () => throw new InvalidOperationException("422 confirmed business rejection"),
+            () => new DeliveryReceiptClientDto { SaleId = 42, DeliveryId = 11, DeliveryStatus = "PartiallyDelivered" }
+        });
+
+        _salesServiceMock
+            .Setup(s => s.DeliverPartialAsync(
+                42,
+                It.IsAny<IReadOnlyList<PartialDeliveryItemRequestDto>>(),
+                It.IsAny<string?>(),
+                It.IsAny<string>(),
+                It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<int, IReadOnlyList<PartialDeliveryItemRequestDto>, string?, string, Guid?, CancellationToken>(
+                (_, _, _, key, _, _) => capturedKeys.Add(key))
+            .ReturnsAsync(() => outcomes.Dequeue()());
+
+        var vm = CreateViewModel();
+        await vm.EnsureLoadedAsync();
+
+        // 1) Fails 503 -> recursively re-acquires claim and retries with same key -> succeeds on 2nd call
+        await vm.ConfirmPickupCommand.ExecuteAsync(pickup);
+        // 2) Fails 422 InvalidOperationException -> resets key -> recursive retry uses rotated key and succeeds
+        await vm.ConfirmPickupCommand.ExecuteAsync(pickup);
+
+        Assert.Equal(4, capturedKeys.Count);
+        Assert.Equal(capturedKeys[0], capturedKeys[1]); // preserved across 503 + claim re-acquisition
+        Assert.NotEqual(capturedKeys[1], capturedKeys[2]); // rotated after 200 success
+        Assert.NotEqual(capturedKeys[2], capturedKeys[3]); // rotated after 422 business rejection
     }
 }

@@ -147,6 +147,21 @@ public class DailyClosureUsdCountViewModelTests
         _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData("1.500", 1.5)]
+    [InlineData("1,5", 1.5)]
+    [InlineData("13,25", 13.25)]
+    [InlineData("1.500,00", 1500)]
+    public void TryGetActualClosingBalanceUsd_TreatsSingleSeparatorAsDecimal(string text, double expected)
+    {
+        var vm = CreateViewModel(UserRole.Admin);
+        vm.ActualClosingBalanceUsdText = text;
+
+        Assert.True(vm.TryGetActualClosingBalanceUsd(out var amount, out var error));
+        Assert.Null(error);
+        Assert.Equal((decimal)expected, amount);
+    }
+
     [Fact]
     public async Task UsdReconciliation_Admin_ShowsExpectedAndDifference()
     {

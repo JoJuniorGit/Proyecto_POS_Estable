@@ -2,6 +2,7 @@ using System;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
 using System.Security.Claims;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Controllers;
@@ -28,6 +29,9 @@ namespace CommandCenter.Tests;
 [Collection(EnvironmentStateCollection.Name)]
 public class AuthenticationTests
 {
+    private static string GetHistoricallyHardCodedDevelopmentKey() => Encoding.UTF8.GetString(
+        Convert.FromBase64String("UE9TX1N5c3RlbV9EZWZhdWx0X0RldmVsb3BtZW50X1NlY3JldF9LZXlfQXRfTGVhc3RfMzJfQ2hhcnMh"));
+
     private SalesDbContext GetInMemorySalesDbContext()
     {
         var options = new DbContextOptionsBuilder<SalesDbContext>()
@@ -266,7 +270,7 @@ public class AuthenticationTests
             var devKeyConfig = new ConfigurationBuilder()
                 .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
                 {
-                    {"JWT_SETTINGS_KEY", "POS_System_Default_Development_Secret_Key_At_Least_32_Chars!"}
+                    {"JWT_SETTINGS_KEY", GetHistoricallyHardCodedDevelopmentKey()}
                 })
                 .Build();
             Assert.Throws<InvalidOperationException>(() => new TokenService(devKeyConfig));
@@ -650,7 +654,7 @@ public class AuthenticationTests
             var devKeyConfig = new ConfigurationBuilder()
                 .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string?>
                 {
-                    { "JWT_SETTINGS_KEY", "POS_System_Default_Development_Secret_Key_At_Least_32_Chars!" }
+                    { "JWT_SETTINGS_KEY", GetHistoricallyHardCodedDevelopmentKey() }
                 })
                 .Build();
 

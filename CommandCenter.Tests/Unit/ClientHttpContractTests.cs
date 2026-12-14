@@ -235,16 +235,6 @@ public class ClientHttpContractTests
     }
 
     [Fact]
-    public async Task Sales_AddPaymentToHoldSaleAsync_TargetsPaymentsRoute()
-    {
-        var requests = await CaptureAsync<SalesService>(
-            c => new SalesService(c),
-            s => s.AddPaymentToHoldSaleAsync(42, new AddPaymentRequestDto { PaymentMethodId = 1, AmountBsS = 365m, ExchangeRate = 36.5m }));
-
-        AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/sales/42/payments", typeof(SalesController), nameof(SalesController.AddPaymentAsync));
-    }
-
-    [Fact]
     public async Task Sales_AddPaymentsBatchToHoldSaleAsync_TargetsAtomicBatchRoute()
     {
         var requests = await CaptureAsync<SalesService>(
@@ -707,6 +697,129 @@ public class ClientHttpContractTests
         Assert.Contains("paymentMethodName", request.Body!, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("isTransfer", request.Body!, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("exchangeRate", request.Body!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CashDrawer_ProcessCashAdvanceAsync_SendsIdempotencyKeyAndReusesAcross5xxRetryEvenWhenExchangeRateChanges()
+    {
+        var handler = new CapturingHandler("{}", HttpStatusCode.InternalServerError);
+        using var client = CreateClient(handler);
+        var service = new CashDrawerService(client);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 36.5m));
+
+        await service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 37.25m);
+
+        Assert.Equal(2, handler.Requests.Count);
+        var firstKey = handler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var secondKey = handler.Requests[1].GetHeaderValue("Idempotency-Key");
+        Assert.False(string.IsNullOrWhiteSpace(firstKey));
+        Assert.Equal(firstKey, secondKey);
+    }
+
+    [Fact]
+    public async Task CashDrawer_ProcessCashAdvanceAsync_RotatesIdempotencyKeyAfter4xxAnd2xx()
+    {
+        var handler = new CapturingHandler("{}", HttpStatusCode.BadRequest);
+        using var client = CreateClient(handler);
+        var service = new CashDrawerService(client);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 36.5m));
+        await service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 36.5m);
+        await service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 36.5m);
+
+        Assert.Equal(3, handler.Requests.Count);
+        var key1 = handler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var key2 = handler.Requests[1].GetHeaderValue("Idempotency-Key");
+        var key3 = handler.Requests[2].GetHeaderValue("Idempotency-Key");
+        Assert.False(string.IsNullOrWhiteSpace(key1));
+        Assert.False(string.IsNullOrWhiteSpace(key2));
+        Assert.False(string.IsNullOrWhiteSpace(key3));
+        Assert.NotEqual(key1, key2);
+        Assert.NotEqual(key2, key3);
+        Assert.NotEqual(key1, key3);
+    }
+
+    [Fact]
+    public async Task Sales_VoidCreditPaymentAsync_ReusesKeyAcross5xxRetryAndRotatesAfter4xxAnd2xx()
+    {
+        var handler = new CapturingHandler("{\"paymentId\":10}", HttpStatusCode.InternalServerError);
+        using var client = CreateClient(handler);
+        var service = new SalesService(client);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.VoidCreditPaymentAsync(10, "Error de captura"));
+        await service.VoidCreditPaymentAsync(10, "Error de captura"); // 200 -> resets
+        await service.VoidCreditPaymentAsync(10, "Error de captura"); // 200 -> rotated
+
+        var badRequestHandler = new CapturingHandler("{\"message\":\"No anulable\"}", HttpStatusCode.BadRequest);
+        using var badClient = CreateClient(badRequestHandler);
+        var badService = new SalesService(badClient);
+        await Assert.ThrowsAsync<ArgumentException>(() => badService.VoidCreditPaymentAsync(10, "Error de captura"));
+        await badService.VoidCreditPaymentAsync(10, "Error de captura"); // 200 -> rotated after 400
+
+        Assert.Equal(3, handler.Requests.Count);
+        var k1 = handler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var k2 = handler.Requests[1].GetHeaderValue("Idempotency-Key");
+        var k3 = handler.Requests[2].GetHeaderValue("Idempotency-Key");
+        Assert.False(string.IsNullOrWhiteSpace(k1));
+        Assert.Equal(k1, k2); // reused across 5xx retry
+        Assert.NotEqual(k2, k3); // rotated after 200
+
+        Assert.Equal(2, badRequestHandler.Requests.Count);
+        var b1 = badRequestHandler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var b2 = badRequestHandler.Requests[1].GetHeaderValue("Idempotency-Key");
+        Assert.False(string.IsNullOrWhiteSpace(b1));
+        Assert.NotEqual(b1, b2); // rotated after 400
+    }
+
+    [Fact]
+    public async Task SupplierInvoice_ConfirmAsync_ReusesKeyAcross5xxRetryAndRotatesAfter4xxAnd2xx()
+    {
+        const string okPayload = """
+        {
+            "id": 1,
+            "supplierId": 2,
+            "supplierName": "Proveedor",
+            "invoiceNumber": "INV-1",
+            "status": "Confirmed",
+            "totalUSD": 100.0,
+            "totalBsS": 3650.0,
+            "appliedRate": 36.5,
+            "currency": "USD",
+            "lines": []
+        }
+        """;
+        var request = new ConfirmSupplierInvoiceRequestDto(Array.Empty<ConfirmLineDto>());
+
+        var retryHandler = new CapturingHandler(okPayload, HttpStatusCode.ServiceUnavailable);
+        using var retryClient = CreateClient(retryHandler);
+        var retryService = new SupplierInvoiceService(retryClient);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => retryService.ConfirmAsync(1, request));
+        await retryService.ConfirmAsync(1, request); // 200 -> resets
+        await retryService.ConfirmAsync(1, request); // 200 -> rotated
+
+        var badHandler = new CapturingHandler(okPayload, HttpStatusCode.UnprocessableEntity);
+        using var badClient = CreateClient(badHandler);
+        var badService = new SupplierInvoiceService(badClient);
+        await Assert.ThrowsAsync<HttpRequestException>(() => badService.ConfirmAsync(1, request));
+        await badService.ConfirmAsync(1, request); // 200 -> rotated after 422
+
+        Assert.Equal(3, retryHandler.Requests.Count);
+        var r1 = retryHandler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var r2 = retryHandler.Requests[1].GetHeaderValue("Idempotency-Key");
+        var r3 = retryHandler.Requests[2].GetHeaderValue("Idempotency-Key");
+        Assert.StartsWith("inv-conf-1-", r1);
+        Assert.Equal(r1, r2); // reused across 503 retry
+        Assert.NotEqual(r2, r3); // rotated after 200
+
+        Assert.Equal(2, badHandler.Requests.Count);
+        var b1 = badHandler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var b2 = badHandler.Requests[1].GetHeaderValue("Idempotency-Key");
+        Assert.StartsWith("inv-conf-1-", b1);
+        Assert.NotEqual(b1, b2); // rotated after 422
     }
 
     // ── SettingsService ────────────────────────────────────────────────────

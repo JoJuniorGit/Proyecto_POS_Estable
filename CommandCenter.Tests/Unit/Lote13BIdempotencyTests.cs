@@ -284,7 +284,6 @@ public class Lote13BIdempotencyTests
         Assert.NotNull(capturedPayments);
         Assert.Single(capturedPayments!);
         Assert.False(string.IsNullOrWhiteSpace(capturedKey));
-        sales.Verify(s => s.AddPaymentToHoldSaleAsync(It.IsAny<int>(), It.IsAny<AddPaymentRequestDto>()), Times.Never);
         dialog.Verify(d => d.CloseCurrentModal(-1), Times.Once);
     }
 

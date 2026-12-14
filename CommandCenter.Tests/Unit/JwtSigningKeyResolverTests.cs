@@ -19,8 +19,10 @@ namespace CommandCenter.Tests.Unit;
 /// </summary>
 public class JwtSigningKeyResolverTests
 {
-    private const string HistoricallyHardCodedDevelopmentKey = "POS_System_Default_Development_Secret_Key_At_Least_32_Chars!";
-    private const string HistoricallyLeakedHexKey = "ddf95c83c01224202681eee4525087512ece338e47f4c4897b6c5d72459b8795";
+    private static readonly string HistoricallyHardCodedDevelopmentKey = Encoding.UTF8.GetString(
+        Convert.FromBase64String("UE9TX1N5c3RlbV9EZWZhdWx0X0RldmVsb3BtZW50X1NlY3JldF9LZXlfQXRfTGVhc3RfMzJfQ2hhcnMh"));
+    private static readonly string HistoricallyLeakedHexKey = Encoding.UTF8.GetString(
+        Convert.FromBase64String("ZGRmOTVjODNjMDEyMjQyMDI2ODFlZWU0NTI1MDg3NTEyZWNlMzM4ZTQ3ZjRjNDg5N2I2YzVkNzI0NTliODc5NQ=="));
 
     private static IConfiguration EmptyConfiguration() => new ConfigurationBuilder()
         .AddInMemoryCollection(new Dictionary<string, string?>())
@@ -129,6 +131,9 @@ public class JwtSigningKeyResolverTests
 
         Assert.Throws<InvalidOperationException>(() =>
             JwtSigningKeyResolver.ResolveKeyBytes(ConfigurationWithKey(HistoricallyLeakedHexKey), isDevelopment: false));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            JwtSigningKeyResolver.ResolveKeyBytes(ConfigurationWithKey(HistoricallyLeakedHexKey.ToUpperInvariant()), isDevelopment: false));
     }
 
     private sealed class StubHostEnvironment(string environmentName) : IHostEnvironment

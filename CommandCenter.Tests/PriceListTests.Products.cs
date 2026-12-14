@@ -80,7 +80,7 @@ public partial class PriceListTests
     }
 
     [Fact]
-    public async Task AddSaleItem_WithFractionalProduct_RoundsTo3Decimals()
+    public async Task AddSaleItem_WithFractionalProduct_RejectsMoreThan3Decimals()
     {
         using var context = GetInMemoryDbContext();
         var product = new Product { Id = 104, Name = "Carne Molida", PriceUSD = 8m, IsFractional = true, UnitOfMeasure = UnitOfMeasureType.Kg };
@@ -92,7 +92,11 @@ public partial class PriceListTests
 
         var service = new SalesService(context, mockInv.Object, Mock.Of<IDomainEventDispatcher>(), Mock.Of<ICashDrawerService>(), Mock.Of<ISystemSettingsService>());
 
-        var result = await service.AddItemAsync(1, 104, 1.123456m, 40m);
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.AddItemAsync(1, 104, 1.123456m, 40m));
+        Assert.Contains("3 decimales", ex.Message);
+        Assert.Empty(await context.SaleItems.AsNoTracking().ToListAsync());
+
+        var result = await service.AddItemAsync(1, 104, 1.123m, 40m);
 
         Assert.Single(result.Items);
         Assert.Equal(1.123m, result.Items[0].Quantity);
