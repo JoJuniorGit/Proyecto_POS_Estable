@@ -190,8 +190,28 @@ try {
         throw "dotnet restore falló para win-x64 (exit $LASTEXITCODE)."
     }
 
+    # Wave 4 (#11/#14): resolver y validar la versión efectiva SemVer antes del primer publish
+    # para estampar Version/AssemblyVersion/FileVersion/InformationalVersion en los tres binarios
+    # y reutilizar exactamente la misma versión al firmar el paquete de actualización.
+    $effectiveVersion = $ReleaseVersion.Trim()
+    if ([string]::IsNullOrWhiteSpace($effectiveVersion)) {
+        $issMatch = Select-String -Path (Join-Path $rootDir "installer\setup.iss") -Pattern '#define\s+MyAppVersion\s+"([^"]+)"' | Select-Object -First 1
+        $effectiveVersion = if ($issMatch) { $issMatch.Matches[0].Groups[1].Value.Trim() } else { "1.0.0" }
+    }
+    if (-not ($effectiveVersion -match '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$')) {
+        throw "build-release abortado: versión de release inválida '$effectiveVersion'. Se esperaba formato SemVer 2.0.0 (ej. 1.2.3 o 1.2.3-rc.1)."
+    }
+    $assemblyVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+    $versionMsbuildArgs = @(
+        "-p:Version=$effectiveVersion",
+        "-p:AssemblyVersion=$assemblyVersion",
+        "-p:FileVersion=$assemblyVersion",
+        "-p:InformationalVersion=$effectiveVersion"
+    )
+    Write-Host "Versión efectiva de release: $effectiveVersion (Assembly/FileVersion: $assemblyVersion)" -ForegroundColor Cyan
+
     Write-Host "[4/8] Publicando Backend.API (.NET win-x64 Self-Contained)..." -ForegroundColor Cyan
-    dotnet publish "$rootDir\Backend.API\Backend.API.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs -o "$rootDir\publish\BackendAPI"
+    dotnet publish "$rootDir\Backend.API\Backend.API.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs @versionMsbuildArgs -o "$rootDir\publish\BackendAPI"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish falló para Backend.API (exit $LASTEXITCODE)."
     }
@@ -202,7 +222,7 @@ try {
 
     Write-Host "[5/8] Publicando Desktop.Client (.NET win-x64 Self-Contained)..." -ForegroundColor Cyan
     # Wave 3 #10: production installer build excludes the --e2e mock (DISABLE_E2E_MOCK).
-    dotnet publish "$rootDir\Desktop.Client\Desktop.Client.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DisableE2EMock=true --no-restore @publishOptimizationArgs -o "$rootDir\publish\DesktopClient"
+    dotnet publish "$rootDir\Desktop.Client\Desktop.Client.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DisableE2EMock=true --no-restore @publishOptimizationArgs @versionMsbuildArgs -o "$rootDir\publish\DesktopClient"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish falló para Desktop.Client (exit $LASTEXITCODE)."
     }
@@ -212,7 +232,7 @@ try {
     }
 
     Write-Host "[6/8] Publicando UpdaterService (.NET win-x64 Self-Contained)..." -ForegroundColor Cyan
-    dotnet publish "$rootDir\UpdaterService\UpdaterService.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs -o "$rootDir\publish\UpdaterService"
+    dotnet publish "$rootDir\UpdaterService\UpdaterService.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs @versionMsbuildArgs -o "$rootDir\publish\UpdaterService"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish falló para UpdaterService (exit $LASTEXITCODE)."
     }
@@ -419,12 +439,6 @@ try {
     $updateZipSha256 = (Get-FileHash -LiteralPath $updateZipPath -Algorithm SHA256).Hash
     [System.IO.File]::WriteAllText("$updateZipPath.sha256", $updateZipSha256 + [System.Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
     Write-Host "Paquete de actualizacion generado: $updateZipPath (SHA-256: $updateZipSha256)" -ForegroundColor Green
-
-    $effectiveVersion = $ReleaseVersion.Trim()
-    if ([string]::IsNullOrWhiteSpace($effectiveVersion)) {
-        $issMatch = Select-String -Path (Join-Path $rootDir "installer\setup.iss") -Pattern '#define\s+MyAppVersion\s+"([^"]+)"' | Select-Object -First 1
-        $effectiveVersion = if ($issMatch) { $issMatch.Matches[0].Groups[1].Value } else { "1.0.0" }
-    }
 
     if (-not [string]::IsNullOrWhiteSpace($UpdaterSigningKeyPath)) {
         $resolvedSigningKey = [System.IO.Path]::GetFullPath($UpdaterSigningKeyPath)
