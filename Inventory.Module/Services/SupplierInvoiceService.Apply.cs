@@ -256,6 +256,7 @@ public partial class SupplierInvoiceService
 
                     var aliasPlan = new Dictionary<string, int>(StringComparer.Ordinal);
                     var multiProductAliasPlan = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+                    var parentsToPropagate = new Dictionary<int, Product>();
                     foreach (var line in orderedLines)
                     {
                         if (!confirmationsByLineId.TryGetValue(line.Id, out var confirmation))
@@ -291,7 +292,7 @@ public partial class SupplierInvoiceService
                         // ValidateApprovedLine; se revalida antes de tocar stock/costos.
                         EnsurePositiveUnitCost(line);
                         ValidateInventoriableProduct(product, line);
-                        await ApplyApprovedLineAsync(
+                        ApplyApprovedLine(
                             invoice.Id,
                             line,
                             product,
@@ -299,7 +300,7 @@ public partial class SupplierInvoiceService
                             line.RoundingRule ?? request.RoundingRule,
                             todayBsSRate,
                             placeholderProductIds,
-                            cancellationToken);
+                            parentsToPropagate);
                         // 8.166: aprende/actualiza el factor caja→unidad por proveedor+producto.
                         UpdateRememberedFactor(factorsByProductId, invoice.SupplierId, productId, line.ConversionFactor);
                         if (!string.IsNullOrWhiteSpace(line.SupplierCode))
@@ -379,6 +380,10 @@ public partial class SupplierInvoiceService
                         invoice.Supplier.UpdatedAt = DateTime.UtcNow;
                     }
 
+                    var propagatedVariants = parentsToPropagate.Count > 0
+                        ? await PropagateSharedPricesToVariantsBatchAsync(parentsToPropagate, cancellationToken)
+                        : [];
+
                     invoice.Status = SupplierInvoiceStatus.Applied;
                     invoice.AppliedAt = DateTime.UtcNow;
                     await _context.SaveChangesAsync(cancellationToken);
@@ -390,7 +395,8 @@ public partial class SupplierInvoiceService
                     InvalidateProductCache(productsById.Values
                         .Concat(productsById.Values
                             .Where(product => product.ParentProduct is not null)
-                            .Select(product => product.ParentProduct!)));
+                            .Select(product => product.ParentProduct!))
+                        .Concat(propagatedVariants));
                     _logger.LogInformation(
                         "Confirmed supplier invoice {InvoiceId} for supplier {SupplierId} ({ApprovedCount} approved lines).",
                         invoice.Id,
@@ -441,7 +447,7 @@ public partial class SupplierInvoiceService
             or RoundingRuleType.VesCashFriendlyStep5
             or RoundingRuleType.VesCashFriendlyStep10;
 
-    private async Task ApplyApprovedLineAsync(
+    private void ApplyApprovedLine(
         int invoiceId,
         SupplierInvoiceLine line,
         Product product,
@@ -449,20 +455,23 @@ public partial class SupplierInvoiceService
         RoundingRuleType roundingRule,
         decimal todayBsSRate,
         HashSet<int> placeholderProductIds,
-        CancellationToken cancellationToken)
+        Dictionary<int, Product> parentsToPropagate)
     {
-        var retailMargin = confirmation.MarginRetailOverride ?? product.ProfitMarginRetail;
-        var wholesaleMargin = confirmation.MarginWholesaleOverride
-            ?? (product.HasWholesale ? product.ProfitMarginWholesale : retailMargin);
-        var enableWholesale = product.HasWholesale
-            || (confirmation.MarginWholesaleOverride.HasValue
-                && confirmation.MarginWholesaleOverride.Value != retailMargin);
-
         // SRE-09 / Lote 7: una variante con stock compartido incrementa el stock del padre y su
         // costo se expresa en unidades base del padre (costo del paquete / factor de la variante).
         var sharedParent = product.ParentProduct is { IsDeleted: false, IsStockShared: true } parent
             ? parent
             : null;
+        var sharesParentPricing = sharedParent is not null && !sharedParent.HasIndependentPricing;
+        var pricingSource = sharesParentPricing ? sharedParent! : product;
+
+        var retailMargin = confirmation.MarginRetailOverride ?? pricingSource.ProfitMarginRetail;
+        var wholesaleMargin = confirmation.MarginWholesaleOverride
+            ?? (pricingSource.HasWholesale ? pricingSource.ProfitMarginWholesale : retailMargin);
+        var enableWholesale = pricingSource.HasWholesale
+            || (confirmation.MarginWholesaleOverride.HasValue
+                && confirmation.MarginWholesaleOverride.Value != retailMargin);
+
         var appliedQuantity = line.Quantity * line.ConversionFactor;
         var movementUnitCost = line.UnitCostUSD;
         if (sharedParent is not null)
@@ -478,8 +487,6 @@ public partial class SupplierInvoiceService
         {
             product.Name = line.Name;
         }
-
-        var sharesParentPricing = sharedParent is not null && !sharedParent.HasIndependentPricing;
 
         if (sharedParent is null)
         {
@@ -548,7 +555,8 @@ public partial class SupplierInvoiceService
                 && !product.HasIndependentPricing);
         if (shouldPropagateToVariants)
         {
-            await PropagateSharedPricesToVariantsAsync(sharedParent ?? product, cancellationToken);
+            var propagationParent = sharedParent ?? product;
+            parentsToPropagate[propagationParent.Id] = propagationParent;
         }
 
         if (appliedQuantity > 0m)
@@ -603,17 +611,29 @@ public partial class SupplierInvoiceService
             : Math.Round(unitCost / conversionFactor, 4, MidpointRounding.AwayFromZero);
 
     /// <summary>
-    /// Lote 7: con precios compartidos el padre es la autoridad; las variantes espejan precios
-    /// y costo base por unidad del padre (coherente con InventoryService.Returns).
+    /// Lote 7 / Round 5 #2: con precios compartidos el padre es la autoridad; propaga en un único
+    /// lote al cierre del bucle los precios y el costo base final de cada padre a sus variantes.
     /// </summary>
-    private async Task PropagateSharedPricesToVariantsAsync(Product parent, CancellationToken cancellationToken)
+    private async Task<List<Product>> PropagateSharedPricesToVariantsBatchAsync(
+        Dictionary<int, Product> parentsToPropagate,
+        CancellationToken cancellationToken)
     {
-        var variants = await _context.Products
-            .Where(candidate => candidate.ParentProductId == parent.Id && !candidate.IsDeleted)
+        var parentIds = parentsToPropagate.Keys.ToList();
+        var variantsToUpdate = await _context.Products
+            .Where(candidate => candidate.ParentProductId.HasValue
+                && parentIds.Contains(candidate.ParentProductId.Value)
+                && !candidate.IsDeleted)
             .ToListAsync(cancellationToken);
 
-        foreach (var variant in variants)
+        var now = DateTime.UtcNow;
+        foreach (var variant in variantsToUpdate)
         {
+            if (!variant.ParentProductId.HasValue
+                || !parentsToPropagate.TryGetValue(variant.ParentProductId.Value, out var parent))
+            {
+                continue;
+            }
+
             variant.CostPriceUSD = parent.CostPriceUSD;
             variant.Cost = parent.Cost;
             variant.PriceRetailUSD = parent.PriceRetailUSD;
@@ -625,8 +645,10 @@ public partial class SupplierInvoiceService
             variant.PriceUSD = parent.PriceRetailUSD;
             variant.PriceBsS = parent.PriceBsS;
             variant.ProfitPercentage = parent.ProfitMarginRetail;
-            variant.UpdatedAt = DateTime.UtcNow;
+            variant.UpdatedAt = now;
         }
+
+        return variantsToUpdate;
     }
 
     private static void EnsurePositiveUnitCost(SupplierInvoiceLine line)
