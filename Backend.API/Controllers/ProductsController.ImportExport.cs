@@ -34,7 +34,7 @@ public partial class ProductsController
 
         const string requestPath = "/api/products/bulk-import";
         string bodyJson = System.Text.Json.JsonSerializer.Serialize(request);
-        var idempotency = await _idempotencyResolver.ResolveIfPresentAsync(this, requestPath, bodyJson);
+        var idempotency = await _idempotencyResolver.ResolveAsync(this, requestPath, bodyJson);
         if (idempotency.ShouldStop)
         {
             return idempotency.BlockingResult!;
