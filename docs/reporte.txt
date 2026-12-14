@@ -22290,3 +22290,28 @@ C2. Lane Postgres no ejecutada (TEST_POSTGRES_CONNECTION ausente en este entorno
 D. RESIDUAL
 D1. #6 fail-closed por diseno: grants consumidos legacy con ContextJson no canonico (sin isCancellation booleano o sin amountUsd valido) son rechazados en ambas rutas (gasto y cancelacion).
 D2. ProfitabilityPdfGenerator conserva el patron es-VE de coordenadas interpoladas (fuera de alcance: se mantuvo byte-estable por spec); follow-up recomendado. RDD desactivado (clone-local off): sin review nativo, disabled/unmanaged.
+
+ANEXO CLX: AUDITORIA RONDA 5 (#1-#4, #6) Y HARDENING DEL UPDATER WAVE 4 (#11/#14) (2026-12-14)
+
+A. ALCANCE
+A1. #1 Mock E2E: Desktop.Client.csproj invierte el default a DisableE2EMock=true (DISABLE_E2E_MOCK) para que los builds estandar y de produccion no compilen el mock; CommandCenter.Tests.csproj enlaza E2EMockHttpMessageHandler cuando DisableE2EMock != false para conservar los contract tests; .github/workflows/ci.yml compila la solucion E2E con -p:DisableE2EMock=false.
+A2. #2 Factura proveedor: ApplyApprovedLine deja de ser async y acumula los padres con precios compartidos en parentsToPropagate; al cierre del bucle una sola consulta PropagateSharedPricesToVariantsBatchAsync actualiza todas las variantes e invalida sus entradas de cache.
+A3. #3 Red: nuevo Core/Helpers/NetworkInterfaceFilter.cs con la lista unica de adaptadores virtuales/tuneles; NetworkDiscoveryService y SubnetScannerService lo consumen. PrivateNetworkAddress.IsRfc1918IPv4 centraliza 10/8, 172.16/12 y 192.168/16 con normalizacion IPv4-mapped; SubnetScannerService usa IsPrivateOrLoopback en lugar de duplicar el chequeo. APIPA deja de considerarse RFC1918.
+A4. #4 Salud: IHealthProbeCache singleton (HealthProbeCache) cachea unicamente respuestas Healthy de /health y /api/health, evitando el SELECT 1 por sonda LAN; Starting/Unhealthy y las excepciones invalidan la cache. Registrado en ServiceCollectionExtensions.
+A5. #6 Version check: VersionCheckController devuelve ServerVersion y MinimumClientVersion como "*" y UpdateServerUrl null a invocadores no autenticados, conservando IsClientCompatible exacto para el lockout pre-login. VersionLockoutViewModel interpreta "*" como version enmascarada, oculta la descarga sin URL y muestra mensajes sin filtrar datos; VersionLockoutDialog ajusta wrap y visibilidad; App.xaml.cs loguea la version ya formateada.
+A6. Updater (Wave 4 #11/#14): parseo estricto de argumentos con --healthUrl, --rollback y --rollback-latest; sonda HTTP /health con timeout y polling antes de confirmar el commit; journal rollback-journal.json por respaldo bajo ProgramData\CommandCenter\Updater\Backups con CommitVerified/VerifiedAtUtc; estado instalado en UpdaterStateStore para bloquear downgrades con SemVer 2.0.0; retencion de respaldos 24h con barrido que preserva el respaldo recien verificado; UpdatePackageExtractor acepta backupBaseDirectory y versiones y registra directorios en el journal; build-release valida SemVer y estampa Version/AssemblyVersion/FileVersion/InformationalVersion en los tres binarios.
+
+B. ARCHIVOS
+B1. Backend.API: Controllers/HealthController.cs, Controllers/VersionCheckController.cs, Services/HealthProbeCache.cs (nuevo), Services/NetworkDiscoveryService.cs, Startup/ServiceCollectionExtensions.cs. Core/Helpers: NetworkInterfaceFilter.cs (nuevo), PrivateNetworkAddress.cs. Desktop.Client.Core: Services/SubnetScannerService.cs, ViewModels/VersionLockoutViewModel.cs. Desktop.Client: App.xaml.cs, Desktop.Client.csproj, Views/VersionLockoutDialog.xaml. Inventory.Module: Services/SupplierInvoiceService.Apply.cs. UpdaterService: Program.cs, UpdatePackageExtractor.cs, UpdateSignatureVerifier.cs, HealthProbe.cs, RollbackJournal.cs, SemVer.cs, UpdaterStateStore.cs (nuevos). scripts/build-release.ps1. .github/workflows/ci.yml.
+B2. Tests: Unit/HealthProbeCacheTests.cs, Unit/NetworkFilterAndAddressTests.cs, Unit/SupplierInvoiceVariantBatchPropagationTests.cs, Unit/UpdaterHardeningTests.cs, Unit/VersionCheckMaskingTests.cs (nuevos); Integration/UpdaterSecurityIntegrationTests.cs, Unit/Lote3SecurityUpdaterAndCleanupTests.cs, Unit/VerifiedPackageCopyTests.cs, CommandCenter.Tests.csproj.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores.
+C2. Focalizadas Release sobre las 8 clases tocadas -> 140/140 PASS.
+C3. Lane NoDocker Release -> 11/11 lotes PASS, 0 fallos.
+C4. Lane Postgres no ejecutada (TEST_POSTGRES_CONNECTION ausente en este entorno). Web.Frontend sin cambios.
+
+D. RESIDUAL
+D1. #5 (skill impeccable vendorizado 3x) fuera del alcance de esta ronda.
+D2. La sonda del updater usa http://localhost:5000/health por defecto; despliegues con otro puerto deben pasar --healthUrl.
+D3. RDD desactivado (clone-local off): sin review nativo, disabled/unmanaged.
