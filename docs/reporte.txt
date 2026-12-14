@@ -22388,3 +22388,26 @@ D. RESIDUAL
 D1. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo commiteado (unidades disjuntas por archivo salvo ControllerFactory, que va con A1).
 D2. La rama SQLite de la agregacion conserva la semantica por fila anterior; la agregacion GROUP BY solo corre en Npgsql y su paridad numerica con SQLite queda cubierta por los tests de agregacion en ambos motores disponibles localmente.
 D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+
+ANEXO CLXIV: RONDA 9 (tasa efectiva por perfil, secuencia de recibos, paridad multiperfil Web/WPF, race de cierre de conteo, restore) (2026-12-14)
+
+A. ALCANCE
+A1. Tasa efectiva por perfil: nuevo Backend.API/Services/EffectiveExchangeRateHelper.cs centraliza GetTodayEffectiveRateAsync (Single -> 1 USD efectivo con fecha/timestamps locales; Dual -> historial BCV) y ValidateBcvMutationAllowedAsync (guardia BCV-only segun perfil, misma semantica que ExchangeRateAnchorService). ExchangeRateController y SettingsExchangeRateController lo consumen (deps opcionales inyectadas); ExchangeRatePage web refleja el perfil.
+A2. Secuencia de recibos de adelanto: secuencia Postgres customer_credit_advance_receipt_seq (HasSequence en SalesDbContext) creada por la migracion 20261214190000_EnsureCustomerCreditAdvanceReceiptSequence y por DatabaseInitializer en bases nuevas, con backfill setval desde MAX(ANT-n) existente; CustomerCreditService.Advances obtiene el correlativo con nextval() en la misma transaccion, eliminando la carrera de conteo MAX+1.
+A3. Paridad multiperfil Web/WPF en creditos: la moneda local del bolsillo de credito (codigo/simbolo del perfil) manda en WPF (CheckoutViewModel.CustomerCredit con tipo de pago filtrado por CustomerCreditCurrency local, CreditReceivablesViewModel.Advances con opciones de filtro de moneda cacheadas por clave de perfil, RegisterReturnViewModel) y en Web (AdvanceCashRefundModal, RegisterAdvanceModal, CreditReceivablesAdvancesSection); customerCreditApi suma executeIdempotentAttempt/isConfirmedClientRejection: la clave idempotente por firma solo se reinicia ante exito confirmado o rechazo 4xx, y se conserva ante fallos de red/5xx para reintentos seguros.
+A4. StockCount: rework del cierre (266 lineas tocadas) para que el cierre del conteo no pierda movimientos concurrentes posteriores al inicio del cierre, con guarda de concurrencia en la fase de aplicacion.
+A5. Restore: Parse-ConnectionString usa DbConnectionStringBuilder en vez de split por ';' (passwords entrecomilladas con ';' ya no se truncan; la password no se recorta), con alias Host/Server y Username/User Id resueltos por constructor.
+
+B. ARCHIVOS
+B1. 350c983 fix(exchange-rate): EffectiveExchangeRateHelper.cs (nuevo), Controllers/ExchangeRateController.cs, Controllers/SettingsExchangeRateController.cs, Unit/ExchangeRateEffectiveProfileControllerTests.cs (nuevo), Web ExchangeRatePage.jsx/.test.js. 1085404 feat(credit): Data/SalesDbContext.cs, Migrations/20261214190000_* (+Designer) y snapshot, Startup/DatabaseInitializer.cs, Services/CustomerCreditService(.Advances).cs, Unit/CustomerCreditAdvanceSequenceTests.cs (nuevo), Integration/PostgresMigrationLaneTests.cs.
+B2. 1e05315 feat(credit): Desktop.Client.Core ViewModels CheckoutViewModel.CustomerCredit.cs, CreditReceivablesViewModel.Advances.cs, RegisterReturnViewModel.cs, Unit/WpfMultiProfileCreditAndReturnTests.cs (nuevo); Web components/credit AdvanceCashRefundModal.jsx, CreditReceivablesAdvancesSection.jsx, RegisterAdvanceModal.jsx + tests DualSecondaryCurrencyCreditWeb.test.js y creditModals.idempotency.test.js, services/customerCreditApi.js/.test.js. 8d319aa fix(stock-count): Inventory.Module/Services/StockCountService.cs + Unit/StockCountCloseRaceTests.cs (nuevo). 0979beb fix(restore): scripts/Restore-CommandCenterBackup.ps1.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre HEAD 0979beb -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release sobre el mismo HEAD -> 6334/6334, 11/11 lotes PASS. Focalizadas no-Postgres de las clases nuevas -> 24/24; los 2 tests Postgres de CustomerCreditAdvanceSequenceTests y PostgresMigrationLaneTests no corren sin TEST_POSTGRES_CONNECTION en este entorno (CI los ejercita con el carril Postgres real).
+C3. Web (secuencial tras .NET): npm test 1520/1520 PASS (3/3 lotes), lint 0 warnings / 0 errores (407 archivos). Backend.API/wwwroot esta ignorado por git: no requiere rebuild para el repo.
+
+D. RESIDUAL
+D1. La unicidad concurrente de recibos ANT-n y el backfill de la secuencia solo estan probados contra Postgres real en CI (C2); localmente la suite compila pero no los ejecuta.
+D2. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo commiteado (unidades por archivo disjuntas; la migracion va con su modelo, snapshot e initializer).
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
