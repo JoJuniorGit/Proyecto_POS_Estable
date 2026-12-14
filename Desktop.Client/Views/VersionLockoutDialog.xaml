@@ -197,6 +197,7 @@
                                                Foreground="#047857"
                                                Typography.NumeralAlignment="Tabular"
                                                TextAlignment="Right"
+                                               TextWrapping="Wrap"
                                                Margin="0,2,0,0"/>
                                 </StackPanel>
                             </Grid>
@@ -218,8 +219,17 @@
                             Style="{StaticResource VersionLockoutSecondaryButtonStyle}"/>
                     <Button Content="Descargar actualización"
                             Command="{Binding StartUpdateCommand}"
-                            Style="{StaticResource VersionLockoutPrimaryButtonStyle}"
-                            Margin="10,0,0,0"/>
+                            Margin="10,0,0,0">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource VersionLockoutPrimaryButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasUpdateUrl}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                 </StackPanel>
             </Border>
         </Grid>

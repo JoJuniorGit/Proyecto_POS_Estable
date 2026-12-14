@@ -49,11 +49,15 @@ public class VersionCheckController : ControllerBase
             isCompatible = clientVer >= minVer;
         }
 
+        // Round 5 #6: ocultar versión exacta del servidor, mínimo requerido y URL de actualización
+        // a invocadores no autenticados manteniendo IsClientCompatible exacto para el lockout pre-login.
+        bool isAuthenticated = User?.Identity?.IsAuthenticated == true;
+
         return Ok(new VersionCheckResponseDto
         {
-            ServerVersion = settings.ServerVersion,
-            MinimumClientVersion = settings.MinimumClientVersion,
-            UpdateServerUrl = settings.UpdateServerUrl,
+            ServerVersion = isAuthenticated ? settings.ServerVersion : "*",
+            MinimumClientVersion = isAuthenticated ? settings.MinimumClientVersion : "*",
+            UpdateServerUrl = isAuthenticated ? settings.UpdateServerUrl : null,
             ClientVersionReceived = clientVersion ?? "0.0.0",
             IsClientCompatible = isCompatible
         });

@@ -517,12 +517,12 @@ public partial class App : Application
             if (!checkResult.IsCompatible)
             {
                 var currentVersion = Core.Common.AppVersionHelper.CurrentVersion;
-                Core.Logging.AppLogger.LogStart($"Client version obsolete. Installed: {currentVersion}, Required: {checkResult.MinimumClientVersion}. Displaying lockout modal.");
                 var lockoutVm = new ViewModels.VersionLockoutViewModel(
                     currentVersion,
                     checkResult.MinimumClientVersion,
                     checkResult.UpdateServerUrl,
                     _host.Services.GetRequiredService<IAppShutdown>());
+                Core.Logging.AppLogger.LogStart($"Client version obsolete. Installed: {currentVersion}, Required: {lockoutVm.MinimumClientVersion}. Displaying lockout modal.");
                 var lockoutDialog = new Views.VersionLockoutDialog(lockoutVm);
                 lockoutDialog.ShowDialog();
                 ShutdownReason = "Versión del cliente no compatible";
