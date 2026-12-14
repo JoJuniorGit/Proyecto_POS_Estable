@@ -539,169 +539,150 @@ public class StockCountService : IStockCountService
 
         // 8.180-T1 (S4) + Lote 8: transacción + advisory lock + recarga del estado ANTES de calcular
         // Δ = contado − teórico congelado (preservando ventas posteriores al cierre).
-        await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
-        {
-            bool hasExistingTx = _context.Database.CurrentTransaction != null;
-            if (!hasExistingTx)
+        await ExecuteUnderSessionLockAsync(
+            id,
+            async ct =>
             {
-                _context.ChangeTracker.Clear();
-            }
+                // a) Carga TRACKEADA dentro de la transacción locked: serializa dos ApplyAsync concurrentes.
+                var session = await _context.StockCountSessions
+                    .Include(s => s.Items)
+                    .FirstOrDefaultAsync(s => s.Id == id, ct)
+                    ?? throw new KeyNotFoundException($"Sesión de conteo {id} no encontrada.");
 
-            await using var tx = (!hasExistingTx && _context.Database.IsRelational())
-                ? await _context.Database.BeginTransactionAsync(cancellationToken)
-                : null;
-
-            if (_context.Database.IsNpgsql())
-            {
-                await _context.Database.ExecuteSqlRawAsync(
-                    "SELECT pg_advisory_xact_lock({0}, {1})",
-                    new object[] { StockCountAdvisoryLockClass, id },
-                    cancellationToken);
-            }
-
-            // a) Carga TRACKEADA dentro de la transacción locked: serializa dos ApplyAsync concurrentes.
-            var session = await _context.StockCountSessions
-                .Include(s => s.Items)
-                .FirstOrDefaultAsync(s => s.Id == id, cancellationToken)
-                ?? throw new KeyNotFoundException($"Sesión de conteo {id} no encontrada.");
-
-            if (session.Status != StockCountStatus.Closed)
-            {
-                throw new InvalidOperationException(session.Status == StockCountStatus.Applied
-                    ? $"La sesión de conteo #{id} ya fue aplicada."
-                    : $"La sesión de conteo #{id} debe estar cerrada para aplicarse (estado actual: {session.Status}).");
-            }
-
-            // b) Pre-validación estricta de TODOS los productos escaneados: si algo no es contable,
-            // se aborta sin tocar stock ni estado (la transacción revierte todo).
-            var productIds = session.Items.Select(i => i.ProductId).Distinct().OrderBy(pid => pid).ToList();
-            if (_context.Database.IsNpgsql() && productIds.Count > 0)
-            {
-                var idArray = productIds.ToArray();
-                await _context.Database.ExecuteSqlInterpolatedAsync(
-                    $"SELECT 1 FROM \"Products\" WHERE \"Id\" = ANY({idArray}) ORDER BY \"Id\" FOR UPDATE",
-                    cancellationToken);
-            }
-
-            var products = await _context.Products
-                .Include(p => p.ParentProduct)
-                .Where(p => productIds.Contains(p.Id))
-                .ToListAsync(cancellationToken);
-            var productById = products.ToDictionary(p => p.Id);
-
-            var validationErrors = new List<string>();
-            foreach (var item in session.Items)
-            {
-                if (!productById.TryGetValue(item.ProductId, out var product))
+                if (session.Status != StockCountStatus.Closed)
                 {
-                    validationErrors.Add($"Producto {item.ProductId} no encontrado.");
-                    continue;
+                    throw new InvalidOperationException(session.Status == StockCountStatus.Applied
+                        ? $"La sesión de conteo #{id} ya fue aplicada."
+                        : $"La sesión de conteo #{id} debe estar cerrada para aplicarse (estado actual: {session.Status}).");
                 }
 
-                if (product.IsDeleted)
+                // b) Pre-validación estricta de TODOS los productos escaneados: si algo no es contable,
+                // se aborta sin tocar stock ni estado (la transacción revierte todo).
+                var productIds = session.Items.Select(i => i.ProductId).Distinct().OrderBy(pid => pid).ToList();
+                if (_context.Database.IsNpgsql() && productIds.Count > 0)
                 {
-                    validationErrors.Add($"'{product.Name}' (SKU {product.SKU}): {InventoryMessages.DeletedProductStockAdjustmentBlocked}");
-                }
-                else if (product.IsCashAdvance)
-                {
-                    validationErrors.Add($"'{product.Name}': {InventoryMessages.CashAdvanceStockAdjustmentBlocked}");
-                }
-                else if (product.IsGroupHeader && !product.IsStockShared)
-                {
-                    validationErrors.Add($"'{product.Name}': {InventoryMessages.GroupIndividualStockAdjustmentBlocked}");
-                }
-                else if (product.ParentProductId.HasValue && product.ParentProduct is not null && product.ParentProduct.IsStockShared)
-                {
-                    validationErrors.Add($"'{product.Name}': {InventoryMessages.VariantSharedStockAdjustmentBlocked}");
-                }
-            }
-
-            if (validationErrors.Count > 0)
-            {
-                throw new InvalidOperationException(
-                    $"No se puede aplicar la sesión de conteo #{id}: {string.Join(" | ", validationErrors)}");
-            }
-
-            var allowNegativeRaw = await _context.SystemSettings.AsNoTracking()
-                .Where(s => s.Key == SettingKeys.AllowNegativeStock)
-                .Select(s => s.Value)
-                .FirstOrDefaultAsync(cancellationToken);
-            bool allowNegativeStock = bool.TryParse(allowNegativeRaw, out var parsed) && parsed;
-
-            // c) Δ = contado − teórico congelado; el stock resultante suma ese delta al stock LIVE
-            // para no borrar ventas ocurridas entre CloseAsync y ApplyAsync.
-            var stockGuardErrors = new List<string>();
-            var requests = new List<StockDeductionRequest>();
-            foreach (var item in session.Items)
-            {
-                var product = productById[item.ProductId];
-                var currentStock = product.StockQuantity;
-                var difference = item.CountedQuantity - (item.TheoreticalStock ?? currentStock);
-                if (difference == 0m)
-                {
-                    continue;
+                    var idArray = productIds.ToArray();
+                    await _context.Database.ExecuteSqlInterpolatedAsync(
+                        $"SELECT 1 FROM \"Products\" WHERE \"Id\" = ANY({idArray}) ORDER BY \"Id\" FOR UPDATE",
+                        ct);
                 }
 
-                // Fail-closed: con stock negativo deshabilitado el ajuste no puede dejar el stock
-                // por debajo de cero.
-                var resultingStock = currentStock + difference;
-                if (!allowNegativeStock && resultingStock < 0m)
+                var products = await _context.Products
+                    .Include(p => p.ParentProduct)
+                    .Where(p => productIds.Contains(p.Id))
+                    .ToListAsync(ct);
+                var productById = products.ToDictionary(p => p.Id);
+
+                var validationErrors = new List<string>();
+                foreach (var item in session.Items)
                 {
-                    stockGuardErrors.Add($"{product.Name} (SKU {product.SKU}): stock actual {currentStock:G29}, ajuste {difference:G29}, resultante {resultingStock:G29}");
-                    continue;
+                    if (!productById.TryGetValue(item.ProductId, out var product))
+                    {
+                        validationErrors.Add($"Producto {item.ProductId} no encontrado.");
+                        continue;
+                    }
+
+                    if (product.IsDeleted)
+                    {
+                        validationErrors.Add($"'{product.Name}' (SKU {product.SKU}): {InventoryMessages.DeletedProductStockAdjustmentBlocked}");
+                    }
+                    else if (product.IsCashAdvance)
+                    {
+                        validationErrors.Add($"'{product.Name}': {InventoryMessages.CashAdvanceStockAdjustmentBlocked}");
+                    }
+                    else if (product.IsGroupHeader && !product.IsStockShared)
+                    {
+                        validationErrors.Add($"'{product.Name}': {InventoryMessages.GroupIndividualStockAdjustmentBlocked}");
+                    }
+                    else if (product.ParentProductId.HasValue && product.ParentProduct is not null && product.ParentProduct.IsStockShared)
+                    {
+                        validationErrors.Add($"'{product.Name}': {InventoryMessages.VariantSharedStockAdjustmentBlocked}");
+                    }
                 }
 
-                requests.Add(new StockDeductionRequest(
-                    item.ProductId,
-                    difference,
-                    $"Toma física #{session.Id}: {session.Name}",
-                    SaleId: null,
-                    OriginType: StockMovementOriginType.Manual,
-                    ReasonCode: StockMovementReason.PhysicalCountCorrection,
-                    AuthorizedByUserId: appliedByUserId,
-                    SupplierInvoiceId: null,
-                    Observation: $"Toma física #C-{session.Id} {session.Name}",
-                    StockCountSessionId: session.Id));
-            }
+                if (validationErrors.Count > 0)
+                {
+                    throw new InvalidOperationException(
+                        $"No se puede aplicar la sesión de conteo #{id}: {string.Join(" | ", validationErrors)}");
+                }
 
-            if (stockGuardErrors.Count > 0)
-            {
-                throw new InvalidOperationException(
-                    $"No se puede aplicar la sesión de conteo #{id} porque dejaría stock negativo en: {string.Join(" | ", stockGuardErrors)}");
-            }
+                var allowNegativeRaw = await _context.SystemSettings.AsNoTracking()
+                    .Where(s => s.Key == SettingKeys.AllowNegativeStock)
+                    .Select(s => s.Value)
+                    .FirstOrDefaultAsync(ct);
+                bool allowNegativeStock = bool.TryParse(allowNegativeRaw, out var parsed) && parsed;
 
-            // d) Claim del estado con guard xmin: si otro apply ganó la carrera → 409.
-            session.Status = StockCountStatus.Applied;
-            session.AppliedAt = DateTime.UtcNow;
-            session.AppliedByUserId = appliedByUserId;
-            session.UpdatedAt = DateTime.UtcNow;
-            try
-            {
-                await _context.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                throw new InvalidOperationException($"Otra operación está aplicando la sesión de conteo #{id}.");
-            }
-            catch (DbUpdateException)
-            {
-                // 8.180-T1 (fix verificación): un fallo de persistencia genérico no es necesariamente
-                // una carrera de apply; el mensaje no debe inducir a reintentar a ciegas.
-                throw new InvalidOperationException($"No se pudo aplicar la sesión de conteo #{id}. Verifique el estado de la sesión e intente nuevamente.");
-            }
+                // c) Δ = contado − teórico congelado; el stock resultante suma ese delta al stock LIVE
+                // para no borrar ventas ocurridas entre CloseAsync y ApplyAsync.
+                var stockGuardErrors = new List<string>();
+                var requests = new List<StockDeductionRequest>();
+                foreach (var item in session.Items)
+                {
+                    var product = productById[item.ProductId];
+                    var currentStock = product.StockQuantity;
+                    var difference = item.CountedQuantity - (item.TheoreticalStock ?? currentStock);
+                    if (difference == 0m)
+                    {
+                        continue;
+                    }
 
-            // e) El batch comparte la transacción AMBIENTE (mismo DbContext scoped; hasExistingTx).
-            if (requests.Count > 0)
-            {
-                await _inventoryService.UpdateStockBatchAsync(requests, allowNegativeStock: allowNegativeStock, cancellationToken: cancellationToken);
-            }
+                    // Fail-closed: con stock negativo deshabilitado el ajuste no puede dejar el stock
+                    // por debajo de cero.
+                    var resultingStock = currentStock + difference;
+                    if (!allowNegativeStock && resultingStock < 0m)
+                    {
+                        stockGuardErrors.Add($"{product.Name} (SKU {product.SKU}): stock actual {currentStock:G29}, ajuste {difference:G29}, resultante {resultingStock:G29}");
+                        continue;
+                    }
 
-            // f) Commit único: estado + movimientos.
-            if (tx is not null)
-            {
-                await tx.CommitAsync(cancellationToken);
-            }
-        }, cancellationToken);
+                    requests.Add(new StockDeductionRequest(
+                        item.ProductId,
+                        difference,
+                        $"Toma física #{session.Id}: {session.Name}",
+                        SaleId: null,
+                        OriginType: StockMovementOriginType.Manual,
+                        ReasonCode: StockMovementReason.PhysicalCountCorrection,
+                        AuthorizedByUserId: appliedByUserId,
+                        SupplierInvoiceId: null,
+                        Observation: $"Toma física #C-{session.Id} {session.Name}",
+                        StockCountSessionId: session.Id));
+                }
+
+                if (stockGuardErrors.Count > 0)
+                {
+                    throw new InvalidOperationException(
+                        $"No se puede aplicar la sesión de conteo #{id} porque dejaría stock negativo en: {string.Join(" | ", stockGuardErrors)}");
+                }
+
+                // d) Claim del estado con guard xmin: si otro apply ganó la carrera → 409.
+                session.Status = StockCountStatus.Applied;
+                session.AppliedAt = DateTime.UtcNow;
+                session.AppliedByUserId = appliedByUserId;
+                session.UpdatedAt = DateTime.UtcNow;
+                try
+                {
+                    await _context.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    throw new InvalidOperationException($"Otra operación está aplicando la sesión de conteo #{id}.");
+                }
+                catch (DbUpdateException)
+                {
+                    // 8.180-T1 (fix verificación): un fallo de persistencia genérico no es necesariamente
+                    // una carrera de apply; el mensaje no debe inducir a reintentar a ciegas.
+                    throw new InvalidOperationException($"No se pudo aplicar la sesión de conteo #{id}. Verifique el estado de la sesión e intente nuevamente.");
+                }
+
+                // e) El batch comparte la transacción AMBIENTE (mismo DbContext scoped; hasExistingTx).
+                if (requests.Count > 0)
+                {
+                    await _inventoryService.UpdateStockBatchAsync(requests, allowNegativeStock: allowNegativeStock, cancellationToken: ct);
+                }
+
+                return true;
+            },
+            cancellationToken);
 
         return await BuildSessionDtoAsync(id, cancellationToken);
     }
