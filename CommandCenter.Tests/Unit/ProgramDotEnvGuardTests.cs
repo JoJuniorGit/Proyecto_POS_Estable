@@ -1,62 +1,63 @@
 using System;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
 /// <summary>
-/// S4 (#13): the Development .env bootstrap in Program.cs must skip DotNetEnv loading entirely
-/// when a connection string is already defined in the process environment
-/// (ConnectionStrings__DefaultConnection or TEST_POSTGRES_CONNECTION), so an E2E host's injected
-/// connection cannot be overridden by a stray .env found walking up from the base directory.
+/// Guard against reintroducing dev-only DotNetEnv / .env loading into Backend.API startup.
 /// </summary>
-[Collection(EnvironmentStateCollection.Name)]
 public class ProgramDotEnvGuardTests
 {
-    private const string DefaultConnectionVariable = "ConnectionStrings__DefaultConnection";
-    private const string TestPostgresVariable = "TEST_POSTGRES_CONNECTION";
-
     [Fact]
-    public void ShouldSkipDotEnvLoad_WhenNeitherConnectionVariableIsSet_ReturnsFalse()
+    public void ProgramCs_DoesNotLoadDotEnvOrReferenceDotNetEnv()
     {
-        WithEnvironment(null, null, () =>
-            Assert.False(Program.ShouldSkipDotEnvLoad()));
+        var programPath = Path.Combine(FindRepositoryRoot(), "Backend.API", "Program.cs");
+        var source = File.ReadAllText(programPath);
+
+        Assert.DoesNotContain("DotNetEnv", source, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Env.Load", source, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ShouldSkipDotEnvLoad", source, StringComparison.OrdinalIgnoreCase);
+        Assert.False(
+            Regex.IsMatch(source, @"(?<![A-Za-z0-9_])\.env(?![A-Za-z0-9_])", RegexOptions.IgnoreCase),
+            "Program.cs must not reference a .env file.");
     }
 
     [Fact]
-    public void ShouldSkipDotEnvLoad_WhenDefaultConnectionIsSet_ReturnsTrue()
+    public void BackendProjectAndDirectoryPackages_DoNotReferenceDotNetEnv()
     {
-        WithEnvironment("Host=localhost;Database=pos", null, () =>
-            Assert.True(Program.ShouldSkipDotEnvLoad()));
+        var repoRoot = FindRepositoryRoot();
+        var backendCsproj = File.ReadAllText(Path.Combine(repoRoot, "Backend.API", "Backend.API.csproj"));
+        var directoryPackages = File.ReadAllText(Path.Combine(repoRoot, "Directory.Packages.props"));
+
+        Assert.DoesNotContain("DotNetEnv", backendCsproj, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DotNetEnv", directoryPackages, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void ShouldSkipDotEnvLoad_WhenTestPostgresConnectionIsSet_ReturnsTrue()
+    private static string FindRepositoryRoot([CallerFilePath] string callerFilePath = "")
     {
-        WithEnvironment(null, "Host=localhost;Database=pos_test", () =>
-            Assert.True(Program.ShouldSkipDotEnvLoad()));
-    }
-
-    [Fact]
-    public void ShouldSkipDotEnvLoad_WhenVariablesAreEmpty_ReturnsFalse()
-    {
-        WithEnvironment("", "", () =>
-            Assert.False(Program.ShouldSkipDotEnvLoad()));
-    }
-
-    private static void WithEnvironment(string? defaultConnection, string? testPostgres, Action assertion)
-    {
-        var originalDefaultConnection = Environment.GetEnvironmentVariable(DefaultConnectionVariable);
-        var originalTestPostgres = Environment.GetEnvironmentVariable(TestPostgresVariable);
-        try
+        foreach (var start in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(callerFilePath), Directory.GetCurrentDirectory() })
         {
-            Environment.SetEnvironmentVariable(DefaultConnectionVariable, defaultConnection);
-            Environment.SetEnvironmentVariable(TestPostgresVariable, testPostgres);
-            assertion();
+            if (string.IsNullOrWhiteSpace(start))
+            {
+                continue;
+            }
+
+            var directory = new DirectoryInfo(start);
+            while (directory is not null
+                && !File.Exists(Path.Combine(directory.FullName, "CommandCenter.slnx")))
+            {
+                directory = directory.Parent;
+            }
+
+            if (directory is not null)
+            {
+                return directory.FullName;
+            }
         }
-        finally
-        {
-            Environment.SetEnvironmentVariable(DefaultConnectionVariable, originalDefaultConnection);
-            Environment.SetEnvironmentVariable(TestPostgresVariable, originalTestPostgres);
-        }
+
+        throw new InvalidOperationException("Repository root with CommandCenter.slnx was not found.");
     }
 }

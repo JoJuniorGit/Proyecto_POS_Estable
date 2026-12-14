@@ -47,7 +47,6 @@
 
     <!-- Utilities & Media -->
     <PackageVersion Include="ClosedXML" Version="0.105.0" />
-    <PackageVersion Include="DotNetEnv" Version="3.1.1" />
     <PackageVersion Include="HtmlAgilityPack" Version="1.12.4" />
     <PackageVersion Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.2.3" />
     <!-- GHSA-jhxf-6qff-p2jg (CVE-2026-128145): pin transitivo parcheado de Microsoft.Bcl.Cryptography

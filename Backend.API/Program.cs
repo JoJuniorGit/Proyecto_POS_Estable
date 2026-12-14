@@ -2,7 +2,6 @@ using Core.Diagnostics;
 using Core.Logging;
 using Backend.API.Services;
 using Backend.API.Startup;
-using DotNetEnv;
 using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
 
@@ -134,33 +133,6 @@ try
     // Enable Windows Service integration (allows sc.exe to manage service natively without Error 1053)
     builder.Host.UseWindowsService();
 
-    // 8.29-B4: carga de .env SOLO en Desarrollo. En Producción/Stage no se recorre el
-    // directorio base en busca de .env: evita que un .env residual de un publish/build
-    // viejos (o una carpeta de trabajo) inyecte conexiones/secretos en producción.
-    if (builder.Environment.IsDevelopment() && !ShouldSkipDotEnvLoad())
-    {
-        try
-        {
-            var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
-            while (dir != null)
-            {
-                var envCandidate = Path.Combine(dir.FullName, ".env");
-                if (File.Exists(envCandidate))
-                {
-                    Env.Load(envCandidate);
-                    break;
-                }
-                dir = dir.Parent;
-            }
-        }
-        catch (Exception ex)
-        {
-            // 8B-B4 / CLEAN-03 (8.158): no dejar el catch vacío; el .env es opcional en Desarrollo
-            // (appsettings ya cargó), así que se registra el aviso sin abortar el arranque.
-            AppLogger.LogWarn($"No se pudo recorrer el directorio base en busca de configuracion: {ex.Message}", "Backend.API.Program.DotEnvBootstrap");
-        }
-    }
-
     // Prioritize Connection String from appsettings.json / appsettings.Production.json
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
     var dbPasswordEnv = Environment.GetEnvironmentVariable("DB_PASSWORD");
@@ -253,12 +225,4 @@ catch (Exception fatalEx)
 
 // 8.6-B6: expone Program para WebApplicationFactory<Program> (clase pública requerida por el
 // integrador de hosting de pruebas sin reescribir el entrypoint de producción).
-public partial class Program
-{
-    // S4 (#13): skip the Development .env walk when a connection string already comes from the
-    // process environment (E2E fixtures set ConnectionStrings__DefaultConnection); a stray .env
-    // found walking up the base directory must not override it. Interactive runs keep Env.Load.
-    internal static bool ShouldSkipDotEnvLoad()
-        => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection"))
-            || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TEST_POSTGRES_CONNECTION"));
-}
+public partial class Program { }
