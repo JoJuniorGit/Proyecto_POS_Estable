@@ -50,6 +50,10 @@ jobs:
       - name: Build Solution (TreatWarningsAsErrors)
         run: dotnet build CommandCenter.slnx --no-restore --configuration Release
 
+      - name: Validate Installer Syntax and Structure
+        shell: pwsh
+        run: pwsh tests/Test-InstallerIdempotency.ps1
+
       - name: Start PostgreSQL and Create Test Database
         shell: pwsh
         run: |
@@ -185,11 +189,14 @@ jobs:
         run: npm run build
         working-directory: Web.Frontend
 
-      # 14C: el bundle versionado en Backend.API/wwwroot debe quedar idéntico tras el build.
-      # En un clon local con cambios sin commitear este gate falla por diseño; en CI el
-      # checkout está limpio, por lo que cualquier deriva es un bundle desincronizado.
-      - name: Verify Frontend Bundle Is In Sync
-        run: git diff --exit-code -- Backend.API/wwwroot
+      # Wave 3 #20-Web: Backend.API/wwwroot ya no se versiona (es generado por el build
+      # de Vite); el gate afirma que el bundle recien construido existe y no esta vacio.
+      - name: Verify Frontend Bundle Exists And Is Non-Empty
+        run: |
+          test -s Backend.API/wwwroot/index.html || { echo '::error::Backend.API/wwwroot/index.html ausente o vacio tras npm run build.'; exit 1; }
+          test -d Backend.API/wwwroot/assets || { echo '::error::Backend.API/wwwroot/assets ausente tras npm run build.'; exit 1; }
+          find Backend.API/wwwroot/assets -type f | grep -q . || { echo '::error::Backend.API/wwwroot/assets vacio tras npm run build.'; exit 1; }
+          echo "Frontend bundle OK: index.html + assets generados en Backend.API/wwwroot."
         working-directory: .
 
       - name: Upload Frontend Results

@@ -49,6 +49,24 @@ if (-not (Test-Path $LogDir)) {
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 }
 
+function Get-Sha256Hex {
+    param([string]$Value)
+
+    if ([string]::IsNullOrEmpty($Value)) {
+        return ""
+    }
+
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Value.ToLowerInvariant())
+        $hashBytes = $sha256.ComputeHash($bytes)
+        return [System.BitConverter]::ToString($hashBytes).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $sha256.Dispose()
+    }
+}
+
 function Log([string]$message, [string]$level = "INFO") {
     $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
     $formatted = "[$timestamp] [$level] $message"
@@ -323,9 +341,13 @@ if ([string]::IsNullOrWhiteSpace($seedPass)) {
 
 # Clave JWT: preservar salvo rotación explícita; respetar -JwtSecretKey si se fuerza
 # (instalación manual) y generar CSPRNG 512 bits si falta o es débil.
+$forbiddenJwtSha256Hashes = @(
+    "a6e0b29ebaaa560491c752c99c1117b8647e353e736ea0b8af48c361706f958d",
+    "c88f9985bd43e904bafb083b93a417dab7b3798ca1e483090f7d9c1107aaca53"
+)
 $isJwtWeak = ([string]::IsNullOrWhiteSpace($jwtKey)) -or
              ($jwtKey.Length -lt 32) -or
-             ($jwtKey -eq "ddf95c83c01224202681eee4525087512ece338e47f4c4897b6c5d72459b8795")
+             ((Get-Sha256Hex $jwtKey) -in $forbiddenJwtSha256Hashes)
 
 if (-not $isJwtWeak -and -not $RotateJwt) {
     Log "Conservando clave secreta JWT preexistente (secrets.json, actualización detectada)."
@@ -333,7 +355,7 @@ if (-not $isJwtWeak -and -not $RotateJwt) {
     $manualJwt = $JwtSecretKey
     $isManualJwtValid = (-not [string]::IsNullOrWhiteSpace($manualJwt)) -and
                         ($manualJwt.Length -ge 32) -and
-                        ($manualJwt -ne "ddf95c83c01224202681eee4525087512ece338e47f4c4897b6c5d72459b8795")
+                        ((Get-Sha256Hex $manualJwt) -notin $forbiddenJwtSha256Hashes)
     if ($isManualJwtValid) {
         $jwtKey = $manualJwt
         Log "Usando clave JWT provista por parámetro (-JwtSecretKey)."

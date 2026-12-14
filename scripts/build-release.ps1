@@ -201,7 +201,8 @@ try {
     }
 
     Write-Host "[5/8] Publicando Desktop.Client (.NET win-x64 Self-Contained)..." -ForegroundColor Cyan
-    dotnet publish "$rootDir\Desktop.Client\Desktop.Client.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs -o "$rootDir\publish\DesktopClient"
+    # Wave 3 #10: production installer build excludes the --e2e mock (DISABLE_E2E_MOCK).
+    dotnet publish "$rootDir\Desktop.Client\Desktop.Client.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DisableE2EMock=true --no-restore @publishOptimizationArgs -o "$rootDir\publish\DesktopClient"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish falló para Desktop.Client (exit $LASTEXITCODE)."
     }
@@ -271,18 +272,85 @@ try {
     Write-Host "Herramientas cliente PostgreSQL 18 empaquetadas desde '$pg18BinSource'." -ForegroundColor Green
 
     # # 8.27-A04: verificación de que los artefactos publicados NO contienen literales de
-    # credenciales conocidos (p. ej. PosHttpsDev2026! o la clave JWT dev histórica). Si un
+    # credenciales conocidos (certificado HTTPS dev o claves JWT dev históricas). Si un
     # publish stale o un cambio deja escapar estos valores, el build se ABORTA antes de
     # empaquetar el instalador que recibiría un cliente.
     Write-Host "[7/8] Escaneando publish/ por secretos conocidos..." -ForegroundColor Cyan
-    $forbiddenLiterals = @('PosHttpsDev2026!', 'ddf95c83c01224202681eee4525087512ece338e47f4c4897b6c5d72459b8795')
+    $forbiddenHashes = @(
+        'f0448221686732c1af048ca24972b0332333f22f29b2660dc68af31e85248533',
+        'a6e0b29ebaaa560491c752c99c1117b8647e353e736ea0b8af48c361706f958d',
+        '227b24c5e56ccd0bf44f8f857de2fd622693e709489553afd58ab7fdf609a9ad',
+        'c88f9985bd43e904bafb083b93a417dab7b3798ca1e483090f7d9c1107aaca53'
+    )
+    $forbiddenHashSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    foreach ($h in $forbiddenHashes) { $null = $forbiddenHashSet.Add($h) }
     $forbiddenPatterns = @('"Password"\s*:\s*"[^"]+"', '"Key"\s*:\s*"[^"]+"')
     $leakLines = @()
-    foreach ($needle in $forbiddenLiterals) {
-        $leakLines += Get-ChildItem "$rootDir\publish" -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -in '.json', '.config', '.xml', '.txt', '.iss', '.ps1' } |
-            Select-String -SimpleMatch -Pattern $needle -ErrorAction SilentlyContinue |
-            ForEach-Object { "{0}:{1} -> {2}" -f $_.Path, $_.LineNumber, $needle }
+    $scanFiles = Get-ChildItem "$rootDir\publish" -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -in '.json', '.config', '.xml', '.txt', '.iss', '.ps1' }
+    if ($scanFiles) {
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        $safeCandidates = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        $extractors = @(
+            ([regex]'"([^"\r\n]+)"'),
+            ([regex]"'([^'\r\n]+)'"),
+            ([regex]'>([^<>\r\n]+)<'),
+            ([regex]'[^\s"''=;,:<>]+')
+        )
+        try {
+            foreach ($file in $scanFiles) {
+                $lineNumber = 0
+                foreach ($line in [System.IO.File]::ReadLines($file.FullName)) {
+                    $lineNumber++
+                    $candidates = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+                    $trimmedLine = $line.Trim()
+                    if ($trimmedLine.Length -ge 16) {
+                        $null = $candidates.Add($trimmedLine)
+                    }
+                    foreach ($rx in $extractors) {
+                        foreach ($m in $rx.Matches($line)) {
+                            if ($m.Groups.Count -gt 1) {
+                                $val = $m.Groups[1].Value.Trim()
+                            } else {
+                                $val = $m.Value
+                            }
+                            if ($val.Length -ge 16) {
+                                $null = $candidates.Add($val)
+                            }
+                        }
+                    }
+
+                    foreach ($candidate in $candidates) {
+                        if ($safeCandidates.Contains($candidate)) {
+                            continue
+                        }
+
+                        $matchedHash = $null
+                        $exactHash = [System.BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($candidate))).Replace('-', '').ToLowerInvariant()
+                        if ($forbiddenHashSet.Contains($exactHash)) {
+                            $matchedHash = $exactHash
+                        } else {
+                            $lowerCandidate = $candidate.ToLowerInvariant()
+                            if ($lowerCandidate -cne $candidate) {
+                                $lowerHash = [System.BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($lowerCandidate))).Replace('-', '').ToLowerInvariant()
+                                if ($forbiddenHashSet.Contains($lowerHash)) {
+                                    $matchedHash = $lowerHash
+                                }
+                            }
+                        }
+
+                        if ($null -ne $matchedHash) {
+                            $leakLines += "{0}:{1} -> matched forbidden secret hash ({2})" -f $file.FullName, $lineNumber, $matchedHash
+                        } else {
+                            $null = $safeCandidates.Add($candidate)
+                        }
+                    }
+                }
+            }
+        }
+        finally {
+            $sha256.Dispose()
+        }
     }
     foreach ($pattern in $forbiddenPatterns) {
         $leakLines += Get-ChildItem "$rootDir\publish" -Recurse -File -ErrorAction SilentlyContinue |
