@@ -22315,3 +22315,29 @@ D. RESIDUAL
 D1. #5 (skill impeccable vendorizado 3x) fuera del alcance de esta ronda.
 D2. La sonda del updater usa http://localhost:5000/health por defecto; despliegues con otro puerto deben pasar --healthUrl.
 D3. RDD desactivado (clone-local off): sin review nativo, disabled/unmanaged.
+ANEXO CLXI: AUDITORIA RONDA 6 (#1-#10), 9 COMMITS ORDENADOS (2026-12-14)
+
+A. ALCANCE
+A1. #1 Refactor estructural: AuthorizationService (1186 lineas) partido en parciales Creation/Queries/Resolution sin cambio de comportamiento.
+A2. #2 Checkout: helpers compartidos en CheckoutCalculationService (SettlementToleranceUsd=0.05, ComputeToleranceBsS, IsUnderpaidInBothDomains, ComputeRoundingAdjustment) usados por preview y por Finalize; el parametro RoundingAdjustment sale del contrato CompleteSaleAsync (el cliente ya no inyecta el ajuste; lo calcula el servidor). SalesService.Checkout partido en Checkout.Change y Checkout.Payments; AddPaymentToHoldSale/AddPaymentsBatch deduplicados en AddPaymentsToHoldSaleCoreAsync.
+A3. #3 Seguridad/DI: IsAuthorizedForSaleAsync fail-closed (KeyNotFoundException y metadata null devuelven false, sin oraculo 404-vs-403); SalesController y SalesService con ctor publico ActivatorUtilitiesConstructor estricto (ThrowIfNull en todas las dependencias) y ctor interno de composicion historica que solo exige el DbContext.
+A4. #4 Rate limit: UseRateLimiter se mueve despues de UseAuthentication y la clave de particion es user:{id} para autenticados (NameIdentifier o sub) e ip:{addr} para anonimos (ResolveRateLimitPartitionKey).
+A5. #5 Facturas proveedor: POST /api/supplier-invoices/catalog-products/batch con tope MaxBatchCatalogProductIds=200 (NormalizeBatchCatalogProductIds); el cliente WPF reemplaza el N+1 de GET por producto por una sola llamada en lote.
+A6. #6 Kardex: paginacion hibrida; las filas con clasificacion persistida se filtran/contan/paginan en SQL y solo las legacy sin clasificar pasan por la heuristica C# acotada (MaxPostClassificationRows), tambien en el resumen.
+A7. #7 Historial: busqueda por prefijo de factura con rangos SQL (Expression.AndAlso/OrElse sobre InvoiceNumber) en lugar de ToString().Contains no traducible; predicado de texto extraido a BuildTextSearchPredicate, variante con cashier para el reporte.
+A8. #8 Outbox: polling adaptativo con backoff exponencial de 2 s a 30 s en idle (ComputeNextPollDelay), ProcessPendingMessagesAsync devuelve el conteo reclamado y la espera es inyectable para tests.
+A9. #9/#10 Config a prueba de residuales: se elimina DotNetEnv (paquete, bootstrap .env en Program.cs y ShouldSkipDotEnvLoad) y el bloque SecuritySettings:RequireHttpsMetadata=false de appsettings.json; guard tests verifican por fuente que no reaparezcan.
+
+B. ARCHIVOS
+B1. 4d6361e refactor(sales): AuthorizationService.cs + AuthorizationService.Creation/Queries/Resolution.cs. 392a490 fix(checkout): ISalesService.cs, CheckoutCalculationService.cs, SalesService.Checkout(.Change/.Payments).cs, SalesService.Payments.cs, SalesService.Finalize.cs, SalesService.CreditSales.cs, SalesController.Checkout.cs + tests de paridad/firma. 3737bbe fix(security): SalesController.cs, SalesService.cs + SalesOwnershipAuthorizationTests, SaleOwnershipControllerIntegrationTests, SalesDiValidationTests, ProtectedActionAuthorizationTests (registros DI del host).
+B2. 0591091 fix(rate-limit): PipelineExtensions.cs, ServiceCollectionExtensions.cs, AuthRateLimitTests.cs. 1e587fc perf(supplier-invoices): SupplierInvoicesController.cs, ISupplierInvoiceService.cs, Inventory.Module/SupplierInvoiceService.cs, Desktop.Client.Core/SupplierInvoiceService.cs + SupplierInvoiceCatalogBatchTests, SupplierInvoiceClientTests, ClientHttpContractTests. 2e73152 perf(inventory): StockKardexService.cs + StockKardexServiceTests.cs. 593a967 fix(sales-history): SalesHistoryService.cs + SalesHistoryInvoiceSearchTests.cs. 7def57a perf(outbox): OutboxProcessorJob.cs + OutboxProcessorJobTests.cs. 3161261 chore(build): Backend.API.csproj, Directory.Packages.props, Program.cs, appsettings.json, ProgramDotEnvGuardTests.cs.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre HEAD 3161261 -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release sobre el mismo HEAD -> 6291/6291, 11/11 lotes PASS. Una corrida previa sobre el arbol sucio mostro 4 lotes con fallos no deterministicos que no se reprodujeron ni aislados ni en corridas completas posteriores.
+C3. Focalizadas de las clases nuevas/tocadas verdes (88/88 nuevas; 313/314 en modificadas con el unico fallo ambiental del carril Postgres sin TEST_POSTGRES_CONNECTION). Lane Postgres no ejecutada en este entorno. Web.Frontend sin cambios en esta ronda.
+
+D. RESIDUAL
+D1. Los commits intermedios no se compilaron por separado: la verificacion es sobre el arbol completo commiteado (B1/B2 en orden de compilacion para firma de contrato y ctor DI).
+D2. El ctor interno de SalesService sigue aceptando dependencias opcionales nulas (composicion historica de tests); el estricto es el publico de DI.
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
