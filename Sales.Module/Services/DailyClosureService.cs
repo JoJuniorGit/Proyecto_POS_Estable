@@ -124,6 +124,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         return await GetExpectedTotalsForWindowAsync(startUtc, endUtc, localCurrency, cancellationToken);
     }
 
+    private bool IsSqliteProvider => _context.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite";
+
     private async Task<List<ExpectedTotalDto>> GetExpectedTotalsForWindowAsync(
         DateTime startUtc,
         DateTime endUtc,
@@ -140,58 +142,128 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         // Cobros de venta por la FECHA REAL del pago: incluye apartados (OnHold) y ventas
         // completadas por igual. Filas legadas sin CreatedAt caen a la fecha de la venta para
         // no perder el movimiento de la ventana.
-        var salePaymentRows = await _context.SalePayments
+        var salePaymentsQuery = _context.SalePayments
             .AsNoTracking()
             .Where(sp => sp.Sale != null
                 && sp.PaymentMethodId != null
                 && ((sp.CreatedAt >= startUtc && sp.CreatedAt < endUtc)
                     || (sp.CreatedAt < LegacyPaymentTimestampFloor
                         && sp.Sale.Date >= startUtc
-                        && sp.Sale.Date < endUtc)))
-            .Select(sp => new
-            {
-                PaymentMethodId = sp.PaymentMethodId!.Value,
-                sp.AmountBsS,
-                sp.Amount
-            })
-            .ToListAsync(cancellationToken);
+                        && sp.Sale.Date < endUtc)));
 
-        foreach (var sp in salePaymentRows)
+        if (IsSqliteProvider)
         {
-            expectedByMethod[sp.PaymentMethodId] = expectedByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.AmountBsS;
-            expectedUsdByMethod[sp.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.Amount;
-            if (sp.Amount == 0m && sp.AmountBsS != 0m)
+            var salePaymentRows = await salePaymentsQuery
+                .Select(sp => new
+                {
+                    PaymentMethodId = sp.PaymentMethodId!.Value,
+                    sp.AmountBsS,
+                    sp.Amount
+                })
+                .ToListAsync(cancellationToken);
+
+            foreach (var sp in salePaymentRows)
             {
-                methodsWithMissingNativeUsd.Add(sp.PaymentMethodId);
+                expectedByMethod[sp.PaymentMethodId] = expectedByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.AmountBsS;
+                expectedUsdByMethod[sp.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.Amount;
+                if (sp.Amount == 0m && sp.AmountBsS != 0m)
+                {
+                    methodsWithMissingNativeUsd.Add(sp.PaymentMethodId);
+                }
+            }
+        }
+        else
+        {
+            var groupedSalePayments = await salePaymentsQuery
+                .GroupBy(sp => sp.PaymentMethodId!.Value)
+                .Select(g => new
+                {
+                    PaymentMethodId = g.Key,
+                    AmountBsS = g.Sum(x => x.AmountBsS),
+                    AmountUsd = g.Sum(x => x.Amount)
+                })
+                .ToListAsync(cancellationToken);
+
+            foreach (var sp in groupedSalePayments)
+            {
+                expectedByMethod[sp.PaymentMethodId] = expectedByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.AmountBsS;
+                expectedUsdByMethod[sp.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.AmountUsd;
+            }
+
+            var missingNativeUsdSaleMethods = await salePaymentsQuery
+                .Where(sp => sp.Amount == 0m && sp.AmountBsS != 0m)
+                .Select(sp => sp.PaymentMethodId!.Value)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+            foreach (var methodId in missingNativeUsdSaleMethods)
+            {
+                methodsWithMissingNativeUsd.Add(methodId);
             }
         }
 
         // Abonos CxC por la fecha de recepción real (incluye métodos electrónicos).
-        var creditPaymentRows = await _context.ReceivablePayments
+        var creditPaymentsQuery = _context.ReceivablePayments
             .AsNoTracking()
             .Where(payment => payment.PaymentMethodId != null
                 && payment.ReceivedAtUtc >= startUtc
                 && payment.ReceivedAtUtc < endUtc
                 && (!payment.IsVoided
                     || payment.CashTransactionId != null
-                    || (payment.VoidedAtUtc.HasValue && payment.VoidedAtUtc.Value >= effectiveVoidCutoffUtc)))
-            .Select(payment => new
-            {
-                PaymentMethodId = payment.PaymentMethodId!.Value,
-                payment.AmountBsS,
-                payment.AmountUSD
-            })
-            .ToListAsync(cancellationToken);
+                    || (payment.VoidedAtUtc.HasValue && payment.VoidedAtUtc.Value >= effectiveVoidCutoffUtc)));
 
-        foreach (var creditPaymentRow in creditPaymentRows)
+        if (IsSqliteProvider)
         {
-            expectedByMethod[creditPaymentRow.PaymentMethodId] =
-                expectedByMethod.GetValueOrDefault(creditPaymentRow.PaymentMethodId) + creditPaymentRow.AmountBsS;
-            expectedUsdByMethod[creditPaymentRow.PaymentMethodId] =
-                expectedUsdByMethod.GetValueOrDefault(creditPaymentRow.PaymentMethodId) + creditPaymentRow.AmountUSD;
-            if (creditPaymentRow.AmountUSD == 0m && creditPaymentRow.AmountBsS != 0m)
+            var creditPaymentRows = await creditPaymentsQuery
+                .Select(payment => new
+                {
+                    PaymentMethodId = payment.PaymentMethodId!.Value,
+                    payment.AmountBsS,
+                    payment.AmountUSD
+                })
+                .ToListAsync(cancellationToken);
+
+            foreach (var creditPaymentRow in creditPaymentRows)
             {
-                methodsWithMissingNativeUsd.Add(creditPaymentRow.PaymentMethodId);
+                expectedByMethod[creditPaymentRow.PaymentMethodId] =
+                    expectedByMethod.GetValueOrDefault(creditPaymentRow.PaymentMethodId) + creditPaymentRow.AmountBsS;
+                expectedUsdByMethod[creditPaymentRow.PaymentMethodId] =
+                    expectedUsdByMethod.GetValueOrDefault(creditPaymentRow.PaymentMethodId) + creditPaymentRow.AmountUSD;
+                if (creditPaymentRow.AmountUSD == 0m && creditPaymentRow.AmountBsS != 0m)
+                {
+                    methodsWithMissingNativeUsd.Add(creditPaymentRow.PaymentMethodId);
+                }
+            }
+        }
+        else
+        {
+            var groupedCreditPayments = await creditPaymentsQuery
+                .GroupBy(p => p.PaymentMethodId!.Value)
+                .Select(g => new
+                {
+                    PaymentMethodId = g.Key,
+                    AmountBsS = g.Sum(x => x.AmountBsS),
+                    AmountUsd = g.Sum(x => x.AmountUSD)
+                })
+                .ToListAsync(cancellationToken);
+
+            foreach (var creditPaymentGroup in groupedCreditPayments)
+            {
+                expectedByMethod[creditPaymentGroup.PaymentMethodId] =
+                    expectedByMethod.GetValueOrDefault(creditPaymentGroup.PaymentMethodId) + creditPaymentGroup.AmountBsS;
+                expectedUsdByMethod[creditPaymentGroup.PaymentMethodId] =
+                    expectedUsdByMethod.GetValueOrDefault(creditPaymentGroup.PaymentMethodId) + creditPaymentGroup.AmountUsd;
+            }
+
+            var missingNativeUsdCreditMethods = await creditPaymentsQuery
+                .Where(p => p.AmountUSD == 0m && p.AmountBsS != 0m)
+                .Select(p => p.PaymentMethodId!.Value)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+            foreach (var methodId in missingNativeUsdCreditMethods)
+            {
+                methodsWithMissingNativeUsd.Add(methodId);
             }
         }
 

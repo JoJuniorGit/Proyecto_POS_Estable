@@ -109,6 +109,8 @@ public class CashDrawerService : ICashDrawerService
         };
     }
 
+    private bool IsSqliteProvider => _context.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite";
+
     /// <summary>
     /// Lote 21 (S6): the per-currency summary needs the whole session, so it reads only the columns
     /// the summary builder consumes (no Includes, no Sale join) instead of the full ledger graph.
@@ -126,20 +128,38 @@ public class CashDrawerService : ICashDrawerService
             OpeningBalanceUsd = session.OpeningBalanceUsd
         };
 
-        summarySession.Transactions = await _context.CashTransactions
+        var physicalTransactions = _context.CashTransactions
             .AsNoTracking()
-            .Where(t => t.SessionId == session.Id && t.IsPhysicalCash)
-            .Select(t => new CashTransaction
-            {
-                IsPhysicalCash = true,
-                Type = t.Type,
-                Source = t.Source,
-                AmountLocal = t.AmountLocal,
-                AmountUsd = t.AmountUsd,
-                ExchangeRate = t.ExchangeRate,
-                CurrencyCode = t.CurrencyCode
-            })
-            .ToListAsync(cancellationToken);
+            .Where(t => t.SessionId == session.Id && t.IsPhysicalCash);
+
+        summarySession.Transactions = IsSqliteProvider
+            ? await physicalTransactions
+                .Select(t => new CashTransaction
+                {
+                    IsPhysicalCash = true,
+                    Type = t.Type,
+                    Source = t.Source,
+                    AmountLocal = t.AmountLocal,
+                    AmountUsd = t.AmountUsd,
+                    ExchangeRate = t.ExchangeRate,
+                    CurrencyCode = t.CurrencyCode
+                })
+                .ToListAsync(cancellationToken)
+            : await physicalTransactions
+                .GroupBy(t => new { t.Type, t.Source, t.CurrencyCode })
+                .Select(g => new CashTransaction
+                {
+                    IsPhysicalCash = true,
+                    Type = g.Key.Type,
+                    Source = g.Key.Source,
+                    CurrencyCode = g.Key.CurrencyCode,
+                    AmountLocal = g.Sum(t => t.AmountLocal),
+                    AmountUsd = g.Sum(t => t.AmountUsd != 0m
+                        ? t.AmountUsd
+                        : (t.ExchangeRate > 0m ? t.AmountLocal / t.ExchangeRate : 0m)),
+                    ExchangeRate = 0m
+                })
+                .ToListAsync(cancellationToken);
 
         return await _balances.GetCurrencySessionSummariesAsync(summarySession, cancellationToken);
     }
