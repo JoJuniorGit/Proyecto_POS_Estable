@@ -212,44 +212,50 @@ public class StockCountService : IStockCountService
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var session = await GetOpenTrackedSessionAsync(id, cancellationToken);
-
         var code = (request.Code ?? string.Empty).Trim();
         if (code.Length == 0)
         {
             throw new ArgumentException("El código escaneado no puede estar vacío.", nameof(request));
         }
 
-        var product = await FindProductBySkuAsync(code, cancellationToken)
-            ?? throw new KeyNotFoundException($"Código no encontrado: '{code}'. Verifique el SKU o código de barras.");
+        return await ExecuteUnderSessionLockAsync(
+            id,
+            async ct =>
+            {
+                var session = await GetOpenTrackedSessionAsync(id, ct);
 
-        ValidateCountableProduct(product);
-        if (!product.IsFractional && request.QuantityDelta % 1m != 0m)
-        {
-            throw new ArgumentException($"El producto '{product.Name}' (SKU {product.SKU}) no admite cantidades decimales.", nameof(request));
-        }
-        await EnsureProductInScopeAsync(session, product, cancellationToken);
+                var product = await FindProductBySkuAsync(code, ct)
+                    ?? throw new KeyNotFoundException($"Código no encontrado: '{code}'. Verifique el SKU o código de barras.");
 
-        DateTime now = DateTime.UtcNow;
-        if (_context.Database.IsRelational())
-        {
-            return await ApplyScanDeltaRelationalAsync(id, product, request.QuantityDelta, now, cancellationToken);
-        }
+                ValidateCountableProduct(product);
+                if (!product.IsFractional && request.QuantityDelta % 1m != 0m)
+                {
+                    throw new ArgumentException($"El producto '{product.Name}' (SKU {product.SKU}) no admite cantidades decimales.", nameof(request));
+                }
+                await EnsureProductInScopeAsync(session, product, ct);
 
-        var item = await _context.StockCountItems
-            .FirstOrDefaultAsync(i => i.StockCountSessionId == id && i.ProductId == product.Id, cancellationToken);
-        if (item is null)
-        {
-            item = new StockCountItem { StockCountSessionId = id, ProductId = product.Id };
-            _context.StockCountItems.Add(item);
-        }
+                DateTime now = DateTime.UtcNow;
+                if (_context.Database.IsRelational())
+                {
+                    return await ApplyScanDeltaRelationalAsync(id, product, request.QuantityDelta, now, ct);
+                }
 
-        // El conteo nunca queda negativo: un decremento por debajo de 0 se ancla en 0.
-        item.CountedQuantity = Math.Max(0m, item.CountedQuantity + request.QuantityDelta);
-        item.UpdatedAt = now;
-        await _context.SaveChangesAsync(cancellationToken);
+                var item = await _context.StockCountItems
+                    .FirstOrDefaultAsync(i => i.StockCountSessionId == id && i.ProductId == product.Id, ct);
+                if (item is null)
+                {
+                    item = new StockCountItem { StockCountSessionId = id, ProductId = product.Id };
+                    _context.StockCountItems.Add(item);
+                }
 
-        return new StockCountItemDto(product.Id, product.SKU, product.Name, item.CountedQuantity, now);
+                // El conteo nunca queda negativo: un decremento por debajo de 0 se ancla en 0.
+                item.CountedQuantity = Math.Max(0m, item.CountedQuantity + request.QuantityDelta);
+                item.UpdatedAt = now;
+                await _context.SaveChangesAsync(ct);
+
+                return new StockCountItemDto(product.Id, product.SKU, product.Name, item.CountedQuantity, now);
+            },
+            cancellationToken);
     }
 
     /// <summary>
@@ -272,7 +278,8 @@ public class StockCountService : IStockCountService
             int updated = await _context.StockCountItems
                 .Where(i => i.StockCountSessionId == sessionId
                     && i.ProductId == product.Id
-                    && i.CountedQuantity + quantityDelta >= 0m)
+                    && i.CountedQuantity + quantityDelta >= 0m
+                    && _context.StockCountSessions.Any(s => s.Id == sessionId && s.Status == StockCountStatus.Open))
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(i => i.CountedQuantity, i => i.CountedQuantity + quantityDelta)
@@ -297,9 +304,22 @@ public class StockCountService : IStockCountService
 
             if (existingQuantity.HasValue)
             {
-                throw new InvalidOperationException(
-                    $"El conteo del producto '{product.Name}' (SKU {product.SKU}) no puede quedar negativo: " +
-                    $"cantidad actual {existingQuantity.Value:G29}, ajuste {quantityDelta:G29}.");
+                if (existingQuantity.Value + quantityDelta < 0m)
+                {
+                    throw new InvalidOperationException(
+                        $"El conteo del producto '{product.Name}' (SKU {product.SKU}) no puede quedar negativo: " +
+                        $"cantidad actual {existingQuantity.Value:G29}, ajuste {quantityDelta:G29}.");
+                }
+
+                var currentStatus = await _context.StockCountSessions
+                    .AsNoTracking()
+                    .Where(s => s.Id == sessionId)
+                    .Select(s => (StockCountStatus?)s.Status)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                throw new InvalidOperationException(currentStatus.HasValue
+                    ? $"La sesión de conteo #{sessionId} no está abierta (estado actual: {currentStatus.Value})."
+                    : $"Sesión de conteo {sessionId} no encontrada.");
             }
 
             var item = new StockCountItem
@@ -353,54 +373,68 @@ public class StockCountService : IStockCountService
             throw new ArgumentException("La cantidad contada no puede ser negativa.", nameof(request));
         }
 
-        var session = await GetOpenTrackedSessionAsync(id, cancellationToken);
-
-        var product = await _context.Products.AsNoTracking()
-            .Include(p => p.ParentProduct)
-            .FirstOrDefaultAsync(p => p.Id == productId, cancellationToken)
-            ?? throw new KeyNotFoundException($"Producto {productId} no encontrado.");
-
-        ValidateCountableProduct(product);
-        if (!product.IsFractional && request.CountedQuantity % 1m != 0m)
-        {
-            throw new ArgumentException($"El producto '{product.Name}' (SKU {product.SKU}) no admite cantidades decimales.", nameof(request));
-        }
-        await EnsureProductInScopeAsync(session, product, cancellationToken);
-
-        var item = await _context.StockCountItems
-            .FirstOrDefaultAsync(i => i.StockCountSessionId == id && i.ProductId == productId, cancellationToken);
-        if (item is null)
-        {
-            item = new StockCountItem
+        return await ExecuteUnderSessionLockAsync(
+            id,
+            async ct =>
             {
-                StockCountSessionId = id,
-                ProductId = productId,
-                CountedQuantity = request.CountedQuantity,
-                UpdatedAt = DateTime.UtcNow
-            };
-            _context.StockCountItems.Add(item);
-        }
-        else
-        {
-            item.CountedQuantity = request.CountedQuantity;
-            item.UpdatedAt = DateTime.UtcNow;
-        }
+                var session = await GetOpenTrackedSessionAsync(id, ct);
 
-        await _context.SaveChangesAsync(cancellationToken);
-        return new StockCountItemDto(product.Id, product.SKU, product.Name, item.CountedQuantity, item.UpdatedAt.Value);
+                var product = await _context.Products.AsNoTracking()
+                    .Include(p => p.ParentProduct)
+                    .FirstOrDefaultAsync(p => p.Id == productId, ct)
+                    ?? throw new KeyNotFoundException($"Producto {productId} no encontrado.");
+
+                ValidateCountableProduct(product);
+                if (!product.IsFractional && request.CountedQuantity % 1m != 0m)
+                {
+                    throw new ArgumentException($"El producto '{product.Name}' (SKU {product.SKU}) no admite cantidades decimales.", nameof(request));
+                }
+                await EnsureProductInScopeAsync(session, product, ct);
+
+                DateTime now = DateTime.UtcNow;
+                var item = await _context.StockCountItems
+                    .FirstOrDefaultAsync(i => i.StockCountSessionId == id && i.ProductId == productId, ct);
+                if (item is null)
+                {
+                    item = new StockCountItem
+                    {
+                        StockCountSessionId = id,
+                        ProductId = productId,
+                        CountedQuantity = request.CountedQuantity,
+                        UpdatedAt = now
+                    };
+                    _context.StockCountItems.Add(item);
+                }
+                else
+                {
+                    item.CountedQuantity = request.CountedQuantity;
+                    item.UpdatedAt = now;
+                }
+
+                await _context.SaveChangesAsync(ct);
+                return new StockCountItemDto(product.Id, product.SKU, product.Name, item.CountedQuantity, now);
+            },
+            cancellationToken);
     }
 
     public async Task RemoveItemAsync(int id, int productId, CancellationToken cancellationToken = default)
     {
-        // Solo una sesión Open admite edición (misma regla que scan/set).
-        await GetOpenTrackedSessionAsync(id, cancellationToken);
+        await ExecuteUnderSessionLockAsync(
+            id,
+            async ct =>
+            {
+                // Solo una sesión Open admite edición (misma regla que scan/set).
+                await GetOpenTrackedSessionAsync(id, ct);
 
-        var item = await _context.StockCountItems
-            .FirstOrDefaultAsync(i => i.StockCountSessionId == id && i.ProductId == productId, cancellationToken)
-            ?? throw new KeyNotFoundException($"El producto {productId} no está en la sesión de conteo #{id}.");
+                var item = await _context.StockCountItems
+                    .FirstOrDefaultAsync(i => i.StockCountSessionId == id && i.ProductId == productId, ct)
+                    ?? throw new KeyNotFoundException($"El producto {productId} no está en la sesión de conteo #{id}.");
 
-        _context.StockCountItems.Remove(item);
-        await _context.SaveChangesAsync(cancellationToken);
+                _context.StockCountItems.Remove(item);
+                await _context.SaveChangesAsync(ct);
+                return true;
+            },
+            cancellationToken);
     }
 
     public async Task<StockCountReviewDto> ReviewAsync(int id, CancellationToken cancellationToken = default)
@@ -472,21 +506,29 @@ public class StockCountService : IStockCountService
 
     public async Task<StockCountSessionDto> CloseAsync(int id, CancellationToken cancellationToken = default)
     {
-        var session = await _context.StockCountSessions
-            .Include(s => s.Items)
-            .FirstOrDefaultAsync(s => s.Id == id, cancellationToken)
-            ?? throw new KeyNotFoundException($"Sesión de conteo {id} no encontrada.");
+        await ExecuteUnderSessionLockAsync(
+            id,
+            async ct =>
+            {
+                var session = await _context.StockCountSessions
+                    .Include(s => s.Items)
+                    .FirstOrDefaultAsync(s => s.Id == id, ct)
+                    ?? throw new KeyNotFoundException($"Sesión de conteo {id} no encontrada.");
 
-        if (session.Status != StockCountStatus.Open)
-        {
-            throw new InvalidOperationException($"La sesión de conteo #{id} no está abierta (estado actual: {session.Status}).");
-        }
+                if (session.Status != StockCountStatus.Open)
+                {
+                    throw new InvalidOperationException($"La sesión de conteo #{id} no está abierta (estado actual: {session.Status}).");
+                }
 
-        await FreezeSessionItemsAsync(session, cancellationToken);
-        session.Status = StockCountStatus.Closed;
-        session.ClosedAt = DateTime.UtcNow;
-        session.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync(cancellationToken);
+                await FreezeSessionItemsAsync(session, ct);
+                DateTime now = DateTime.UtcNow;
+                session.Status = StockCountStatus.Closed;
+                session.ClosedAt = now;
+                session.UpdatedAt = now;
+                await _context.SaveChangesAsync(ct);
+                return true;
+            },
+            cancellationToken);
 
         return await BuildSessionDtoAsync(id, cancellationToken);
     }
@@ -704,6 +746,62 @@ public class StockCountService : IStockCountService
             item.TheoreticalStock = product.StockQuantity;
             item.UnitCostUSD = product.CostPriceUSD;
             item.UpdatedAt = DateTime.UtcNow;
+        }
+    }
+
+    private async Task<T> ExecuteUnderSessionLockAsync<T>(
+        int sessionId,
+        Func<CancellationToken, Task<T>> operation,
+        CancellationToken cancellationToken)
+    {
+        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+        {
+            bool hasExistingTx = _context.Database.CurrentTransaction != null;
+            if (!hasExistingTx)
+            {
+                if (_context.Database.IsRelational())
+                {
+                    _context.ChangeTracker.Clear();
+                }
+                else
+                {
+                    DetachTrackedStockCountEntities();
+                }
+            }
+
+            await using var tx = (!hasExistingTx && _context.Database.IsRelational())
+                ? await _context.Database.BeginTransactionAsync(ct)
+                : null;
+
+            if (_context.Database.IsNpgsql())
+            {
+                await _context.Database.ExecuteSqlRawAsync(
+                    "SELECT pg_advisory_xact_lock({0}, {1})",
+                    new object[] { StockCountAdvisoryLockClass, sessionId },
+                    ct);
+            }
+
+            var result = await operation(ct);
+
+            if (tx is not null)
+            {
+                await tx.CommitAsync(ct);
+            }
+
+            return result;
+        }, cancellationToken);
+    }
+
+    private void DetachTrackedStockCountEntities()
+    {
+        foreach (var entry in _context.ChangeTracker.Entries<StockCountSession>().ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+
+        foreach (var entry in _context.ChangeTracker.Entries<StockCountItem>().ToList())
+        {
+            entry.State = EntityState.Detached;
         }
     }
 
