@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Script local de emergencia para restaurar un respaldo binario (.dump) de CommandCenter POS.
 .DESCRIPTION
@@ -64,21 +64,36 @@ function Resolve-PgTool {
 
 function Parse-ConnectionString {
     param([Parameter(Mandatory = $true)][string]$ConnString)
-    $map = @{}
-    foreach ($part in ($ConnString -split ';')) {
-        if ([string]::IsNullOrWhiteSpace($part)) { continue }
-        $idx = $part.IndexOf('=')
-        if ($idx -le 0) { continue }
-        $k = $part.Substring(0, $idx).Trim().ToLowerInvariant()
-        $v = $part.Substring($idx + 1).Trim()
-        $map[$k] = $v
+
+    # DbConnectionStringBuilder (en vez de dividir por ';'): las contraseñas con ';'
+    # entrecomillados no se truncan y las claves se resuelven sin ambigüedad.
+    $csBuilder = New-Object System.Data.Common.DbConnectionStringBuilder
+    $csBuilder.GetType().GetProperty("ConnectionString").SetValue($csBuilder, $ConnString)
+
+    $resolveValue = {
+        param([string[]]$Keys, [string]$DefaultValue, [bool]$TrimValue = $true)
+        foreach ($key in $Keys) {
+            if ($csBuilder.ContainsKey($key)) {
+                $val = [string]$csBuilder[$key]
+                if ($TrimValue) {
+                    if (-not [string]::IsNullOrWhiteSpace($val)) {
+                        return $val.Trim()
+                    }
+                }
+                else {
+                    return $val
+                }
+            }
+        }
+        return $DefaultValue
     }
+
     return [PSCustomObject]@{
-        Host     = if ($map.ContainsKey('host')) { $map['host'] } elseif ($map.ContainsKey('server')) { $map['server'] } else { 'localhost' }
-        Port     = if ($map.ContainsKey('port')) { $map['port'] } else { '5432' }
-        Database = if ($map.ContainsKey('database')) { $map['database'] } else { '' }
-        Username = if ($map.ContainsKey('username')) { $map['username'] } elseif ($map.ContainsKey('user id')) { $map['user id'] } else { 'postgres' }
-        Password = if ($map.ContainsKey('password')) { $map['password'] } elseif ($map.ContainsKey('pwd')) { $map['pwd'] } else { '' }
+        Host     = & $resolveValue @('Host', 'Server') 'localhost' $true
+        Port     = & $resolveValue @('Port') '5432' $true
+        Database = & $resolveValue @('Database') '' $true
+        Username = & $resolveValue @('Username', 'User Id') 'postgres' $true
+        Password = & $resolveValue @('Password', 'Pwd') '' $false
     }
 }
 
