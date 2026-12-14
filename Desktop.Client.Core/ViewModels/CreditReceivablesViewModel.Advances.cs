@@ -23,6 +23,9 @@ public partial class CreditReceivablesViewModel
     private int _advancesLoadGeneration;
     private int _advanceDrawerGeneration;
     private readonly IdempotentAttemptKey _voidAdvanceAttempt = new();
+    private bool _hasServerAdvancesKpis;
+    private (bool IsDual, string LocalCode, string LocalSymbol, string PrimaryCode, string PrimarySymbol)? _advancesCurrencyOptionsKey;
+    private IReadOnlyList<AdvanceFilterChoice>? _advancesCurrencyOptions;
 
     public ObservableCollection<CustomerCreditSummaryItemDto> CustomerAdvances { get; } = new();
     public ObservableCollection<CustomerCreditLotDto> AdvanceDrawerLots { get; } = new();
@@ -38,12 +41,19 @@ public partial class CreditReceivablesViewModel
         new AdvanceFilterChoice("All", "Todos los clientes")
     };
 
-    public IReadOnlyList<AdvanceFilterChoice> AdvancesCurrencyOptions { get; } = new[]
+    public IReadOnlyList<AdvanceFilterChoice> AdvancesCurrencyOptions
     {
-        new AdvanceFilterChoice("ALL", "Todas las monedas"),
-        new AdvanceFilterChoice("VES", "Bs.S (Local)"),
-        new AdvanceFilterChoice("USD", "$ (Divisas)")
-    };
+        get
+        {
+            var key = ResolveAdvancesCurrencyOptionsKey();
+            if (_advancesCurrencyOptions == null || _advancesCurrencyOptionsKey != key)
+            {
+                _advancesCurrencyOptionsKey = key;
+                _advancesCurrencyOptions = BuildAdvancesCurrencyOptions(key);
+            }
+            return _advancesCurrencyOptions;
+        }
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPendingSelected))]
@@ -77,11 +87,25 @@ public partial class CreditReceivablesViewModel
 
     public bool IsAdvancesDualMode => AdvancesKpis.IsDual || CurrencyDisplay.Mode == MonetaryMode.Dual;
 
+    private string AdvancesLocalCurrencySymbol =>
+        _hasServerAdvancesKpis && !string.IsNullOrWhiteSpace(AdvancesKpis.LocalCurrencySymbol)
+            ? AdvancesKpis.LocalCurrencySymbol.Trim()
+            : (!string.IsNullOrWhiteSpace(CurrencyDisplay.LocalCurrencySymbol)
+                ? CurrencyDisplay.LocalCurrencySymbol.Trim()
+                : "Bs.S");
+
+    private string AdvancesPrimaryCurrencySymbol =>
+        _hasServerAdvancesKpis && !string.IsNullOrWhiteSpace(AdvancesKpis.PrimaryCurrencySymbol)
+            ? AdvancesKpis.PrimaryCurrencySymbol.Trim()
+            : (!string.IsNullOrWhiteSpace(CurrencyDisplay.PrimaryCurrencySymbol)
+                ? CurrencyDisplay.PrimaryCurrencySymbol.Trim()
+                : "$");
+
     public string AdvancesTotalLocalDisplay =>
-        $"{AdvancesKpis.LocalCurrencySymbol} {AdvancesKpis.TotalLocalActive:N2}";
+        $"{AdvancesLocalCurrencySymbol} {AdvancesKpis.TotalLocalActive:N2}";
 
     public string AdvancesTotalUsdDisplay =>
-        $"{AdvancesKpis.PrimaryCurrencySymbol} {AdvancesKpis.TotalUsdActive:N2}";
+        $"{AdvancesPrimaryCurrencySymbol} {AdvancesKpis.TotalUsdActive:N2}";
 
     public string AdvancesCustomersCountDisplay =>
         AdvancesKpis.CustomersWithBalanceCount.ToString("N0");
@@ -108,6 +132,7 @@ public partial class CreditReceivablesViewModel
 
     partial void OnAdvancesKpisChanged(CustomerCreditKpiDto value)
     {
+        RefreshAdvancesCurrencyOptions();
         OnPropertyChanged(nameof(IsAdvancesDualMode));
         OnPropertyChanged(nameof(AdvancesTotalLocalDisplay));
         OnPropertyChanged(nameof(AdvancesTotalUsdDisplay));
@@ -171,6 +196,7 @@ public partial class CreditReceivablesViewModel
                 CustomerAdvances.Add(item);
             }
 
+            _hasServerAdvancesKpis = response.Kpis != null;
             AdvancesKpis = response.Kpis ?? new CustomerCreditKpiDto();
             AdvancesTotalCount = Math.Max(0, response.TotalCount);
             AdvancesTotalPages = PaginationSupport.ComputeTotalPages(AdvancesTotalCount, AdvancesPageSize);
@@ -515,6 +541,73 @@ public partial class CreditReceivablesViewModel
         OnPropertyChanged(nameof(CanAdvancesPreviousPage));
         OnPropertyChanged(nameof(CanAdvancesNextPage));
         OnPropertyChanged(nameof(CanAdvancesLast));
+    }
+
+    private (bool IsDual, string LocalCode, string LocalSymbol, string PrimaryCode, string PrimarySymbol) ResolveAdvancesCurrencyOptionsKey()
+    {
+        if (_hasServerAdvancesKpis)
+        {
+            bool isDual = AdvancesKpis.IsDual || CurrencyDisplay.Mode == MonetaryMode.Dual;
+            string localCode = !string.IsNullOrWhiteSpace(AdvancesKpis.LocalCurrencyCode)
+                ? AdvancesKpis.LocalCurrencyCode.Trim()
+                : (!string.IsNullOrWhiteSpace(CurrencyDisplay.LocalCurrencyCode) ? CurrencyDisplay.LocalCurrencyCode.Trim() : "VES");
+            string localSymbol = !string.IsNullOrWhiteSpace(AdvancesKpis.LocalCurrencySymbol)
+                ? AdvancesKpis.LocalCurrencySymbol.Trim()
+                : (!string.IsNullOrWhiteSpace(CurrencyDisplay.LocalCurrencySymbol) ? CurrencyDisplay.LocalCurrencySymbol.Trim() : "Bs.S");
+            string primaryCode = !string.IsNullOrWhiteSpace(AdvancesKpis.PrimaryCurrencyCode)
+                ? AdvancesKpis.PrimaryCurrencyCode.Trim()
+                : (!string.IsNullOrWhiteSpace(CurrencyDisplay.PrimaryCurrencyCode) ? CurrencyDisplay.PrimaryCurrencyCode.Trim() : "USD");
+            string primarySymbol = !string.IsNullOrWhiteSpace(AdvancesKpis.PrimaryCurrencySymbol)
+                ? AdvancesKpis.PrimaryCurrencySymbol.Trim()
+                : (!string.IsNullOrWhiteSpace(CurrencyDisplay.PrimaryCurrencySymbol) ? CurrencyDisplay.PrimaryCurrencySymbol.Trim() : "$");
+            return (isDual, localCode, localSymbol, primaryCode, primarySymbol);
+        }
+
+        return (
+            CurrencyDisplay.Mode == MonetaryMode.Dual,
+            !string.IsNullOrWhiteSpace(CurrencyDisplay.LocalCurrencyCode) ? CurrencyDisplay.LocalCurrencyCode.Trim() : "VES",
+            !string.IsNullOrWhiteSpace(CurrencyDisplay.LocalCurrencySymbol) ? CurrencyDisplay.LocalCurrencySymbol.Trim() : "Bs.S",
+            !string.IsNullOrWhiteSpace(CurrencyDisplay.PrimaryCurrencyCode) ? CurrencyDisplay.PrimaryCurrencyCode.Trim() : "USD",
+            !string.IsNullOrWhiteSpace(CurrencyDisplay.PrimaryCurrencySymbol) ? CurrencyDisplay.PrimaryCurrencySymbol.Trim() : "$");
+    }
+
+    private static IReadOnlyList<AdvanceFilterChoice> BuildAdvancesCurrencyOptions(
+        (bool IsDual, string LocalCode, string LocalSymbol, string PrimaryCode, string PrimarySymbol) key)
+    {
+        var options = new List<AdvanceFilterChoice>
+        {
+            new("ALL", "Todas las monedas"),
+            new(key.LocalCode, $"{key.LocalSymbol} (Local)")
+        };
+
+        if (key.IsDual && !string.Equals(key.PrimaryCode, key.LocalCode, StringComparison.OrdinalIgnoreCase))
+        {
+            options.Add(new(key.PrimaryCode, $"{key.PrimarySymbol} (Divisas)"));
+        }
+
+        return options;
+    }
+
+    private void RefreshAdvancesCurrencyOptions()
+    {
+        var key = ResolveAdvancesCurrencyOptionsKey();
+        if (_advancesCurrencyOptions != null && _advancesCurrencyOptionsKey == key)
+        {
+            return;
+        }
+
+        _advancesCurrencyOptionsKey = key;
+        _advancesCurrencyOptions = BuildAdvancesCurrencyOptions(key);
+        OnPropertyChanged(nameof(AdvancesCurrencyOptions));
+
+        if (!_advancesCurrencyOptions.Any(o => string.Equals(o.Code, AdvancesCurrencyFilter, StringComparison.OrdinalIgnoreCase)))
+        {
+            AdvancesCurrencyFilter = "ALL";
+        }
+        else
+        {
+            OnPropertyChanged(nameof(AdvancesCurrencyFilter));
+        }
     }
 }
 

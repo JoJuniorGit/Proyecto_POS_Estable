@@ -74,12 +74,27 @@ public partial class CheckoutViewModel
 
     public bool IsDualCreditMode => CreditBalances?.IsDual ?? !CurrencyDisplay.IsSingle;
 
+    public string LocalCreditCurrencyCode =>
+        CreditBalances?.LocalCurrencyCode is { } code && !string.IsNullOrWhiteSpace(code)
+            ? code.Trim()
+            : (!string.IsNullOrWhiteSpace(CurrencyDisplay.LocalCurrencyCode)
+                ? CurrencyDisplay.LocalCurrencyCode.Trim()
+                : "VES");
+
+    public string LocalCreditCurrencySymbol =>
+        CreditBalances?.LocalCurrencySymbol is { } symbol && !string.IsNullOrWhiteSpace(symbol)
+            ? symbol.Trim()
+            : CurrencyDisplay.LocalCurrencySymbol;
+
+    public bool HasLocalCreditPocket =>
+        IsDualCreditMode || !string.Equals(LocalCreditCurrencyCode, "USD", StringComparison.OrdinalIgnoreCase);
+
     public decimal AppliedCreditUsdAmount => Payments
         .Where(p => p.IsCustomerCredit && string.Equals(p.CustomerCreditCurrency, "USD", StringComparison.OrdinalIgnoreCase))
         .Sum(p => p.AmountUsd);
 
     public decimal AppliedCreditLocalAmount => Payments
-        .Where(p => p.IsCustomerCredit && string.Equals(p.CustomerCreditCurrency, "VES", StringComparison.OrdinalIgnoreCase))
+        .Where(p => p.IsCustomerCredit && string.Equals(p.CustomerCreditCurrency, LocalCreditCurrencyCode, StringComparison.OrdinalIgnoreCase))
         .Sum(p => p.AmountBsS);
 
     public decimal AvailableCreditPocketUsd =>
@@ -91,7 +106,7 @@ public partial class CheckoutViewModel
     public bool HasAnyAvailableCustomerCredit =>
         HasRegisteredCustomer
         && CreditBalances is { IsEligible: true }
-        && (CreditBalances.BalanceUsd > 0m || (IsDualCreditMode && CreditBalances.BalanceLocal > 0m));
+        && (CreditBalances.BalanceUsd > 0m || (HasLocalCreditPocket && CreditBalances.BalanceLocal > 0m));
 
     public bool ShowCustomerCreditBanner =>
         HasRegisteredCustomer
@@ -102,7 +117,7 @@ public partial class CheckoutViewModel
         $"{CurrencyDisplay.PrimaryCurrencySymbol} {AvailableCreditPocketUsd:N2}";
 
     public string AvailableCreditLocalLabel =>
-        $"{CurrencyDisplay.LocalCurrencySymbol} {AvailableCreditPocketLocal:N2}";
+        $"{LocalCreditCurrencySymbol} {AvailableCreditPocketLocal:N2}";
 
     public string? NextCreditExpirationHint
     {
@@ -114,7 +129,7 @@ public partial class CheckoutViewModel
             {
                 earliest = CreditBalances.NextExpirationUsdUtc;
             }
-            if (IsDualCreditMode && CreditBalances.BalanceLocal > 0m && CreditBalances.NextExpirationLocalUtc.HasValue)
+            if (HasLocalCreditPocket && CreditBalances.BalanceLocal > 0m && CreditBalances.NextExpirationLocalUtc.HasValue)
             {
                 if (!earliest.HasValue || CreditBalances.NextExpirationLocalUtc < earliest)
                 {
@@ -136,7 +151,7 @@ public partial class CheckoutViewModel
 
     public bool CanApplyCreditLocal =>
         HasRegisteredCustomer
-        && IsDualCreditMode
+        && HasLocalCreditPocket
         && AvailableCreditPocketLocal > 0m
         && ResolvePreviewRate() > 0m
         && (RemainingBalanceLocal > 0m || RemainingBalanceUsd > 0m);
@@ -259,7 +274,7 @@ public partial class CheckoutViewModel
 
         if (applyBsS > AvailableCreditPocketLocal + 0.01m)
         {
-            ShowWarning("Saldo Insuficiente", $"El cliente solo dispone de {CurrencyDisplay.LocalCurrencySymbol} {AvailableCreditPocketLocal:N2} en el bolsillo local.");
+            ShowWarning("Saldo Insuficiente", $"El cliente solo dispone de {LocalCreditCurrencySymbol} {AvailableCreditPocketLocal:N2} en el bolsillo local.");
             return;
         }
 
@@ -271,8 +286,8 @@ public partial class CheckoutViewModel
             return;
         }
 
-        var dto = new SalePaymentDto(0, 0m, applyBsS, null, "VES");
-        Payments.Add(new CheckoutPaymentItem(dto, "Saldo a Favor (Bs.S)", applyBsS, isCash: false, applyUsd));
+        var dto = new SalePaymentDto(0, 0m, applyBsS, null, LocalCreditCurrencyCode);
+        Payments.Add(new CheckoutPaymentItem(dto, $"Saldo a Favor ({LocalCreditCurrencySymbol})", applyBsS, isCash: false, applyUsd));
         CreditLocalInputText = string.Empty;
         RecalculateBalances();
     }
@@ -280,6 +295,9 @@ public partial class CheckoutViewModel
     private void NotifyCustomerCreditProperties()
     {
         OnPropertyChanged(nameof(IsDualCreditMode));
+        OnPropertyChanged(nameof(LocalCreditCurrencyCode));
+        OnPropertyChanged(nameof(LocalCreditCurrencySymbol));
+        OnPropertyChanged(nameof(HasLocalCreditPocket));
         OnPropertyChanged(nameof(AppliedCreditUsdAmount));
         OnPropertyChanged(nameof(AppliedCreditLocalAmount));
         OnPropertyChanged(nameof(AvailableCreditPocketUsd));

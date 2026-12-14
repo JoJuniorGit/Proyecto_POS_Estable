@@ -28,8 +28,51 @@ export async function getCustomerBalances(customerId, signal) {
   return await api.get(`/api/customer-credit/customers/${customerId}/balances`, signal);
 }
 
+function resolveAttemptIdempotencyKey(options, prefix) {
+  const explicit = typeof options?.idempotencyKey === 'string' ? options.idempotencyKey.trim() : '';
+  return explicit || generateIdempotencyKey(prefix);
+}
+
+/**
+ * Reinicia la clave solo ante un rechazo 4xx confirmado del servidor;
+ * los fallos de red (`status === 0` o ausente) y 5xx preservan la misma clave para reintento seguro.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+export function isConfirmedClientRejection(error) {
+  const status = error?.status;
+  if (status === null || status === undefined || status === '') return false;
+  const numericStatus = Number(status);
+  return Number.isFinite(numericStatus) && numericStatus >= 400 && numericStatus < 500;
+}
+
+/**
+ * Ejecuta una mutación con clave idempotente estable por firma: resetea en éxito confirmado
+ * o rechazo 4xx y conserva la clave ante fallos transitorios de red o 5xx.
+ */
+export async function executeIdempotentAttempt({
+  holder,
+  signature,
+  submit,
+  isCommitted = () => true,
+}) {
+  const idempotencyKey = holder.getKey(signature);
+  try {
+    const result = await submit(idempotencyKey);
+    if (isCommitted(result)) {
+      holder.reset();
+    }
+    return result;
+  } catch (error) {
+    if (isConfirmedClientRejection(error)) {
+      holder.reset();
+    }
+    throw error;
+  }
+}
+
 export async function registerCustomerAdvance(payload = {}, options = {}) {
-  const key = options.idempotencyKey || generateIdempotencyKey('adv-reg');
+  const key = resolveAttemptIdempotencyKey(options, 'adv-reg');
   return await api.post('/api/customer-credit/advances', {
     customerId: Number(payload.customerId),
     paymentMethodId: Number(payload.paymentMethodId),
@@ -45,7 +88,7 @@ export async function registerCustomerAdvance(payload = {}, options = {}) {
 }
 
 export async function voidCustomerAdvance(lotId, reason, options = {}) {
-  const key = options.idempotencyKey || generateIdempotencyKey('adv-void');
+  const key = resolveAttemptIdempotencyKey(options, 'adv-void');
   return await api.post(`/api/customer-credit/advances/${lotId}/void`, {
     reason: (reason || '').trim(),
     idempotencyKey: key,
@@ -55,7 +98,7 @@ export async function voidCustomerAdvance(lotId, reason, options = {}) {
 }
 
 export async function refundCustomerAdvanceCash(customerId, payload = {}, options = {}) {
-  const key = options.idempotencyKey || generateIdempotencyKey('adv-ref');
+  const key = resolveAttemptIdempotencyKey(options, 'adv-ref');
   const headers = { 'Idempotency-Key': key };
   if (options.authorizationToken) {
     headers['X-Authorization-Token'] = options.authorizationToken;

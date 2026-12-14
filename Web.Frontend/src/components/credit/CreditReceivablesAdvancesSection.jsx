@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  executeIdempotentAttempt,
   getCustomerCreditDetail,
   getCustomerCredits,
   getCustomerAdvanceReceiptPdf,
@@ -7,10 +8,15 @@ import {
   voidCustomerAdvance,
 } from '../../services/customerCreditApi';
 import { saveReceiptBlob } from './receipts';
-import { formatDateVe } from './creditLogic';
+import { formatDateVe, resolveCreditPocketProfile } from './creditLogic';
 import { formatNumberEs } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
-import { displayCurrencyCode, MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
+import {
+  displayCurrencyCode,
+  MONETARY_MODE_DUAL,
+  normalizeCurrencyCode,
+} from '../../utils/monetaryProfile';
+import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency';
 import Modal from '../ui/Modal';
 import EnterprisePagination from '../ui/enterprise/EnterprisePagination';
 import RegisterAdvanceModal from './RegisterAdvanceModal';
@@ -111,24 +117,58 @@ export function resolveAdvanceCurrencyView(profile = {}) {
   };
 }
 
+export function resolveAdvanceCurrencyFilterOptions(profile = {}) {
+  const pocket = resolveCreditPocketProfile(null, profile);
+  const primaryLabel = displayCurrencyCode(pocket.primaryCurrencyCode) || pocket.primaryCurrencyCode;
+  return [
+    { value: 'ALL', label: 'Todas las monedas' },
+    { value: pocket.localCurrencyCode, label: `${pocket.localCurrencyLabel} (Local)` },
+    { value: pocket.primaryCurrencyCode, label: `${primaryLabel} (${pocket.primaryCurrencySymbol})` },
+  ];
+}
+
+export function buildVoidAdvanceSignature(lotId, reason) {
+  return JSON.stringify({
+    kind: 'void-advance',
+    lotId: Number(lotId) || 0,
+    reason: typeof reason === 'string' ? reason.trim() : '',
+  });
+}
+
+export async function submitVoidAdvanceAttempt({
+  holder,
+  lotId,
+  reason,
+  submitFn = voidCustomerAdvance,
+}) {
+  const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+  return await executeIdempotentAttempt({
+    holder,
+    signature: buildVoidAdvanceSignature(lotId, trimmedReason),
+    submit: (idempotencyKey) => submitFn(lotId, trimmedReason, { idempotencyKey }),
+  });
+}
+
 export default function CreditReceivablesAdvancesSection({
   isActive,
   isAdmin = false,
   isElevated = false,
   onKpisChange,
 }) {
-  const { mode, primaryCurrencyCode, primaryCurrencySymbol, secondaryCurrencyCode, secondaryCurrencySymbol } = useMonetaryProfile();
+  const { profile: monetaryProfile, mode, primaryCurrencyCode } = useMonetaryProfile();
   const { isDual: isDualProfile, showLocalColumn, showUsdColumn, showCurrencyFilter } = resolveAdvanceCurrencyView({
     mode,
     primaryCurrencyCode,
   });
-  const primaryLabel = displayCurrencyCode(primaryCurrencyCode) || primaryCurrencyCode || 'USD';
-  const localLabel = displayCurrencyCode(secondaryCurrencyCode) || secondaryCurrencySymbol || 'Bs.S';
-  const primarySym = primaryCurrencySymbol || primaryLabel;
-  const localSym = secondaryCurrencySymbol || localLabel;
+  const pocketProfile = resolveCreditPocketProfile(null, monetaryProfile);
+  const primaryLabel = displayCurrencyCode(pocketProfile.primaryCurrencyCode) || pocketProfile.primaryCurrencyCode;
+  const localLabel = pocketProfile.localCurrencyLabel;
+  const primarySym = pocketProfile.primaryCurrencySymbol;
+  const localSym = pocketProfile.localCurrencySymbol;
   // En Single el bolsillo local es la moneda primaria: encabezado y símbolo salen de ella.
   const localHeaderLabel = isDualProfile ? localLabel : primaryLabel;
   const localRowSymbol = isDualProfile ? localSym : primarySym;
+  const currencyFilterOptions = resolveAdvanceCurrencyFilterOptions(monetaryProfile);
 
   const [items, setItems] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -153,6 +193,17 @@ export default function CreditReceivablesAdvancesSection({
   const [voidLot, setVoidLot] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
+  const voidAttemptHolderRef = useRef(null);
+  const voidLockRef = useRef(false);
+  if (!voidAttemptHolderRef.current) {
+    voidAttemptHolderRef.current = createIdempotentAttemptHolder(() => generateIdempotencyKey('adv-void'));
+  }
+
+  useEffect(() => {
+    if (!voidLot) {
+      voidAttemptHolderRef.current.reset();
+    }
+  }, [voidLot]);
 
   const loadAdvances = useCallback(async () => {
     setIsLoading(true);
@@ -210,12 +261,24 @@ export default function CreditReceivablesAdvancesSection({
     }
   };
 
+  const handleCloseVoidModal = () => {
+    if (isVoiding) return;
+    voidAttemptHolderRef.current.reset();
+    setVoidLot(null);
+    setVoidReason('');
+  };
+
   const handleConfirmVoid = async () => {
-    if (!voidLot || voidReason.trim().length < 5 || isVoiding) return;
+    if (voidLockRef.current || !voidLot || voidReason.trim().length < 5 || isVoiding) return;
+    voidLockRef.current = true;
     setIsVoiding(true);
     setError(null);
     try {
-      const res = await voidCustomerAdvance(voidLot.id, voidReason.trim());
+      const res = await submitVoidAdvanceAttempt({
+        holder: voidAttemptHolderRef.current,
+        lotId: voidLot.id,
+        reason: voidReason.trim(),
+      });
       setVoidLot(null);
       setVoidReason('');
       setNotice(res.revertedInOriginalShift
@@ -227,6 +290,7 @@ export default function CreditReceivablesAdvancesSection({
       setError(err?.message || 'No se pudo anular el anticipo.');
     } finally {
       setIsVoiding(false);
+      voidLockRef.current = false;
     }
   };
 
@@ -280,9 +344,9 @@ export default function CreditReceivablesAdvancesSection({
               value={currencyFilter}
               onChange={(e) => { setCurrencyFilter(e.target.value); setPage(1); }}
             >
-              <option value="ALL">Todas las monedas</option>
-              <option value="VES">{localLabel} (Local)</option>
-              <option value="USD">{primaryLabel} ({primarySym})</option>
+              {currencyFilterOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
             </select>
           )}
 
@@ -411,7 +475,7 @@ export default function CreditReceivablesAdvancesSection({
                     type="button"
                     className="ent-btn ent-btn-secondary ent-btn-sm"
                     disabled={drawerDetail.balanceLocal <= 0}
-                    onClick={() => setRefundCurrency('VES')}
+                    onClick={() => setRefundCurrency(normalizeCurrencyCode(drawerDetail.localCurrencyCode) || pocketProfile.localCurrencyCode)}
                   >
                     Devolver Efec.
                   </button>
@@ -429,7 +493,7 @@ export default function CreditReceivablesAdvancesSection({
                     type="button"
                     className="ent-btn ent-btn-secondary ent-btn-sm"
                     disabled={drawerDetail.balanceUsd <= 0}
-                    onClick={() => setRefundCurrency('USD')}
+                    onClick={() => setRefundCurrency(normalizeCurrencyCode(drawerDetail.primaryCurrencyCode) || pocketProfile.primaryCurrencyCode)}
                   >
                     Devolver Efec.
                   </button>
@@ -533,7 +597,7 @@ export default function CreditReceivablesAdvancesSection({
           isOpen
           onClose={() => setRefundCurrency(null)}
           detail={drawerDetail}
-          initialCurrency={refundCurrency || 'VES'}
+          initialCurrency={refundCurrency || normalizeCurrencyCode(drawerDetail?.localCurrencyCode) || pocketProfile.localCurrencyCode}
           isAdmin={isAdmin}
           onSuccess={async (res) => {
             setRefundCurrency(null);
@@ -550,7 +614,7 @@ export default function CreditReceivablesAdvancesSection({
         ticket={ticketModalData}
       />
 
-      <Modal isOpen={Boolean(voidLot)} onClose={() => { if (!isVoiding) setVoidLot(null); }} title="Anular Anticipo" maxWidth="460px">
+      <Modal isOpen={Boolean(voidLot)} onClose={handleCloseVoidModal} title="Anular Anticipo" maxWidth="460px">
         <div className="form-group">
           <p className="text-sm mb-2">
             ¿Desea anular el anticipo <strong>{voidLot?.receiptNumber}</strong> ({voidLot?.currencyDisplay} {formatNumberEs(voidLot?.originalAmount || 0)})?
@@ -565,7 +629,7 @@ export default function CreditReceivablesAdvancesSection({
           />
         </div>
         <div className="credit-modal-actions mt-3">
-          <button type="button" className="btn btn-outline" onClick={() => setVoidLot(null)} disabled={isVoiding}>Cancelar</button>
+          <button type="button" className="btn btn-outline" onClick={handleCloseVoidModal} disabled={isVoiding}>Cancelar</button>
           <button type="button" className="btn btn-danger" onClick={handleConfirmVoid} disabled={isVoiding || voidReason.trim().length < 5}>
             {isVoiding ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />} Confirmar Anulación
           </button>

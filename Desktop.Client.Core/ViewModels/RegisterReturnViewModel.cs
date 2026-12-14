@@ -34,15 +34,21 @@ public sealed record RegisterReturnDialogResult(
 public partial class ReturnLineEntryViewModel : ObservableObject
 {
     private readonly Action _onChanged;
+    private readonly string? _localCurrencySymbol;
     private string _goodConditionQtyText = "0";
     private string _damagedMermaQtyText = "0";
     private string _custodyReleasedQtyText = "0";
 
-    public ReturnLineEntryViewModel(ReturnableSaleItemDto source, Action onChanged)
+    public ReturnLineEntryViewModel(ReturnableSaleItemDto source, Action onChanged, string? localCurrencySymbol = null)
     {
         Source = source ?? throw new ArgumentNullException(nameof(source));
         _onChanged = onChanged ?? throw new ArgumentNullException(nameof(onChanged));
+        _localCurrencySymbol = localCurrencySymbol;
     }
+
+    private string LineLocalCurrencySymbol => !string.IsNullOrWhiteSpace(_localCurrencySymbol)
+        ? _localCurrencySymbol.Trim()
+        : CurrencyDisplay.LocalCurrencySymbol;
 
     public ReturnableSaleItemDto Source { get; }
     public int OriginalOrderItemId => Source.OriginalOrderItemId;
@@ -58,7 +64,7 @@ public partial class ReturnLineEntryViewModel : ObservableObject
     public bool HasCustodyAvailable => !IsCashAdvance && AvailableCustodyQuantity > 0m;
     public bool CanReturnAny => !IsCashAdvance && TotalAvailableToReturnQuantity > 0m;
 
-    public string OriginalUnitPriceDisplay => $"Bs.S {Source.OriginalUnitPriceBsS:N2}";
+    public string OriginalUnitPriceDisplay => $"{LineLocalCurrencySymbol} {Source.OriginalUnitPriceBsS:N2}";
     public decimal OriginalUnitPriceBsS => Source.OriginalUnitPriceBsS;
     public string AvailableSummaryDisplay => HasCustodyAvailable && HasDeliveredAvailable
         ? $"Entreg.: {AvailableDeliveredQuantity:0.###} · Cust.: {AvailableCustodyQuantity:0.###}"
@@ -116,7 +122,7 @@ public partial class ReturnLineEntryViewModel : ObservableObject
     public bool HasCustodyQty => CustodyReleasedQty > 0m;
 
     public decimal LineSubtotalBsS => PricingCalculator.RoundToDigital(TotalSelectedQty * Source.OriginalUnitPriceBsS);
-    public string LineSubtotalDisplay => $"Bs.S {LineSubtotalBsS:N2}";
+    public string LineSubtotalDisplay => $"{LineLocalCurrencySymbol} {LineSubtotalBsS:N2}";
 
     public string? LineValidationError
     {
@@ -276,7 +282,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         };
         _selectedReason = ReasonOptions[0];
 
-        ResolutionOptions = BuildResolutionOptions(includeMoneyRefund: false);
+        ResolutionOptions = BuildResolutionOptions(includeMoneyRefund: false, LocalCurrencySymbol);
         _selectedResolution = ResolutionOptions[0];
     }
 
@@ -286,18 +292,19 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     // en su totalidad (OpenDebtUsd &lt;= 0); se reconstruye al cargar la venta (InitializeAsync).
     public IReadOnlyList<ReturnResolutionChoice> ResolutionOptions { get; private set; }
 
-    private static IReadOnlyList<ReturnResolutionChoice> BuildResolutionOptions(bool includeMoneyRefund)
+    private static IReadOnlyList<ReturnResolutionChoice> BuildResolutionOptions(bool includeMoneyRefund, string localSymbol)
     {
+        string symbol = string.IsNullOrWhiteSpace(localSymbol) ? CurrencyDisplay.LocalCurrencySymbol : localSymbol.Trim();
         var options = new List<ReturnResolutionChoice>
         {
             new(
                 SalesReturnResolutionType.StoreCredit,
-                "Acreditar a Saldo a Favor (Bs.S)",
-                "Se abona al Bolsillo Bs.S del cliente tras liquidar cualquier deuda abierta en CxC."),
+                $"Acreditar a Saldo a Favor ({symbol})",
+                $"Se abona al Bolsillo {symbol} del cliente tras liquidar cualquier deuda abierta en CxC."),
             new(
                 SalesReturnResolutionType.MerchandiseExchange,
                 "Cambio por Mercancía",
-                "Traslada el crédito neto en Bs.S directamente al POS para llevar otros artículos en la misma transacción.")
+                $"Traslada el crédito neto en {symbol} directamente al POS para llevar otros artículos en la misma transacción.")
         };
 
         if (includeMoneyRefund)
@@ -361,7 +368,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         : $"Venta #{_saleId}";
 
     public string OriginalRateDisplay => ReturnableSale != null
-        ? $"Tasa histórica factura: 1 $ = {ReturnableSale.OriginalExchangeRate:N2} Bs.S"
+        ? $"Tasa histórica factura: 1 $ = {ReturnableSale.OriginalExchangeRate:N2} {LocalCurrencySymbol}"
         : string.Empty;
 
     public bool HasAnyCustodyLines => Lines.Any(l => l.HasCustodyAvailable);
@@ -497,17 +504,20 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
 
     private static string FormatUnits(decimal value) => Validation.QuantityInputParser.Format(value);
 
-    public string TotalReturnedSummaryDisplay => $"Bs.S {LocalTotalReturnedBsS:N2}";
+    public string TotalReturnedSummaryDisplay => $"{LocalCurrencySymbol} {LocalTotalReturnedBsS:N2}";
     public string TotalReturnedUsdSummaryDisplay => $"$ {LocalTotalReturnedUsd:N2}";
-    public string CxcReducedBsSDisplay => $"Bs.S {LocalCxcReducedBsS:N2}";
+    public string CxcReducedBsSDisplay => $"{LocalCurrencySymbol} {LocalCxcReducedBsS:N2}";
     public string CxcReducedSummaryDisplay => $"$ {LocalCxcReducedUsd:N2}";
     public bool HasPositiveAvailableCredit => LocalAvailableCreditBsS > 0.005m;
     public bool IsCxcOnlyResolution => TotalSelectedUnits > 0m && !HasPositiveAvailableCredit && HasOpenReceivable && !IsCashRefundResolutionSelected;
 
     /// <summary>Símbolo local de la venta (perfil monetario del servidor); nunca recalcular el del día.</summary>
-    public string LocalCurrencySymbol => !string.IsNullOrWhiteSpace(ReturnableSale?.LocalCurrencySymbol)
-        ? ReturnableSale.LocalCurrencySymbol
-        : "Bs.S";
+    public string LocalCurrencySymbol =>
+        ReturnableSale?.LocalCurrencySymbol is { } symbol && !string.IsNullOrWhiteSpace(symbol)
+            ? symbol.Trim()
+            : (!string.IsNullOrWhiteSpace(CurrencyDisplay.LocalCurrencySymbol)
+                ? CurrencyDisplay.LocalCurrencySymbol
+                : "Bs.S");
 
     public bool IsCashRefundResolutionSelected =>
         SelectedResolution?.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund;
@@ -617,9 +627,15 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         try
         {
             var data = await _salesReturnService.GetReturnableSaleAsync(_saleId, cancellationToken);
+            var previousResolutionType = SelectedResolution?.ResolutionType;
             ReturnableSale = data;
-            ResolutionOptions = BuildResolutionOptions(includeMoneyRefund: data.CanRefundMoney && data.OpenDebtUsd <= 0.005m);
+            ResolutionOptions = BuildResolutionOptions(
+                includeMoneyRefund: data.CanRefundMoney && data.OpenDebtUsd <= 0.005m,
+                LocalCurrencySymbol);
             OnPropertyChanged(nameof(ResolutionOptions));
+            SelectedResolution = ResolutionOptions.FirstOrDefault(o => o.ResolutionType == previousResolutionType)
+                ?? ResolutionOptions[0];
+            OnPropertyChanged(nameof(SelectedResolution));
             await LoadRefundPayoutMethodsAsync(cancellationToken);
 
             Lines.Clear();
@@ -627,7 +643,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             {
                 if (!item.IsCashAdvance)
                 {
-                    Lines.Add(new ReturnLineEntryViewModel(item, OnLineQuantitiesChanged));
+                    Lines.Add(new ReturnLineEntryViewModel(item, OnLineQuantitiesChanged, LocalCurrencySymbol));
                 }
             }
 
@@ -804,7 +820,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
                 TotalReturnedBsS = LocalTotalReturnedBsS,
                 CxcDebtReducedUsd = LocalCxcReducedUsd,
                 IsDual = ReturnableSale.IsDual,
-                LocalCurrencySymbol = ReturnableSale.LocalCurrencySymbol,
+                LocalCurrencySymbol = LocalCurrencySymbol,
                 ClaimContext = _claimContext
             };
 

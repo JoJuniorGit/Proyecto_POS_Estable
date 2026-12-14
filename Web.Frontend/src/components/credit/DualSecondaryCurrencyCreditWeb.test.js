@@ -9,7 +9,16 @@ import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
 import CreditPaymentModal from './CreditPaymentModal.jsx';
-import { resolveCreditPocketProfile } from './creditLogic.js';
+import RegisterAdvanceModal, {
+  filterRegisterAdvanceMethods,
+  resolveRegisterAdvanceMethodCurrency,
+} from './RegisterAdvanceModal.jsx';
+import AdvanceCashRefundModal, {
+  matchesRefundCashMethod,
+  resolveRefundDefaultCurrency,
+} from './AdvanceCashRefundModal.jsx';
+import { resolveAdvanceCurrencyFilterOptions } from './CreditReceivablesAdvancesSection.jsx';
+import { parseCreditAmount, resolveCreditPocketProfile } from './creditLogic.js';
 import { resolveCreditCurrencyLabels } from './CreditProfilePanel.jsx';
 import { resolveCreditStatementCurrencyLabels } from './CreditStatementModal.jsx';
 import CreditReceivablesPage from '../../pages/CreditReceivablesPage.jsx';
@@ -205,5 +214,112 @@ describe('8.211-T4b2b2b — credit currency labels', () => {
     assert.match(checkoutSource, /customerCreditCurrency:\s*localCreditCode/);
     assert.match(checkoutSource, /Saldo a Favor \(\$\{localCreditSymbol\}\)/);
     assert.doesNotMatch(checkoutSource, /handleApplyCreditPocket\('VES'\)/);
+  });
+
+  it('8. advance modals parse "1.500" as 1500 in local currency and 1.5 in USD (#3)', () => {
+    assert.strictEqual(parseCreditAmount('1.500', 'COP'), 1500);
+    assert.strictEqual(parseCreditAmount('1.500', 'VES'), 1500);
+    assert.strictEqual(parseCreditAmount('1.500', 'USD'), 1.5);
+
+    const registerSource = fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'RegisterAdvanceModal.jsx'),
+      'utf-8'
+    );
+    const refundSource = fs.readFileSync(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'AdvanceCashRefundModal.jsx'),
+      'utf-8'
+    );
+    assert.match(registerSource, /parseCreditAmount\(amountText,\s*methodIso\)/);
+    assert.match(refundSource, /parseCreditAmount\(amountText,\s*currency\)/);
+  });
+
+  it('9. Dual USD/COP and Single COP match local cash methods and filter COP (never VES/Bs.S) (#4, #11)', () => {
+    const dualPocket = resolveCreditPocketProfile(null, DUAL_USD_COP);
+    const singlePocket = resolveCreditPocketProfile(null, SINGLE_COP);
+
+    assert.strictEqual(resolveRefundDefaultCurrency(dualPocket, null), 'COP');
+    assert.strictEqual(resolveRefundDefaultCurrency(dualPocket, 'USD'), 'USD');
+    assert.strictEqual(resolveRefundDefaultCurrency(singlePocket, 'VES'), 'COP');
+
+    const cashCop = { id: 1, name: 'Efectivo COP', isCash: true, isActive: true, currency: 'COP' };
+    const cashUsd = { id: 2, name: 'Efectivo USD', isCash: true, isActive: true, currency: 'USD' };
+    const cashVes = { id: 3, name: 'Efectivo Bs.S', isCash: true, isActive: true, currency: 'Bs.S' };
+    const cashLegacy = { id: 4, name: 'Efectivo', isCash: true, isActive: true, currency: null };
+
+    assert.strictEqual(matchesRefundCashMethod(cashCop, 'COP', singlePocket.localCurrencyCode), true);
+    assert.strictEqual(matchesRefundCashMethod(cashLegacy, 'COP', singlePocket.localCurrencyCode), true);
+    assert.strictEqual(matchesRefundCashMethod(cashUsd, 'COP', singlePocket.localCurrencyCode), false);
+    assert.strictEqual(matchesRefundCashMethod(cashVes, 'COP', dualPocket.localCurrencyCode), false);
+    assert.strictEqual(matchesRefundCashMethod(cashUsd, 'USD', dualPocket.localCurrencyCode), true);
+
+    assert.deepStrictEqual(
+      filterRegisterAdvanceMethods([cashCop, cashUsd, cashVes], dualPocket).map((m) => m.id),
+      [1, 2]
+    );
+    assert.deepStrictEqual(
+      filterRegisterAdvanceMethods([cashCop, cashUsd, cashVes], singlePocket).map((m) => m.id),
+      [1]
+    );
+    assert.strictEqual(resolveRegisterAdvanceMethodCurrency(cashLegacy, singlePocket.localCurrencyCode), 'COP');
+
+    const filterOptions = resolveAdvanceCurrencyFilterOptions(DUAL_USD_COP);
+    assert.deepStrictEqual(filterOptions, [
+      { value: 'ALL', label: 'Todas las monedas' },
+      { value: 'COP', label: 'COP (Local)' },
+      { value: 'USD', label: 'USD ($)' },
+    ]);
+  });
+
+  it('10. RegisterAdvanceModal and AdvanceCashRefundModal render COP labels cleanly without Bs.S/VES', () => {
+    useProfile(SINGLE_COP);
+    const singleRegisterHtml = renderModal(RegisterAdvanceModal, {
+      isOpen: true,
+      preselectedCustomer: { id: 7, name: 'Ana Pérez', cedulaOrRif: 'CC-1', isActive: true },
+    });
+    assert.match(singleRegisterHtml, /Bolsillo COP:/);
+    assert.doesNotMatch(singleRegisterHtml, /Bs\.S/);
+
+    const singleRefundHtml = renderModal(AdvanceCashRefundModal, {
+      isOpen: true,
+      detail: {
+        customerId: 7,
+        customerName: 'Ana Pérez',
+        isDual: false,
+        primaryCurrencyCode: 'COP',
+        primaryCurrencySymbol: 'COP',
+        localCurrencyCode: 'COP',
+        localCurrencySymbol: 'COP',
+        balanceLocal: 2500,
+        balanceUsd: 0,
+      },
+      isAdmin: true,
+    });
+    assert.match(singleRefundHtml, /value="COP"/);
+    assert.match(singleRefundHtml, /COP 2\.500,00/);
+    assert.doesNotMatch(singleRefundHtml, /value="USD"/);
+    assert.doesNotMatch(singleRefundHtml, /value="VES"/);
+    assert.doesNotMatch(singleRefundHtml, /Bs\.S/);
+
+    useProfile(DUAL_USD_COP);
+    const dualRefundHtml = renderModal(AdvanceCashRefundModal, {
+      isOpen: true,
+      detail: {
+        customerId: 7,
+        customerName: 'Ana Pérez',
+        isDual: true,
+        primaryCurrencyCode: 'USD',
+        primaryCurrencySymbol: '$',
+        localCurrencyCode: 'COP',
+        localCurrencySymbol: 'COP',
+        balanceLocal: 2500,
+        balanceUsd: 10,
+      },
+      initialCurrency: 'COP',
+      isAdmin: true,
+    });
+    assert.match(dualRefundHtml, /value="COP"/);
+    assert.match(dualRefundHtml, /value="USD"/);
+    assert.doesNotMatch(dualRefundHtml, /value="VES"/);
+    assert.doesNotMatch(dualRefundHtml, /Bs\.S/);
   });
 });

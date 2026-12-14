@@ -2,39 +2,70 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getCustomers } from '../../services/customerApi';
 import { getActivePaymentMethods } from '../../services/paymentApi';
-import { getCustomerBalances, registerCustomerAdvance } from '../../services/customerCreditApi';
+import {
+  executeIdempotentAttempt,
+  getCustomerBalances,
+  registerCustomerAdvance,
+} from '../../services/customerCreditApi';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
-import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
+import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
+import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency';
 import { formatNumberEs } from '../../utils/formatters';
 import { roundUsd } from '../../utils/money';
 import { hasGenericCustomerMarker } from '../../utils/customer';
+import { parseCreditAmount, resolveCreditPocketProfile } from './creditLogic';
 import { AlertCircle, Loader2, Search, Wallet } from 'lucide-react';
 import '../register/RegisterModals.css';
 import './credit-advances.css';
 
-function parseAmountValue(raw) {
-  if (typeof raw !== 'string') return Number(raw) || 0;
-  let clean = raw.trim();
-  if (!clean) return 0;
-  if (clean.includes(',') && !clean.includes('.')) clean = clean.replace(',', '.');
-  else if (clean.includes(',') && clean.includes('.')) {
-    clean = clean.lastIndexOf(',') > clean.lastIndexOf('.')
-      ? clean.replace(/\./g, '').replace(',', '.')
-      : clean.replace(/,/g, '');
-  }
-  const num = Number(clean);
-  return Number.isFinite(num) ? num : 0;
+export function resolveRegisterAdvanceMethodCurrency(method, fallbackLocalCode) {
+  const raw = typeof method?.currency === 'string' ? method.currency.trim() : '';
+  if (raw === '$') return 'USD';
+  return normalizeCurrencyCode(raw) || normalizeCurrencyCode(fallbackLocalCode) || 'USD';
 }
 
-function resolveMethodIso(method) {
-  if (!method) return 'VES';
-  const raw = String(method.currency || '').trim().toUpperCase();
-  if (raw === 'USD' || raw === '$') return 'USD';
-  if (raw === 'VES' || raw === 'BS.S' || raw === 'BSS') return 'VES';
-  const name = String(method.name || '').toUpperCase();
-  return name.includes('USD') || name.includes('ZELLE') || name.includes('BINANCE') || name.includes('EFECTIVO $')
-    ? 'USD'
-    : 'VES';
+export function filterRegisterAdvanceMethods(methods, creditPocket) {
+  const list = Array.isArray(methods) ? methods : [];
+  const allowed = new Set();
+  if (creditPocket?.showsUsdPocket) allowed.add('USD');
+  if (creditPocket?.showsLocalPocket && creditPocket?.localCurrencyCode) {
+    allowed.add(creditPocket.localCurrencyCode);
+  }
+  if (!creditPocket?.isDual && creditPocket?.primaryCurrencyCode) {
+    allowed.add(creditPocket.primaryCurrencyCode);
+  }
+
+  return list.filter((method) => {
+    const iso = resolveRegisterAdvanceMethodCurrency(method, creditPocket?.localCurrencyCode);
+    return allowed.has(iso);
+  });
+}
+
+export function buildRegisterAdvanceSignature(payload = {}, currencyCode = null) {
+  return JSON.stringify({
+    kind: 'register-advance',
+    customerId: Number(payload.customerId) || 0,
+    paymentMethodId: Number(payload.paymentMethodId) || 0,
+    currency: normalizeCurrencyCode(currencyCode) || null,
+    amount: roundUsd(Number(payload.amount) || 0),
+    paymentReference: typeof payload.paymentReference === 'string' && payload.paymentReference.trim()
+      ? payload.paymentReference.trim()
+      : null,
+    notes: typeof payload.notes === 'string' && payload.notes.trim() ? payload.notes.trim() : null,
+  });
+}
+
+export async function submitRegisterAdvanceAttempt({
+  holder,
+  payload,
+  currencyCode = null,
+  submitFn = registerCustomerAdvance,
+}) {
+  return await executeIdempotentAttempt({
+    holder,
+    signature: buildRegisterAdvanceSignature(payload, currencyCode),
+    submit: (idempotencyKey) => submitFn(payload, { idempotencyKey }),
+  });
 }
 
 function getInitials(name) {
@@ -55,14 +86,18 @@ export default function RegisterAdvanceModal({
   preselectedCustomer = null,
   onSuccess,
 }) {
-  const { mode, primaryCurrencyCode, primaryCurrencySymbol, secondaryCurrencySymbol } = useMonetaryProfile();
-  const isDual = mode === MONETARY_MODE_DUAL;
+  const { profile: monetaryProfile } = useMonetaryProfile();
   const initialCustomer = preselectedCustomer && isEligibleCustomer(preselectedCustomer)
     ? preselectedCustomer
     : null;
 
   const searchInputRef = useRef(null);
   const amountInputRef = useRef(null);
+  const attemptHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
+  if (!attemptHolderRef.current) {
+    attemptHolderRef.current = createIdempotentAttemptHolder(() => generateIdempotencyKey('adv-reg'));
+  }
 
   const [searchQuery, setSearchQuery] = useState(initialCustomer?.name || '');
   const [customers, setCustomers] = useState(initialCustomer ? [initialCustomer] : []);
@@ -79,8 +114,12 @@ export default function RegisterAdvanceModal({
   const [submitAttempted, setSubmitAttempted] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen) {
+      attemptHolderRef.current.reset();
+      return undefined;
+    }
     const controller = new AbortController();
+    attemptHolderRef.current.reset();
     setError(null);
     setSubmitAttempted(false);
     setAmountText('');
@@ -143,11 +182,15 @@ export default function RegisterAdvanceModal({
     target?.focus();
   }, [isOpen, selectedCustomer?.id]);
 
-  const effectiveDual = balances ? Boolean(balances.isDual) : isDual;
-  const filteredMethods = useMemo(() => {
-    const primaryIso = (balances?.primaryCurrencyCode || primaryCurrencyCode || 'USD').toUpperCase();
-    return allMethods.filter((m) => effectiveDual || resolveMethodIso(m) === primaryIso);
-  }, [allMethods, effectiveDual, balances?.primaryCurrencyCode, primaryCurrencyCode]);
+  const creditPocket = useMemo(
+    () => resolveCreditPocketProfile(balances, monetaryProfile),
+    [balances, monetaryProfile]
+  );
+
+  const filteredMethods = useMemo(
+    () => filterRegisterAdvanceMethods(allMethods, creditPocket),
+    [allMethods, creditPocket]
+  );
 
   useEffect(() => {
     if (filteredMethods.length === 0) {
@@ -164,15 +207,19 @@ export default function RegisterAdvanceModal({
     [filteredMethods, methodId]
   );
 
-  const methodIso = resolveMethodIso(selectedMethod);
-  const methodSymbol = methodIso === 'USD'
-    ? (balances?.primaryCurrencySymbol || primaryCurrencySymbol || '$')
-    : (balances?.localCurrencySymbol || secondaryCurrencySymbol || 'Bs.S');
+  const methodIso = resolveRegisterAdvanceMethodCurrency(selectedMethod, creditPocket.localCurrencyCode);
+  const isUsdPocket = methodIso === 'USD' && creditPocket.showsUsdPocket;
+  const methodSymbol = isUsdPocket
+    ? creditPocket.primaryCurrencySymbol
+    : creditPocket.localCurrencySymbol;
+  const pocketLabel = isUsdPocket
+    ? creditPocket.primaryCurrencyCode
+    : creditPocket.localCurrencyLabel;
 
-  const parsedAmount = Math.max(0, parseAmountValue(amountText));
+  const parsedAmount = Math.max(0, parseCreditAmount(amountText, methodIso));
   const balanceBefore = !balances
     ? 0
-    : methodIso === 'USD'
+    : isUsdPocket
       ? Number(balances.balanceUsd || 0)
       : Number(balances.balanceLocal || 0);
   const balanceAfter = balanceBefore + parsedAmount;
@@ -195,6 +242,11 @@ export default function RegisterAdvanceModal({
     ? 'Ingrese un monto mayor a cero'
     : (validationError || '');
 
+  const handleClose = () => {
+    attemptHolderRef.current.reset();
+    onClose?.();
+  };
+
   const handleSearch = async () => {
     setError(null);
     try {
@@ -206,6 +258,7 @@ export default function RegisterAdvanceModal({
   };
 
   const handleClearCustomer = () => {
+    attemptHolderRef.current.reset();
     setSelectedCustomer(null);
     setSearchQuery('');
     setBalances(null);
@@ -213,32 +266,42 @@ export default function RegisterAdvanceModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isSubmitting) return;
-    setSubmitAttempted(true);
-    if (validationError) return;
-
-    setIsSubmitting(true);
-    setError(null);
+    if (submitLockRef.current || isSubmitting) return;
+    submitLockRef.current = true;
     try {
-      const result = await registerCustomerAdvance({
-        customerId: selectedCustomer.id,
-        paymentMethodId: selectedMethod.id,
-        amount: roundUsd(parsedAmount),
-        paymentReference: paymentReference.trim() || null,
-        notes: notes.trim() || null,
-      });
-      onSuccess?.(result);
-    } catch (err) {
-      setError(err?.message || 'No se pudo registrar el anticipo.');
+      setSubmitAttempted(true);
+      if (validationError) return;
+
+      setIsSubmitting(true);
+      setError(null);
+      try {
+        const payload = {
+          customerId: selectedCustomer.id,
+          paymentMethodId: selectedMethod.id,
+          amount: roundUsd(parsedAmount),
+          paymentReference: paymentReference.trim() || null,
+          notes: notes.trim() || null,
+        };
+        const result = await submitRegisterAdvanceAttempt({
+          holder: attemptHolderRef.current,
+          payload,
+          currencyCode: methodIso,
+        });
+        onSuccess?.(result);
+      } catch (err) {
+        setError(err?.message || 'No se pudo registrar el anticipo.');
+      } finally {
+        setIsSubmitting(false);
+      }
     } finally {
-      setIsSubmitting(false);
+      submitLockRef.current = false;
     }
   };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       maxWidth="620px"
       icon={<Wallet size={17} />}
       iconTone="primary"
@@ -255,7 +318,7 @@ export default function RegisterAdvanceModal({
             <button
               type="button"
               className="regmod-btn regmod-btn--secondary"
-              onClick={onClose}
+              onClick={handleClose}
               disabled={isSubmitting}
             >
               Cancelar
@@ -344,7 +407,7 @@ export default function RegisterAdvanceModal({
               </div>
             </div>
             <div className="adv-customer-pocket">
-              <span>{`Bolsillo ${methodIso === 'USD' ? 'USD' : 'Bs.S'}:`}</span>
+              <span>{`Bolsillo ${pocketLabel}:`}</span>
               <strong>{`${methodSymbol} ${formatNumberEs(balanceBefore)}`}</strong>
             </div>
           </div>

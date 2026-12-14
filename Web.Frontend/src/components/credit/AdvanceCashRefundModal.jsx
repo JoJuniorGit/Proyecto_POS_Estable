@@ -1,33 +1,78 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getActivePaymentMethods } from '../../services/paymentApi';
-import { refundCustomerAdvanceCash } from '../../services/customerCreditApi';
+import {
+  executeIdempotentAttempt,
+  refundCustomerAdvanceCash,
+} from '../../services/customerCreditApi';
 import { submitCustomerAdvanceRefundWithAuthorization } from '../../services/customerAdvanceAuthorization';
 import { useOptionalAuthorization } from '../authorization/AuthorizationProvider';
+import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
+import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency';
 import { formatNumberEs } from '../../utils/formatters';
 import { roundUsd } from '../../utils/money';
+import { parseCreditAmount, resolveCreditPocketProfile } from './creditLogic';
 import { AlertCircle, Banknote, Loader2, ShieldAlert } from 'lucide-react';
 import '../register/RegisterModals.css';
 import './credit-advances.css';
 
-function parseAmountValue(raw) {
-  if (typeof raw !== 'string') return Number(raw) || 0;
-  let clean = raw.trim();
-  if (!clean) return 0;
-  if (clean.includes(',') && !clean.includes('.')) clean = clean.replace(',', '.');
-  else if (clean.includes(',') && clean.includes('.')) {
-    clean = clean.lastIndexOf(',') > clean.lastIndexOf('.')
-      ? clean.replace(/\./g, '').replace(',', '.')
-      : clean.replace(/,/g, '');
+export function resolveRefundDefaultCurrency(creditPocket, initialCurrency) {
+  const requested = normalizeCurrencyCode(initialCurrency);
+  if (!creditPocket?.isDual) {
+    return creditPocket?.primaryCurrencyCode || 'USD';
   }
-  const num = Number(clean);
-  return Number.isFinite(num) ? num : 0;
+  if (requested && requested === creditPocket.primaryCurrencyCode && creditPocket.showsUsdPocket) {
+    return creditPocket.primaryCurrencyCode;
+  }
+  if (requested && requested === creditPocket.localCurrencyCode && creditPocket.showsLocalPocket) {
+    return creditPocket.localCurrencyCode;
+  }
+  return creditPocket.showsLocalPocket
+    ? creditPocket.localCurrencyCode
+    : creditPocket.primaryCurrencyCode;
 }
 
-function resolveMethodIso(method) {
-  const raw = String(method?.currency || '').trim().toUpperCase();
-  if (raw === 'USD' || raw === '$') return 'USD';
-  return 'VES';
+export function matchesRefundCashMethod(method, targetCurrencyCode, fallbackLocalCurrencyCode) {
+  if (!method || method.isActive === false || !method.isCash) return false;
+  const target = normalizeCurrencyCode(targetCurrencyCode);
+  if (!target) return false;
+  const raw = typeof method.currency === 'string' ? method.currency.trim() : '';
+  const methodCurrency = raw === '$'
+    ? 'USD'
+    : (normalizeCurrencyCode(raw) || normalizeCurrencyCode(fallbackLocalCurrencyCode));
+  return methodCurrency === target;
+}
+
+export function buildAdvanceRefundSignature(customerId, payload = {}) {
+  return JSON.stringify({
+    kind: 'advance-cash-refund',
+    customerId: Number(customerId) || 0,
+    currency: normalizeCurrencyCode(payload.currency) || null,
+    amount: roundUsd(Number(payload.amount) || 0),
+    dispensedCashPaymentMethodId: Number(payload.dispensedCashPaymentMethodId) || null,
+    reason: typeof payload.reason === 'string' ? payload.reason.trim() : '',
+  });
+}
+
+export async function submitAdvanceCashRefundAttempt({
+  holder,
+  customerId,
+  payload,
+  startWait,
+  submitFn = refundCustomerAdvanceCash,
+}) {
+  const waitHandler = typeof startWait === 'function' ? startWait : async () => ({ ok: false });
+  return await executeIdempotentAttempt({
+    holder,
+    signature: buildAdvanceRefundSignature(customerId, payload),
+    submit: (idempotencyKey) => submitCustomerAdvanceRefundWithAuthorization({
+      submit: (opts) => submitFn(customerId, payload, opts),
+      startWait: waitHandler,
+      getIdempotencyKey: () => idempotencyKey,
+    }),
+    isCommitted: (outcome) => outcome?.ok === true,
+  });
 }
 
 export function computeAdvanceRefundProjection(available, amount) {
@@ -48,14 +93,26 @@ export default function AdvanceCashRefundModal({
   isOpen,
   onClose,
   detail,
-  initialCurrency = 'VES',
+  initialCurrency = null,
   isAdmin = false,
   onSuccess,
 }) {
   const authContext = useOptionalAuthorization();
   const startWait = authContext?.startWait;
-  const isDual = Boolean(detail?.isDual);
-  const [currency, setCurrency] = useState(initialCurrency || 'VES');
+  const { profile: monetaryProfile } = useMonetaryProfile();
+  const creditPocket = useMemo(
+    () => resolveCreditPocketProfile(detail, monetaryProfile),
+    [detail, monetaryProfile]
+  );
+  const defaultCurrency = resolveRefundDefaultCurrency(creditPocket, initialCurrency);
+
+  const attemptHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
+  if (!attemptHolderRef.current) {
+    attemptHolderRef.current = createIdempotentAttemptHolder(() => generateIdempotencyKey('adv-ref'));
+  }
+
+  const [currency, setCurrency] = useState(defaultCurrency);
   const [cashMethods, setCashMethods] = useState([]);
   const [cashMethodId, setCashMethodId] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -65,11 +122,13 @@ export default function AdvanceCashRefundModal({
   const [submitAttempted, setSubmitAttempted] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return undefined;
-    const defaultCur = !isDual
-      ? (detail?.primaryCurrencyCode || 'USD')
-      : (initialCurrency === 'USD' ? 'USD' : 'VES');
-    setCurrency(defaultCur);
+    if (!isOpen) {
+      attemptHolderRef.current.reset();
+      return undefined;
+    }
+    let cancelled = false;
+    attemptHolderRef.current.reset();
+    setCurrency(defaultCurrency);
     setAmountText('');
     setReason('');
     setError(null);
@@ -77,14 +136,22 @@ export default function AdvanceCashRefundModal({
 
     getActivePaymentMethods()
       .then((list) => {
-        setCashMethods((list || []).filter((m) => m.isActive !== false && m.isCash));
+        if (!cancelled) {
+          setCashMethods((list || []).filter((m) => m.isActive !== false && m.isCash));
+        }
       })
-      .catch(() => setCashMethods([]));
-  }, [isOpen, isDual, detail?.primaryCurrencyCode, initialCurrency]);
+      .catch(() => {
+        if (!cancelled) setCashMethods([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, defaultCurrency]);
 
   const matchingMethods = useMemo(
-    () => cashMethods.filter((m) => resolveMethodIso(m) === currency),
-    [cashMethods, currency]
+    () => cashMethods.filter((m) => matchesRefundCashMethod(m, currency, creditPocket.localCurrencyCode)),
+    [cashMethods, currency, creditPocket.localCurrencyCode]
   );
 
   useEffect(() => {
@@ -97,13 +164,14 @@ export default function AdvanceCashRefundModal({
     }
   }, [matchingMethods, cashMethodId]);
 
-  const availableBalance = currency === 'USD'
+  const isUsdSelected = normalizeCurrencyCode(currency) === 'USD' && creditPocket.showsUsdPocket;
+  const availableBalance = isUsdSelected
     ? Number(detail?.balanceUsd || 0)
     : Number(detail?.balanceLocal || 0);
-  const symbol = currency === 'USD'
-    ? (detail?.primaryCurrencySymbol || '$')
-    : (detail?.localCurrencySymbol || 'Bs.S');
-  const parsedAmount = Math.max(0, parseAmountValue(amountText));
+  const symbol = isUsdSelected
+    ? creditPocket.primaryCurrencySymbol
+    : creditPocket.localCurrencySymbol;
+  const parsedAmount = Math.max(0, parseCreditAmount(amountText, currency));
   const projection = computeAdvanceRefundProjection(availableBalance, parsedAmount);
   const reasonCounter = getAdvanceRefundReasonCounter(reason);
 
@@ -120,49 +188,59 @@ export default function AdvanceCashRefundModal({
     ? 'Ingrese el monto a devolver en efectivo'
     : (validationError && !projection.exceeds ? validationError : '');
 
+  const handleClose = () => {
+    attemptHolderRef.current.reset();
+    onClose?.();
+  };
+
   const handleFillFullPocket = () => {
     if (availableBalance > 0) setAmountText(formatNumberEs(availableBalance));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isSubmitting || !detail?.customerId) return;
-    setSubmitAttempted(true);
-    if (validationError) return;
-
-    setIsSubmitting(true);
-    setError(null);
+    if (submitLockRef.current || isSubmitting || !detail?.customerId) return;
+    submitLockRef.current = true;
     try {
-      const payload = {
-        currency,
-        amount: roundUsd(parsedAmount),
-        dispensedCashPaymentMethodId: Number(cashMethodId),
-        reason: reason.trim(),
-      };
-      const attemptKey = `adv-ref-${detail.customerId}-${Date.now()}`;
-      const outcome = await submitCustomerAdvanceRefundWithAuthorization({
-        submit: (opts) => refundCustomerAdvanceCash(detail.customerId, payload, opts),
-        startWait,
-        getIdempotencyKey: () => attemptKey,
-      });
+      setSubmitAttempted(true);
+      if (validationError) return;
 
-      if (!outcome.ok) {
-        setError(outcome.message || 'No se pudo completar el retiro de efectivo.');
-        return;
+      setIsSubmitting(true);
+      setError(null);
+      try {
+        const payload = {
+          currency,
+          amount: roundUsd(parsedAmount),
+          dispensedCashPaymentMethodId: Number(cashMethodId),
+          reason: reason.trim(),
+        };
+        const outcome = await submitAdvanceCashRefundAttempt({
+          holder: attemptHolderRef.current,
+          customerId: detail.customerId,
+          payload,
+          startWait,
+        });
+
+        if (!outcome.ok) {
+          setError(outcome.message || 'No se pudo completar el retiro de efectivo.');
+          return;
+        }
+
+        onSuccess?.(outcome.result);
+      } catch (err) {
+        setError(err?.message || 'Error al devolver el efectivo del anticipo.');
+      } finally {
+        setIsSubmitting(false);
       }
-
-      onSuccess?.(outcome.result);
-    } catch (err) {
-      setError(err?.message || 'Error al devolver el efectivo del anticipo.');
     } finally {
-      setIsSubmitting(false);
+      submitLockRef.current = false;
     }
   };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       title={(
         <span className="adv-title-row">
           <span>Devolución en efectivo de anticipo</span>
@@ -183,7 +261,7 @@ export default function AdvanceCashRefundModal({
             <button
               type="button"
               className="regmod-btn regmod-btn--secondary"
-              onClick={onClose}
+              onClick={handleClose}
               disabled={isSubmitting}
             >
               Cancelar
@@ -228,10 +306,18 @@ export default function AdvanceCashRefundModal({
               className="regmod-select"
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
-              disabled={!isDual || isSubmitting}
+              disabled={!creditPocket.isDual || isSubmitting}
             >
-              {isDual && <option value="VES">{detail?.localCurrencySymbol || 'Bs.S'} (Local)</option>}
-              <option value="USD">{detail?.primaryCurrencySymbol || '$'} (Divisas USD)</option>
+              {creditPocket.showsLocalPocket && (
+                <option value={creditPocket.localCurrencyCode}>
+                  {creditPocket.localCurrencySymbol} ({creditPocket.isDual ? 'Local' : creditPocket.localCurrencyLabel})
+                </option>
+              )}
+              {creditPocket.showsUsdPocket && (
+                <option value={creditPocket.primaryCurrencyCode}>
+                  {creditPocket.primaryCurrencySymbol} (Divisas {creditPocket.primaryCurrencyCode})
+                </option>
+              )}
             </select>
           </div>
 

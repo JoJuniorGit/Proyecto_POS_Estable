@@ -1,11 +1,15 @@
-import { describe, it } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
 import { ApiError } from './api.js';
 import {
   CUSTOMER_ADVANCE_REFUND_ACTION,
   buildCustomerCreditQuery,
   extractCustomerAdvanceRefundAuthContext,
+  isConfirmedClientRejection,
   isCustomerAdvanceRefundAuthError,
+  refundCustomerAdvanceCash,
+  registerCustomerAdvance,
+  voidCustomerAdvance,
 } from './customerCreditApi.js';
 import {
   AUTHORIZATION_ACTION_TYPES,
@@ -152,5 +156,75 @@ describe('Fase 1 — Customer Credit & Advances Web POS', () => {
     assert.match(msg, /devolución en efectivo de anticipo/);
     assert.match(msg, /Maria Perez/);
     assert.match(msg, /\$ 20\.00/);
+  });
+});
+
+describe('customerCreditApi — idempotency forwarding and fallback', () => {
+  let originalFetch;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  function mockOkJson(responseBody = {}) {
+    const calls = [];
+    globalThis.fetch = async (url, config) => {
+      calls.push({
+        url,
+        headers: config.headers,
+        body: config.body ? JSON.parse(config.body) : null,
+      });
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: { get: (name) => (name.toLowerCase() === 'content-type' ? 'application/json' : null) },
+        json: async () => responseBody,
+        text: async () => JSON.stringify(responseBody),
+      };
+    };
+    return calls;
+  }
+
+  it('7. forwards explicit idempotencyKey and falls back to unique keys when omitted', async () => {
+    const calls = mockOkJson({ ok: true });
+
+    await registerCustomerAdvance({ customerId: 5, paymentMethodId: 2, amount: 1500 }, { idempotencyKey: 'adv-reg-fixed' });
+    await registerCustomerAdvance({ customerId: 5, paymentMethodId: 2, amount: 1500 });
+
+    await refundCustomerAdvanceCash(5, { currency: 'COP', amount: 500, dispensedCashPaymentMethodId: 1, reason: 'Devolución' }, { idempotencyKey: 'adv-ref-fixed', authorizationToken: 'JWT-1' });
+    await refundCustomerAdvanceCash(5, { currency: 'COP', amount: 500, dispensedCashPaymentMethodId: 1, reason: 'Devolución' });
+
+    await voidCustomerAdvance(9, 'Error digitación', { idempotencyKey: 'adv-void-fixed' });
+    await voidCustomerAdvance(9, 'Error digitación');
+
+    assert.strictEqual(calls[0].headers['Idempotency-Key'], 'adv-reg-fixed');
+    assert.strictEqual(calls[0].body.idempotencyKey, 'adv-reg-fixed');
+    assert.match(calls[1].headers['Idempotency-Key'], /^adv-reg-/);
+    assert.strictEqual(calls[1].body.idempotencyKey, calls[1].headers['Idempotency-Key']);
+
+    assert.strictEqual(calls[2].headers['Idempotency-Key'], 'adv-ref-fixed');
+    assert.strictEqual(calls[2].headers['X-Authorization-Token'], 'JWT-1');
+    assert.strictEqual(calls[2].body.idempotencyKey, 'adv-ref-fixed');
+    assert.match(calls[3].headers['Idempotency-Key'], /^adv-ref-/);
+    assert.strictEqual(calls[3].body.idempotencyKey, calls[3].headers['Idempotency-Key']);
+
+    assert.strictEqual(calls[4].headers['Idempotency-Key'], 'adv-void-fixed');
+    assert.strictEqual(calls[4].body.idempotencyKey, 'adv-void-fixed');
+    assert.match(calls[5].headers['Idempotency-Key'], /^adv-void-/);
+    assert.strictEqual(calls[5].body.idempotencyKey, calls[5].headers['Idempotency-Key']);
+  });
+
+  it('8. isConfirmedClientRejection treats only 4xx as confirmed rejections', () => {
+    assert.strictEqual(isConfirmedClientRejection(new ApiError('Bad', 400, null)), true);
+    assert.strictEqual(isConfirmedClientRejection(new ApiError('Conflict', 409, null)), true);
+    assert.strictEqual(isConfirmedClientRejection(new ApiError('Timeout', 0, null)), false);
+    assert.strictEqual(isConfirmedClientRejection(new Error('Network down')), false);
+    assert.strictEqual(isConfirmedClientRejection(new ApiError('Server', 500, null)), false);
+    assert.strictEqual(isConfirmedClientRejection(new ApiError('Gateway', 503, null)), false);
   });
 });
