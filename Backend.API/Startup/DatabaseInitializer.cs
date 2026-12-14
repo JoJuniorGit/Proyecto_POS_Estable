@@ -214,6 +214,15 @@ END $$;");
                 await salesDb.Database.ExecuteSqlRawAsync(@"
 DO $$
 BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'CustomerCreditLots') THEN
+        CREATE SEQUENCE IF NOT EXISTS ""customer_credit_advance_receipt_seq"" START WITH 1 INCREMENT BY 1 NO MINVALUE NO MAXVALUE CACHE 1;
+        PERFORM setval('customer_credit_advance_receipt_seq', GREATEST(COALESCE((SELECT MAX(CAST(SUBSTRING(""ReceiptNumber"" FROM 5) AS BIGINT)) FROM ""CustomerCreditLots"" WHERE ""ReceiptNumber"" ~ '^ANT-[0-9]+$'), 0) + 1, 1), false);
+    END IF;
+END $$;");
+
+                await salesDb.Database.ExecuteSqlRawAsync(@"
+DO $$
+BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'IdempotentRequests') THEN
         IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'IdempotentRequests' AND column_name = 'UserId') THEN
             ALTER TABLE ""IdempotentRequests"" ADD COLUMN ""UserId"" integer NULL;

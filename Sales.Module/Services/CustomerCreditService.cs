@@ -28,7 +28,6 @@ public partial class CustomerCreditService : ICustomerCreditService
     internal const string UsdPocketCode = "USD";
     internal const string LocalLegacyDisplay = "Bs.S";
     private const int CreditLockClass = 3;
-    private const int ReceiptSequenceLockKey = 0;
     private const int ExpiringSoonThresholdDays = 7;
 
     private readonly SalesDbContext _context;

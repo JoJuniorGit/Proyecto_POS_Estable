@@ -10,6 +10,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
@@ -116,11 +117,7 @@ public partial class CustomerCreditService
 
                 if (_context.Database.IsNpgsql())
                 {
-                    // Orden global estricto: secuencia (3,0) -> cliente (3,customerId) -> sesión.
-                    await _context.Database.ExecuteSqlRawAsync(
-                        "SELECT pg_advisory_xact_lock({0}, {1})",
-                        new object[] { CreditLockClass, ReceiptSequenceLockKey },
-                        cancellationToken);
+                    // Orden estricto: cliente (3,customerId) -> sesión (el correlativo usa secuencia PostgreSQL).
                     await _context.Database.ExecuteSqlRawAsync(
                         "SELECT pg_advisory_xact_lock({0}, {1})",
                         new object[] { CreditLockClass, request.CustomerId },
@@ -907,6 +904,42 @@ public partial class CustomerCreditService
 
     private async Task<string> GenerateNextReceiptNumberAsync(CancellationToken cancellationToken)
     {
+        if (_context.Database.IsNpgsql())
+        {
+            var connection = _context.Database.GetDbConnection();
+            bool shouldClose = connection.State != ConnectionState.Open;
+            if (shouldClose)
+            {
+                await _context.Database.OpenConnectionAsync(cancellationToken);
+            }
+
+            try
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SELECT nextval('customer_credit_advance_receipt_seq')";
+                if (_context.Database.CurrentTransaction is { } currentTransaction)
+                {
+                    command.Transaction = currentTransaction.GetDbTransaction();
+                }
+
+                object? scalar = await command.ExecuteScalarAsync(cancellationToken);
+                if (scalar is null || scalar == DBNull.Value)
+                {
+                    throw new InvalidOperationException("No se pudo obtener el siguiente correlativo de anticipo desde PostgreSQL.");
+                }
+
+                long next = Convert.ToInt64(scalar, CultureInfo.InvariantCulture);
+                return $"ANT-{next:D5}";
+            }
+            finally
+            {
+                if (shouldClose)
+                {
+                    await _context.Database.CloseConnectionAsync();
+                }
+            }
+        }
+
         var existingCodes = await _context.CustomerCreditLots
             .AsNoTracking()
             .Where(l => l.ReceiptNumber.StartsWith("ANT-"))
@@ -916,7 +949,9 @@ public partial class CustomerCreditService
         long maxNum = 0;
         foreach (var code in existingCodes)
         {
-            if (code.Length > 4 && long.TryParse(code.AsSpan(4), NumberStyles.Integer, CultureInfo.InvariantCulture, out long n) && n > maxNum)
+            if (code.Length > 4
+                && long.TryParse(code.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out long n)
+                && n > maxNum)
             {
                 maxNum = n;
             }

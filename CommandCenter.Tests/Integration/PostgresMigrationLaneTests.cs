@@ -35,6 +35,7 @@ public class PostgresMigrationLaneTests
         Assert.Equal(4, await ColumnNumericScaleAsync(database, "CashTransactions", "AmountUsd"));
         Assert.True(await RelationExistsAsync(database, "\"PettyCashExpenses\""), "La migración 8.188-T1 debe crear PettyCashExpenses.");
         Assert.True(await RelationExistsAsync(database, "petty_cash_voucher_seq"), "La migración 8.188-T1 debe crear la secuencia del vale.");
+        Assert.True(await RelationExistsAsync(database, "customer_credit_advance_receipt_seq"), "La migración de anticipos debe crear la secuencia customer_credit_advance_receipt_seq.");
         Assert.True(await RelationExistsAsync(database, "\"CreditReturns\""), "La migración 8.187-T3b2 debe crear CreditReturns.");
         Assert.Equal(1, await ColumnCountAsync(database, "DailyClosures", "SessionId"));
         Assert.Equal(1, await ColumnCountAsync(database, "CashTransactions", "PettyCashExpenseId"));
@@ -44,6 +45,7 @@ public class PostgresMigrationLaneTests
         // Down a la migración previa a la precisión: revierte el ancla de sesión del cierre y el
         // numeric(18,4) del libro (Down idempotente de la migración de precisión).
         await migrator.MigrateAsync(PrecisionMigrationPrevious);
+        Assert.False(await RelationExistsAsync(database, "customer_credit_advance_receipt_seq"));
         Assert.Equal(2, await ColumnNumericScaleAsync(database, "CashTransactions", "AmountUsd"));
         Assert.Equal(0, await ColumnCountAsync(database, "DailyClosures", "SessionId"));
         Assert.True(await RelationExistsAsync(database, "\"PettyCashExpenses\""));

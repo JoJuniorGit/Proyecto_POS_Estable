@@ -699,6 +699,10 @@ modelBuilder.Entity<User>().HasData(
                 .StartsAt(1)
                 .IncrementsBy(1);
 
+            modelBuilder.HasSequence<long>("customer_credit_advance_receipt_seq")
+                .StartsAt(1)
+                .IncrementsBy(1);
+
             modelBuilder.Entity<PettyCashExpense>()
                 .Property(expense => expense.VoucherNumber)
                 .HasDefaultValueSql("nextval('petty_cash_voucher_seq')");

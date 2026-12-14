@@ -22,6 +22,8 @@ namespace Sales.Module.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("customer_credit_advance_receipt_seq");
+
             modelBuilder.HasSequence<int>("factura_number_seq");
 
             modelBuilder.HasSequence<int>("paymentmethod_displayorder_seq");
