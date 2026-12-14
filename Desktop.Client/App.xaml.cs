@@ -186,26 +186,46 @@ public partial class App : Application
         builder.Services.AddSingleton<UserSession>();
         builder.Services.AddTransient<UserSessionHeaderHandler>();
         builder.Services.AddTransient<ResilienceHandler>();
+        // Wave 3 #9: re-resolves the current server URI on every request (see ConfigureClient).
+        builder.Services.AddTransient<DynamicBaseAddressHandler>();
 
+#if DISABLE_E2E_MOCK
+        // Wave 3 #10 (production installer build: DISABLE_E2E_MOCK): the mock handler is
+        // not compiled in, so --e2e can never activate fake admin/invoice-42 mode here.
+        bool isE2E = false;
+        if (args != null && Array.Exists(args, a => a.Equals("--e2e", StringComparison.OrdinalIgnoreCase)))
+        {
+            Core.Logging.AppLogger.LogWarn(
+                "[SECURITY] --e2e ignorado: este build de produccion no incluye el mock E2E (DisableE2EMock=true).",
+                "App.CreateAndStartHost");
+        }
+#else
         bool isE2E = args != null && Array.Exists(args, a => a.Equals("--e2e", StringComparison.OrdinalIgnoreCase));
         if (isE2E)
         {
             builder.Services.AddSingleton<E2EMockHttpMessageHandler>();
         }
+#endif
 
         void ConfigureClient(IHttpClientBuilder clientBuilder)
         {
+#if !DISABLE_E2E_MOCK
             if (isE2E)
             {
                 clientBuilder.ConfigurePrimaryHttpMessageHandler<E2EMockHttpMessageHandler>();
             }
             else
+#endif
             {
                 // HTTPS end-to-end en la LAN: certificados públicos se validan normalmente;
                 // certificados locales/autofirmados se aceptan solo por el pin TOFU del host.
                 clientBuilder.ConfigurePrimaryHttpMessageHandler(
                     CertificatePinning.CreateHttpClientHandler);
-                clientBuilder.AddHttpMessageHandler<UserSessionHeaderHandler>().AddHttpMessageHandler<ResilienceHandler>();
+                // Wave 3 #9: BaseAddress queda solo como semilla de arranque (HttpClient
+                // exige URI absoluta o BaseAddress antes del pipeline); este handler
+                // re-ancla cada request de servidor a la URI vigente de IConnectionManager,
+                // asi un cambio de IP re-targeta los clientes vivos sin reiniciar WPF.
+                clientBuilder.AddHttpMessageHandler<DynamicBaseAddressHandler>().AddHttpMessageHandler<UserSessionHeaderHandler>().AddHttpMessageHandler<ResilienceHandler>();
             }
         }
 
@@ -226,6 +246,9 @@ public partial class App : Application
             baseAddressStr = secureAddress;
         }
         if (!baseAddressStr.EndsWith("/")) baseAddressStr += "/";
+        // Wave 3 #9: baseAddressUri is only the startup SEED. DynamicBaseAddressHandler
+        // (and, for health/hubs, per-use resolution against IConnectionManager) follows
+        // runtime server-address switches instead of this frozen value.
         var baseAddressUri = new Uri(baseAddressStr);
 
         // 8.9-B6: HealthPollingService SINGLETON. Antes se registraba con AddHttpClient<T,T>
@@ -237,13 +260,16 @@ public partial class App : Application
         {
             client.BaseAddress = baseAddressUri;
         });
+#if !DISABLE_E2E_MOCK
         if (isE2E)
         {
             healthClient.ConfigurePrimaryHttpMessageHandler<E2EMockHttpMessageHandler>();
         }
         else
+#endif
         {
             healthClient.ConfigurePrimaryHttpMessageHandler(CertificatePinning.CreateHttpClientHandler);
+            healthClient.AddHttpMessageHandler<DynamicBaseAddressHandler>();
         }
 
         builder.Services.AddSingleton<IHealthPollingService>(sp =>
@@ -312,7 +338,7 @@ public partial class App : Application
         {
             var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("ExchangeRateApi");
             // 8.143-fix: en E2E no se abre el hub SignalR real; la tasa proviene del mock HTTP.
-            return new ExchangeRateService(httpClient, sp.GetRequiredService<IDispatcherInvoker>(), sp.GetRequiredService<UserSession>(), enableRealtime: !isE2E);
+            return new ExchangeRateService(httpClient, sp.GetRequiredService<IDispatcherInvoker>(), sp.GetRequiredService<UserSession>(), enableRealtime: !isE2E, connectionManager: sp.GetService<IConnectionManager>());
         });
 
         // 8.150 (T10, design D7): hub de autorizaciones + cola de notificaciones admin. En E2E no
@@ -325,7 +351,7 @@ public partial class App : Application
         builder.Services.AddSingleton<IAuthorizationHubService>(sp =>
         {
             var httpClient = sp.GetRequiredService<IHttpClientFactory>().CreateClient("AuthorizationApi");
-            return new AuthorizationHubService(httpClient, sp.GetRequiredService<UserSession>(), enableRealtime: !isE2E);
+            return new AuthorizationHubService(httpClient, sp.GetRequiredService<UserSession>(), enableRealtime: !isE2E, connectionManager: sp.GetService<IConnectionManager>());
         });
 
         builder.Services.AddSingleton<AuthorizationNotificationViewModel>();

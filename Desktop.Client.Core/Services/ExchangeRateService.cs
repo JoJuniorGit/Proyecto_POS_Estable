@@ -25,7 +25,10 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     private readonly HttpClient _httpClient;
     private readonly IDispatcherInvoker _dispatcherInvoker;
     private readonly UserSession? _userSession;
-    private readonly HubConnection? _hubConnection;
+    private readonly IConnectionManager? _connectionManager;
+    private readonly bool _enableRealtime;
+    private HubConnection? _hubConnection;
+    private Uri? _hubBaseAddress;
     private readonly SemaphoreSlim _semaphore = new(1, 1);
     // 8.157 (SEC-07): serializa start/stop del socket por cambio de sesión (mismo enfoque que
     // AuthorizationHubService) para que un cajero nuevo nunca herede el canal del usuario anterior.
@@ -72,92 +75,28 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     // 8.143-fix: enableRealtime=false en el modo E2E (--e2e): la app no debe intentar conectarse
     // al hub SignalR real (reintentos en background y riesgo de recibir tasas reales, rompiendo
     // el mock determinista). En producción el parámetro queda en true (comportamiento intacto).
-    public ExchangeRateService(HttpClient httpClient, IDispatcherInvoker? dispatcherInvoker = null, UserSession? userSession = null, bool enableRealtime = true)
+    public ExchangeRateService(HttpClient httpClient, IDispatcherInvoker? dispatcherInvoker = null, UserSession? userSession = null, bool enableRealtime = true, IConnectionManager? connectionManager = null)
     {
         _httpClient = httpClient;
         _dispatcherInvoker = dispatcherInvoker ?? new InlineDispatcherInvoker();
         _userSession = userSession;
+        _connectionManager = connectionManager;
+        _enableRealtime = enableRealtime;
 
         if (enableRealtime)
         {
-            var baseAddress = httpClient.BaseAddress ?? new Uri("https://localhost:5001/");
-            var hubUri = new Uri(baseAddress, "hubs/exchange-rate");
-
-            // S4: builder + TOFU pinning + JWT provider are the identical segment; Closed/Reconnected below stay service-specific.
-            _hubConnection = AuthenticatedHubClient.BuildHubConnection(hubUri, userSession, baseAddress.Host, nameof(ExchangeRateService));
-
-            _hubConnection.Closed += error =>
-            {
-                HandleHubClosed(error);
-                return Task.CompletedTask;
-            };
-
-            _hubConnection.Reconnected += async _ =>
-            {
-                ClientStateLogger.LogInfo("[SIGNALR] Conexión en tiempo real restablecida.", nameof(ExchangeRateService));
-                await RefreshRateAfterReconnectAsync().ConfigureAwait(false);
-            };
-
-            _hubConnection.On<decimal>("ReceiveRateUpdate", async (newRate) =>
-            {
-                await UpdateRateLocallyAsync(newRate);
-            });
-
-            _hubConnection.On("OnHoldSalesUpdated", () =>
-            {
-                _dispatcherInvoker.Invoke(() =>
-                {
-                    WeakReferenceMessenger.Default.Send(new OnHoldSalesRefreshMessage());
-                });
-            });
-
-            _hubConnection.On("PendingPickupsUpdated", () =>
-            {
-                _dispatcherInvoker.Invoke(() =>
-                {
-                    WeakReferenceMessenger.Default.Send(new PendingPickupsRefreshMessage());
-                });
-            });
-
-            _hubConnection.On("CreditReceivablesUpdated", () =>
-            {
-                _dispatcherInvoker.Invoke(() =>
-                {
-                    WeakReferenceMessenger.Default.Send(new CreditReceivablesRefreshMessage());
-                });
-            });
-
-            _hubConnection.On("OnPaymentMethodsUpdated", () =>
-            {
-                _dispatcherInvoker.Invoke(() =>
-                {
-                    WeakReferenceMessenger.Default.Send(new Desktop.Client.ViewModels.PaymentMethodsChangedMessage());
-                });
-            });
-
-            // 8.143: el ajuste de formato de moneda cambió en el server; el WPF lo aplica en caliente
-            // y re-notifica las vistas abiertas por el mismo canal de mensajería que la tasa.
-            _hubConnection.On<string>("OnCurrencyFormatUpdated", (format) =>
-            {
-                _dispatcherInvoker.Invoke(() =>
-                {
-                    CurrencyDisplay.SetFromSetting(format);
-                    WeakReferenceMessenger.Default.Send(new CurrencyFormatChangedMessage());
-                });
-            });
-
-            // 8.157 (SEC-07): push de revocacion; el stop explicito corta el auto-reconnect y
-            // ForceDisconnected notifica una unica vez a la UI.
-            _hubConnection.On(ForceDisconnectEvent, () =>
-            {
-                ClientStateLogger.LogWarning("[SIGNALR] Sesión revocada por el servidor; cerrando conexión de tasa en tiempo real.", nameof(ExchangeRateService));
-                StopAfterForceDisconnectAsync().SafeFireAndForget("ExchangeRateService.ForceDisconnect");
-            });
+            _hubConnection = BuildHubConnection(ResolveHubBaseAddress());
         }
 
         if (_userSession != null)
         {
             _userSession.SessionChanged += OnSessionChanged;
+        }
+
+        // Wave 3 #9: follow runtime server-address switches (no split-brain hubs).
+        if (enableRealtime && _connectionManager is not null)
+        {
+            _connectionManager.ConnectionStatusChanged += OnServerConnectionStatusChanged;
         }
 
         // Sin sesion no hay motivo para pedir tasa ni abrir SignalR antes del Login. La carga
@@ -166,6 +105,173 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         {
             InitializeAsync().SafeFireAndForget("ExchangeRateService.Initialize");
         }
+    }
+
+    /// <summary>Wave 3 #9: base URI the live exchange-rate hub was built against (test seam).</summary>
+    internal Uri? CurrentHubBaseAddress => Volatile.Read(ref _hubBaseAddress);
+
+    private Uri ResolveHubBaseAddress() =>
+        DynamicBaseAddressHandler.ResolveBaseAddress(_connectionManager?.CurrentServerAddress, _httpClient.BaseAddress);
+
+    private HubConnection BuildHubConnection(Uri baseAddress)
+    {
+        var hubUri = new Uri(baseAddress, "hubs/exchange-rate");
+
+        // S4: builder + TOFU pinning + JWT provider are the identical segment; Closed/Reconnected below stay service-specific.
+        var connection = AuthenticatedHubClient.BuildHubConnection(hubUri, _userSession, baseAddress.Host, nameof(ExchangeRateService));
+
+        connection.Closed += error =>
+        {
+            HandleHubClosed(error);
+            return Task.CompletedTask;
+        };
+
+        connection.Reconnected += async _ =>
+        {
+            ClientStateLogger.LogInfo("[SIGNALR] Conexión en tiempo real restablecida.", nameof(ExchangeRateService));
+            await RefreshRateAfterReconnectAsync().ConfigureAwait(false);
+        };
+
+        connection.On<decimal>("ReceiveRateUpdate", async (newRate) =>
+        {
+            await UpdateRateLocallyAsync(newRate);
+        });
+
+        connection.On("OnHoldSalesUpdated", () =>
+        {
+            _dispatcherInvoker.Invoke(() =>
+            {
+                WeakReferenceMessenger.Default.Send(new OnHoldSalesRefreshMessage());
+            });
+        });
+
+        connection.On("PendingPickupsUpdated", () =>
+        {
+            _dispatcherInvoker.Invoke(() =>
+            {
+                WeakReferenceMessenger.Default.Send(new PendingPickupsRefreshMessage());
+            });
+        });
+
+        connection.On("CreditReceivablesUpdated", () =>
+        {
+            _dispatcherInvoker.Invoke(() =>
+            {
+                WeakReferenceMessenger.Default.Send(new CreditReceivablesRefreshMessage());
+            });
+        });
+
+        connection.On("OnPaymentMethodsUpdated", () =>
+        {
+            _dispatcherInvoker.Invoke(() =>
+            {
+                WeakReferenceMessenger.Default.Send(new Desktop.Client.ViewModels.PaymentMethodsChangedMessage());
+            });
+        });
+
+        // 8.143: el ajuste de formato de moneda cambió en el server; el WPF lo aplica en caliente
+        // y re-notifica las vistas abiertas por el mismo canal de mensajería que la tasa.
+        connection.On<string>("OnCurrencyFormatUpdated", (format) =>
+        {
+            _dispatcherInvoker.Invoke(() =>
+            {
+                CurrencyDisplay.SetFromSetting(format);
+                WeakReferenceMessenger.Default.Send(new CurrencyFormatChangedMessage());
+            });
+        });
+
+        // 8.157 (SEC-07): push de revocacion; el stop explicito corta el auto-reconnect y
+        // ForceDisconnected notifica una unica vez a la UI.
+        connection.On(ForceDisconnectEvent, () =>
+        {
+            ClientStateLogger.LogWarning("[SIGNALR] Sesión revocada por el servidor; cerrando conexión de tasa en tiempo real.", nameof(ExchangeRateService));
+            StopAfterForceDisconnectAsync().SafeFireAndForget("ExchangeRateService.ForceDisconnect");
+        });
+
+        Volatile.Write(ref _hubBaseAddress, DynamicBaseAddressHandler.EnsureTrailingSlash(baseAddress));
+        return connection;
+    }
+
+    private void OnServerConnectionStatusChanged(object? sender, ConnectionStatusEventArgs e)
+    {
+        if (!_enableRealtime || _hubConnection is null || Volatile.Read(ref _isDisposed) != 0)
+        {
+            return;
+        }
+
+        var newBaseAddress = DynamicBaseAddressHandler.ResolveBaseAddress(
+            !string.IsNullOrWhiteSpace(e.ServerAddress) ? e.ServerAddress : _connectionManager?.CurrentServerAddress,
+            _httpClient.BaseAddress);
+        if (_hubBaseAddress is not null && DynamicBaseAddressHandler.IsSameAuthority(_hubBaseAddress, newBaseAddress))
+        {
+            return;
+        }
+
+        RebuildHubConnectionAsync(newBaseAddress).SafeFireAndForget("ExchangeRateService.ServerAddressChanged");
+    }
+
+    /// <summary>
+    /// Wave 3 #9: stop + dispose the hub bound to the old host and rebuild it against
+    /// the new base URI, then re-sync with the active session. Serialized on the same
+    /// <see cref="_connectionSync"/> semaphore as session-driven start/stop.
+    /// </summary>
+    internal async Task RebuildHubConnectionAsync(Uri newBaseAddress)
+    {
+        if (!_enableRealtime || _hubConnection is null || Volatile.Read(ref _isDisposed) != 0)
+        {
+            return;
+        }
+
+        var targetBase = DynamicBaseAddressHandler.EnsureTrailingSlash(newBaseAddress);
+        if (_hubBaseAddress is not null && DynamicBaseAddressHandler.IsSameAuthority(_hubBaseAddress, targetBase))
+        {
+            return;
+        }
+
+        try
+        {
+            await _connectionSync.WaitAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (Volatile.Read(ref _isDisposed) != 0)
+            {
+                return;
+            }
+
+            CancelInFlightStart();
+            CancelReconnectLoop();
+            Interlocked.Exchange(ref _intentionalStop, 1);
+            var oldConnection = _hubConnection;
+            try
+            {
+                if (oldConnection is not null)
+                {
+                    try { await oldConnection.StopAsync().ConfigureAwait(false); }
+                    catch (Exception ex) { ClientStateLogger.LogWarning($"[SIGNALR] Aviso al detener el hub anterior por cambio de servidor: {ex.Message}", nameof(ExchangeRateService)); }
+                    try { await oldConnection.DisposeAsync().ConfigureAwait(false); }
+                    catch (Exception ex) { ClientStateLogger.LogWarning($"[SIGNALR] Aviso al disponer el hub anterior por cambio de servidor: {ex.Message}", nameof(ExchangeRateService)); }
+                }
+
+                Volatile.Write(ref _connectedToken, null);
+                _hubConnection = BuildHubConnection(targetBase);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _intentionalStop, 0);
+            }
+        }
+        finally
+        {
+            _connectionSync.Release();
+        }
+
+        await SyncConnectionWithSessionAsync().ConfigureAwait(false);
     }
 
     public static Func<Task<string?>> CreateAccessTokenProvider(Uri hubUri, UserSession? userSession) =>
@@ -875,6 +981,11 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
         if (_userSession != null)
         {
             _userSession.SessionChanged -= OnSessionChanged;
+        }
+
+        if (_connectionManager is not null)
+        {
+            _connectionManager.ConnectionStatusChanged -= OnServerConnectionStatusChanged;
         }
 
         CancelReconnectLoop();

@@ -38,6 +38,7 @@ public class ConnectionManager : IConnectionManager, IDisposable
 {
     private readonly IClientSettingsStore _settingsStore;
     private readonly ISubnetScannerService _scannerService;
+    private readonly IClientStateService? _clientStateService;
     private readonly object _lock = new object();
     private Timer? _heartbeatTimer;
     private int _isProbing;
@@ -49,10 +50,11 @@ public class ConnectionManager : IConnectionManager, IDisposable
 
     public event EventHandler<ConnectionStatusEventArgs>? ConnectionStatusChanged;
 
-    public ConnectionManager(IClientSettingsStore settingsStore, ISubnetScannerService scannerService)
+    public ConnectionManager(IClientSettingsStore settingsStore, ISubnetScannerService scannerService, IClientStateService? clientStateService = null)
     {
         _settingsStore = settingsStore;
         _scannerService = scannerService;
+        _clientStateService = clientStateService;
 
         var settings = _settingsStore.LoadSettings();
         CurrentServerAddress = settings.ServerBaseAddress;
@@ -208,6 +210,10 @@ public class ConnectionManager : IConnectionManager, IDisposable
                         _settingsStore.UpdateServerAddress(probe.BaseUrl, probe.MachineName);
                     }
                 }
+
+                // Wave 3 #9: a successful test/switch against the new host must not
+                // leave the resilience circuit breaker open on the old server.
+                _clientStateService?.ResetFatalError();
 
                 RaiseStatusChanged();
                 return true;

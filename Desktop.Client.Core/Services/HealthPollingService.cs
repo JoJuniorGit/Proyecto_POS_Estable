@@ -77,6 +77,23 @@ public class HealthPollingService : IHealthPollingService, IDisposable
         catch (OperationCanceledException) { }
     }
 
+    /// <summary>Wave 3 #9: current health URI per tick (ConnectionManager first, startup BaseAddress as fallback).</summary>
+    internal Uri ResolveHealthUri()
+    {
+        if (_connectionManager is not null
+            && DynamicBaseAddressHandler.TryParseBaseAddress(_connectionManager.CurrentServerAddress, out var current))
+        {
+            return new Uri(current, "health");
+        }
+
+        if (_httpClient.BaseAddress is not null)
+        {
+            return new Uri(_httpClient.BaseAddress, "health");
+        }
+
+        return new Uri("health", UriKind.Relative);
+    }
+
     private async Task PollLoopAsync(CancellationTokenSource originCts, CancellationToken cancellationToken)
     {
         ClientStateLogger.LogInfo($"Health polling loop started in background (polling /health every {_pollInterval.TotalSeconds:0.###}s).");
@@ -91,7 +108,9 @@ public class HealthPollingService : IHealthPollingService, IDisposable
 
             try
             {
-                using var response = await _httpClient.GetAsync("health", cancellationToken);
+                // Wave 3 #9: resolve the CURRENT server address on every tick so an
+                // IP switch re-targets polling without restarting the loop or the app.
+                using var response = await _httpClient.GetAsync(ResolveHealthUri(), cancellationToken);
                 if (response.IsSuccessStatusCode)
                 {
                     ClientStateLogger.LogHealthRecovery();

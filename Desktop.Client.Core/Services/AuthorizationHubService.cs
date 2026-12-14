@@ -36,7 +36,10 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
 
     private readonly HttpClient _httpClient;
     private readonly UserSession? _userSession;
-    private readonly HubConnection? _hubConnection;
+    private readonly IConnectionManager? _connectionManager;
+    private readonly bool _enableRealtime;
+    private HubConnection? _hubConnection;
+    private Uri? _hubBaseAddress;
     private readonly SemaphoreSlim _connectionSync = new(1, 1);
     private readonly TaskCompletionSource _disposeCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? _connectedToken;
@@ -46,49 +49,18 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
     private int _hasConnectedBefore;
     private int _forceDisconnectRaised;
 
-    public AuthorizationHubService(HttpClient httpClient, UserSession? userSession = null, bool enableRealtime = true)
+    public AuthorizationHubService(HttpClient httpClient, UserSession? userSession = null, bool enableRealtime = true, IConnectionManager? connectionManager = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
 
         _httpClient = httpClient;
         _userSession = userSession;
+        _connectionManager = connectionManager;
+        _enableRealtime = enableRealtime;
 
         if (enableRealtime)
         {
-            var baseAddress = httpClient.BaseAddress ?? new Uri("https://localhost:5001/");
-            var hubUri = new Uri(baseAddress, HubPath);
-
-            // S4: builder + TOFU pinning + JWT provider are the identical segment; Closed/Reconnected below stay service-specific.
-            _hubConnection = AuthenticatedHubClient.BuildHubConnection(hubUri, userSession, baseAddress.Host, nameof(AuthorizationHubService));
-
-            _hubConnection.Closed += error =>
-            {
-                Volatile.Write(ref _connectedToken, null);
-                if (Volatile.Read(ref _isDisposed) == 0)
-                {
-                    ClientStateLogger.LogWarning($"[SIGNALR] Hub de autorizaciones cerrado: {error?.Message ?? "sin detalle"}", nameof(AuthorizationHubService));
-                }
-                return Task.CompletedTask;
-            };
-
-            _hubConnection.Reconnected += _ =>
-            {
-                ClientStateLogger.LogInfo("[SIGNALR] Hub de autorizaciones restablecido.", nameof(AuthorizationHubService));
-                RaiseReconnected();
-                return Task.CompletedTask;
-            };
-
-            _hubConnection.On<AuthorizationRequestedPayload>(RequestedEvent, payload => RaiseEvent(AuthorizationRequested, payload));
-            _hubConnection.On<AuthorizationResolvedPayload>(ResolvedEvent, payload => RaiseEvent(AuthorizationResolved, payload));
-            _hubConnection.On<AuthorizationExpiredPayload>(ExpiredEvent, payload => RaiseEvent(AuthorizationExpired, payload));
-
-            // 8.157 (SEC-07): push de revocacion; el stop explicito corta el auto-reconnect y
-            // ForceDisconnected notifica una unica vez a la UI.
-            _hubConnection.On(ForceDisconnectEvent, () =>
-            {
-                ClientStateLogger.LogWarning("[SIGNALR] Sesión revocada por el servidor; cerrando hub de autorizaciones.", nameof(AuthorizationHubService));
-                StopAfterForceDisconnectAsync().SafeFireAndForget("AuthorizationHubService.ForceDisconnect");
-            });
+            _hubConnection = BuildHubConnection(ResolveHubBaseAddress());
         }
 
         if (_userSession != null)
@@ -96,10 +68,137 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
             _userSession.SessionChanged += OnSessionChanged;
         }
 
+        // Wave 3 #9: follow runtime server-address switches (no split-brain hubs).
+        if (enableRealtime && _connectionManager is not null)
+        {
+            _connectionManager.ConnectionStatusChanged += OnServerConnectionStatusChanged;
+        }
+
         if (_userSession is null || !string.IsNullOrWhiteSpace(_userSession.Token))
         {
             SyncConnectionWithSessionAsync().SafeFireAndForget("AuthorizationHubService.StartSignalR");
         }
+    }
+
+    /// <summary>Wave 3 #9: base URI the live authorization hub was built against (test seam).</summary>
+    internal Uri? CurrentHubBaseAddress => Volatile.Read(ref _hubBaseAddress);
+
+    private Uri ResolveHubBaseAddress() =>
+        DynamicBaseAddressHandler.ResolveBaseAddress(_connectionManager?.CurrentServerAddress, _httpClient.BaseAddress);
+
+    private HubConnection BuildHubConnection(Uri baseAddress)
+    {
+        var hubUri = new Uri(baseAddress, HubPath);
+
+        // S4: builder + TOFU pinning + JWT provider are the identical segment; Closed/Reconnected below stay service-specific.
+        var connection = AuthenticatedHubClient.BuildHubConnection(hubUri, _userSession, baseAddress.Host, nameof(AuthorizationHubService));
+
+        connection.Closed += error =>
+        {
+            Volatile.Write(ref _connectedToken, null);
+            if (Volatile.Read(ref _isDisposed) == 0)
+            {
+                ClientStateLogger.LogWarning($"[SIGNALR] Hub de autorizaciones cerrado: {error?.Message ?? "sin detalle"}", nameof(AuthorizationHubService));
+            }
+            return Task.CompletedTask;
+        };
+
+        connection.Reconnected += _ =>
+        {
+            ClientStateLogger.LogInfo("[SIGNALR] Hub de autorizaciones restablecido.", nameof(AuthorizationHubService));
+            RaiseReconnected();
+            return Task.CompletedTask;
+        };
+
+        connection.On<AuthorizationRequestedPayload>(RequestedEvent, payload => RaiseEvent(AuthorizationRequested, payload));
+        connection.On<AuthorizationResolvedPayload>(ResolvedEvent, payload => RaiseEvent(AuthorizationResolved, payload));
+        connection.On<AuthorizationExpiredPayload>(ExpiredEvent, payload => RaiseEvent(AuthorizationExpired, payload));
+
+        // 8.157 (SEC-07): push de revocacion; el stop explicito corta el auto-reconnect y
+        // ForceDisconnected notifica una unica vez a la UI.
+        connection.On(ForceDisconnectEvent, () =>
+        {
+            ClientStateLogger.LogWarning("[SIGNALR] Sesión revocada por el servidor; cerrando hub de autorizaciones.", nameof(AuthorizationHubService));
+            StopAfterForceDisconnectAsync().SafeFireAndForget("AuthorizationHubService.ForceDisconnect");
+        });
+
+        Volatile.Write(ref _hubBaseAddress, DynamicBaseAddressHandler.EnsureTrailingSlash(baseAddress));
+        return connection;
+    }
+
+    private void OnServerConnectionStatusChanged(object? sender, ConnectionStatusEventArgs e)
+    {
+        if (!_enableRealtime || _hubConnection is null || Volatile.Read(ref _isDisposed) != 0)
+        {
+            return;
+        }
+
+        var newBaseAddress = DynamicBaseAddressHandler.ResolveBaseAddress(
+            !string.IsNullOrWhiteSpace(e.ServerAddress) ? e.ServerAddress : _connectionManager?.CurrentServerAddress,
+            _httpClient.BaseAddress);
+        if (_hubBaseAddress is not null && DynamicBaseAddressHandler.IsSameAuthority(_hubBaseAddress, newBaseAddress))
+        {
+            return;
+        }
+
+        RebuildHubConnectionAsync(newBaseAddress).SafeFireAndForget("AuthorizationHubService.ServerAddressChanged");
+    }
+
+    /// <summary>
+    /// Wave 3 #9: stop + dispose the hub bound to the old host and rebuild it against
+    /// the new base URI, then re-sync with the active session. Serialized on the same
+    /// <see cref="_connectionSync"/> semaphore as session-driven start/stop.
+    /// </summary>
+    internal async Task RebuildHubConnectionAsync(Uri newBaseAddress)
+    {
+        if (!_enableRealtime || _hubConnection is null || Volatile.Read(ref _isDisposed) != 0)
+        {
+            return;
+        }
+
+        var targetBase = DynamicBaseAddressHandler.EnsureTrailingSlash(newBaseAddress);
+        if (_hubBaseAddress is not null && DynamicBaseAddressHandler.IsSameAuthority(_hubBaseAddress, targetBase))
+        {
+            return;
+        }
+
+        bool lockTaken = false;
+        try
+        {
+            await _connectionSync.WaitAsync().ConfigureAwait(false);
+            lockTaken = true;
+
+            if (Volatile.Read(ref _isDisposed) != 0)
+            {
+                return;
+            }
+
+            CancelInFlightStart();
+            var oldConnection = _hubConnection;
+            if (oldConnection is not null)
+            {
+                try { await oldConnection.StopAsync().ConfigureAwait(false); }
+                catch (Exception ex) { ClientStateLogger.LogWarning($"[SIGNALR] Aviso al detener el hub anterior por cambio de servidor: {ex.Message}", nameof(AuthorizationHubService)); }
+                try { await oldConnection.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception ex) { ClientStateLogger.LogWarning($"[SIGNALR] Aviso al disponer el hub anterior por cambio de servidor: {ex.Message}", nameof(AuthorizationHubService)); }
+            }
+
+            Volatile.Write(ref _connectedToken, null);
+            _hubConnection = BuildHubConnection(targetBase);
+        }
+        catch (ObjectDisposedException) when (Volatile.Read(ref _isDisposed) != 0)
+        {
+            return;
+        }
+        finally
+        {
+            if (lockTaken)
+            {
+                try { _connectionSync.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
+
+        await SyncConnectionWithSessionAsync().ConfigureAwait(false);
     }
 
     public event EventHandler<AuthorizationRequestedPayload>? AuthorizationRequested;
@@ -769,6 +868,11 @@ public class AuthorizationHubService : IAuthorizationHubService, IAsyncDisposabl
             if (_userSession != null)
             {
                 _userSession.SessionChanged -= OnSessionChanged;
+            }
+
+            if (_connectionManager is not null)
+            {
+                _connectionManager.ConnectionStatusChanged -= OnServerConnectionStatusChanged;
             }
 
             var startCts = Interlocked.Exchange(ref _startCts, null);
