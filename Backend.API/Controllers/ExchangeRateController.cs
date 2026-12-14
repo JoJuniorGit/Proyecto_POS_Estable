@@ -26,49 +26,36 @@ public class ExchangeRateController : ControllerBase
     private readonly IExchangeRateWriteService? _writeService;
     private readonly ITimeZoneProvider _timeZoneProvider;
     private readonly Core.Interfaces.ICurrentUserService _currentUserService;
+    private readonly IMonetaryProfileService? _monetaryProfileService;
+    private readonly ICurrencyRateService? _currencyRateService;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public ExchangeRateController(
         IExchangeRateHistoryService historyService,
         IExchangeRateWriteService writeService,
         ITimeZoneProvider timeZoneProvider,
-        Core.Interfaces.ICurrentUserService currentUserService)
+        Core.Interfaces.ICurrentUserService currentUserService,
+        IMonetaryProfileService? monetaryProfileService = null,
+        ICurrencyRateService? currencyRateService = null)
     {
         _historyService = historyService;
         _writeService = writeService;
         _timeZoneProvider = timeZoneProvider;
         _currentUserService = currentUserService;
+        _monetaryProfileService = monetaryProfileService;
+        _currencyRateService = currencyRateService;
     }
 
     [AllowAnonymous]
     [HttpGet("today")]
     public async Task<ActionResult> GetTodayAsync(CancellationToken cancellationToken = default)
     {
-        var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
-
-        var (rate, date, updatedAt) = await _historyService.GetTodayRateWithMetadataAsync(cancellationToken);
-        var tz = await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
-
-        ExchangeRateTodayResponseDto result;
-        if (updatedAt == null && rate == 0m)
-        {
-            result = new ExchangeRateTodayResponseDto { Value = 0m, Date = today, UpdatedAt = null, UpdatedAtLocal = null };
-        }
-        else
-        {
-            var utc = updatedAt.HasValue && updatedAt.Value.Kind == DateTimeKind.Utc
-                ? updatedAt.Value
-                : (updatedAt.HasValue ? DateTime.SpecifyKind(updatedAt.Value, DateTimeKind.Utc) : (DateTime?)null);
-            var local = utc.HasValue ? TimeZoneInfo.ConvertTimeFromUtc(utc.Value, tz) : (DateTime?)null;
-
-            result = new ExchangeRateTodayResponseDto
-            {
-                Value = rate,
-                Date = date,
-                UpdatedAt = updatedAt,
-                UpdatedAtLocal = local
-            };
-        }
+        var result = await EffectiveExchangeRateHelper.GetTodayEffectiveRateAsync(
+            _historyService,
+            _timeZoneProvider,
+            _monetaryProfileService,
+            _currencyRateService,
+            cancellationToken);
 
         return Ok(result);
     }
@@ -110,6 +97,13 @@ public class ExchangeRateController : ControllerBase
         if (!_currentUserService.CanMutateExchangeRate)
         {
             return this.ApiForbidden("El rol Cajero no tiene permisos para actualizar la tasa de cambio.");
+        }
+        var nonBcvError = await EffectiveExchangeRateHelper.ValidateBcvMutationAllowedAsync(
+            _monetaryProfileService,
+            cancellationToken);
+        if (nonBcvError is not null)
+        {
+            return this.ApiBadRequest(nonBcvError);
         }
         if (request.Value <= 0 || request.Value > 1_000_000m)
             return this.ApiBadRequest("Exchange rate must be greater than zero and less than or equal to 1,000,000.");
@@ -171,6 +165,14 @@ public class ExchangeRateController : ControllerBase
         if (!_currentUserService.CanMutateExchangeRate)
         {
             return this.ApiForbidden("El rol Cajero no tiene permisos para sincronizar la tasa de cambio.");
+        }
+
+        var nonBcvError = await EffectiveExchangeRateHelper.ValidateBcvMutationAllowedAsync(
+            _monetaryProfileService,
+            cancellationToken);
+        if (nonBcvError is not null)
+        {
+            return this.ApiBadRequest(nonBcvError);
         }
 
         if (inventoryDbContext == null)

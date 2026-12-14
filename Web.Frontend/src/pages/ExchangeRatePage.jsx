@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { normalizeRole } from '../navigation/roleViews';
-import { displayCurrencyCode } from '../utils/monetaryProfile';
+import { displayCurrencyCode, MONETARY_MODE_DUAL, normalizeMonetaryProfile } from '../utils/monetaryProfile';
 import { formatNumberEs, parseAmount } from '../utils/formatters';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { RefreshCw, Save, Loader2, History, DollarSign, AlertTriangle, Lock } from 'lucide-react';
@@ -28,6 +28,14 @@ const EMPTY_VALUE = '—';
 /** El espejo Web del RBAC: solo Admin escribe la tasa (Manager queda en solo lectura). */
 export function canMutateExchangeRate(role) {
   return normalizeRole(role) === 'Admin';
+}
+
+/** La sincronización BCV y la carga manual BCV aplican únicamente al par USD/VES. */
+export function isBcvExchangeRateProfile(monetaryProfile) {
+  const normalized = normalizeMonetaryProfile(monetaryProfile);
+  return normalized.mode === MONETARY_MODE_DUAL
+    && normalized.primaryCurrencyCode === 'USD'
+    && normalized.secondaryCurrencyCode === 'VES';
 }
 
 function formatPart(parts, type) {
@@ -265,6 +273,7 @@ function ExchangeRatePageContent() {
   const { profile: monetaryProfile, formatSecondary } = useMonetaryProfile();
   const local = resolveLocalCurrencyProfile(monetaryProfile);
   const isDual = local.isDual;
+  const isBcvProfile = isBcvExchangeRateProfile(monetaryProfile);
   const primaryLabel = displayCurrencyCode(monetaryProfile.primaryCurrencyCode) || 'USD';
   const localLabel = local.label || 'Bs.S';
   const canMutate = canMutateExchangeRate(user?.role);
@@ -299,8 +308,8 @@ function ExchangeRatePageContent() {
   }, []);
 
   useEffect(() => {
-    if (isDual) loadHistory();
-  }, [isDual, loadHistory]);
+    if (isBcvProfile) loadHistory();
+  }, [isBcvProfile, loadHistory]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -310,42 +319,45 @@ function ExchangeRatePageContent() {
         setExchangeRate(data.value);
         setLastUpdated(data.updatedAt || data.UpdatedAt || new Date().toISOString());
       }
-      if (isDual) await loadHistory();
+      if (isBcvProfile) await loadHistory();
     } catch (err) {
       console.error('[ExchangeRatePage] Error al actualizar la tasa:', err);
     } finally {
       setIsRefreshing(false);
     }
-  }, [isDual, loadHistory, setExchangeRate, setLastUpdated]);
+  }, [isBcvProfile, loadHistory, setExchangeRate, setLastUpdated]);
 
   useTopbarConfig(() => ({
     icon: DollarSign,
     title: 'Tasa de Cambio',
-    subtitle: isDual
+    subtitle: isBcvProfile
       ? 'Sincronización automática cada 2 horas. También puede sincronizar a demanda o ingresar la tasa del día manualmente.'
-      : 'Información del régimen monetario activo.',
+      : isDual
+        ? 'La sincronización BCV aplica solo a USD/VES. Consulte aquí la tasa vigente del par monetario.'
+        : 'Información del régimen monetario activo.',
     actions: isDual ? (
       <>
-        <span className="ent-pill is-accent xr-mode-pill">Modo Híbrido</span>
+        {isBcvProfile && <span className="ent-pill is-accent xr-mode-pill">Modo Híbrido</span>}
         <button
           type="button"
           className="ent-btn ent-btn-secondary ent-btn-sm"
           onClick={handleRefresh}
-          disabled={isRefreshing || loadingHistory}
-          title="Actualizar tasa e historial"
+          disabled={isRefreshing || (isBcvProfile && loadingHistory)}
+          title={isBcvProfile ? 'Actualizar tasa e historial' : 'Actualizar tasa vigente'}
         >
-          <RefreshCw size={15} className={isRefreshing || loadingHistory ? 'spin' : ''} aria-hidden="true" />
+          <RefreshCw size={15} className={isRefreshing || (isBcvProfile && loadingHistory) ? 'spin' : ''} aria-hidden="true" />
           Actualizar
         </button>
       </>
     ) : null,
-  }), [isDual, isRefreshing, loadingHistory, handleRefresh]);
+  }), [isBcvProfile, isDual, isRefreshing, loadingHistory, handleRefresh]);
 
   const rateDraft = evaluateExchangeRateDraft(newRateText, exchangeRate);
-  const canSaveRate = !isSaving && rateDraft.valid && rateDraft.dirty;
+  const canSaveRate = isBcvProfile && !isSaving && rateDraft.valid && rateDraft.dirty;
 
   const handleSaveManual = async (e) => {
     e.preventDefault();
+    if (!isBcvProfile) return;
     const draft = evaluateExchangeRateDraft(newRateText, exchangeRate);
     if (!draft.valid || !draft.dirty) return;
 
@@ -369,6 +381,7 @@ function ExchangeRatePageContent() {
   };
 
   const handleSyncBcv = async () => {
+    if (!isBcvProfile) return;
     setIsSyncing(true);
     setMessage(null);
     try {
@@ -403,7 +416,7 @@ function ExchangeRatePageContent() {
         <div className="ent-card xr-single-notice" role="status">
           <AlertTriangle size={20} aria-hidden="true" />
           <p>
-            {`El régimen monetario Single no utiliza tasa de cambio: los importes se expresan únicamente en ${localLabel}. No hay sincronización BCV ni carga manual disponibles.`}
+            {`El régimen monetario Single no utiliza tasa de cambio: los importes se expresan únicamente en ${localLabel}. No hay sincronización BCV ni carga manual disponibles. Opera siempre con tasa fija 1.`}
           </p>
         </div>
       </div>
@@ -413,21 +426,30 @@ function ExchangeRatePageContent() {
   return (
     <div className="ent-page xr-container">
 
-      {isRateOutdated && (
+      {!isBcvProfile && (
+        <div className="ent-card xr-single-notice" role="status">
+          <AlertTriangle size={20} aria-hidden="true" />
+          <p>
+            {`La sincronización BCV y esta carga manual aplican únicamente al par USD/VES. Para el par ${primaryLabel}/${localLabel}, consulte o actualice la tasa manual desde la configuración del par de monedas.`}
+          </p>
+        </div>
+      )}
+
+      {isBcvProfile && isRateOutdated && (
         <div className="alert alert-warning xr-banner is-warning" role="alert">
           <AlertTriangle size={18} aria-hidden="true" />
           <span>{OUTDATED_NOTICE}</span>
         </div>
       )}
 
-      {!canMutate && (
+      {isBcvProfile && !canMutate && (
         <div className="alert alert-warning xr-banner is-warning" role="status">
           <Lock size={18} aria-hidden="true" />
           <span>{READ_ONLY_NOTICE}</span>
         </div>
       )}
 
-      {message && (
+      {isBcvProfile && message && (
         <div className={`alert alert-${message.type} xr-message`} role="status">
           <div>{message.text}</div>
           {canMutate && message.canRetry && (
@@ -468,7 +490,7 @@ function ExchangeRatePageContent() {
           </div>
         </div>
 
-        {canMutate && (
+        {isBcvProfile && canMutate && (
           <form onSubmit={handleSaveManual} className="xr-manual-form">
             <label className="ent-field-label" htmlFor="xr-new-rate">Nueva tasa del día</label>
             <div className="xr-manual-controls">
@@ -502,12 +524,14 @@ function ExchangeRatePageContent() {
         )}
       </div>
 
-      <ExchangeRateHistory
-        rows={historyRows}
-        loading={loadingHistory}
-        page={historyPage}
-        onPageChange={setHistoryPage}
-      />
+      {isBcvProfile && (
+        <ExchangeRateHistory
+          rows={historyRows}
+          loading={loadingHistory}
+          page={historyPage}
+          onPageChange={setHistoryPage}
+        />
+      )}
     </div>
   );
 }

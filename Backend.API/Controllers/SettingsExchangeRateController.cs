@@ -20,6 +20,7 @@ public class SettingsExchangeRateController : ControllerBase
     private readonly IExchangeRateHistoryService _historyService;
     private readonly IExchangeRateWriteService? _writeService;
     private readonly ITimeZoneProvider _timeZoneProvider;
+    private readonly IMonetaryProfileService? _monetaryProfileService;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public SettingsExchangeRateController(
@@ -27,13 +28,15 @@ public class SettingsExchangeRateController : ControllerBase
         Core.Interfaces.ICurrentUserService currentUserService,
         IExchangeRateHistoryService historyService,
         IExchangeRateWriteService? writeService = null,
-        ITimeZoneProvider? timeZoneProvider = null)
+        ITimeZoneProvider? timeZoneProvider = null,
+        IMonetaryProfileService? monetaryProfileService = null)
     {
         _settingsService = settingsService;
         _currentUserService = currentUserService;
         _historyService = historyService;
         _writeService = writeService;
         _timeZoneProvider = timeZoneProvider ?? new Core.Services.TimeZoneProvider(settingsService);
+        _monetaryProfileService = monetaryProfileService;
     }
 
     [HttpGet("exchange-rate")]
@@ -58,6 +61,13 @@ public class SettingsExchangeRateController : ControllerBase
         if (!_currentUserService.CanMutateSettings)
         {
             return this.ApiForbidden("Su rol no tiene permisos para actualizar la configuración de tasa de cambio.");
+        }
+        var nonBcvError = await EffectiveExchangeRateHelper.ValidateBcvMutationAllowedAsync(
+            _monetaryProfileService,
+            cancellationToken);
+        if (nonBcvError is not null)
+        {
+            return this.ApiBadRequest(nonBcvError);
         }
         if (request.Value <= 0 || request.Value > 1_000_000m)
             return this.ApiBadRequest("La tasa de cambio debe ser mayor a cero y menor o igual a 1.000.000.");

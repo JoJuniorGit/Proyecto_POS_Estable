@@ -12,6 +12,7 @@ import ExchangeRatePage, {
   HISTORY_PAGE_SIZE,
   buildHistoryRows,
   formatCaracasUpdatedAt,
+  isBcvExchangeRateProfile,
 } from './ExchangeRatePage.jsx';
 import { AuthProvider } from '../context/AuthContext';
 import { ExchangeRateProvider } from '../context/ExchangeRateContext';
@@ -160,7 +161,7 @@ describe('ExchangeRatePage — canonical hybrid copy and profile-aware labels', 
     sessionRole = 'Admin';
   });
 
-  test('3. Dual USD/COP uses canonical labels, Topbar metadata and no legacy copy', () => {
+  test('3. Dual USD/COP guards BCV controls and shows the USD/VES-only informational banner', () => {
     useProfile(DUAL_USD_COP);
     const html = renderPage();
 
@@ -174,6 +175,24 @@ describe('ExchangeRatePage — canonical hybrid copy and profile-aware labels', 
       'Sincronización automática cada 2 horas. También puede sincronizar a demanda o ingresar la tasa del día manualmente.'
     ));
     assert.match(html, /TASA VIGENTE/);
+    assert.match(html, /aria-label="1 USD = 0,0000 COP"/);
+    assert.match(html, /COP/);
+    assert.match(html, /aplican únicamente al par USD\/VES/);
+    assert.match(html, /configuración del par de monedas/);
+
+    assert.doesNotMatch(html, /Nueva tasa del día/);
+    assert.doesNotMatch(html, /Guardar/);
+    assert.doesNotMatch(html, /Sincronizar BCV/);
+    assert.doesNotMatch(html, /Historial de Tasas/);
+    assert.doesNotMatch(html, /Tasa desactualizada/);
+    assert.doesNotMatch(html, /Bs\.S/);
+  });
+
+  test('4. Dual USD/VES keeps the canonical Bs.S labels, BCV controls and no legacy copy', () => {
+    useProfile(DUAL_USD_VES);
+    const html = renderPage();
+
+    assert.match(html, /TASA VIGENTE/);
     assert.match(html, /Nueva tasa del día/);
     assert.match(html, /Guardar/);
     assert.match(html, /Sincronizar BCV/);
@@ -181,34 +200,25 @@ describe('ExchangeRatePage — canonical hybrid copy and profile-aware labels', 
     assert.ok(html.includes(
       'Tasa desactualizada: no se ha registrado una actualización en más de 24 horas. Sincronice con el BCV o ingrese la tasa oficial del día.'
     ));
-    assert.match(html, /aria-label="1 USD = 0,0000 COP"/);
-    assert.match(html, /COP/);
+    assert.match(html, /aria-label="1 USD = 0,0000 Bs.S"/);
+    assert.match(html, /Bs\.S/);
+    assert.match(html, /USD/);
 
     assert.doesNotMatch(html, /Tasa Actual del Sistema/);
     assert.doesNotMatch(html, /Establecer Tasa Manual/);
     assert.doesNotMatch(html, /Guardar Tasa/);
     assert.doesNotMatch(html, /Historial Reciente/);
     assert.doesNotMatch(html, /Modo Manual/);
-    assert.doesNotMatch(html, /Bs\.S/);
   });
 
-  test('4. Dual USD/VES keeps the canonical Bs.S labels', () => {
-    useProfile(DUAL_USD_VES);
-    const html = renderPage();
-
-    assert.match(html, /Nueva tasa del día/);
-    assert.match(html, /aria-label="1 USD = 0,0000 Bs.S"/);
-    assert.match(html, /Bs\.S/);
-    assert.match(html, /USD/);
-  });
-
-  test('5. Single COP shows the no-exchange-rate notice and hides every rate control', () => {
+  test('5. Single COP shows the no-exchange-rate notice (fixed rate 1) and hides every rate control', () => {
     useProfile(SINGLE_COP);
     const html = renderPage();
 
     assert.ok(html.includes(
       'El régimen monetario Single no utiliza tasa de cambio: los importes se expresan únicamente en COP. No hay sincronización BCV ni carga manual disponibles.'
     ));
+    assert.match(html, /tasa fija 1/);
     assert.doesNotMatch(html, /TASA VIGENTE/);
     assert.doesNotMatch(html, /Nueva tasa del día/);
     assert.doesNotMatch(html, /Guardar/);
@@ -217,6 +227,18 @@ describe('ExchangeRatePage — canonical hybrid copy and profile-aware labels', 
     assert.doesNotMatch(html, /Modo Híbrido/);
     assert.doesNotMatch(html, /USD/);
     assert.doesNotMatch(html, /Bs\.S/);
+  });
+
+  test('5b. isBcvExchangeRateProfile allows only Dual USD/VES and defaults when profile is missing', () => {
+    assert.strictEqual(isBcvExchangeRateProfile(DUAL_USD_VES), true);
+    assert.strictEqual(isBcvExchangeRateProfile(null), true);
+    assert.strictEqual(isBcvExchangeRateProfile(undefined), true);
+    assert.strictEqual(isBcvExchangeRateProfile(DUAL_USD_COP), false);
+    assert.strictEqual(isBcvExchangeRateProfile(SINGLE_COP), false);
+    assert.strictEqual(
+      isBcvExchangeRateProfile({ mode: 'Dual', primaryCurrencyCode: 'EUR', secondaryCurrencyCode: 'VES' }),
+      false
+    );
   });
 
   test('6. Manager sees the read-only banner, current rate and history without mutation controls', () => {
