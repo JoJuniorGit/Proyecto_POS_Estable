@@ -22341,3 +22341,26 @@ D. RESIDUAL
 D1. Los commits intermedios no se compilaron por separado: la verificacion es sobre el arbol completo commiteado (B1/B2 en orden de compilacion para firma de contrato y ctor DI).
 D2. El ctor interno de SalesService sigue aceptando dependencias opcionales nulas (composicion historica de tests); el estricto es el publico de DI.
 D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+
+ANEXO CLXII: LIMPIEZA DE RESIDUALES R6 (PricingHelper, CI single-run, archives, skills, NSSM) (2026-12-14)
+
+A. ALCANCE
+A1. PricingHelper: se elimina Desktop.Client.Core/Helpers/PricingHelper.cs (passthrough de PricingCalculator) y sus 16 consumidores (ViewModels de checkout/credito/productos/variantes, CartItem/EditableSaleItem, Pos Orders, ExchangeRateService) llaman directo a Core.Helpers.PricingCalculator; PricingHelperTests.cs se borra y sus casos pasan a PricingCalculatorTests (+CartTotalsDesync migrado).
+A2. CI single-run de cobertura: el paso "Collect Code Coverage" (segunda corrida dotnet test completa) se elimina; Run-DotNetTestsBatched.ps1 gana -CollectCoverage (reporte Cobertura por lote, omite WpfDialogServiceTests) y check-coverage.py acepta multiples reportes; ci.yml invoca el batched con -CollectCoverage y el gate suma todos los reportes. De yapa: el smoke OCR nativo ya no retorna en silencio, emite aviso diagnostico [OCR-NATIVE-SKIP] y Run-FocusedTests.ps1 suma -IncludeNativeOcr (setea TEST_OCR_NATIVE=1 y restaura el entorno).
+A3. Archives: odd/tasks, openspec/changes/archive y .sdd se mueven a docs/process/{odd-archive,openspec-archive,sdd} como renames puros (296 archivos, contenido identico); .rgignore ahora excluye docs/process/ de la busqueda.
+A4. Skills: la fuente canonica es .opencode/skills; scripts/sync-skills.ps1 sincroniza/verifica (-Check byte a byte contra skills-lock.json con hashes canonicos LF) los mirrors .agent/skills (siempre) y .gemini/skills (-IncludeGemini). Las copias vendorizadas impeccable 3x salen del repo (git rm --cached, quedan en disco e ignoradas) y se cierra el drift #5 de CLX.
+A5. NSSM: installer/nssm.exe sale del repo (ignorado); download-nssm.ps1 es la fuente unica de adquisicion: descarga o cache local offline (-LocalCachePath: exe o zip), extraccion en temp GUID y SHA-256 pinneado con aborto explicito. build-release.ps1 obtiene el binario verificado si falta (param -NssmLocalCachePath / env NSSM_LOCAL_CACHE_PATH) y mantiene el chequeo de hash previo al instalador.
+
+B. ARCHIVOS
+B1. 34efac7 refactor(desktop): Desktop.Client.Core/Helpers/PricingHelper.cs (fuera), Services/ExchangeRateService.cs, ViewModels/* (16), tests PricingCalculatorTests.cs, PricingHelperTests.cs (fuera), Unit/CartTotalsDesyncTests.cs. f48fe4e fix(ci): .github/workflows/ci.yml, scripts/Run-DotNetTestsBatched.ps1, scripts/Run-FocusedTests.ps1, scripts/check-coverage.py, Unit/OcrNativeEngineSmokeTests.cs.
+B2. 31a895c docs(process): renames .sdd/**, odd/tasks/**, openspec/changes/archive/** -> docs/process/** + .rgignore. 7060a57 chore(skills): .agent/skills/** y .gemini/skills/** fuera del indice, scripts/sync-skills.ps1 (nuevo), skills-lock.json (canonicalRoot/canonicalFiles), .gitignore (mirrors + nssm.exe). f4704af build(release): installer/download-nssm.ps1, scripts/build-release.ps1, installer/nssm.exe (fuera).
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre HEAD f4704af -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release sobre el mismo HEAD -> 6280/6280, 11/11 lotes PASS (11 menos que CLXI: PricingHelperTests eliminado). Focalizadas PricingCalculatorTests + CartTotalsDesyncTests + OcrNativeEngineSmokeTests -> 47/47.
+C3. pwsh scripts/sync-skills.ps1 -Check -IncludeGemini -> OK (lock 63/63, mirrors .agent y .gemini 63/63). Lane Postgres no ejecutada (TEST_POSTGRES_CONNECTION ausente); Web.Frontend sin cambios.
+
+D. RESIDUAL
+D1. La bandera -CollectCoverage de Run-DotNetTestsBatched.ps1 solo la ejercita CI en esta ronda (la compuerta local corrio la misma lane sin la bandera); el primer run de CI con cobertura embebida queda como verificacion efectiva.
+D2. Los mirrors .agent/.gemini y nssm.exe permanecen en disco local ignorados por git; un clon fresco debe correr sync-skills.ps1 (opcional -IncludeGemini) y download-nssm.ps1 / build-release para regenerarlos.
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
