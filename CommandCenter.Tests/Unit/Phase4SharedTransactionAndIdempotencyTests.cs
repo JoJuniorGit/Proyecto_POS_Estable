@@ -366,10 +366,12 @@ public class Phase4SharedTransactionAndIdempotencyTests
         var idService = new IdempotencyService(context);
 
         var mockSalesService = new Mock<ISalesService>();
+        mockSalesService.Setup(s => s.GetSaleAuthMetadataAsync(1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Pending", 1));
         mockSalesService.Setup(s => s.CompleteSaleAsync(
-            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), 0m, It.IsAny<int?>(), false, "IDEMP-001", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, decimal, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (sId, rate, pay, round, cId, pick, k, h, ct, actorId) =>
+            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<int?>(), false, "IDEMP-001", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()))
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
+                (sId, rate, pay, cId, pick, k, h, ct, actorId) =>
                 {
                     if (!string.IsNullOrEmpty(k) && h != null)
                     {
@@ -429,7 +431,7 @@ public class Phase4SharedTransactionAndIdempotencyTests
 
         // El servicio de ventas solo fue llamado UNA vez
         mockSalesService.Verify(s => s.CompleteSaleAsync(
-            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), 0m, It.IsAny<int?>(), false, "IDEMP-001", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()),
+            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<int?>(), false, "IDEMP-001", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()),
             Times.Once);
     }
 
@@ -440,10 +442,12 @@ public class Phase4SharedTransactionAndIdempotencyTests
         var idService = new IdempotencyService(context);
 
         var mockSalesService = new Mock<ISalesService>();
+        mockSalesService.Setup(s => s.GetSaleAuthMetadataAsync(1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Pending", 1));
         mockSalesService.Setup(s => s.CompleteSaleAsync(
-            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), 0m, It.IsAny<int?>(), false, "IDEMP-002", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, decimal, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (sId, rate, pay, round, cId, pick, k, h, ct, actorId) =>
+            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<int?>(), false, "IDEMP-002", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()))
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
+                (sId, rate, pay, cId, pick, k, h, ct, actorId) =>
                 {
                     if (!string.IsNullOrEmpty(k) && h != null)
                     {
@@ -505,7 +509,10 @@ public class Phase4SharedTransactionAndIdempotencyTests
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         var idService = new IdempotencyService(context);
         var mockSalesService = new Mock<ISalesService>();
+        mockSalesService.Setup(s => s.GetSaleAuthMetadataAsync(1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Pending", 1));
         var mockUser = new Mock<ICurrentUserService>();
+        mockUser.Setup(u => u.UserId).Returns("1");
 
         var controller = new SalesController(mockSalesService.Object, mockUser.Object, idService);
 
@@ -600,7 +607,7 @@ public class Phase4SharedTransactionAndIdempotencyTests
             };
 
             var invoiceNumber = await salesService.CompleteSaleAsync(
-                99, 45m, payments, 0m, 1, false, "KEY-SHARED-TX", new byte[32], CancellationToken.None);
+                99, 45m, payments, 1, false, "KEY-SHARED-TX", new byte[32], CancellationToken.None);
 
             Assert.True(invoiceNumber > 0);
 
@@ -656,7 +663,7 @@ public class Phase4SharedTransactionAndIdempotencyTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
         {
             await salesService.CompleteSaleAsync(
-                100, 45m, new List<PaymentInfo>(), 0m, 1, false, "CANCEL-KEY", null, cts.Token);
+                100, 45m, new List<PaymentInfo>(), 1, false, "CANCEL-KEY", null, cts.Token);
         });
 
         // La venta no debe haber cambiado a Completed
@@ -701,6 +708,8 @@ public class Phase4SharedTransactionAndIdempotencyTests
         var idService = new IdempotencyService(context);
 
         var mockSalesService = new Mock<ISalesService>();
+        mockSalesService.Setup(s => s.GetSaleAuthMetadataAsync(5, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("OnHold", 1));
         mockSalesService.Setup(s => s.AddPaymentToHoldSaleAsync(
                 5, It.IsAny<AddPaymentRequestDto>(), "ABONO-001", It.IsAny<byte[]>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
             .Callback<int, AddPaymentRequestDto, string?, byte[]?, int?, CancellationToken>((saleId, req, key, hash, actorId, _) =>
@@ -767,6 +776,8 @@ public class Phase4SharedTransactionAndIdempotencyTests
         var idService = new IdempotencyService(context);
 
         var mockSalesService = new Mock<ISalesService>();
+        mockSalesService.Setup(s => s.GetSaleAuthMetadataAsync(3, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Pending", 1));
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.UserId).Returns("1");
 

@@ -69,7 +69,7 @@ public class PendingPickupTests
             new PaymentInfo(1, 50m, 2000m, "REF-100")
         };
 
-        int invoiceNum = await service.CompleteSaleAsync(10, 40m, payments, 0, 1, isPendingPickup: true);
+        int invoiceNum = await service.CompleteSaleAsync(10, 40m, payments, 1, isPendingPickup: true);
 
         var savedSale = await context.Sales.FindAsync(10);
         Assert.NotNull(savedSale);
@@ -112,7 +112,7 @@ public class PendingPickupTests
         var payments = new List<PaymentInfo> { new PaymentInfo(1, 20m, 800m, null) };
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.CompleteSaleAsync(11, 40m, payments, 0, 1, isPendingPickup: true));
+            service.CompleteSaleAsync(11, 40m, payments, 1, isPendingPickup: true));
 
         Assert.Contains("cliente real", ex.Message);
     }

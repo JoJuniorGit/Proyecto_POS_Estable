@@ -258,7 +258,7 @@ public class HoldOrderClaimTests
         var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), new Mock<ICashDrawerService>(), new Mock<ISystemSettingsService>(), new Mock<IHoldOrderNotifier>());
         var payments = new[] { new PaymentInfo(1, 100m, 5000m, null) };
 
-        await Assert.ThrowsAsync<SaleLockedException>(() => service.CompleteSaleAsync(1, 50m, payments, 0m, 7, false, null, null, default, 7));
+        await Assert.ThrowsAsync<SaleLockedException>(() => service.CompleteSaleAsync(1, 50m, payments, 7, false, null, null, default, 7));
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public class HoldOrderClaimTests
         var service = CreateService(context, new Mock<IInventoryService>(), new Mock<IDomainEventDispatcher>(), cashDrawer, new Mock<ISystemSettingsService>(), notifier);
         var payments = new[] { new PaymentInfo(1, 100m, 5000m, null) };
 
-        var invoiceNumber = await service.CompleteSaleAsync(1, 50m, payments, 0m, 7, false, null, null, default, 7);
+        var invoiceNumber = await service.CompleteSaleAsync(1, 50m, payments, 7, false, null, null, default, 7);
 
         Assert.True(invoiceNumber > 0);
         var stored = await context.Sales.FirstAsync(s => s.Id == 1);

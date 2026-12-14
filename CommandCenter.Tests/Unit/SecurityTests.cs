@@ -139,7 +139,7 @@ public class SecurityTests
         Assert.Equal(4m, saleDto.TotalUSD);
 
         var payments = new[] { new Sales.Module.Interfaces.PaymentInfo(1, 4m, 200m, null) };
-        var completedId = await salesService.CompleteSaleAsync(saleDto.Id, 50m, payments, 0m, 10);
+        var completedId = await salesService.CompleteSaleAsync(saleDto.Id, 50m, payments, 10);
 
         Assert.Equal(saleDto.Id, completedId);
         var finalSale = await context.Sales.FindAsync(completedId);

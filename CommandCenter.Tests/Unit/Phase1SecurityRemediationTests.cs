@@ -53,6 +53,9 @@ public class Phase1SecurityRemediationTests
     {
         // Arrange
         var mockSalesService = new Mock<ISalesService>();
+        mockSalesService
+            .Setup(s => s.GetSaleAuthMetadataAsync(1, It.IsAny<System.Threading.CancellationToken>()))
+            .ReturnsAsync(("Pending", 1));
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.UserId).Returns("1");
 
@@ -93,12 +96,12 @@ public class Phase1SecurityRemediationTests
             It.IsAny<int>(),
             It.IsAny<decimal>(),
             It.IsAny<System.Collections.Generic.IEnumerable<PaymentInfo>>(),
-            It.IsAny<decimal>(),
             It.IsAny<int?>(),
             It.IsAny<bool>(),
             It.IsAny<string?>(),
             It.IsAny<byte[]?>(),
-            It.IsAny<System.Threading.CancellationToken>()), Times.Never);
+            It.IsAny<System.Threading.CancellationToken>(),
+            It.IsAny<int?>()), Times.Never);
     }
 
     [Fact]

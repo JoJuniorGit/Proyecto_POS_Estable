@@ -33,15 +33,14 @@ public class ResidualRemediationLote26Tests
                 It.IsAny<int>(),
                 It.IsAny<decimal>(),
                 It.IsAny<IEnumerable<PaymentInfo>>(),
-                It.IsAny<decimal>(),
                 It.IsAny<int?>(),
                 It.IsAny<bool>(),
                 It.IsAny<string?>(),
                 It.IsAny<byte[]?>(),
                 It.IsAny<CancellationToken>(),
                 It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, decimal, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (_, _, payments, _, _, _, _, _, _, _) => capturedPayments = payments)
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
+                (_, _, payments, _, _, _, _, _, _) => capturedPayments = payments)
             .ReturnsAsync(321);
 
         var controller = CreateSalesController(mockSalesService);
@@ -65,15 +64,14 @@ public class ResidualRemediationLote26Tests
                 It.IsAny<int>(),
                 It.IsAny<decimal>(),
                 It.IsAny<IEnumerable<PaymentInfo>>(),
-                It.IsAny<decimal>(),
                 It.IsAny<int?>(),
                 It.IsAny<bool>(),
                 It.IsAny<string?>(),
                 It.IsAny<byte[]?>(),
                 It.IsAny<CancellationToken>(),
                 It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, decimal, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (_, _, payments, _, _, _, _, _, _, _) => capturedPayments = payments)
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
+                (_, _, payments, _, _, _, _, _, _) => capturedPayments = payments)
             .ReturnsAsync(321);
 
         var controller = CreateSalesController(mockSalesService);
@@ -99,7 +97,6 @@ public class ResidualRemediationLote26Tests
                 It.IsAny<int>(),
                 It.IsAny<decimal>(),
                 It.IsAny<IEnumerable<PaymentInfo>>(),
-                It.IsAny<decimal>(),
                 It.IsAny<int?>(),
                 It.IsAny<bool>(),
                 It.IsAny<string?>(),
@@ -238,6 +235,10 @@ public class ResidualRemediationLote26Tests
 
     private static SalesController CreateSalesController(Mock<ISalesService> salesService)
     {
+        salesService
+            .Setup(s => s.GetSaleAuthMetadataAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Pending", 1));
+
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.UserId).Returns("1");
 

@@ -70,7 +70,6 @@ public partial class SalesController
                 id, 
                 request.ExchangeRate, 
                 MapPaymentInfos(request), 
-                request.RoundingAdjustment, 
                 ResolveEffectiveCashierId(request), 
                 request.IsPendingPickup, 
                 resolved.Key,

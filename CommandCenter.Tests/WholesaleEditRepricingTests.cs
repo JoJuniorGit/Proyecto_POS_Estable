@@ -228,7 +228,7 @@ public class WholesaleEditRepricingTests
         var service = CreateService(context, inventory.Object);
         var payments = new List<PaymentInfo> { new(1, Retail * 2m, Retail * 2m * 40m, "REF-1") };
 
-        await service.CompleteSaleAsync(1, 40m, payments, 0m, 1, actingUserId: TestActorId);
+        await service.CompleteSaleAsync(1, 40m, payments, 1, actingUserId: TestActorId);
 
         var completed = await context.Sales.Include(s => s.Items).SingleAsync(s => s.Id == 1);
         Assert.Equal(SaleStatus.Completed, completed.Status);
@@ -254,7 +254,7 @@ public class WholesaleEditRepricingTests
         var service = CreateService(context, inventory.Object);
         var payments = new List<PaymentInfo> { new(1, Wholesale * MinWholesale, Wholesale * MinWholesale * 40m, "REF-2") };
 
-        await service.CompleteSaleAsync(1, 40m, payments, 0m, 1, actingUserId: TestActorId);
+        await service.CompleteSaleAsync(1, 40m, payments, 1, actingUserId: TestActorId);
 
         var completed = await context.Sales.Include(s => s.Items).SingleAsync(s => s.Id == 1);
         var item = Assert.Single(completed.Items);

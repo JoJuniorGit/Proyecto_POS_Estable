@@ -77,9 +77,9 @@ public partial class SalesService
         ApplyLocalCostSnapshots(sale);
 
         decimal remainingUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
-        sale.RoundingAdjustment = remainingUsd <= 0.01m
-            ? PricingCalculator.RoundToDigital(totalPaidBsS - sale.TotalBsS)
-            : 0m;
+        sale.RoundingAdjustment = CheckoutCalculationService.ComputeRoundingAdjustment(
+            remainingUsd,
+            totalPaidBsS - sale.TotalBsS);
 
         var paymentsToRemove = sale.Payments.Where(p => p.Amount == 0m && p.AmountBsS == 0m).ToList();
         foreach (var payment in paymentsToRemove)

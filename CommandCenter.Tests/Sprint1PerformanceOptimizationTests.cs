@@ -100,7 +100,7 @@ public class Sprint1PerformanceOptimizationTests
             new PaymentInfo(1, 9.60m, 576.00m, null)
         };
 
-        int invoiceNumber = await service.CompleteSaleAsync(saleId, 60m, payments, 0m);
+        int invoiceNumber = await service.CompleteSaleAsync(saleId, 60m, payments);
         Assert.True(invoiceNumber > 0);
 
         var savedSale = await context.Sales.Include(s => s.Payments).Include(s => s.Items).FirstAsync(s => s.Id == saleId);
@@ -248,7 +248,7 @@ public class Sprint1PerformanceOptimizationTests
         var amountLocal = Math.Round(1.50m * 36.51m, 2, MidpointRounding.AwayFromZero);
         var payments = new List<PaymentInfo> { new PaymentInfo(3, 1.50m, amountLocal, null) };
 
-        int invoiceNumber = await service.CompleteSaleAsync(saleDto.Id, 36.502175m, payments, 0m);
+        int invoiceNumber = await service.CompleteSaleAsync(saleDto.Id, 36.502175m, payments);
         Assert.True(invoiceNumber > 0);
 
         var savedSale = await context.Sales.FirstAsync(s => s.Id == saleDto.Id);

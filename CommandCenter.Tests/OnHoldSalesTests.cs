@@ -550,7 +550,7 @@ public partial class OnHoldSalesTests
             new PaymentInfo(1, 60m, 2400m, "REF-100")
         };
 
-        int invoiceNumber = await service.CompleteSaleAsync(1, 40m, payments, 0m, 1, isPendingPickup: true, actingUserId: TestActorId);
+        int invoiceNumber = await service.CompleteSaleAsync(1, 40m, payments, 1, isPendingPickup: true, actingUserId: TestActorId);
 
         Assert.True(invoiceNumber > 0);
         var completedSale = await context.Sales.FindAsync(1);

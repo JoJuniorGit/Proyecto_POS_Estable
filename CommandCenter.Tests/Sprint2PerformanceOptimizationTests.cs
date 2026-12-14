@@ -123,7 +123,7 @@ public class Sprint2PerformanceOptimizationTests
             new PaymentInfo(3, 50m, 2500m, "ZELLE-5678")
         };
 
-        int invoiceNumber = await salesService.CompleteSaleAsync(sale.Id, 50m, payments, 0m);
+        int invoiceNumber = await salesService.CompleteSaleAsync(sale.Id, 50m, payments);
 
         Assert.True(invoiceNumber > 0);
         var completedSale = await context.Sales.Include(s => s.Payments).FirstAsync(s => s.Id == sale.Id);

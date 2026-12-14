@@ -22,6 +22,20 @@ namespace Sales.Module.Services;
 /// </summary>
 public class CheckoutCalculationService : ICheckoutCalculationService
 {
+    public const decimal SettlementToleranceUsd = 0.05m;
+    public const decimal RoundingAdjustmentThresholdUsd = 0.01m;
+
+    public static decimal ComputeToleranceBsS(decimal exchangeRate)
+        => SettlementToleranceUsd * exchangeRate;
+
+    public static bool IsUnderpaidInBothDomains(decimal remainingUsd, decimal remainingBsS, decimal exchangeRate)
+        => remainingUsd > SettlementToleranceUsd && remainingBsS > ComputeToleranceBsS(exchangeRate);
+
+    public static decimal ComputeRoundingAdjustment(decimal remainingUsd, decimal paidBsSMinusTotalBsS)
+        => remainingUsd <= RoundingAdjustmentThresholdUsd
+            ? PricingCalculator.RoundToDigital(paidBsSMinusTotalBsS)
+            : 0m;
+
     private readonly ISalesService _salesService;
     private readonly ISystemSettingsService? _settingsService;
     // 8.211-T3c3c1 (S5): the preview mirrors the active pricing currency so VES-only cash rules
@@ -110,7 +124,8 @@ public class CheckoutCalculationService : ICheckoutCalculationService
                 ClassifyPreviewTender(isWallet, p.PaymentMethodId, tenderInfos, hasPaymentMethodCatalog)));
         }
 
-        var paymentTotals = CheckoutPaymentTotals.Compute(resolvedPayments, totalBsS, 0.05m * rate);
+        decimal toleranceBsS = ComputeToleranceBsS(rate);
+        var paymentTotals = CheckoutPaymentTotals.Compute(resolvedPayments, totalBsS, toleranceBsS);
         decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
         decimal totalPaidBsS = paymentTotals.TotalPaidBsS;
 
@@ -119,8 +134,9 @@ public class CheckoutCalculationService : ICheckoutCalculationService
 
         // 8.185-T3 (S5): espejo del gate dual-dominio del completar venta — la venta queda cubierta
         // si sobra tolerancia (0.05 USD por dominio) en al menos uno de los dos dominios.
-        bool isFullyPaid = !(remainingUsd > 0.05m && remainingBsS > 0.05m * rate);
-        decimal roundingAdjustment = remainingUsd <= 0.01m ? PricingCalculator.RoundToDigital(totalPaidBsS - totalBsS) : 0m;
+        bool isFullyPaid = !IsUnderpaidInBothDomains(remainingUsd, remainingBsS, rate);
+        decimal paidBsSMinusTotalBsS = totalPaidBsS - totalBsS;
+        decimal roundingAdjustment = ComputeRoundingAdjustment(remainingUsd, paidBsSMinusTotalBsS);
 
         // 8.185-T3 (decisión mantenedor): vuelto DUAL espejo del completar venta — el exceso se mide
         // contra el total EFECTIVO en el dominio Bs.S. Exacto al efectivo => sin vuelto (el escalón
@@ -128,8 +144,8 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         // ExactMath (efectivo == canónico) los montos coinciden con el contrato previo.
         decimal changeUsd = 0m;
         decimal changeBsS = 0m;
-        decimal paidBsSExcess = PricingCalculator.RoundToDigital(totalPaidBsS - totalBsS);
-        if (paidBsSExcess > 0.05m * rate)
+        decimal paidBsSExcess = PricingCalculator.RoundToDigital(paidBsSMinusTotalBsS);
+        if (paidBsSExcess > toleranceBsS)
         {
             changeBsS = paidBsSExcess;
             changeUsd = PricingCalculator.ToUSD(changeBsS, rate);
