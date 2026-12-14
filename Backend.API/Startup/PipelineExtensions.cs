@@ -79,7 +79,6 @@ public static class PipelineExtensions
         }
 
         app.UseCors();
-        app.UseRateLimiter();
 
         // Version Compatibility Handshake Middleware
         app.UseMiddleware<Backend.API.Middleware.VersionCheckMiddleware>();
@@ -88,6 +87,8 @@ public static class PipelineExtensions
         app.UseMiddleware<Backend.API.Middleware.SecurityAuditMiddleware>();
 
         app.UseAuthentication();
+        // Run after authentication so verified callers partition by user:{id} before DB-backed stamp checks.
+        app.UseRateLimiter();
         app.UseMiddleware<Backend.API.Middleware.SecurityStampValidationMiddleware>();
         app.UseAuthorization();
         app.UseMiddleware<Backend.API.Middleware.MustChangePasswordMiddleware>();

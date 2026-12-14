@@ -288,7 +288,7 @@ public static class ServiceCollectionExtensions
 
             options.AddPolicy("AuthRateLimit", httpContext =>
                 System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
-                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    partitionKey: ResolveRateLimitPartitionKey(httpContext),
                     factory: _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
                     {
                         PermitLimit = authPermit,
@@ -301,7 +301,7 @@ public static class ServiceCollectionExtensions
 
             options.AddPolicy("GeneralApiRateLimit", httpContext =>
                 System.Threading.RateLimiting.RateLimitPartition.GetFixedWindowLimiter(
-                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    partitionKey: ResolveRateLimitPartitionKey(httpContext),
                     factory: _ => new System.Threading.RateLimiting.FixedWindowRateLimiterOptions
                     {
                         PermitLimit = generalApiPermit,
@@ -414,5 +414,26 @@ public static class ServiceCollectionExtensions
             }
         }
         return false;
+    }
+
+    internal static string ResolveRateLimitPartitionKey(Microsoft.AspNetCore.Http.HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        if (httpContext.User?.Identity?.IsAuthenticated == true)
+        {
+            var userId = httpContext.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                userId = httpContext.User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value;
+            }
+
+            if (!string.IsNullOrWhiteSpace(userId))
+            {
+                return $"user:{userId.Trim()}";
+            }
+        }
+
+        return $"ip:{httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
     }
 }
