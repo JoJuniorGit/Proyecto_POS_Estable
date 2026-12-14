@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using Core.Helpers;
 
 namespace Backend.API.Services;
 
@@ -42,13 +43,6 @@ public interface INetworkDiscoveryService
 
 public class NetworkDiscoveryService : INetworkDiscoveryService
 {
-    private static readonly string[] VirtualKeywords = new[]
-    {
-        "virtual", "hyper-v", "wsl", "docker", "vmware", "vethernet",
-        "default switch", "bluetooth", "npcap", "tailscale", "zerotier",
-        "wireguard", "vpn", "loopback", "pseudo", "teredo", "isatap"
-    };
-
     // 8.9-M4: token de emparejamiento efímero de un solo uso. El QR ya no es una URL estática:
     // incorpora un secreto aleatorio (192 bits) de corta vida y consumo único, de modo que un QR
     // fotografiado o capturado en la LAN no pueda reutilizarse para emparejar otro dispositivo.
@@ -197,43 +191,32 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
                 if (adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                     continue;
 
-                var nameLower = adapter.Name.ToLowerInvariant();
-                var descLower = adapter.Description.ToLowerInvariant();
-
                 // Filtrar adaptadores virtuales
-                if (VirtualKeywords.Any(k => nameLower.Contains(k) || descLower.Contains(k)))
+                if (NetworkInterfaceFilter.IsVirtualAdapter(adapter))
                     continue;
 
                 var ipProps = adapter.GetIPProperties();
                 foreach (var unicast in ipProps.UnicastAddresses)
                 {
-                    if (unicast.Address.AddressFamily == AddressFamily.InterNetwork)
+                    if (unicast.Address.AddressFamily == AddressFamily.InterNetwork
+                        && PrivateNetworkAddress.IsRfc1918IPv4(unicast.Address))
                     {
                         var ip = unicast.Address.ToString();
-
-                        // Ignorar loopback y APIPA (169.254.x.x)
-                        if (ip.StartsWith("127.") || ip.StartsWith("169.254."))
-                            continue;
-
-                        // Verificar que sea una IP privada válida (RFC 1918)
-                        if (IsPrivateIPv4(unicast.Address))
+                        var typeStr = adapter.NetworkInterfaceType switch
                         {
-                            var typeStr = adapter.NetworkInterfaceType switch
-                            {
-                                NetworkInterfaceType.Wireless80211 => "Wi-Fi",
-                                NetworkInterfaceType.Ethernet => "Ethernet",
-                                _ => adapter.NetworkInterfaceType.ToString()
-                            };
+                            NetworkInterfaceType.Wireless80211 => "Wi-Fi",
+                            NetworkInterfaceType.Ethernet => "Ethernet",
+                            _ => adapter.NetworkInterfaceType.ToString()
+                        };
 
-                            results.Add(new NetworkInterfaceInfo
-                            {
-                                Name = adapter.Name,
-                                Description = adapter.Description,
-                                IpAddress = ip,
-                                InterfaceType = typeStr,
-                                IsPrimary = false
-                            });
-                        }
+                        results.Add(new NetworkInterfaceInfo
+                        {
+                            Name = adapter.Name,
+                            Description = adapter.Description,
+                            IpAddress = ip,
+                            InterfaceType = typeStr,
+                            IsPrimary = false
+                        });
                     }
                 }
             }
@@ -255,22 +238,5 @@ public class NetworkDiscoveryService : INetworkDiscoveryService
         }
 
         return results;
-    }
-
-    private static bool IsPrivateIPv4(IPAddress address)
-    {
-        var bytes = address.GetAddressBytes();
-        if (bytes.Length != 4) return false;
-
-        // 10.0.0.0/8
-        if (bytes[0] == 10) return true;
-
-        // 172.16.0.0/12 (172.16.0.0 - 172.31.255.255)
-        if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
-
-        // 192.168.0.0/16
-        if (bytes[0] == 192 && bytes[1] == 168) return true;
-
-        return false;
     }
 }

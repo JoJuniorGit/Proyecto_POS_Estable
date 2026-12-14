@@ -12,6 +12,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Core.Helpers;
 
 namespace Desktop.Client.Services;
 
@@ -109,13 +110,6 @@ public class SubnetScannerService : ISubnetScannerService
     }
 
     private static string BuildCertificateKey(string host, int port) => $"{host}:{port}";
-
-    private static readonly string[] VirtualKeywords = new[]
-    {
-        "virtual", "hyper-v", "wsl", "docker", "vmware", "vethernet",
-        "default switch", "bluetooth", "npcap", "tailscale", "zerotier",
-        "wireguard", "vpn", "loopback"
-    };
 
     private DateTime _lastScanUtc = DateTime.MinValue;
     private List<DiscoveredServer> _lastScanResults = new();
@@ -335,10 +329,7 @@ public class SubnetScannerService : ISubnetScannerService
                 if (adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                     continue;
 
-                var name = adapter.Name.ToLowerInvariant();
-                var desc = adapter.Description.ToLowerInvariant();
-
-                if (VirtualKeywords.Any(k => name.Contains(k) || desc.Contains(k)))
+                if (NetworkInterfaceFilter.IsVirtualAdapter(adapter))
                     continue;
 
                 var ipProps = adapter.GetIPProperties();
@@ -374,26 +365,18 @@ public class SubnetScannerService : ISubnetScannerService
         if (string.IsNullOrWhiteSpace(host)) return false;
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
 
-        if (System.Net.IPAddress.TryParse(host, out var ip))
+        if (IPAddress.TryParse(host, out var ip))
         {
-            if (System.Net.IPAddress.IsLoopback(ip)) return true;
-
-            var bytes = ip.GetAddressBytes();
-            if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+            if (PrivateNetworkAddress.IsPrivateOrLoopback(ip))
             {
-                // 10.0.0.0/8
-                if (bytes[0] == 10) return true;
-                // 172.16.0.0/12
-                if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
-                // 192.168.0.0/16
-                if (bytes[0] == 192 && bytes[1] == 168) return true;
-                // 169.254.0.0/16 (Link Local)
-                if (bytes[0] == 169 && bytes[1] == 254) return true;
+                return true;
             }
-            else if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+
+            if (ip.AddressFamily == AddressFamily.InterNetworkV6)
             {
+                var bytes = ip.GetAddressBytes();
                 // IPv6 link local (fe80::/10) or unique local (fc00::/7)
-                if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || (bytes[0] & 0xFE) == 0xFC) return true;
+                return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || (bytes[0] & 0xFE) == 0xFC;
             }
         }
 
