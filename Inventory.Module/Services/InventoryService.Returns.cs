@@ -139,6 +139,7 @@ public partial class InventoryService
             var nowUtc = DateTime.UtcNow;
             var actorId = _currentUserService?.UserId ?? userId;
             var trackedPairs = new List<(int OriginalOrderItemId, StockMovement? ReturnEntry, StockMovement? MermaExit)>();
+            var accumulatedSellableDeltaByTarget = new Dictionary<int, decimal>();
 
             // Orden determinista por producto destino y línea original.
             foreach (var entry in resolvedTargets.OrderBy(t => t.TargetProductId).ThenBy(t => t.Req.OriginalOrderItemId))
@@ -269,23 +270,34 @@ public partial class InventoryService
 
                 if (sellableDelta > 0m)
                 {
-                    if (_context.Database.IsRelational())
-                    {
-                        await _context.Products
-                            .Where(p => p.Id == entry.TargetProductId)
-                            .ExecuteUpdateAsync(setters => setters
-                                .SetProperty(p => p.StockQuantity, p => p.StockQuantity + sellableDelta)
-                                .SetProperty(p => p.UpdatedAt, nowUtc), cancellationToken);
-                    }
-                    else if (trackingTargets.TryGetValue(entry.TargetProductId, out var memProd))
-                    {
-                        memProd.StockQuantity += sellableDelta;
-                        memProd.UpdatedAt = nowUtc;
-                    }
+                    accumulatedSellableDeltaByTarget[entry.TargetProductId] =
+                        accumulatedSellableDeltaByTarget.GetValueOrDefault(entry.TargetProductId) + sellableDelta;
                 }
 
                 currentStockByTarget[entry.TargetProductId] = runningStock;
                 trackedPairs.Add((req.OriginalOrderItemId, primaryReturnMovement, mermaExitMovement));
+            }
+
+            foreach (var (targetId, delta) in accumulatedSellableDeltaByTarget.OrderBy(kvp => kvp.Key))
+            {
+                if (delta <= 0m)
+                {
+                    continue;
+                }
+
+                if (_context.Database.IsRelational())
+                {
+                    await _context.Products
+                        .Where(p => p.Id == targetId)
+                        .ExecuteUpdateAsync(setters => setters
+                            .SetProperty(p => p.StockQuantity, p => p.StockQuantity + delta)
+                            .SetProperty(p => p.UpdatedAt, nowUtc), cancellationToken);
+                }
+                else if (trackingTargets.TryGetValue(targetId, out var memProd))
+                {
+                    memProd.StockQuantity += delta;
+                    memProd.UpdatedAt = nowUtc;
+                }
             }
 
             await _context.SaveChangesAsync(cancellationToken);
