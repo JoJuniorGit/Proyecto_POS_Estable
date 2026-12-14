@@ -2116,21 +2116,61 @@ public sealed class SupplierInvoiceClientTests
     }
 
     [Fact]
-    public async Task GetCatalogProductsByIdsAsync_RequestsEachIdAndSkipsMissing()
+    public async Task GetCatalogProductsByIdsAsync_PostsBatchWithDeduplicatedIdsAndSkipsMissing()
     {
-        // 8.175-S6: la hidratación del modal de actualización consulta GET api/products/{id} por id
-        // (ruta existente), deduplicando ids y saltando los que no resuelven (404) sin abortar los demás.
-        var product = new ProductDto { Id = 1, Name = "Harina", SKU = "7591234" };
-        var handler = new StubHttpMessageHandler(
-            JsonResponse(product),
-            new HttpResponseMessage(HttpStatusCode.NotFound));
+        // 8.175-S6: la hidratación del modal de actualización consulta el lote único de factura
+        // deduplicando ids (> 0), preservando el orden de primera aparición y omitiendo faltantes.
+        var product1 = new ProductDto { Id = 1, Name = "Harina", SKU = "7591234" };
+        var product2 = new ProductDto { Id = 2, Name = "Azúcar", SKU = "7591235" };
+        var handler = new StubHttpMessageHandler(JsonResponse(new[] { product1, product2 }));
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://unit.test/") };
         var service = new Desktop.Client.Services.SupplierInvoiceService(httpClient);
 
-        var found = await service.GetCatalogProductsByIdsAsync(new[] { 1, 2, 1, 2 });
+        var found = await service.GetCatalogProductsByIdsAsync(new[] { 0, -3, 2, 1, 2, 3, 1 });
 
-        Assert.Equal(1, Assert.Single(found).Id);
-        Assert.Equal(new[] { "/api/products/1", "/api/products/2" }, handler.RequestPaths);
+        Assert.Equal(new[] { 2, 1 }, found.Select(p => p.Id));
+        Assert.Equal(HttpMethod.Post, Assert.Single(handler.RequestMethods));
+        Assert.Equal("/api/supplier-invoices/catalog-products/batch", Assert.Single(handler.RequestPaths));
+
+        var sentPayload = JsonSerializer.Deserialize<BatchCatalogProductsRequestDto>(
+            Assert.Single(handler.RequestBodies),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.NotNull(sentPayload);
+        Assert.Equal(new[] { 2, 1, 3 }, sentPayload!.ProductIds);
+    }
+
+    [Fact]
+    public async Task GetCatalogProductsByIdsAsync_WithNoValidPositiveIds_MakesZeroHttpRequests()
+    {
+        var handler = new StubHttpMessageHandler();
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://unit.test/") };
+        var service = new Desktop.Client.Services.SupplierInvoiceService(httpClient);
+
+        var empty = await service.GetCatalogProductsByIdsAsync(Array.Empty<int>());
+        var nonPositive = await service.GetCatalogProductsByIdsAsync(new[] { 0, -1, -42 });
+
+        Assert.Empty(empty);
+        Assert.Empty(nonPositive);
+        Assert.Empty(handler.RequestPaths);
+    }
+
+    [Fact]
+    public async Task GetCatalogProductsByIdsAsync_WhenServerOrNetworkFails_PropagatesError()
+    {
+        var serverErrorHandler = new StubHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        using var serverErrorClient = new HttpClient(serverErrorHandler) { BaseAddress = new Uri("https://unit.test/") };
+        var serverErrorService = new Desktop.Client.Services.SupplierInvoiceService(serverErrorClient);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            serverErrorService.GetCatalogProductsByIdsAsync(new[] { 1, 2 }));
+
+        var networkErrorHandler = new ThrowingHttpMessageHandler(new HttpRequestException("Network down"));
+        using var networkErrorClient = new HttpClient(networkErrorHandler) { BaseAddress = new Uri("https://unit.test/") };
+        var networkErrorService = new Desktop.Client.Services.SupplierInvoiceService(networkErrorClient);
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            networkErrorService.GetCatalogProductsByIdsAsync(new[] { 1, 2 }));
+        Assert.Equal("Network down", exception.Message);
     }
 
     [Fact]
@@ -2846,6 +2886,8 @@ public sealed class SupplierInvoiceClientTests
     {
         private readonly Queue<HttpResponseMessage> _responses = new(responses);
 
+        public List<HttpMethod> RequestMethods { get; } = [];
+
         public List<string> RequestPaths { get; } = [];
 
         public List<string> RequestBodies { get; } = [];
@@ -2857,6 +2899,7 @@ public sealed class SupplierInvoiceClientTests
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            RequestMethods.Add(request.Method);
             RequestPaths.Add(request.RequestUri?.PathAndQuery ?? string.Empty);
             if (request.Headers.TryGetValues("Idempotency-Key", out var idempotencyKeys))
             {
@@ -3009,5 +3052,13 @@ public sealed class SupplierInvoiceClientTests
             var index = source.AsSpan(startIndex).IndexOf(pattern);
             return index < 0 ? -1 : startIndex + index;
         }
+    }
+
+    private sealed class ThrowingHttpMessageHandler(Exception exception) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromException<HttpResponseMessage>(exception);
     }
 }

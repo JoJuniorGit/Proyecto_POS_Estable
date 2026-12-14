@@ -822,6 +822,22 @@ public class ClientHttpContractTests
         Assert.NotEqual(b1, b2); // rotated after 422
     }
 
+    [Fact]
+    public async Task SupplierInvoice_GetCatalogProductsByIdsAsync_PostsToBatchRoute()
+    {
+        var requests = await CaptureAsync<SupplierInvoiceService>(
+            c => new SupplierInvoiceService(c),
+            s => s.GetCatalogProductsByIdsAsync(new[] { 1, 2 }),
+            payload: "[]");
+
+        AssertRequest(
+            Assert.Single(requests),
+            HttpMethod.Post,
+            "/api/supplier-invoices/catalog-products/batch",
+            typeof(SupplierInvoicesController),
+            nameof(SupplierInvoicesController.GetCatalogProductsBatchAsync));
+    }
+
     // ── SettingsService ────────────────────────────────────────────────────
 
     [Fact]

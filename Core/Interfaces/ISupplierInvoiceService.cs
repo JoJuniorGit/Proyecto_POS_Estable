@@ -1,3 +1,4 @@
+using System;
 using Core.DTOs;
 using System.Collections.Generic;
 using System.Threading;
@@ -51,6 +52,11 @@ public interface ISupplierInvoiceService
         SupplierOcrTemplateDto template,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(template);
+
+    Task<IReadOnlyList<ProductDto>> GetCatalogProductsByIdsAsync(
+        IReadOnlyList<int> productIds,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ProductDto>>(Array.Empty<ProductDto>());
 }
 
 public sealed record SupplierSummaryDto(
@@ -63,3 +69,5 @@ public sealed record SupplierSummaryDto(
     SupplierOcrTemplateDto? OcrTemplate = null);
 
 public sealed record CreateSupplierRequestDto(string? RifOrNit, string CommercialName);
+
+public sealed record BatchCatalogProductsRequestDto(IReadOnlyList<int> ProductIds);

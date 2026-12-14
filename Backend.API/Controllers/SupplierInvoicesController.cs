@@ -153,6 +153,37 @@ public sealed class SupplierInvoicesController : ControllerBase
         return Ok(invoice);
     }
 
+    [HttpPost("catalog-products/batch")]
+    [ProducesResponseType(typeof(IReadOnlyList<ProductDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<ProductDto>>> GetCatalogProductsBatchAsync(
+        [FromBody] BatchCatalogProductsRequestDto? request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || request.ProductIds is null)
+        {
+            return this.ApiBadRequest(
+                "Solicitud de consulta por lote inválida.",
+                "Debe especificar la lista de identificadores de productos.");
+        }
+
+        try
+        {
+            Inventory.Module.Services.SupplierInvoiceService.NormalizeBatchCatalogProductIds(request.ProductIds);
+            var products = await _supplierInvoiceService.GetCatalogProductsByIdsAsync(
+                request.ProductIds,
+                cancellationToken);
+            return Ok(products);
+        }
+        catch (ArgumentException)
+        {
+            return this.ApiBadRequest(
+                "Solicitud de consulta por lote inválida.",
+                $"No se pueden consultar más de {Inventory.Module.Services.SupplierInvoiceService.MaxBatchCatalogProductIds} productos por lote.");
+        }
+    }
+
     [HttpGet("suppliers/{supplierId:int}/ocr-template")]
     [ProducesResponseType(typeof(SupplierOcrTemplateDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
