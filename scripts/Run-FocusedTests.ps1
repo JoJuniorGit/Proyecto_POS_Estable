@@ -21,7 +21,8 @@ param(
     [ValidateSet("Debug", "Release")][string]$Configuration = "Debug",
     [switch]$NoBuild,
     [ValidateRange(5, 300)][int]$TestHangSeconds = 20,
-    [ValidateRange(10, 1800)][int]$HardTimeoutSeconds = 90
+    [ValidateRange(10, 1800)][int]$HardTimeoutSeconds = 90,
+    [switch]$IncludeNativeOcr
 )
 
 Set-StrictMode -Version Latest
@@ -403,8 +404,16 @@ $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("cc-pos-focused-$pid-" +
 
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+$prevOcrNative = $env:TEST_OCR_NATIVE
+$ocrEnvModified = $false
 
 try {
+    if ($IncludeNativeOcr) {
+        $env:TEST_OCR_NATIVE = "1"
+        $ocrEnvModified = $true
+        Write-Host "[ocr] Native OCR smoke tests enabled (TEST_OCR_NATIVE=1)"
+    }
+
     Write-Host "[focused-test] Project=$resolvedProject | Config=$Configuration | Filter=$trimmedFilter | TestHang=${TestHangSeconds}s | HardTimeout=${HardTimeoutSeconds}s"
 
     $dotnetArgs = @(
@@ -465,6 +474,14 @@ try {
     exit 0
 }
 finally {
+    if ($ocrEnvModified) {
+        if ($null -ne $prevOcrNative) {
+            $env:TEST_OCR_NATIVE = $prevOcrNative
+        }
+        else {
+            Remove-Item Env:TEST_OCR_NATIVE -ErrorAction SilentlyContinue
+        }
+    }
     if (Test-Path -LiteralPath $tempDir) {
         Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
     }

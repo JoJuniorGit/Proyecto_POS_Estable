@@ -11,8 +11,9 @@ namespace CommandCenter.Tests.Unit;
 
 /// <summary>
 /// 8.147-T2/D15: único test que ejercita los nativos reales (Tesseract + leptonica + tessdata
-/// vendido). Sin <c>TEST_OCR_NATIVE=1</c> retorna silenciosamente para que la suite permanezca
-/// determinista y libre de nativos; CI la habilita en el step de tests (windows-2025).
+/// vendido). Sin <c>TEST_OCR_NATIVE=1</c> emite un aviso diagnóstico y retorna para que la suite
+/// local permanezca determinista y libre de nativos sin ocultar el salto; CI y los runners
+/// locales con <c>-IncludeNativeOcr</c> lo habilitan.
 /// </summary>
 public class OcrNativeEngineSmokeTests
 {
@@ -28,6 +29,11 @@ public class OcrNativeEngineSmokeTests
     {
         if (!string.Equals(Environment.GetEnvironmentVariable("TEST_OCR_NATIVE"), "1", StringComparison.Ordinal))
         {
+            const string skipMessage =
+                "[OCR-NATIVE-SKIP] Native OCR smoke test skipped because TEST_OCR_NATIVE!=1. " +
+                "Run with TEST_OCR_NATIVE=1 or -IncludeNativeOcr to exercise native Tesseract + ImagePreprocessor.";
+            _output.WriteLine(skipMessage);
+            Console.Error.WriteLine(skipMessage);
             return;
         }
 

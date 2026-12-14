@@ -48,6 +48,10 @@ param(
     [ValidateRange(5, 300)][int]$TestHangSeconds = 30,
     [ValidateRange(0, 3600)][int]$BatchTimeoutSeconds = 0,
     [ValidateRange(0, 100)][int]$ReportSlowest = 0,
+    [switch]$CollectCoverage,
+    [string]$CoverageSettings = "CommandCenter.Tests/coverage.runsettings",
+    [string]$CoverageOutputDir = "",
+    [switch]$IncludeNativeOcr,
     # BulkPriceUpdateTests isolated to avoid parallel test interference on static InventoryService._productCacheKeys.
     [string[]]$IsolatedClasses = @(
         "CommandCenter.Tests.WpfDialogServiceTests",
@@ -96,23 +100,28 @@ function Exit-WithFailure {
 }
 
 function Resolve-ProjectPath {
-    param([string]$InputPath)
+    param(
+        [string]$InputPath,
+        [string]$Label = "Test project",
+        [switch]$RequireFile
+    )
 
     if ([string]::IsNullOrWhiteSpace($InputPath)) {
-        throw "Project path cannot be empty."
+        throw "$Label path cannot be empty."
     }
 
-    if (Test-Path -LiteralPath $InputPath) {
+    $pathType = if ($RequireFile) { 'Leaf' } else { 'Any' }
+    if (Test-Path -LiteralPath $InputPath -PathType $pathType) {
         return (Resolve-Path -LiteralPath $InputPath).Path
     }
 
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $candidate = Join-Path $repoRoot $InputPath
-    if (Test-Path -LiteralPath $candidate) {
+    if (Test-Path -LiteralPath $candidate -PathType $pathType) {
         return (Resolve-Path -LiteralPath $candidate).Path
     }
 
-    throw "Test project not found at '$InputPath' or '$candidate'."
+    throw "$Label not found at '$InputPath' or '$candidate'."
 }
 
 function Test-IsWindowsPlatform {
@@ -785,7 +794,20 @@ function New-BatchRecord {
 # --- Main ---
 
 $overallWatch = [System.Diagnostics.Stopwatch]::StartNew()
+$repoRoot = Split-Path -Parent $PSScriptRoot
 $resolvedProject = Resolve-ProjectPath -InputPath $Project
+$resolvedCoverageSettings = $null
+$resolvedCoverageDir = $null
+
+if ($CollectCoverage) {
+    $resolvedCoverageSettings = Resolve-ProjectPath -InputPath $CoverageSettings -Label "Coverage settings file" -RequireFile
+    if ([string]::IsNullOrWhiteSpace($CoverageOutputDir)) {
+        $resolvedCoverageDir = [System.IO.Path]::GetFullPath((Join-Path $repoRoot "CommandCenter.Tests/TestResults/batched-coverage"))
+    }
+    else {
+        $resolvedCoverageDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CoverageOutputDir.Trim())
+    }
+}
 
 $isolatedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 if ($null -ne $IsolatedClasses) {
@@ -1153,112 +1175,171 @@ if ($ResumeFromBatch -gt $totalBatches) {
     Exit-WithFailure -Message "ResumeFromBatch ($ResumeFromBatch) is out of range (valid: 1..$totalBatches)." -ExitCode 1
 }
 
+if ($CollectCoverage) {
+    if ($ResumeFromBatch -eq 1 -and (Test-Path -LiteralPath $resolvedCoverageDir)) {
+        Remove-Item -LiteralPath $resolvedCoverageDir -Recurse -Force
+    }
+    [void][System.IO.Directory]::CreateDirectory($resolvedCoverageDir)
+    Write-Host "[coverage] Collecting Cobertura XML into '$resolvedCoverageDir' (settings: '$resolvedCoverageSettings')"
+}
+
 Write-Host ""
 $passedBatches = 0
 $executedBatches = 0
+$collectedCoverageReports = 0
 $failedBatches = New-Object 'System.Collections.Generic.List[object]'
 $slowestRecords = New-Object 'System.Collections.Generic.List[object]'
 $invariantCulture = [System.Globalization.CultureInfo]::InvariantCulture
 
-for ($idx = $ResumeFromBatch - 1; $idx -lt $totalBatches; $idx++) {
-    $batch = $batches[$idx]
-    $executedBatches++
-    $isoLabel = if ($batch.IsIsolated) { " [ISOLATED]" } else { "" }
-    $effectiveTimeoutSec = Resolve-BatchTimeoutSeconds `
-        -RequestedTimeoutSeconds $BatchTimeoutSeconds `
-        -SelectedLane $Lane `
-        -Batch $batch
+$prevOcrNative = $env:TEST_OCR_NATIVE
+$ocrEnvModified = $false
+try {
+    if ($IncludeNativeOcr) {
+        $env:TEST_OCR_NATIVE = "1"
+        $ocrEnvModified = $true
+        Write-Host "[ocr] Native OCR smoke tests enabled (TEST_OCR_NATIVE=1)"
+    }
 
-    Write-Host "=== [Lote $($batch.Index)/$totalBatches] $($batch.ClassCount) clases, $($batch.TestCount) pruebas, filterLen=$($batch.Filter.Length), timeout=${effectiveTimeoutSec}s, blameHang=${TestHangSeconds}s$isoLabel ==="
-    $batchWatch = [System.Diagnostics.Stopwatch]::StartNew()
+    for ($idx = $ResumeFromBatch - 1; $idx -lt $totalBatches; $idx++) {
+        $batch = $batches[$idx]
+        $executedBatches++
+        $isoLabel = if ($batch.IsIsolated) { " [ISOLATED]" } else { "" }
+        $effectiveTimeoutSec = Resolve-BatchTimeoutSeconds `
+            -RequestedTimeoutSeconds $BatchTimeoutSeconds `
+            -SelectedLane $Lane `
+            -Batch $batch
 
-    $batchTempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("cc-pos-batch-$pid-" + [guid]::NewGuid().ToString('N'))
-    [void][System.IO.Directory]::CreateDirectory($batchTempDir)
-
-    $batchExit = 1
-    $batchTimedOut = $false
-    $hangingTests = @()
-
-    try {
-        $dotnetArgs = New-Object 'System.Collections.Generic.List[string]'
-        $dotnetArgs.Add('test')
-        $dotnetArgs.Add($resolvedProject)
-        $dotnetArgs.Add('-c')
-        $dotnetArgs.Add($Configuration)
-        $dotnetArgs.Add('--no-build')
-        $dotnetArgs.Add('--verbosity')
-        $dotnetArgs.Add('minimal')
-        $dotnetArgs.Add('-m:1')
-        $dotnetArgs.Add('--filter')
-        $dotnetArgs.Add($batch.Filter)
-        $dotnetArgs.Add('--blame-hang')
-        $dotnetArgs.Add('--blame-hang-timeout')
-        $dotnetArgs.Add("${TestHangSeconds}s")
-        $dotnetArgs.Add('--blame-hang-dump-type')
-        $dotnetArgs.Add('none')
-        $dotnetArgs.Add('--results-directory')
-        $dotnetArgs.Add($batchTempDir)
-        if ($ReportSlowest -gt 0) {
-            $dotnetArgs.Add('--logger')
-            $dotnetArgs.Add("trx;LogFileName=batch-$($batch.Index).trx")
+        # Skip coverage on WpfDialogServiceTests to avoid Application.Current hang/contamination across batches.
+        $skipCoverageForBatch = $CollectCoverage.IsPresent -and (@($batch.Classes) -contains 'CommandCenter.Tests.WpfDialogServiceTests')
+        $collectForBatch = $CollectCoverage.IsPresent -and (-not $skipCoverageForBatch)
+        if ($skipCoverageForBatch) {
+            Write-Host "[coverage] [Lote $($batch.Index)/$totalBatches] Skipping coverage collection for CommandCenter.Tests.WpfDialogServiceTests."
         }
 
-        $procResult = Invoke-ProcessTreeWithTimeout `
-            -FilePath 'dotnet' `
-            -ArgumentList $dotnetArgs.ToArray() `
-            -TimeoutSeconds $effectiveTimeoutSec `
-            -StreamLive $true
+        Write-Host "=== [Lote $($batch.Index)/$totalBatches] $($batch.ClassCount) clases, $($batch.TestCount) pruebas, filterLen=$($batch.Filter.Length), timeout=${effectiveTimeoutSec}s, blameHang=${TestHangSeconds}s$isoLabel ==="
+        $batchWatch = [System.Diagnostics.Stopwatch]::StartNew()
 
-        $batchExit = $procResult.ExitCode
-        $batchTimedOut = $procResult.TimedOut
+        $batchTempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("cc-pos-batch-$pid-" + [guid]::NewGuid().ToString('N'))
+        [void][System.IO.Directory]::CreateDirectory($batchTempDir)
 
-        if ($batchTimedOut) {
-            $hangingTests = @(Get-HangingTestsFromSequenceXml -ResultsDir $batchTempDir)
-            if ($hangingTests.Count -gt 0) {
-                [Console]::Error.WriteLine("[TIMEOUT ${effectiveTimeoutSec}s] [Lote $($batch.Index)/$totalBatches] Last executed / hanging test(s): $($hangingTests -join ', ')")
+        $batchExit = 1
+        $batchTimedOut = $false
+        $hangingTests = @()
+
+        try {
+            $dotnetArgs = New-Object 'System.Collections.Generic.List[string]'
+            $dotnetArgs.Add('test')
+            $dotnetArgs.Add($resolvedProject)
+            $dotnetArgs.Add('-c')
+            $dotnetArgs.Add($Configuration)
+            $dotnetArgs.Add('--no-build')
+            $dotnetArgs.Add('--verbosity')
+            $dotnetArgs.Add('minimal')
+            $dotnetArgs.Add('-m:1')
+            $dotnetArgs.Add('--filter')
+            $dotnetArgs.Add($batch.Filter)
+            $dotnetArgs.Add('--blame-hang')
+            $dotnetArgs.Add('--blame-hang-timeout')
+            $dotnetArgs.Add("${TestHangSeconds}s")
+            $dotnetArgs.Add('--blame-hang-dump-type')
+            $dotnetArgs.Add('none')
+            $dotnetArgs.Add('--results-directory')
+            $dotnetArgs.Add($batchTempDir)
+            if ($collectForBatch) {
+                $dotnetArgs.Add('--collect')
+                $dotnetArgs.Add('XPlat Code Coverage')
+                $dotnetArgs.Add('--settings')
+                $dotnetArgs.Add($resolvedCoverageSettings)
             }
-            else {
-                [Console]::Error.WriteLine("[TIMEOUT ${effectiveTimeoutSec}s] [Lote $($batch.Index)/$totalBatches] Process tree terminated; no Sequence_*.xml found in '$batchTempDir'.")
+            if ($ReportSlowest -gt 0) {
+                $dotnetArgs.Add('--logger')
+                $dotnetArgs.Add("trx;LogFileName=batch-$($batch.Index).trx")
+            }
+
+            $procResult = Invoke-ProcessTreeWithTimeout `
+                -FilePath 'dotnet' `
+                -ArgumentList $dotnetArgs.ToArray() `
+                -TimeoutSeconds $effectiveTimeoutSec `
+                -StreamLive $true
+
+            $batchExit = $procResult.ExitCode
+            $batchTimedOut = $procResult.TimedOut
+
+            if ($batchTimedOut) {
+                $hangingTests = @(Get-HangingTestsFromSequenceXml -ResultsDir $batchTempDir)
+                if ($hangingTests.Count -gt 0) {
+                    [Console]::Error.WriteLine("[TIMEOUT ${effectiveTimeoutSec}s] [Lote $($batch.Index)/$totalBatches] Last executed / hanging test(s): $($hangingTests -join ', ')")
+                }
+                else {
+                    [Console]::Error.WriteLine("[TIMEOUT ${effectiveTimeoutSec}s] [Lote $($batch.Index)/$totalBatches] Process tree terminated; no Sequence_*.xml found in '$batchTempDir'.")
+                }
+            }
+
+            if ($ReportSlowest -gt 0) {
+                $trxEntries = @(Get-TrxSlowestResults -ResultsDir $batchTempDir)
+                foreach ($entry in $trxEntries) {
+                    $slowestRecords.Add($entry)
+                }
+            }
+
+            if ($collectForBatch) {
+                $covFiles = @(Get-ChildItem -LiteralPath $batchTempDir -Filter 'coverage.cobertura.xml' -Recurse -File -ErrorAction SilentlyContinue | Sort-Object -Property FullName)
+                if ($covFiles.Count -eq 0) {
+                    Write-Host "[warn] [Lote $($batch.Index)/$totalBatches] No coverage.cobertura.xml produced in '$batchTempDir'."
+                }
+                else {
+                    for ($cIdx = 0; $cIdx -lt $covFiles.Count; $cIdx++) {
+                        $batchCovSubdir = if ($covFiles.Count -eq 1) { "batch-$($batch.Index)" } else { "batch-$($batch.Index)-$($cIdx + 1)" }
+                        $destCovDir = Join-Path $resolvedCoverageDir $batchCovSubdir
+                        [void][System.IO.Directory]::CreateDirectory($destCovDir)
+                        $destCovFile = Join-Path $destCovDir 'coverage.cobertura.xml'
+                        Copy-Item -LiteralPath $covFiles[$cIdx].FullName -Destination $destCovFile -Force
+                        $collectedCoverageReports++
+                    }
+                }
+            }
+        }
+        finally {
+            if (Test-Path -LiteralPath $batchTempDir) {
+                Remove-Item -LiteralPath $batchTempDir -Recurse -Force -ErrorAction SilentlyContinue
             }
         }
 
-        if ($ReportSlowest -gt 0) {
-            $trxEntries = @(Get-TrxSlowestResults -ResultsDir $batchTempDir)
-            foreach ($entry in $trxEntries) {
-                $slowestRecords.Add($entry)
+        $batchWatch.Stop()
+        $durationText = $batchWatch.Elapsed.TotalSeconds.ToString('F2', $invariantCulture)
+
+        if (-not $batchTimedOut -and $batchExit -eq 0) {
+            $passedBatches++
+            Write-Host "[Lote $($batch.Index)/$totalBatches] PASS (${durationText}s)"
+        }
+        else {
+            $statusTag = if ($batchTimedOut) { "[TIMEOUT ${effectiveTimeoutSec}s]" } else { "FAIL" }
+            Write-Host "[Lote $($batch.Index)/$totalBatches] $statusTag (exit=$batchExit, ${durationText}s)"
+            $failedBatches.Add([PSCustomObject]@{
+                Index        = $batch.Index
+                ExitCode     = $batchExit
+                TimedOut     = $batchTimedOut
+                TimeoutSec   = $effectiveTimeoutSec
+                HangingTests = $hangingTests
+                Duration     = $durationText
+                TestCount    = $batch.TestCount
+                Classes      = $batch.Classes
+            })
+
+            if ($FailFast) {
+                Write-Host "[fail-fast] Stopping after failed batch $($batch.Index). Resume with: -ResumeFromBatch $($batch.Index)"
+                break
             }
         }
     }
-    finally {
-        if (Test-Path -LiteralPath $batchTempDir) {
-            Remove-Item -LiteralPath $batchTempDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+finally {
+    if ($ocrEnvModified) {
+        if ($null -ne $prevOcrNative) {
+            $env:TEST_OCR_NATIVE = $prevOcrNative
         }
-    }
-
-    $batchWatch.Stop()
-    $durationText = $batchWatch.Elapsed.TotalSeconds.ToString('F2', $invariantCulture)
-
-    if (-not $batchTimedOut -and $batchExit -eq 0) {
-        $passedBatches++
-        Write-Host "[Lote $($batch.Index)/$totalBatches] PASS (${durationText}s)"
-    }
-    else {
-        $statusTag = if ($batchTimedOut) { "[TIMEOUT ${effectiveTimeoutSec}s]" } else { "FAIL" }
-        Write-Host "[Lote $($batch.Index)/$totalBatches] $statusTag (exit=$batchExit, ${durationText}s)"
-        $failedBatches.Add([PSCustomObject]@{
-            Index        = $batch.Index
-            ExitCode     = $batchExit
-            TimedOut     = $batchTimedOut
-            TimeoutSec   = $effectiveTimeoutSec
-            HangingTests = $hangingTests
-            Duration     = $durationText
-            TestCount    = $batch.TestCount
-            Classes      = $batch.Classes
-        })
-
-        if ($FailFast) {
-            Write-Host "[fail-fast] Stopping after failed batch $($batch.Index). Resume with: -ResumeFromBatch $($batch.Index)"
-            break
+        else {
+            Remove-Item Env:TEST_OCR_NATIVE -ErrorAction SilentlyContinue
         }
     }
 }
@@ -1275,6 +1356,9 @@ Write-Host "  Batches executed       : $executedBatches (from batch $ResumeFromB
 Write-Host "  Batches passed         : $passedBatches"
 Write-Host "  Batches failed         : $($failedBatches.Count)"
 Write-Host "  Total elapsed          : ${totalSeconds}s"
+if ($CollectCoverage) {
+    Write-Host "  Coverage reports       : $collectedCoverageReports ($resolvedCoverageDir)"
+}
 
 if ($ReportSlowest -gt 0) {
     Write-Host ""

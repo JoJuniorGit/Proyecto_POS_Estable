@@ -10,6 +10,7 @@
 #   * Inventory.Module>= 0.72 (baseline ~0.76 - margen 4pp)
 # Estos umbrales reemplazan los anti-regresion 0.19/0.14 de Rev 8.11 (deuda hacia 0.70 saldada).
 # Si una capa baja del minimo, el pipeline falla y se reporta el gap hacia el objetivo.
+import os
 import sys
 import xml.etree.ElementTree as ET
 
@@ -30,33 +31,82 @@ GAP_TARGET = 0.70
 EXCLUDED_NAMESPACE = ".Migrations."
 
 
-def parse_domain_line_rates(path):
-    """Tasa de lineas por paquete, ignorando clases bajo el namespace *.Migrations.*."""
-    tree = ET.parse(path)
-    root = tree.getroot()
-    rates = {}
-    for pkg in root.iter("package"):
-        mod = pkg.get("name").split(",")[0]
-        if mod not in TARGETS:
-            continue
-        valid = covered = 0
-        for cls in pkg.iter("class"):
-            if EXCLUDED_NAMESPACE in cls.get("name"):
+def resolve_report_files(paths):
+    """Expande rutas de archivos o directorios (buscando coverage.cobertura.xml recursivamente)."""
+    if isinstance(paths, (str, os.PathLike)):
+        raw_inputs = [paths]
+    else:
+        raw_inputs = list(paths)
+
+    resolved = []
+    seen = set()
+    for raw in raw_inputs:
+        path = os.fspath(raw)
+        if os.path.isdir(path):
+            matches = []
+            for root_dir, _dirs, files in os.walk(path):
+                for fname in files:
+                    if fname == "coverage.cobertura.xml":
+                        matches.append(os.path.join(root_dir, fname))
+            for match in sorted(matches):
+                norm = os.path.normcase(os.path.abspath(match))
+                if norm not in seen:
+                    seen.add(norm)
+                    resolved.append(match)
+        else:
+            norm = os.path.normcase(os.path.abspath(path))
+            if norm not in seen:
+                seen.add(norm)
+                resolved.append(path)
+    return resolved
+
+
+def parse_domain_line_rates(paths):
+    """Tasa de lineas por paquete agregada sobre uno o mas XML, ignorando *.Migrations.*."""
+    report_files = resolve_report_files(paths)
+    module_lines = {}
+    for report_path in report_files:
+        tree = ET.parse(report_path)
+        root = tree.getroot()
+        for pkg in root.iter("package"):
+            mod = (pkg.get("name") or "").split(",")[0]
+            if mod not in TARGETS:
                 continue
-            for line in cls.findall("lines/line"):
-                valid += 1
-                if int(line.get("hits", "0")) > 0:
-                    covered += 1
-        rates[mod] = (covered / valid) if valid else 0.0
-    return rates
+            lines_map = module_lines.setdefault(mod, {})
+            for cls in pkg.iter("class"):
+                cls_name = cls.get("name", "")
+                if EXCLUDED_NAMESPACE in cls_name:
+                    continue
+                cls_filename = cls.get("filename", "")
+                for line in cls.findall("lines/line"):
+                    key = (cls_name, cls_filename, line.get("number", ""))
+                    hit = int(line.get("hits", "0")) > 0
+                    if key not in lines_map or hit:
+                        lines_map[key] = hit
+
+    return {
+        mod: (sum(1 for hit in lines_map.values() if hit) / len(lines_map)) if lines_map else 0.0
+        for mod, lines_map in module_lines.items()
+    }
 
 
 def main():
-    if len(sys.argv) != 2:
-        print("usage: check-coverage.py <coverage.cobertura.xml>", file=sys.stderr)
+    if len(sys.argv) < 2:
+        print("usage: check-coverage.py <coverage.cobertura.xml|dir> [...]", file=sys.stderr)
         return 2
-    report = sys.argv[1]
-    rates = parse_domain_line_rates(report)
+
+    raw_paths = sys.argv[1:]
+    missing_paths = [p for p in raw_paths if not os.path.exists(p)]
+    if missing_paths:
+        print(f"::error::Ruta(s) de cobertura no encontrada(s): {', '.join(missing_paths)}")
+        return 1
+
+    report_files = resolve_report_files(raw_paths)
+    if not report_files:
+        print("::error::No se encontraron archivos coverage.cobertura.xml en las rutas indicadas.")
+        return 1
+
+    rates = parse_domain_line_rates(report_files)
 
     missing = [name for name in TARGETS if name not in rates]
     if missing:
