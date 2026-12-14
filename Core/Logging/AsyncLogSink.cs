@@ -9,9 +9,10 @@ using System.Threading.Tasks;
 namespace Core.Logging;
 
 /// <summary>
-/// Canal acotado compartido por los loggers estáticos: los productores solo encolan
-/// (nunca bloquean ni tocan disco) y un único consumidor LongRunning serializa la E/S
-/// en orden FIFO preservando el contrato de archivos y rotación existente.
+/// Canal acotado compartido por los loggers estáticos: todos los productores (incluido
+/// <see cref="EnqueueCritical"/>) solo encolan de forma no bloqueante vía <c>TryWrite</c>
+/// sin tocar disco ni bloquear hilos llamadores, y un único consumidor LongRunning serializa
+/// la E/S en orden FIFO preservando el contrato de archivos y rotación existente.
 ///
 /// 8.203: la escritura usa un <see cref="StreamWriter"/> bufferizado por archivo en lugar de
 /// abrir/cerrar el archivo en cada línea; los fallos de E/S se contabilizan y se reportan a
@@ -76,29 +77,22 @@ internal static class AsyncLogSink
     }
 
     /// <summary>
-    /// SRE-12: variante para logs críticos (5xx/crash). Si el canal está lleno, espera un
-    /// breve margen de contrapresión en lugar de descartar la entrada.
+    /// SRE-12: variante para logs críticos (5xx/crash). Encola de forma no bloqueante mediante
+    /// <see cref="ChannelWriter{T}.TryWrite"/>; si el canal está saturado contabiliza el descarte
+    /// sin bloquear al hilo llamador ni esperar en disco.
     /// </summary>
     public static bool EnqueueCritical(string filePath, string line)
+        => TryEnqueueCritical(_writer, new LogEntry(filePath, line, null), ref _dropped);
+
+    internal static bool TryEnqueueCritical(ChannelWriter<LogEntry> writer, LogEntry entry, ref long droppedCounter)
     {
-        var entry = new LogEntry(filePath, line, null);
-        if (_writer.TryWrite(entry))
+        if (writer.TryWrite(entry))
         {
             return true;
         }
 
-        try
-        {
-            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(250));
-            _writer.WriteAsync(entry, cts.Token).AsTask().GetAwaiter().GetResult();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Interlocked.Increment(ref _dropped);
-            ReportFailure("EnqueueCritical", ex);
-            return false;
-        }
+        Interlocked.Increment(ref droppedCounter);
+        return false;
     }
 
     public static async Task FlushAsync()
@@ -250,6 +244,9 @@ internal static class AsyncLogSink
         }
     }
 
+    internal static string FormatDroppedEntriesNotice(long dropped)
+        => $"[LOGGER] {dropped} entradas descartadas por saturación del canal de logging{Environment.NewLine}";
+
     private static void WriteDroppedEntriesNotice(string filePath)
     {
         if (Volatile.Read(ref _dropped) <= 0)
@@ -260,8 +257,7 @@ internal static class AsyncLogSink
         var dropped = Interlocked.Exchange(ref _dropped, 0);
         if (dropped > 0)
         {
-            GetWriter(filePath).Write(
-                $"[LOGGER] {dropped} entradas descartadas por saturación del canal de logging{Environment.NewLine}");
+            GetWriter(filePath).Write(FormatDroppedEntriesNotice(dropped));
         }
     }
 
@@ -318,5 +314,5 @@ internal static class AsyncLogSink
         }
     }
 
-    private sealed record LogEntry(string FilePath, string Line, TaskCompletionSource? FlushMarker);
+    internal sealed record LogEntry(string FilePath, string Line, TaskCompletionSource? FlushMarker);
 }
