@@ -157,8 +157,17 @@ public partial class CashAdvanceCoordinator
             }
             else
             {
-                // Legacy/mock sessions without WU1 rows still validate the aggregate local drawer.
-                decimal legacyBalance = await _cashDrawerService.GetCurrentBalanceLocalAsync(sessionId, cancellationToken);
+                // Legacy/mock sessions without WU1 rows still validate the drawer balance in the dispensed currency.
+                var dispensedPettyCurrency = string.Equals(
+                    CurrencyCodeNormalizer.NormalizeToIso(sides.DispensedCurrency),
+                    "USD",
+                    StringComparison.Ordinal)
+                    ? PettyCashCurrency.Usd
+                    : PettyCashCurrency.BsS;
+                decimal legacyBalance = await _cashDrawerService.GetPhysicalBalanceAsync(
+                    sessionId,
+                    dispensedPettyCurrency,
+                    cancellationToken);
                 if (legacyBalance < sides.DispensedAmount)
                 {
                     throw new InvalidOperationException(

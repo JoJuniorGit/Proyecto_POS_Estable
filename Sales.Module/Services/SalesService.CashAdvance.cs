@@ -80,11 +80,6 @@ public partial class SalesService
                     }, cancellationToken);
                 }
             }
-            catch (KeyNotFoundException)
-            {
-                // Cash advance product not found by lookup — safe to fall through to id=1 as last resort.
-                productId = 1;
-            }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // DB or concurrency failure: propagate instead of silently imputting to product id=1.
