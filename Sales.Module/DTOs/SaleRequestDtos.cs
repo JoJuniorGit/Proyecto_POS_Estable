@@ -11,6 +11,12 @@ public class AddItemRequest
     public decimal ExchangeRate { get; set; }
     public decimal? CustomUnitPriceUsd { get; set; }
     public decimal? CustomUnitPriceLocal { get; set; }
+
+    /// <summary>
+    /// Precio manual sobre una línea existente: la reemplaza en vez de agregar otra. Null conserva
+    /// el alta/merge histórico (compatible con Web.Frontend y llamadores previos).
+    /// </summary>
+    public int? ReplaceSaleItemId { get; set; }
 }
 
 public class UpdateQuantityRequest

@@ -35,7 +35,7 @@ public class ResilienceHandlerTests
         clientState.TryActivateFatalError();
 
         var innerHandler = new MockInnerHandler { ResponseStatusCode = HttpStatusCode.OK };
-        var healthPollingMock = new HealthPollingService(new HttpClient(new MockInnerHandler()) { BaseAddress = new Uri("http://localhost:5000/") });
+        using var healthPollingMock = new HealthPollingService(new HttpClient(new MockInnerHandler()) { BaseAddress = new Uri("http://localhost:5000/") });
         var resilienceHandler = new ResilienceHandler(healthPollingMock, clientState)
         {
             InnerHandler = innerHandler
@@ -55,7 +55,7 @@ public class ResilienceHandlerTests
     {
         var clientState = new ClientStateService();
         var innerHandler = new MockInnerHandler { ResponseStatusCode = HttpStatusCode.BadRequest, ResponseBody = "{\"message\":\"Invalid model\"}" };
-        var healthPollingMock = new HealthPollingService(new HttpClient(new MockInnerHandler()) { BaseAddress = new Uri("http://localhost:5000/") });
+        using var healthPollingMock = new HealthPollingService(new HttpClient(new MockInnerHandler()) { BaseAddress = new Uri("http://localhost:5000/") });
         var resilienceHandler = new ResilienceHandler(healthPollingMock, clientState)
         {
             InnerHandler = innerHandler
@@ -77,7 +77,7 @@ public class ResilienceHandlerTests
     {
         var clientState = new ClientStateService();
         var innerHandler = new MockInnerHandler { ResponseStatusCode = HttpStatusCode.InternalServerError, ResponseBody = "Internal Server Error" };
-        var healthPollingMock = new HealthPollingService(new HttpClient(new MockInnerHandler { ResponseStatusCode = HttpStatusCode.ServiceUnavailable }) { BaseAddress = new Uri("http://localhost:5000/") });
+        using var healthPollingMock = new HealthPollingService(new HttpClient(new MockInnerHandler { ResponseStatusCode = HttpStatusCode.ServiceUnavailable }) { BaseAddress = new Uri("http://localhost:5000/") });
         var resilienceHandler = new ResilienceHandler(healthPollingMock, clientState)
         {
             InnerHandler = innerHandler
@@ -101,7 +101,7 @@ public class ResilienceHandlerTests
         clientState.TryActivateFatalError(); // System is in fatal error state
 
         var innerHandler = new MockInnerHandler { ResponseStatusCode = HttpStatusCode.OK, ResponseBody = "{\"token\":\"jwt-token\"}" };
-        var healthPollingMock = new HealthPollingService(new HttpClient(new MockInnerHandler()) { BaseAddress = new Uri("http://localhost:5000/") });
+        using var healthPollingMock = new HealthPollingService(new HttpClient(new MockInnerHandler()) { BaseAddress = new Uri("http://localhost:5000/") });
         var resilienceHandler = new ResilienceHandler(healthPollingMock, clientState)
         {
             InnerHandler = innerHandler

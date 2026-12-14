@@ -99,6 +99,40 @@ public class DailyClosureViewModelTests
     }
 
     [Fact]
+    public async Task ConfirmClosureCommand_WhenReceiptsWereNotSaved_ShowsWarningWithoutClaimingTheyWereSaved()
+    {
+        _closureServiceMock
+            .Setup(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()))
+            .ReturnsAsync(new List<ExpectedTotalDto>
+            {
+                new() { PaymentMethodId = 1, PaymentMethodName = "Efectivo", ExpectedAmountBsS = 100m }
+            });
+
+        _closureServiceMock
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
+            .ReturnsAsync(new DailyClosureDto { Id = 7, ReceiptSaved = false });
+
+        _dialogServiceMock
+            .Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(true);
+
+        var vm = CreateViewModel();
+        await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
+        vm.DetailRows[0].ActualAmountBsS = 100m;
+
+        await vm.ConfirmClosureCommand.ExecuteAsync(null);
+
+        _dialogServiceMock.Verify(
+            d => d.ShowWarning("Comprobantes no guardados", It.IsAny<string>()),
+            Times.Once);
+        _dialogServiceMock.Verify(
+            d => d.ShowInfo(
+                "Éxito de Cierre",
+                It.Is<string>(message => !message.Contains("Comprobantes guardados automáticamente"))),
+            Times.Once);
+    }
+
+    [Fact]
     public async Task LoadExpectedTotalsCommand_WhenInvoked_CalculatesExpectedAndDifferenceTotals()
     {
         // 8.143: con en-US forzado, el formateo del VM debe seguir siendo es-VE (no depender del SO).

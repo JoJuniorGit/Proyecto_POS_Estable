@@ -43,7 +43,25 @@ public partial class ReturnReceiptViewModel : ObservableObject
     public string TotalReturnedDisplay => $"Bs.S {Ticket.TotalReturnedBsS:N2}";
     public string CreditGeneratedDisplay => $"Bs.S {Ticket.CreditNoteGeneratedBsS:N2}";
     public bool HasCxcReduction => Ticket.CxcDebtReducedUsd > 0m;
-    public string CxcReductionDisplay => $"$ {Ticket.CxcDebtReducedUsd:N2}";
+
+    /// <summary>
+    /// Abono a CxC con Bs.S principal y equivalencia USD. La tasa se deriva de los totales
+    /// congelados del ticket (local / USD), nunca de la tasa del día.
+    /// </summary>
+    public string CxcReductionDisplay
+    {
+        get
+        {
+            decimal usd = Ticket.CxcDebtReducedUsd;
+            decimal rate = Ticket.TotalReturnedUsd > 0m
+                ? Ticket.TotalReturnedBsS / Ticket.TotalReturnedUsd
+                : 0m;
+            if (rate <= 0m) return $"$ {usd:N2}";
+
+            decimal local = Math.Round(usd * rate, 2, MidpointRounding.AwayFromZero);
+            return $"{Ticket.LocalCurrencySymbol} {local:N2} ($ {usd:N2})";
+        }
+    }
     public bool HasCreditLot => !string.IsNullOrWhiteSpace(Ticket.CreditLotReceiptNumber);
     public bool HasExchangeInvoice => Ticket.ExchangeInvoiceNumber.HasValue;
     public string ExchangeInvoiceDisplay => Ticket.ExchangeInvoiceNumber.HasValue
@@ -58,7 +76,7 @@ public partial class ReturnReceiptViewModel : ObservableObject
             sb.AppendLine(string.IsNullOrWhiteSpace(Ticket.CompanyName) ? "COMMANDCENTER POS" : Ticket.CompanyName);
             if (!string.IsNullOrWhiteSpace(Ticket.CompanyRif)) sb.AppendLine($"RIF: {Ticket.CompanyRif}");
             sb.AppendLine("========================================");
-            sb.AppendLine($"COMPROBANTE DE DEVOLUCION: {Ticket.ReturnNumber}");
+            sb.AppendLine($"COMPROBANTE DE DEVOLUCIÓN: {Ticket.ReturnNumber}");
             sb.AppendLine(InvoiceReferenceDisplay);
             sb.AppendLine($"Fecha: {Core.Helpers.TimeZoneHelper.ToVenezuelaTime(Ticket.CreatedAtUtc):dd/MM/yyyy hh:mm tt}");
             sb.AppendLine($"Cliente: {Ticket.CustomerName} ({Ticket.CustomerCedula})");
@@ -91,9 +109,9 @@ public partial class ReturnReceiptViewModel : ObservableObject
             {
                 sb.AppendLine($"Cambio Factura: N° {Ticket.ExchangeInvoiceNumber.Value:D6}");
             }
-            sb.AppendLine($"Resolucion: {Ticket.ResolutionLabel}");
+            sb.AppendLine($"Resolución: {Ticket.ResolutionLabel}");
             sb.AppendLine("========================================");
-            sb.AppendLine("Politica: Cero reembolso en efectivo.");
+            sb.AppendLine("Política: Cero reembolso en efectivo.");
             return sb.ToString().TrimEnd();
         }
     }

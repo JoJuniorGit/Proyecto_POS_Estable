@@ -10,7 +10,6 @@ using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -141,6 +140,41 @@ public partial class ProductVariantsTests
         await vm.ManageVariantsCommand.ExecuteAsync(null);
 
         mockDialogService.Verify(d => d.ShowVariantManagementDialogAsync(It.Is<ProductDto>(p => p.Id == 55 && p.IsGroupHeader)), Times.Once);
+    }
+
+    [Fact]
+    public async Task ProductDialogViewModel_ManageVariantsCommand_RequiresPersistedGroupHeader()
+    {
+        var mockProductService = new Mock<Desktop.Client.Services.IProductService>();
+        var mockExchangeRate = new Mock<Desktop.Client.Services.IExchangeRateService>();
+        var mockDialogService = new Mock<Desktop.Client.Services.IDialogService>();
+        mockExchangeRate.Setup(e => e.CurrentRate).Returns(36.50m);
+        mockProductService.Setup(s => s.GetParentsAsync()).ReturnsAsync(new List<ProductDto>());
+
+        var nonGroup = new ProductDto
+        {
+            Id = 787,
+            Name = "7Up 1,5L",
+            SKU = "7591031003588",
+            IsActive = true
+        };
+
+        var vm = new Desktop.Client.ViewModels.ProductDialogViewModel(
+            mockProductService.Object,
+            mockExchangeRate.Object,
+            nonGroup,
+            dialogService: mockDialogService.Object);
+
+        // Unsaved toggle: the parent is not persisted as a group header yet.
+        vm.IsGroupHeader = true;
+
+        Assert.False(vm.ShowManageVariantsButton);
+        Assert.True(vm.ShowGroupHeaderSaveHint);
+
+        await vm.ManageVariantsCommand.ExecuteAsync(null);
+
+        mockDialogService.Verify(d => d.ShowVariantManagementDialogAsync(It.IsAny<ProductDto>()), Times.Never);
+        mockDialogService.Verify(d => d.ShowInfo(It.IsAny<string>(), It.Is<string>(m => m.Contains("agrupador"))), Times.Once);
     }
 
     [Fact]

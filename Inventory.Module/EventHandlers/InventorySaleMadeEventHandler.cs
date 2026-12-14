@@ -4,7 +4,6 @@ using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
-using MediatR;
 using Core.Events;
 using Core.Interfaces;
 using Inventory.Module.Data;
@@ -13,7 +12,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Inventory.Module.EventHandlers;
 
-public class InventorySaleMadeEventHandler : INotificationHandler<SaleMadeEvent>
+public class InventorySaleMadeEventHandler : IDomainEventHandler<SaleMadeEvent>
 {
     private readonly IInventoryService _inventoryService;
     private readonly InventoryDbContext _context;
@@ -29,7 +28,7 @@ public class InventorySaleMadeEventHandler : INotificationHandler<SaleMadeEvent>
         _logger = logger;
     }
 
-    public async Task Handle(SaleMadeEvent notification, CancellationToken cancellationToken)
+    public async Task HandleAsync(SaleMadeEvent notification, CancellationToken cancellationToken)
     {
         var reason = $"Sale #{notification.SaleId}";
         string? invoiceReason = notification.InvoiceNumber.HasValue ? $"Sale #{notification.InvoiceNumber.Value}" : null;

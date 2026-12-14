@@ -1,8 +1,11 @@
 import { useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle, forwardRef } from 'react';
 
-import { bsToUsd } from '../../utils/money.js';
+import { bsToUsd, roundBs, roundUsd, roundUsd4 } from '../../utils/money.js';
+import { formatNumberEs } from '../../utils/formatters';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { isUncertainRequestError } from '../../services/api';
+import { resolveUserFacingError } from '../../utils/userFacingError';
+import { isDefaultSaleCustomer } from '../../utils/customer';
 import Modal from '../ui/Modal';
 import ConfirmModal from '../ui/ConfirmModal';
 import PaymentForm from './PaymentForm';
@@ -10,11 +13,9 @@ import PaymentList from './PaymentList';
 import { getActivePaymentMethods } from '../../services/paymentApi';
 import { completeSale, updateSaleCustomer, getCheckoutPreview, getSale } from '../../services/salesApi';
 import {
-  completeCreditSale,
-  extractCreditOverLimitContext,
+  completeCreditSaleWithAuthorization,
   getCreditProfile,
   getCreditSaleReceipt,
-  isCreditOverLimitError,
 } from '../../services/creditApi';
 import { getCustomerBalances } from '../../services/customerCreditApi';
 import {
@@ -23,6 +24,7 @@ import {
   creditOverLimitMessage,
   creditStatusLabel,
   formatDueDateDisplay,
+  resolveCreditPocketProfile,
 } from '../credit/creditLogic';
 import { creditSaleReceiptFileName, saveReceiptBlob } from '../credit/receipts';
 import { useCart } from '../../context/CartContext';
@@ -38,9 +40,9 @@ import {
   getReturnsForSale,
 } from '../../services/salesReturnApi';
 
-import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
+import { MONETARY_MODE_DUAL, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import CustomerSelectorCard from './CustomerSelectorCard';
-import { AlertTriangle, ArrowLeftRight, Check, Download, Loader2, PackageCheck, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Banknote, Check, Download, Loader2, Package, PackageCheck, Wallet, X } from 'lucide-react';
 import './CheckoutModal.css';
 import '../credit/credit.css';
 import '../credit/credit-advances.css';
@@ -57,6 +59,107 @@ export function buildCheckoutAttemptSignature({ kind, saleId, exchangeRate, paym
   });
 }
 
+/**
+ * Identifies whether a checkout payment entry represents a USD-denominated payment
+ * (e.g. Zelle, Efectivo USD, or USD Customer Credit pocket).
+ * @param {object | null | undefined} payment
+ * @returns {boolean}
+ */
+export function isUsdCheckoutPayment(payment) {
+  if (!payment || typeof payment !== 'object') return false;
+  const explicitCurrency = normalizeCurrencyCode(
+    payment.customerCreditCurrency ?? payment.currency ?? payment.methodCurrency
+  );
+  if (explicitCurrency) {
+    return explicitCurrency === 'USD';
+  }
+  return !(Number(payment.amountBsS) > 0) && Number(payment.amountUsd) > 0;
+}
+
+/**
+ * Maps a UI payment item to the backend wire contract sending ONLY the native leg
+ * entered by the cashier so rate changes never cause cross-leg inconsistency rejections.
+ * @param {object} payment
+ */
+export function mapCheckoutPaymentToPayload(payment) {
+  const isUsd = isUsdCheckoutPayment(payment);
+  const nativeAmountUsd = isUsd ? (Number(payment?.amountUsd) || 0) : 0;
+  const nativeAmountBsS = isUsd ? 0 : (Number(payment?.amountBsS) || 0);
+
+  return {
+    paymentMethodId: payment?.isCustomerCredit ? 0 : payment?.methodId,
+    ...(payment?.customerCreditCurrency ? { customerCreditCurrency: payment.customerCreditCurrency } : {}),
+    amount: nativeAmountUsd,
+    amountBsS: nativeAmountBsS,
+    amountLocal: nativeAmountBsS,
+    referenceNumber: payment?.reference,
+  };
+}
+
+function extractBodyValidationMessage(body) {
+  if (!body) return '';
+  if (typeof body === 'string') return body.trim();
+  if (typeof body !== 'object') return '';
+
+  const direct = body.message || body.Message || body.detail || body.Detail;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+
+  if (Array.isArray(body.errors) && body.errors.length > 0) {
+    return body.errors.join('; ').trim();
+  }
+  if (body.errors && typeof body.errors === 'object') {
+    const joined = Object.values(body.errors).flat().filter(Boolean).join('; ').trim();
+    if (joined) return joined;
+  }
+
+  const title = body.title || body.Title;
+  return typeof title === 'string' && title.trim() ? title.trim() : '';
+}
+
+/**
+ * Classifies checkout-preview failures so HTTP 400/422 business validation errors surface
+ * the real server message instead of a misleading "Verifique la conexión" notice.
+ * @param {any} err
+ * @returns {{ isBusinessError: boolean, message: string | null }}
+ */
+export function resolvePreviewFailureError(err) {
+  if (!err) return { isBusinessError: false, message: null };
+
+  const status = Number(err.status);
+  const isNetwork = err.isNetworkError === true
+    || status === 0
+    || err.name === 'TimeoutError'
+    || err.name === 'AbortError'
+    || err.name === 'NetworkError';
+  if (isNetwork) {
+    return { isBusinessError: false, message: null };
+  }
+
+  const rawMsg = typeof err.message === 'string' ? err.message.trim() : '';
+  const bodyMsg = extractBodyValidationMessage(err.body);
+  const effectiveMsg = (!rawMsg || /^Error \d{3}:/i.test(rawMsg)) && bodyMsg
+    ? bodyMsg
+    : (rawMsg || bodyMsg);
+
+  const translated = effectiveMsg ? resolveUserFacingError(effectiveMsg, '') : '';
+  if (translated && translated !== effectiveMsg) {
+    return { isBusinessError: false, message: null };
+  }
+
+  if (status === 400 || status === 422) {
+    return {
+      isBusinessError: true,
+      message: effectiveMsg || 'El servidor rechazó la validación del cobro. Revise los montos o la tasa aplicada.',
+    };
+  }
+
+  if (effectiveMsg) {
+    return { isBusinessError: true, message: effectiveMsg };
+  }
+
+  return { isBusinessError: false, message: null };
+}
+
 export function buildCheckoutPreviewRequest({ saleId, exchangeRate, payments, overrideSale }) {
   const previousPayments = overrideSale
     ? (overrideSale.payments || []).map((p) => ({
@@ -67,14 +170,7 @@ export function buildCheckoutPreviewRequest({ saleId, exchangeRate, payments, ov
       }))
     : [];
 
-  const currentPayments = (payments || []).map((p) => ({
-    paymentMethodId: p.isCustomerCredit ? 0 : p.methodId,
-    ...(p.customerCreditCurrency ? { customerCreditCurrency: p.customerCreditCurrency } : {}),
-    amount: p.amountUsd,
-    amountBsS: p.amountBsS,
-    amountLocal: p.amountBsS,
-    referenceNumber: p.reference,
-  }));
+  const currentPayments = (payments || []).map(mapCheckoutPaymentToPayload);
 
   return {
     saleId,
@@ -146,14 +242,14 @@ export function computeCheckoutExchangeState({
     };
   }
 
-  const total = Math.max(0, Math.round((Number(cartTotalBsS) || 0) * 100) / 100);
-  const credit = Math.max(0, Math.round((Number(availableCreditBsS) || 0) * 100) / 100);
-  const paid = Math.max(0, Math.round((Number(paidBsS) || 0) * 100) / 100);
+  const total = Math.max(0, roundBs(Number(cartTotalBsS) || 0));
+  const credit = Math.max(0, roundBs(Number(availableCreditBsS) || 0));
+  const paid = Math.max(0, roundBs(Number(paidBsS) || 0));
   const appliedCreditBsS = Math.min(total, credit);
-  const differenceBsS = Math.max(0, Math.round((total - appliedCreditBsS) * 100) / 100);
-  const surplusBsS = Math.max(0, Math.round((credit - total) * 100) / 100);
-  const remainingBsS = Math.max(0, Math.round((differenceBsS - paid) * 100) / 100);
-  const changeBsS = Math.max(0, Math.round((paid - differenceBsS) * 100) / 100);
+  const differenceBsS = Math.max(0, roundBs(total - appliedCreditBsS));
+  const surplusBsS = Math.max(0, roundBs(credit - total));
+  const remainingBsS = Math.max(0, roundBs(differenceBsS - paid));
+  const changeBsS = Math.max(0, roundBs(paid - differenceBsS));
   const needsPayment = differenceBsS > 0.009;
   const surplusBlockedByGeneral = surplusBsS > 0.009 && Boolean(isDefaultCust);
   const isCovered = remainingBsS <= 0.009;
@@ -207,7 +303,124 @@ export function resolveTotalEffectiveUsd({
     }
   }
 
-  return rateToUse > 0 ? bsToUsd(targetTotalBsS, rateToUse) : targetTotalUSD;
+  // El inverso local es sólo display: se fija a 2dp aunque bsToUsd conserve 4dp contables.
+  return rateToUse > 0 ? roundUsd(bsToUsd(targetTotalBsS, rateToUse)) : targetTotalUSD;
+}
+
+/**
+ * LOTE 22C (S5): fuente única del total Bs.S exhibido en el checkout. Con un preview fresco se usa
+ * el `totalBsS` recalculado por el servidor a la tasa vigente; nunca el total persistido de la
+ * venta a una tasa vieja. Cambio por Mercancía y cuentas abiertas conservan su saldo base actual.
+ * @returns {number}
+ */
+export function resolveDisplayTotalBsS({
+  preview,
+  hasFreshPreview,
+  isExchangeMode,
+  overrideSale,
+  cartTotalBsS,
+  targetTotalBsS,
+}) {
+  if (isExchangeMode || overrideSale) return targetTotalBsS;
+  if (hasFreshPreview) {
+    const freshTotal = Number(preview?.totalBsS);
+    if (Number.isFinite(freshTotal) && freshTotal > 0) return freshTotal;
+  }
+  return cartTotalBsS;
+}
+
+/**
+ * Deriva el vuelto canónico desde el preview fresco del backend en ventas regulares de contado.
+ * Se suprime en Cambio por Mercancía (usa su propia tarjeta), cuentas abiertas y modo Crédito.
+ */
+export function resolveCheckoutChangeDue({
+  preview,
+  hasFreshPreview,
+  isExchangeMode,
+  overrideSale,
+  effectiveCreditMode,
+} = {}) {
+  if (isExchangeMode || overrideSale || effectiveCreditMode || !hasFreshPreview || !preview) {
+    return { changeDueBsS: 0, changeDueUsd: 0, hasChangeDue: false };
+  }
+  const changeDueBsS = typeof preview.changeDueBsS === 'number' ? Math.max(0, preview.changeDueBsS) : 0;
+  const changeDueUsd = typeof preview.changeDueUSD === 'number' ? Math.max(0, preview.changeDueUSD) : 0;
+  const hasChangeDue = changeDueBsS > 0.009 || changeDueUsd > 0.005;
+  return { changeDueBsS, changeDueUsd, hasChangeDue };
+}
+
+/**
+ * Tarjeta de balance del checkout. Exportada para verificar en SSR tanto los totales como el
+ * vuelto canónico en regímenes Single y Dual sin duplicar marcado.
+ */
+export function CheckoutBalanceCard({
+  overrideSale = null,
+  displayTotalBsS = 0,
+  effectiveTotalUsd = 0,
+  paidBsS = 0,
+  paidUsd = 0,
+  remainingBsS = 0,
+  effectiveRemainingUsd = 0,
+  hasRemaining = false,
+  changeDueBsS = 0,
+  changeDueUsd = 0,
+  hasChangeDue = false,
+  isDual = false,
+  primaryCurrencyCode = 'USD',
+  formatPrimary,
+  formatSecondary,
+}) {
+  return (
+    <div className="chk-card chk-balance">
+      <div className="chk-balance-row">
+        <span className="chk-balance-label">{overrideSale ? 'Saldo pendiente' : 'Total venta'}</span>
+        <div className="chk-balance-values">
+          <div className="font-bold chk-balance-main chk-font-total">{formatSecondary(displayTotalBsS || 0)}</div>
+          {isDual && (
+            <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveTotalUsd)} {primaryCurrencyCode}</div>
+          )}
+        </div>
+      </div>
+
+      <div className="chk-balance-row">
+        <span className="chk-balance-label">Pagado ahora</span>
+        <div className="chk-balance-values chk-tone-ok">
+          <div className="font-bold chk-balance-main chk-font-paid">{formatSecondary(paidBsS)}</div>
+          {isDual && (
+            <div className="text-xs text-muted font-medium">Ref: {formatPrimary(paidUsd)} {primaryCurrencyCode}</div>
+          )}
+        </div>
+      </div>
+
+      <div className="chk-divider" />
+
+      <div className="chk-balance-row">
+        <span className="chk-balance-label">Restante tras cobro</span>
+        <div className={`chk-balance-values ${hasRemaining ? 'chk-tone-danger' : 'chk-tone-ok'}`}>
+          <div className="font-bold chk-balance-main chk-font-remaining">{formatSecondary(remainingBsS)}</div>
+          {isDual && (
+            <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveRemainingUsd)} {primaryCurrencyCode}</div>
+          )}
+        </div>
+      </div>
+
+      {hasChangeDue && (
+        <div className="chk-balance-row chk-balance-row--change" data-testid="checkout-change-due">
+          <span className="chk-balance-label">Vuelto a entregar</span>
+          <div className="chk-balance-values chk-tone-change">
+            <div className="font-bold chk-balance-main chk-font-change">
+              {formatSecondary(changeDueBsS > 0 ? changeDueBsS : changeDueUsd)}
+            </div>
+            {isDual && (
+              <div className="text-xs text-muted font-medium">
+                Ref: {formatPrimary(changeDueUsd)} {primaryCurrencyCode}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -364,7 +577,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const authCtx = useOptionalAuthorization();
   // 8.211-T4b2b1 (S9): los totales grandes usan la moneda local del perfil; la referencia
   // primaria (USD en Dual) solo se muestra cuando el régimen es bimonetario.
-  const { mode, primaryCurrencyCode, formatPrimary, formatSecondary } = useMonetaryProfile();
+  const { profile: monetaryProfile, mode, primaryCurrencyCode, formatPrimary, formatSecondary } = useMonetaryProfile();
   const isDual = mode === MONETARY_MODE_DUAL;
 
   const [methods, setMethods] = useState([]);
@@ -377,6 +590,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const [preview, setPreview] = useState(null);
   const [previewSignature, setPreviewSignature] = useState(null);
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [previewError, setPreviewError] = useState(null);
   // T5 (Paso 11/12): modo de cobro Contado/Crédito y estado del perfil crediticio del cliente.
   const [paymentMode, setPaymentMode] = useState('cash');
   const [creditProfile, setCreditProfile] = useState(null);
@@ -458,6 +672,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     setPayments([]);
     setIsPendingPickup(false);
     setError(null);
+    setPreviewError(null);
     setSelectedSaleCustomer(null);
     // T5: reabrir el modal siempre arranca en Contado, sin perfil ni comprobante pendientes.
     setPaymentMode('cash');
@@ -492,9 +707,6 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     return () => { cancelled = true; };
   }, [isOpen]);
 
-  const paidBsS = payments.reduce((acc, p) => acc + p.amountBsS, 0);
-  const paidUsd = payments.reduce((acc, p) => acc + p.amountUsd, 0);
-
   // Previsualización canónica del backend: redondeo fiscal, saldo, vuelto y estado de pago total
   const previewRequest = useMemo(
     () => buildCheckoutPreviewRequest({ saleId: activeSale?.id, exchangeRate: rateToUse, payments, overrideSale }),
@@ -504,31 +716,50 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
   // 8.168 (CLEAN-05-RES): priorizar saldos restantes canónicos de checkout-preview cuando está sincronizado.
   const hasFreshPreview = preview != null && !previewFailed && previewSignature === previewRequestSignature;
+  const paidBsS = !isExchangeMode && !overrideSale && hasFreshPreview && typeof preview.totalPaidBsS === 'number'
+    ? preview.totalPaidBsS
+    : payments.reduce((acc, p) => acc + p.amountBsS, 0);
+  const paidUsd = !isExchangeMode && !overrideSale && hasFreshPreview && typeof preview.totalPaidUSD === 'number'
+    ? preview.totalPaidUSD
+    : payments.reduce((acc, p) => acc + p.amountUsd, 0);
   const baseRemainingBsS = hasFreshPreview && typeof preview.remainingBalanceBsS === 'number'
     ? Math.max(0, preview.remainingBalanceBsS)
     : Math.max(0, targetTotalBsS - paidBsS);
   const baseRemainingUsd = hasFreshPreview && typeof preview.remainingBalanceUSD === 'number'
     ? Math.max(0, preview.remainingBalanceUSD)
     : Math.max(0, targetTotalUSD - paidUsd);
+  // S5: el encabezado, los saldos y el formulario comparten el total del preview fresco.
+  const displayTotalBsS = resolveDisplayTotalBsS({
+    preview,
+    hasFreshPreview,
+    isExchangeMode,
+    overrideSale,
+    cartTotalBsS,
+    targetTotalBsS,
+  });
 
   useEffect(() => {
     if (!isOpen || !previewRequest.saleId || creditSuccess) {
       setPreview(null);
       setPreviewSignature(null);
+      setPreviewError(null);
       return;
     }
 
     let cancelled = false;
     setPreviewFailed(false);
+    setPreviewError(null);
     getCheckoutPreview(previewRequest.saleId, previewRequest.exchangeRate, previewRequest.payments)
       .then((res) => {
         if (!cancelled) {
           if (!res) {
             setPreviewFailed(true);
+            setPreviewError(null);
             setPreview(null);
             setPreviewSignature(null);
           } else {
             setPreviewFailed(false);
+            setPreviewError(null);
             setPreview(res);
             setPreviewSignature(previewRequestSignature);
           }
@@ -537,7 +768,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       .catch((err) => {
         console.error('[CheckoutModal] Error al obtener previsualización de cobro:', err);
         if (!cancelled) {
+          const { message } = resolvePreviewFailureError(err);
           setPreviewFailed(true);
+          setPreviewError(message);
           setPreview(null);
           setPreviewSignature(null);
         }
@@ -548,8 +781,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
   const hasValidPayments = payments.length > 0 && payments.every((p) => (p.amountBsS > 0 || p.amountUsd > 0));
 
-  const custName = (activeSale?.customerName || '').toLowerCase();
-  const isDefaultCust = !activeSale?.customerId || activeSale?.customer?.isDefault || custName.includes('consumidor final') || custName.includes('general');
+  const isDefaultCust = isDefaultSaleCustomer(activeSale);
   const hasRegisteredCustomer = Boolean(activeSale?.customerId) && !isDefaultCust;
 
   // 8.5-WEB1: Zero-trust en el redondeo fiscal. El ajuste canónico proviene EXCLUSIVAMENTE del
@@ -592,7 +824,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     isPreviewFresh: hasFreshPreview,
     cartEffectiveTotalUSD,
     overrideSale,
-    targetTotalBsS,
+    targetTotalBsS: displayTotalBsS,
     targetTotalUSD,
     rateToUse,
   });
@@ -605,6 +837,13 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   // Un pago completo convierte la operación a Contado de inmediato, incluso antes de que el
   // efecto sincronice el segmented control. En modo Cambio por Mercancía no aplica crédito CxC.
   const effectiveCreditMode = !isExchangeMode && isCreditMode && !effectiveIsFullLiquidation;
+  const { changeDueBsS, changeDueUsd, hasChangeDue } = resolveCheckoutChangeDue({
+    preview,
+    hasFreshPreview,
+    isExchangeMode,
+    overrideSale,
+    effectiveCreditMode,
+  });
 
   useEffect(() => {
     if (shouldSwitchCreditToCash({ isCreditMode, isFullLiquidation })) {
@@ -686,66 +925,72 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     }
   };
 
-  const isDualCredit = customerBalances ? Boolean(customerBalances.isDual) : isDual;
+  const creditPocket = resolveCreditPocketProfile(customerBalances, monetaryProfile);
+  const localCreditCode = creditPocket.localCurrencyCode;
+  const localCreditSymbol = creditPocket.localCurrencySymbol;
+  const localCreditLabel = creditPocket.localCurrencyLabel;
+  const primaryCreditCode = creditPocket.primaryCurrencyCode;
+  const primaryCreditSymbol = creditPocket.primaryCurrencySymbol;
   const appliedCreditUsd = payments
-    .filter((p) => p.isCustomerCredit && p.customerCreditCurrency === 'USD')
+    .filter((p) => p.isCustomerCredit && normalizeCurrencyCode(p.customerCreditCurrency) === 'USD')
     .reduce((acc, p) => acc + p.amountUsd, 0);
   const appliedCreditLocal = payments
-    .filter((p) => p.isCustomerCredit && p.customerCreditCurrency === 'VES')
+    .filter((p) => p.isCustomerCredit && normalizeCurrencyCode(p.customerCreditCurrency) === localCreditCode)
     .reduce((acc, p) => acc + p.amountBsS, 0);
   const availableCreditUsd = Math.max(0, Number(customerBalances?.balanceUsd || 0) - appliedCreditUsd);
   const availableCreditLocal = Math.max(0, Number(customerBalances?.balanceLocal || 0) - appliedCreditLocal);
   const showCustomerCreditBanner = hasRegisteredCustomer
     && customerBalances?.isEligible !== false
-    && (Number(customerBalances?.balanceUsd || 0) > 0 || (isDualCredit && Number(customerBalances?.balanceLocal || 0) > 0));
+    && ((creditPocket.showsUsdPocket && Number(customerBalances?.balanceUsd || 0) > 0)
+      || (creditPocket.showsLocalPocket && Number(customerBalances?.balanceLocal || 0) > 0));
 
   const handleApplyCreditPocket = (currency) => {
     setError(null);
     if (currency === 'USD') {
-      if (availableCreditUsd <= 0 || rateToUse <= 0) return;
+      if (!creditPocket.showsUsdPocket || availableCreditUsd <= 0 || rateToUse <= 0) return;
       const typed = Number(String(creditUsdText || '').replace(',', '.')) || 0;
       const maxCoverUsd = remainingBsS > 0 ? bsToUsd(remainingBsS, rateToUse) : remainingUsd;
       const applyUsd = typed > 0
-        ? Math.round(typed * 100) / 100
-        : Math.min(availableCreditUsd, Math.round(maxCoverUsd * 100) / 100);
+        ? roundUsd(typed)
+        : Math.min(availableCreditUsd, roundUsd(maxCoverUsd));
       if (applyUsd <= 0) return;
       if (applyUsd > availableCreditUsd + 0.0001) {
-        setError(`El cliente solo dispone de $ ${availableCreditUsd.toFixed(2)} en el bolsillo USD.`);
+        setError(`El cliente solo dispone de ${primaryCreditSymbol} ${availableCreditUsd.toFixed(2)} en el bolsillo ${primaryCreditCode}.`);
         return;
       }
-      const applyBsS = Math.min(remainingBsS > 0 ? remainingBsS : Number.MAX_SAFE_INTEGER, Math.round(applyUsd * rateToUse * 100) / 100);
+      const applyBsS = Math.min(remainingBsS > 0 ? remainingBsS : Number.MAX_SAFE_INTEGER, roundBs(applyUsd * rateToUse));
       setPayments((prev) => [...prev, {
         uid: `cred-usd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         methodId: 0,
         isCustomerCredit: true,
         customerCreditCurrency: 'USD',
-        methodName: 'Saldo a Favor ($)',
+        methodName: `Saldo a Favor (${primaryCreditSymbol})`,
         isCash: false,
         amountUsd: applyUsd,
-        amountBsS: applyBsS > 0 ? applyBsS : Math.round(applyUsd * rateToUse * 100) / 100,
+        amountBsS: applyBsS > 0 ? applyBsS : roundBs(applyUsd * rateToUse),
         reference: null,
       }]);
       setCreditUsdText('');
       return;
     }
 
-    if (!isDualCredit || availableCreditLocal <= 0 || rateToUse <= 0) return;
+    if (!creditPocket.showsLocalPocket || availableCreditLocal <= 0 || rateToUse <= 0) return;
     const typed = Number(String(creditLocalText || '').replace(',', '.')) || 0;
     const applyBsS = typed > 0
-      ? Math.round(typed * 100) / 100
-      : Math.min(availableCreditLocal, Math.round(remainingBsS * 100) / 100);
+      ? roundBs(typed)
+      : Math.min(availableCreditLocal, roundBs(remainingBsS));
     if (applyBsS <= 0) return;
     if (applyBsS > availableCreditLocal + 0.01) {
-      setError(`El cliente solo dispone de Bs.S ${availableCreditLocal.toFixed(2)} en el bolsillo local.`);
+      setError(`El cliente solo dispone de ${localCreditSymbol} ${availableCreditLocal.toFixed(2)} en el bolsillo local.`);
       return;
     }
-    const applyUsd = Math.round(bsToUsd(applyBsS, rateToUse) * 10000) / 10000;
+    const applyUsd = roundUsd4(bsToUsd(applyBsS, rateToUse));
     setPayments((prev) => [...prev, {
-      uid: `cred-ves-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      uid: `cred-${localCreditCode.toLowerCase()}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       methodId: 0,
       isCustomerCredit: true,
-      customerCreditCurrency: 'VES',
-      methodName: 'Saldo a Favor (Bs.S)',
+      customerCreditCurrency: localCreditCode,
+      methodName: `Saldo a Favor (${localCreditSymbol})`,
       isCash: false,
       amountUsd: applyUsd,
       amountBsS: applyBsS,
@@ -760,6 +1005,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     ? 'Para registrar un apartado pagado (Mercancía en Custodia), se requiere seleccionar o crear un cliente real (Nombre, Cédula y Teléfono). Use el selector de la parte superior.'
     : null;
 
+  const previewBusinessError = previewFailed && previewError ? previewError : null;
+  const previewConnectionError = previewFailed && !previewError;
+
   const noPaymentsNotice = isExchangeMode
     ? (exchangeView.surplusBlockedByGeneral
         ? null
@@ -769,16 +1017,16 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
                 ? 'Agregue el pago de la diferencia restante para completar el cambio.'
                 : null)))
     : (effectiveCreditMode
-        ? (previewFailed
+        ? (previewConnectionError
             ? 'No se pudo validar el financiamiento con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
             : null)
         : (!hasValidPayments
-            ? 'Agregue al menos un método de pago presionando "+ Agregar Pago" para procesar el cobro.'
-            : (previewFailed
+            ? 'Agregue al menos un método de pago presionando "+ Agregar pago" para procesar el cobro.'
+            : (previewConnectionError
                 ? 'No se pudo validar el cobro con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).'
                 : (!overrideSale && !isFullLiquidation ? 'El monto acumulado aún no cubre el 100% del total de la venta.' : null))));
 
-  const displayError = error || pendingPickupError;
+  const displayError = error || pendingPickupError || previewBusinessError;
 
   const handleAddPayment = (newPayment) => {
     setPayments((prev) => [...prev, newPayment]);
@@ -793,14 +1041,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     );
   };
 
-  const buildRawPayments = () => payments.map((p) => ({
-    paymentMethodId: p.isCustomerCredit ? 0 : p.methodId,
-    ...(p.customerCreditCurrency ? { customerCreditCurrency: p.customerCreditCurrency } : {}),
-    amount: p.amountUsd,
-    amountBsS: p.amountBsS,
-    amountLocal: p.amountBsS,
-    referenceNumber: p.reference,
-  }));
+  const buildRawPayments = () => payments.map(mapCheckoutPaymentToPayload);
 
   /**
    * T5 (S2/S4/S5): cierre a crédito. Solo se envía el abono inicial (si existe); el remanente
@@ -854,25 +1095,31 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     };
 
     try {
-      const invoiceNumber = await completeCreditSale(saleId, {
+      const outcome = await completeCreditSaleWithAuthorization({
+        saleId,
         exchangeRate: rateToUse,
         payments: rawPayments,
         cashierId: user?.id,
         idempotencyKey,
+        customerId: creditProfile?.customerId ?? activeSale?.customerId ?? null,
+        customerName: activeSale?.customerName ?? null,
+        fallbackFinancedUSD: creditView.financedUSD,
+        fallbackAvailableCreditUSD: creditProfile?.availableCreditUSD ?? 0,
+        startWait: authCtx?.startWait,
       });
 
-      await completeCreditSuccess(invoiceNumber);
-    } catch (err) {
-      console.error('[CheckoutModal] Error al registrar la venta a crédito:', err);
-      if (isCreditOverLimitError(err)) {
-        // La clave fingerprinted queda pendiente en el holder: el reintento autorizado tras el
-        // 403 CreditOverLimit reutiliza exactamente el mismo intento (evita AlreadyConsumed).
-        const context = extractCreditOverLimitContext(err);
+      if (outcome.ok) {
+        await completeCreditSuccess(outcome.invoiceNumber);
+        return;
+      }
+
+      const err = outcome.error;
+      if (outcome.overLimitContext) {
         setError(creditOverLimitMessage({
-          financedUSD: context?.financedUSD ?? creditView.financedUSD,
-          availableCreditUSD: context?.availableCreditUSD ?? creditProfile?.availableCreditUSD ?? 0,
+          financedUSD: outcome.overLimitContext.financedUSD ?? creditView.financedUSD,
+          availableCreditUSD: outcome.overLimitContext.availableCreditUSD ?? creditProfile?.availableCreditUSD ?? 0,
         }));
-      } else if (isUncertainRequestError(err)) {
+      } else if (err && isUncertainRequestError(err)) {
         // 13A.5 / S15: timeout o 422 con resultado incierto: reconciliar contra el servidor antes
         // de mostrar error. Si la venta ya se confirmó, se completa el flujo de éxito.
         try {
@@ -884,9 +1131,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         } catch (reconcileErr) {
           console.warn('[CheckoutModal] No se pudo reconciliar la venta a crédito:', reconcileErr);
         }
-        setError(err.message || 'Ocurrió un error al registrar la venta a crédito.');
+        setError(outcome.message || 'Ocurrió un error al registrar la venta a crédito.');
       } else {
-        setError(err.message || 'Ocurrió un error al registrar la venta a crédito.');
+        setError(outcome.message || 'Ocurrió un error al registrar la venta a crédito.');
       }
     } finally {
       setIsProcessing(false);
@@ -916,13 +1163,16 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
           customUnitPriceUsd: item.isCustomPrice ? (item.unitPrice ?? item.unitPriceUSD ?? null) : null,
           customUnitPriceLocal: item.isCustomPrice ? (item.unitPriceBsS ?? null) : null,
         })),
-        payments: payments.map((p) => ({
-          paymentMethodId: p.isCustomerCredit ? 0 : p.methodId,
-          customerCreditCurrency: p.customerCreditCurrency || null,
-          amount: p.amountUsd,
-          amountLocal: p.amountBsS,
-          reference: p.reference || null,
-        })),
+        payments: payments.map((p) => {
+          const mapped = mapCheckoutPaymentToPayload(p);
+          return {
+            paymentMethodId: mapped.paymentMethodId,
+            customerCreditCurrency: mapped.customerCreditCurrency || null,
+            amount: mapped.amount,
+            amountLocal: mapped.amountLocal,
+            reference: mapped.referenceNumber || null,
+          };
+        }),
       };
 
       const attemptSignature = JSON.stringify({
@@ -1211,313 +1461,327 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     );
   }
 
+  const modalTitle = isExchangeMode
+    ? `Cambio por Mercancía · Factura origen N° ${String(pendingExchange.originalInvoiceNumber || pendingExchange.originalSaleId).padStart(6, '0')}`
+    : (overrideSale ? 'Liquidar / Registrar Abono' : 'Cobranza');
+  const hasRemaining = remainingBsS > 0.009;
+  const coversTotal = !effectiveCreditMode && hasValidPayments && !hasRemaining;
+  const footerMessage = displayError
+    ? { tone: 'error', text: displayError }
+    : (noPaymentsNotice
+      ? { tone: 'neutral', text: noPaymentsNotice }
+      : (coversTotal
+        ? { tone: 'ok', text: 'Los pagos cubren el total. Ya puede finalizar.' }
+        : { tone: 'neutral', text: 'Agregue los pagos y confirme para finalizar.' }));
+  const pickupBlocked = !effectiveIsFullLiquidation || isDefaultCust;
+
   return (
     <>
-      <Modal 
-        isOpen={isOpen} 
-        onClose={handleRequestClose} 
-        title={isExchangeMode ? `Cambio por Mercancía · Factura origen N° ${String(pendingExchange.originalInvoiceNumber || pendingExchange.originalSaleId).padStart(6, '0')}` : (overrideSale ? (isFullLiquidation ? "Liquidar Pedido Completo" : "Liquidar / Registrar Abono al Pedido") : "Cobranza")} 
-        maxWidth="560px"
+      <Modal
+        isOpen={isOpen}
+        onClose={handleRequestClose}
+        hideHeader
+        ariaLabel={modalTitle}
+        maxWidth="860px"
+        className="chk-modal"
       >
-      <CustomerSelectorCard
-        ref={customerSelectorRef}
-        currentCustomer={activeSale?.customer || (activeSale?.customerName ? { id: activeSale.customerId, name: activeSale.customerName, cedulaOrRif: activeSale.customerCedula } : null)}
-        isPendingPickup={effectiveIsPendingPickup}
-        onSelectCustomer={handleSelectCustomer}
-        disabled={isProcessing}
-        readOnly={!!overrideSale}
-      />
-
-      {isExchangeMode && (
-        <div className="sr-card" style={{ marginBottom: '12px' }}>
-          <p className="sr-card-label">Crédito por Devolución Aplicado (Bs.S)</p>
-          <div className="checkout-summary-row" style={{ marginBottom: '6px' }}>
-            <span>Total Nuevo Carrito:</span>
-            <strong>{formatSecondary(targetTotalBsS || 0)}</strong>
+        <div className="chk-header">
+          <div className="chk-header-left">
+            <span className="chk-icon-badge" aria-hidden="true"><Banknote size={18} /></span>
+            <h3 className="chk-title">{modalTitle}</h3>
+            <CustomerSelectorCard
+              ref={customerSelectorRef}
+              compact
+              currentCustomer={activeSale?.customer || (activeSale?.customerName ? { id: activeSale.customerId, name: activeSale.customerName, cedulaOrRif: activeSale.customerCedula } : null)}
+              isPendingPickup={effectiveIsPendingPickup}
+              onSelectCustomer={handleSelectCustomer}
+              disabled={isProcessing}
+              readOnly={!!overrideSale}
+            />
           </div>
-          <div className="checkout-summary-row" style={{ marginBottom: '6px', color: 'var(--color-primary)' }}>
-            <span>Crédito Devolución Aplicado:</span>
-            <strong>- {formatSecondary(exchangeView.appliedCreditBsS)}</strong>
-          </div>
-          {exchangeView.surplusBsS > 0.009 ? (
-            <div className="checkout-summary-row" style={{ color: '#059669' }}>
-              <span>Excedente a Saldo a Favor (Bolsillo Bs.S):</span>
-              <strong>{formatSecondary(exchangeView.surplusBsS)}</strong>
-            </div>
-          ) : (
-            <div className="checkout-summary-row">
-              <span>Diferencia Neta a Cobrar:</span>
-              <strong>{formatSecondary(exchangeView.differenceBsS)}</strong>
-            </div>
-          )}
-          {exchangeView.changeBsS > 0.009 && (
-            <div className="checkout-summary-row" style={{ marginTop: '6px', color: '#0284c7' }}>
-              <span>Vuelto sobre diferencia pagada:</span>
-              <strong>{formatSecondary(exchangeView.changeBsS)}</strong>
-            </div>
-          )}
-        </div>
-      )}
-
-      {isExchangeMode && exchangeView.surplusBlockedByGeneral && (
-        <div className="sr-banner sr-banner--warn" style={{ marginBottom: '12px' }}>
-          <span>
-            El nuevo carrito es menor al crédito devuelto y <strong>CLIENTE GENERAL</strong> no puede acumular Saldo a Favor. Agregue mercancía o asigne un cliente registrado.
-          </span>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => customerSelectorRef.current?.openPicker?.()}
-          >
-            Seleccionar / Registrar Cliente
-          </button>
-        </div>
-      )}
-
-      {/* T5 (S2): contado o crédito también al liquidar un pedido guardado. */}
-      {!isExchangeMode && (
-      <div className="checkout-section">
-        <div className="checkout-mode-toggle" role="group" aria-label="Modalidad de cobro">
-          <button
-            type="button"
-            className={`btn ${!effectiveCreditMode ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setPaymentMode('cash')}
-            disabled={isProcessing}
-            aria-pressed={!effectiveCreditMode}
-          >
-            Contado
-          </button>
-          <button
-            type="button"
-            className={`btn ${effectiveCreditMode ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setPaymentMode('credit')}
-            disabled={isProcessing || isFullLiquidation}
-            aria-pressed={effectiveCreditMode}
-          >
-            <Wallet size={16} /> Crédito (CxC)
-          </button>
-        </div>
-      </div>
-      )}
-
-      <div className="checkout-summary-box">
-        <div className="checkout-summary-row">
-          <span>{overrideSale ? "Saldo Pendiente:" : "Total Venta:"}</span>
-          <div className="text-right">
-            <div className="font-bold color-primary chk-font-total">{formatSecondary(targetTotalBsS || 0)}</div>
-            {isDual && (
-              <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveTotalUsd)} {primaryCurrencyCode}</div>
-            )}
-          </div>
-        </div>
-
-        <div className="checkout-summary-row text-success">
-          <span>Total Pagado Ahora:</span>
-          <div className="text-right">
-            <div className="font-bold chk-font-paid">{formatSecondary(paidBsS)}</div>
-            {isDual && (
-              <div className="text-xs text-muted font-medium">Ref: {formatPrimary(paidUsd)} {primaryCurrencyCode}</div>
-            )}
-          </div>
-        </div>
-
-        <div className="checkout-summary-row text-danger highlight">
-          <span>Restante Tras Cobro:</span>
-          <div className="text-right">
-            <div className="font-bold chk-font-remaining">{formatSecondary(remainingBsS)}</div>
-            {isDual && (
-              <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveRemainingUsd)} {primaryCurrencyCode}</div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {effectiveCreditMode && (
-        <CheckoutCreditPanel
-          customerName={hasRegisteredCustomer ? (activeSale?.customer?.name || activeSale?.customerName) : 'Sin cliente registrado'}
-          creditProfile={creditProfile}
-          creditView={creditView}
-          isCreditProfileLoading={isCreditProfileLoading}
-          isDual={isDual}
-          formatPrimary={formatPrimary}
-          formatSecondary={formatSecondary}
-          onChangeCustomer={() => customerSelectorRef.current?.openPicker()}
-          disabled={isProcessing}
-          hasValidPayments={hasValidPayments}
-        />
-      )}
-
-      {showCustomerCreditBanner && (
-        <div className="adv-banner adv-banner--credit">
-          <div className="adv-banner-head">
-            <span className="adv-banner-title">
-              <Wallet size={16} /> Saldo a Favor Disponible
-            </span>
-          </div>
-          <div className="adv-pocket-grid">
-            <div className="adv-pocket-box">
-              <div className="adv-pocket-meta">
-                <span className="adv-pocket-label">Bolsillo USD</span>
-                <span className="adv-pocket-val">{formatPrimary(availableCreditUsd)}</span>
-              </div>
-              <div className="adv-pocket-actions">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  className="adv-mini-input"
-                  placeholder="Máx"
-                  value={creditUsdText}
-                  onChange={(e) => setCreditUsdText(e.target.value)}
+          <div className="chk-header-right">
+            {/* T5 (S2): contado o crédito también al liquidar un pedido guardado. */}
+            {!isExchangeMode && (
+              <div className="chk-seg checkout-mode-toggle" role="group" aria-label="Modalidad de cobro">
+                <button
+                  type="button"
+                  className={`chk-seg-btn${!effectiveCreditMode ? ' is-active' : ''}`}
+                  onClick={() => setPaymentMode('cash')}
                   disabled={isProcessing}
-                />
+                  aria-pressed={!effectiveCreditMode}
+                >
+                  Contado
+                </button>
+                <button
+                  type="button"
+                  className={`chk-seg-btn${effectiveCreditMode ? ' is-active' : ''}`}
+                  onClick={() => setPaymentMode('credit')}
+                  disabled={isProcessing || isFullLiquidation}
+                  aria-pressed={effectiveCreditMode}
+                >
+                  Crédito (CxC)
+                </button>
+              </div>
+            )}
+            <button type="button" className="modal-close-btn chk-close" onClick={handleRequestClose} aria-label="Cerrar">
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        <div className="chk-body">
+          <div className="chk-col chk-col--left">
+            {isExchangeMode && (
+              <div className="sr-card">
+                <p className="sr-card-label">Crédito por Devolución Aplicado ({localCreditLabel})</p>
+                <div className="checkout-summary-row" style={{ marginBottom: '6px' }}>
+                  <span>Total Nuevo Carrito:</span>
+                  <strong>{formatSecondary(targetTotalBsS || 0)}</strong>
+                </div>
+                <div className="checkout-summary-row" style={{ marginBottom: '6px', color: 'var(--color-primary)' }}>
+                  <span>Crédito Devolución Aplicado:</span>
+                  <strong>- {formatSecondary(exchangeView.appliedCreditBsS)}</strong>
+                </div>
+                {exchangeView.surplusBsS > 0.009 ? (
+                  <div className="checkout-summary-row" style={{ color: '#059669' }}>
+                    <span>Excedente a Saldo a Favor (Bolsillo {localCreditLabel}):</span>
+                    <strong>{formatSecondary(exchangeView.surplusBsS)}</strong>
+                  </div>
+                ) : (
+                  <div className="checkout-summary-row">
+                    <span>Diferencia Neta a Cobrar:</span>
+                    <strong>{formatSecondary(exchangeView.differenceBsS)}</strong>
+                  </div>
+                )}
+                {exchangeView.changeBsS > 0.009 && (
+                  <div className="checkout-summary-row" style={{ marginTop: '6px', color: '#0284c7' }}>
+                    <span>Vuelto sobre diferencia pagada:</span>
+                    <strong>{formatSecondary(exchangeView.changeBsS)}</strong>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {isExchangeMode && exchangeView.surplusBlockedByGeneral && (
+              <div className="sr-banner sr-banner--warn">
+                <span>
+                  El nuevo carrito es menor al crédito devuelto y <strong>CLIENTE GENERAL</strong> no puede acumular Saldo a Favor. Agregue mercancía o asigne un cliente registrado.
+                </span>
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={isProcessing || availableCreditUsd <= 0 || remainingBsS <= 0}
-                  onClick={() => handleApplyCreditPocket('USD')}
+                  onClick={() => customerSelectorRef.current?.openPicker?.()}
                 >
-                  Aplicar $
+                  Seleccionar / Registrar Cliente
                 </button>
               </div>
-            </div>
+            )}
 
-            {isDualCredit && (
-              <div className="adv-pocket-box">
-                <div className="adv-pocket-meta">
-                  <span className="adv-pocket-label">Bolsillo Bs.S</span>
-                  <span className="adv-pocket-val">{formatSecondary(availableCreditLocal)}</span>
+            <CheckoutBalanceCard
+              overrideSale={overrideSale}
+              displayTotalBsS={displayTotalBsS}
+              effectiveTotalUsd={effectiveTotalUsd}
+              paidBsS={paidBsS}
+              paidUsd={paidUsd}
+              remainingBsS={remainingBsS}
+              effectiveRemainingUsd={effectiveRemainingUsd}
+              hasRemaining={hasRemaining}
+              changeDueBsS={changeDueBsS}
+              changeDueUsd={changeDueUsd}
+              hasChangeDue={hasChangeDue}
+              isDual={isDual}
+              primaryCurrencyCode={primaryCurrencyCode}
+              formatPrimary={formatPrimary}
+              formatSecondary={formatSecondary}
+            />
+
+            {effectiveCreditMode && (
+              <CheckoutCreditPanel
+                customerName={hasRegisteredCustomer ? (activeSale?.customer?.name || activeSale?.customerName) : 'Sin cliente registrado'}
+                creditProfile={creditProfile}
+                creditView={creditView}
+                isCreditProfileLoading={isCreditProfileLoading}
+                isDual={isDual}
+                formatPrimary={formatPrimary}
+                formatSecondary={formatSecondary}
+                onChangeCustomer={() => customerSelectorRef.current?.openPicker()}
+                disabled={isProcessing}
+                hasValidPayments={hasValidPayments}
+              />
+            )}
+
+            {showCustomerCreditBanner && (
+              <div className="chk-card chk-pockets">
+                <div className="chk-card-title">
+                  <Wallet size={15} aria-hidden="true" /> Saldo a Favor Disponible
                 </div>
-                <div className="adv-pocket-actions">
+                {creditPocket.showsUsdPocket && (
+                  <div className="chk-pocket-row">
+                    <div className="chk-pocket-meta">
+                      <span className="chk-pocket-label">Bolsillo {primaryCreditCode}</span>
+                      <span className="chk-pocket-val">{primaryCreditSymbol} {formatNumberEs(availableCreditUsd)}</span>
+                    </div>
+                    <div className="chk-pocket-actions">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="chk-pocket-input"
+                        placeholder="Máx"
+                        aria-label={`Monto a aplicar del bolsillo ${primaryCreditCode}`}
+                        value={creditUsdText}
+                        onChange={(e) => setCreditUsdText(e.target.value)}
+                        disabled={isProcessing}
+                      />
+                      <button
+                        type="button"
+                        className="chk-apply-btn"
+                        disabled={isProcessing || availableCreditUsd <= 0 || remainingBsS <= 0}
+                        onClick={() => handleApplyCreditPocket('USD')}
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {creditPocket.showsLocalPocket && (
+                  <div className="chk-pocket-row">
+                    <div className="chk-pocket-meta">
+                      <span className="chk-pocket-label">Bolsillo {localCreditLabel}</span>
+                      <span className="chk-pocket-val">{localCreditSymbol} {formatNumberEs(availableCreditLocal)}</span>
+                    </div>
+                    <div className="chk-pocket-actions">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="chk-pocket-input"
+                        placeholder="Máx"
+                        aria-label={`Monto a aplicar del bolsillo ${localCreditLabel}`}
+                        value={creditLocalText}
+                        onChange={(e) => setCreditLocalText(e.target.value)}
+                        disabled={isProcessing}
+                      />
+                      <button
+                        type="button"
+                        className="chk-apply-btn"
+                        disabled={isProcessing || availableCreditLocal <= 0 || remainingBsS <= 0}
+                        onClick={() => handleApplyCreditPocket(localCreditCode)}
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!effectiveCreditMode && (
+              <div className={`chk-pickup-box${isPendingPickup ? ' chk-pickup-box--pending' : ''}${pickupBlocked ? ' chk-pickup-box--disabled' : ''}`}>
+                <label className={`chk-pickup-label${isPendingPickup ? ' chk-pickup-label--pending' : ''}`}>
                   <input
-                    type="text"
-                    inputMode="decimal"
-                    className="adv-mini-input"
-                    placeholder="Máx"
-                    value={creditLocalText}
-                    onChange={(e) => setCreditLocalText(e.target.value)}
-                    disabled={isProcessing}
+                    type="checkbox"
+                    checked={isPendingPickup}
+                    disabled={pickupBlocked}
+                    onChange={(e) => setIsPendingPickup(e.target.checked)}
+                    className={`chk-pickup-checkbox${pickupBlocked ? ' chk-pickup-checkbox--disabled' : ''}`}
                   />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={isProcessing || availableCreditLocal <= 0 || remainingBsS <= 0}
-                    onClick={() => handleApplyCreditPocket('VES')}
-                  >
-                    Aplicar Bs.S
-                  </button>
-                </div>
+                  <Package size={18} className="chk-pickup-icon" aria-hidden="true" />
+                  <span>Mercancía en Custodia (Pendiente por Retirar)</span>
+                </label>
+
+                {!effectiveIsFullLiquidation ? (
+                  <div className="chk-pickup-note chk-warning-note">
+                    Requiere pagar el 100% de la venta para enviar a Retiros Pendientes.
+                  </div>
+                ) : isDefaultCust ? (
+                  <div className="chk-pickup-note chk-warning-note">
+                    Requiere seleccionar un cliente real (Nombre, Cédula y Teléfono).
+                  </div>
+                ) : isPendingPickup && (
+                  <div className="chk-pickup-note chk-info-note">
+                    El cliente paga el 100% en caja y los productos quedan resguardados para su retiro. El inventario se descuenta de inmediato.
+                  </div>
+                )}
               </div>
             )}
           </div>
-        </div>
-      )}
 
-      {(!isExchangeMode || exchangeView.needsPayment) ? (
-        <div className="checkout-section">
-          <PaymentForm
-            methods={methods}
-            remainingBsS={remainingBsS}
-            exchangeRate={rateToUse}
-            onAddPayment={handleAddPayment}
-          />
-        </div>
-      ) : (
-        <div className="sr-banner sr-banner--info" style={{ marginBottom: '12px' }}>
-          <span>El crédito de la devolución cubre el 100% del carrito de cambio. No se requiere cobro adicional en caja.</span>
-        </div>
-      )}
+          <div className="chk-col chk-col--right">
+            {(!isExchangeMode || exchangeView.needsPayment) ? (
+              <PaymentForm
+                methods={methods}
+                remainingBsS={remainingBsS}
+                remainingUsd={effectiveRemainingUsd}
+                exchangeRate={rateToUse}
+                onAddPayment={handleAddPayment}
+              />
+            ) : (
+              <div className="sr-banner sr-banner--info">
+                <span>El crédito de la devolución cubre el 100% del carrito de cambio. No se requiere cobro adicional en caja.</span>
+              </div>
+            )}
 
-      <div className="checkout-section">
-        <PaymentList payments={payments} onRemovePayment={handleRemovePayment} />
-      </div>
-
-      {!effectiveCreditMode && (
-      <div className="checkout-section mt-3">
-        <div className={`chk-pickup-box${isPendingPickup ? ' chk-pickup-box--pending' : ''}${(!effectiveIsFullLiquidation || isDefaultCust) ? ' chk-pickup-box--disabled' : ''}`}
-        >
-          <label className={`flex-align-center gap-2 cursor-pointer font-bold chk-pickup-label${isPendingPickup ? ' chk-pickup-label--pending' : ''}`}>
-            <input
-              type="checkbox"
-              checked={isPendingPickup}
-              disabled={!effectiveIsFullLiquidation || isDefaultCust}
-              onChange={(e) => setIsPendingPickup(e.target.checked)}
-              className={`chk-pickup-checkbox${(!effectiveIsFullLiquidation || isDefaultCust) ? ' chk-pickup-checkbox--disabled' : ''}`}
-            />
-            <span>📦 Mercancía en Custodia (Pendiente por Retirar)</span>
-          </label>
-
-          {!effectiveIsFullLiquidation ? (
-            <div className="text-xs text-warning mt-2 pl-6 chk-warning-note">
-              ⚠️ Requiere pagar el 100% de la venta para poder enviar a Retiros Pendientes.
-            </div>
-          ) : isDefaultCust ? (
-            <div className="text-xs text-warning mt-2 pl-6 chk-warning-note">
-              ⚠️ Requiere seleccionar un cliente real (Nombre, Cédula y Teléfono) para activar la entrega posterior.
-            </div>
-          ) : isPendingPickup && (
-            <div className="text-xs text-muted mt-2 pl-6 chk-info-note">
-              El cliente cancela la factura al 100% en caja y deja los productos resguardados en el local para su retiro posterior. El inventario se descuenta inmediatamente.
-            </div>
-          )}
-        </div>
-      </div>
-      )}
-
-      <div className="checkout-footer">
-        {displayError ? (
-          <div className="alert alert-danger mb-3 chk-alert-note">
-            {displayError}
+            <PaymentList payments={payments} onRemovePayment={handleRemovePayment} />
           </div>
-        ) : (noPaymentsNotice && (
-          <div className="alert alert-warning mb-3 chk-alert-note">
-            {noPaymentsNotice}
-          </div>
-        ))}
+        </div>
 
-        <button
-          type="button"
-          className="btn btn-primary btn-lg btn-block"
-          disabled={finalizeDisabled}
-          onClick={handleFinalizeSale}
-        >
-          {isProcessing ? (
-            <>
-              <Loader2 className="animate-spin" size={20} /> Procesando...
-            </>
-          ) : (
-            <>
-              {isExchangeMode ? (
+        <div className="chk-footer checkout-footer">
+          <p
+            className={`chk-footer-msg chk-footer-msg--${footerMessage.tone}`}
+            role={footerMessage.tone === 'error' ? 'alert' : 'status'}
+            title={footerMessage.text}
+          >
+            {footerMessage.text}
+          </p>
+          <div className="chk-footer-actions">
+            <button type="button" className="chk-cancel-btn" onClick={handleRequestClose}>
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary chk-cta"
+              disabled={finalizeDisabled}
+              onClick={handleFinalizeSale}
+            >
+              {isProcessing ? (
                 <>
-                  <ArrowLeftRight size={20} /> Confirmar Cambio por Mercancía
+                  <Loader2 className="animate-spin" size={18} /> Procesando...
                 </>
-              ) : effectiveCreditMode ? (
-                <>
-                  <Wallet size={20} /> Registrar Venta a Crédito
-                </>
-              ) : effectiveIsPendingPickup ? (
-                <>
-                  <PackageCheck size={20} /> Cobrar y Enviar a Retiros Pendientes
-                </>
-              ) : overrideSale ? (
-                isFullLiquidation ? (
-                  <>
-                    <Check size={20} /> Liquidar Pedido
-                  </>
-                ) : (
-                  <>
-                    <Check size={20} /> Registrar Abono
-                  </>
-                )
               ) : (
                 <>
-                  <Check size={20} /> Cobrar y Finalizar
+                  {isExchangeMode ? (
+                    <>
+                      <ArrowLeftRight size={18} /> Confirmar Cambio por Mercancía
+                    </>
+                  ) : effectiveCreditMode ? (
+                    <>
+                      <Wallet size={18} /> Registrar Venta a Crédito
+                    </>
+                  ) : effectiveIsPendingPickup ? (
+                    <>
+                      <PackageCheck size={18} /> Cobrar y Enviar a Retiros Pendientes
+                    </>
+                  ) : overrideSale ? (
+                    isFullLiquidation ? (
+                      <>
+                        <Check size={18} /> Liquidar Pedido
+                      </>
+                    ) : (
+                      <>
+                        <Check size={18} /> Registrar Abono
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <Check size={18} /> Finalizar Venta
+                    </>
+                  )}
                 </>
               )}
-            </>
-          )}
-        </button>
-      </div>
-    </Modal>
+            </button>
+          </div>
+        </div>
+      </Modal>
 
     {/* Confirmación personalizada si intenta salir con al menos 1 pago registrado */}
     <ConfirmModal

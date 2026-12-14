@@ -98,8 +98,8 @@ public class ProductRoundingClientTests
             Assert.Single(requests),
             HttpMethod.Get,
             "/api/settings/pricing-policies",
-            typeof(SettingsController),
-            nameof(SettingsController.GetPricingPoliciesAsync));
+            typeof(SettingsPricingController),
+            nameof(SettingsPricingController.GetPricingPoliciesAsync));
     }
 
     [Fact]

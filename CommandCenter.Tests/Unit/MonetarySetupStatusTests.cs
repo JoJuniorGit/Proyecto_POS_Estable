@@ -30,7 +30,7 @@ public class MonetarySetupStatusTests
             .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
             .Options);
 
-    private static SettingsController CreateController(
+    private static SettingsMonetaryController CreateController(
         InventoryDbContext db,
         bool canMutateSettings,
         bool hasFinancialData,
@@ -43,7 +43,7 @@ public class MonetarySetupStatusTests
         guard.Setup(g => g.HasFinancialDataAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(hasFinancialData);
 
-        return ControllerFactory.CreateSettingsController(
+        return ControllerFactory.CreateSettingsMonetaryController(
             db,
             mockUser.Object,
             new SystemSettingsService(db),
@@ -52,7 +52,7 @@ public class MonetarySetupStatusTests
     }
 
     // The production guard is always registered by DI; this helper covers the wiring-failure branch.
-    private static SettingsController CreateControllerWithoutGuard(
+    private static SettingsMonetaryController CreateControllerWithoutGuard(
         InventoryDbContext db,
         bool canMutateSettings,
         IMonetaryPaymentMethodSeeder? paymentMethodSeeder = null)
@@ -61,14 +61,9 @@ public class MonetarySetupStatusTests
         mockUser.Setup(u => u.CanMutateSettings).Returns(canMutateSettings);
 
         var settingsService = new SystemSettingsService(db);
-        return new SettingsController(
+        return new SettingsMonetaryController(
             settingsService,
             mockUser.Object,
-            new ExchangeRateHistoryService(db),
-            new ExchangeRateWriteService(db, new InventoryService(db)),
-            new TimeZoneProvider(settingsService),
-            null,
-            null,
             new MonetaryProfileService(settingsService),
             new CurrencyRateService(db),
             null,

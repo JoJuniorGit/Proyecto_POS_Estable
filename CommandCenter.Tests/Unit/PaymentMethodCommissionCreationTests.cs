@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -202,6 +204,91 @@ public class PaymentMethodCommissionCreationTests
         Assert.IsType<BadRequestObjectResult>(result);
         Assert.Empty(context.PaymentMethods);
         Assert.Empty(context.PaymentMethodFeeRules);
+    }
+
+    [Fact]
+    public async Task CreateMethodAsync_ManualNewMethodNameWithCommission_IsPersistedAndListed()
+    {
+        await using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var controller = CreateController(context);
+
+        // Free-text path: a name that does not exist yet is created through the same atomic
+        // method+commission endpoint and must show up in the configured-method listing.
+        var result = await controller.CreateMethodAsync(new CreatePaymentMethodDto
+        {
+            Name = "Cashea",
+            RequiresReference = true,
+            Commission = new PaymentMethodCommissionDto
+            {
+                FeeType = PaymentMethodFeeType.Percentage,
+                Percentage = 1.50m,
+                CurrencyCode = "USD",
+                EffectiveFromUtc = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc)
+            }
+        });
+
+        var created = Assert.IsType<CreatedAtActionResult>(result);
+        var createdDto = Assert.IsType<PaymentMethodDto>(created.Value);
+        Assert.Equal("Cashea", createdDto.Name);
+
+        var listResult = await controller.GetAllMethodsAsync();
+        var listOk = Assert.IsType<OkObjectResult>(listResult);
+        var methods = Assert.IsAssignableFrom<IEnumerable<PaymentMethodDto>>(listOk.Value);
+        Assert.Contains(methods, method => method.Id == createdDto.Id && method.Name == "Cashea");
+
+        var rule = await context.PaymentMethodFeeRules.SingleAsync();
+        Assert.Equal(createdDto.Id, rule.PaymentMethodId);
+        Assert.Equal(1.50m, rule.Percentage);
+    }
+
+    [Fact]
+    public async Task CreateMethodAsync_80CharacterName_IsAcceptedAndPersisted()
+    {
+        await using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var controller = CreateController(context);
+        var dto = new CreatePaymentMethodDto
+        {
+            Name = new string('M', 80),
+            RequiresReference = true
+        };
+
+        // The model contract is 80: a validator run mirrors what model binding does at the API edge.
+        Assert.True(Validator.TryValidateObject(
+            dto,
+            new ValidationContext(dto),
+            validationResults: null,
+            validateAllProperties: true));
+
+        var result = await controller.CreateMethodAsync(dto);
+
+        Assert.IsType<CreatedAtActionResult>(result);
+        Assert.Equal(dto.Name, (await context.PaymentMethods.SingleAsync()).Name);
+        Assert.Equal(80, context.Model.FindEntityType(typeof(PaymentMethod))!
+            .FindProperty(nameof(PaymentMethod.Name))!
+            .GetMaxLength());
+    }
+
+    [Fact]
+    public void PaymentMethodNameDtos_Reject81CharacterName()
+    {
+        var name = new string('M', 81);
+
+        AssertInvalid(new CreatePaymentMethodDto { Name = name });
+        AssertInvalid(new UpdatePaymentMethodDto { Id = 1, Name = name });
+    }
+
+    private static void AssertInvalid(object dto)
+    {
+        var validationResults = new List<ValidationResult>();
+        var isValid = Validator.TryValidateObject(
+            dto,
+            new ValidationContext(dto),
+            validationResults,
+            validateAllProperties: true);
+
+        Assert.False(isValid);
+        Assert.Contains(validationResults, result =>
+            result.MemberNames.Contains("Name", StringComparer.Ordinal));
     }
 
     private static PaymentMethodsController CreateController(SalesDbContext context)

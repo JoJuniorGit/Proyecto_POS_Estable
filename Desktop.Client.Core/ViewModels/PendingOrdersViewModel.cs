@@ -187,19 +187,45 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
 
         WeakReferenceMessenger.Default.Register<OnHoldSalesRefreshMessage>(this, async (r, m) =>
         {
-            var vm = (PendingOrdersViewModel)r;
-            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            try
             {
-                await vm.EnsureLoadedAsync();
+                var vm = (PendingOrdersViewModel)r;
+                if (vm._userSession == null || vm._userSession.IsLoggedIn)
+                {
+                    await vm.EnsureLoadedAsync();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // El ViewModel se descartó mientras el hub notificaba; no hay estado que refrescar.
+            }
+            catch (Exception ex)
+            {
+                ClientStateLogger.LogError(
+                    $"Fallo al refrescar pedidos en espera: {ex.Message}",
+                    nameof(PendingOrdersViewModel));
             }
         });
 
         WeakReferenceMessenger.Default.Register<ExchangeRateChangedMessage>(this, async (r, m) =>
         {
-            var vm = (PendingOrdersViewModel)r;
-            if (vm._userSession == null || vm._userSession.IsLoggedIn)
+            try
             {
-                await vm.EnsureLoadedAsync();
+                var vm = (PendingOrdersViewModel)r;
+                if (vm._userSession == null || vm._userSession.IsLoggedIn)
+                {
+                    await vm.EnsureLoadedAsync();
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // El ViewModel se descartó mientras el hub notificaba; no hay estado que refrescar.
+            }
+            catch (Exception ex)
+            {
+                ClientStateLogger.LogError(
+                    $"Fallo al refrescar pedidos en espera tras el cambio de tasa: {ex.Message}",
+                    nameof(PendingOrdersViewModel));
             }
         });
     }

@@ -1,3 +1,5 @@
+import { bsToUsd, roundBs, roundUsd, usdToBs } from './money.js';
+
 /**
  * Formats product quantity (integer or fractional up to 3 decimals without trailing zeroes)
  * 1.000 -> "1"
@@ -141,22 +143,31 @@ export function formatUSD(amount, decimals = 2, format = getCurrencyFormat(), pr
   return `${symbol} ${formatAmount(amount, format, decimals)}`;
 }
 
+function resolveParseMode(options) {
+  if (!options) return 'local';
+  if (typeof options === 'string') {
+    const normalized = options.trim().toUpperCase();
+    return normalized === 'DECIMAL' || normalized === 'USD' ? 'decimal' : 'local';
+  }
+  if (options.mode === 'decimal') return 'decimal';
+  if (typeof options.currency === 'string' && options.currency.trim().toUpperCase() === 'USD') {
+    return 'decimal';
+  }
+  return 'local';
+}
+
 /**
- * Parsea cadenas numéricas de forma flexible y segura:
- * Regla:
- * - Vacío, nulo, inválido -> 0
- * - Sin separadores -> entero ("72915" -> 72915.00)
- * - Un solo separador (punto o coma) -> se asume decimal ("172,94" -> 172.94, "172.94" -> 172.94)
- * - Dos o más separadores -> el ÚLTIMO separador es decimal, los precedentes son de miles:
- *   "172.786,94" -> 172786.94
- *   "172,786.94" -> 172786.94
- *   "1.234.567,89" -> 1234567.89
- * - Caracteres inválidos o separadores dobles continuos (ej. ",,", "..") -> 0
+ * Parsea cadenas numéricas de forma flexible y segura según el modo de entrada:
+ * - 'local' (default): preserva la regla inequívoca VE (`"1.500"` -> 1500, `"12.345,67"` -> 12345.67).
+ * - 'decimal' (o currency `'USD'`): un único separador `.` o `,` es SIEMPRE decimal (`"1.500"` -> 1.5,
+ *   `"12,50"` -> 12.5, `"36.500"` -> 36.5), conservando agrupamientos multi-separador válidos
+ *   (`"1.234,56"` y `"1,234.56"` -> 1234.56) y rechazando secuencias inválidas (`"1.2.3"` -> 0).
  *
  * @param {number|string} rawValue
+ * @param {{ mode?: 'local'|'decimal', currency?: string }|string} [options]
  * @returns {number}
  */
-export function parseAmount(rawValue) {
+export function parseAmount(rawValue, options = {}) {
   if (rawValue === null || rawValue === undefined) return 0;
   if (typeof rawValue === 'number') return isNaN(rawValue) ? 0 : rawValue;
 
@@ -192,7 +203,23 @@ export function parseAmount(rawValue) {
     return isNaN(num) ? 0 : (isNegative ? -num : num);
   }
 
+  const parseMode = resolveParseMode(options);
   const matches = str.match(/[,.]/g) || [];
+
+  // En modo decimal/USD, un único separador (. o ,) es siempre decimal ("1.500" -> 1.5).
+  if (parseMode === 'decimal' && matches.length === 1) {
+    const num = parseFloat(str.replace(',', '.'));
+    return isNaN(num) ? 0 : (isNegative ? -num : num);
+  }
+
+  // Regla inequívoca (S1): punto en grupos de 3 y coma decimal opcional es miles.
+  // En modo local se evalúa antes del caso de un solo separador para que "1.500" no caiga en 1.5.
+  if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(str)) {
+    const [intPartRaw, decPartRaw] = str.split(',');
+    const normalized = `${intPartRaw.replace(/\./g, '')}${decPartRaw ? `.${decPartRaw}` : ''}`;
+    const num = parseFloat(normalized);
+    return isNaN(num) ? 0 : (isNegative ? -num : num);
+  }
 
   // Caso 2: Exactamente un separador -> se asume decimal
   if (matches.length === 1) {
@@ -201,24 +228,41 @@ export function parseAmount(rawValue) {
     return isNaN(num) ? 0 : (isNegative ? -num : num);
   }
 
-  // Caso 3: Dos o más separadores -> el ÚLTIMO es decimal, los demás son miles
-  const lastDot = str.lastIndexOf('.');
-  const lastComma = str.lastIndexOf(',');
-  const lastSepIndex = Math.max(lastDot, lastComma);
+  // Caso 3: Dos o más separadores -> solo formato internacional con miles válidos
+  // (el formato VE ya fue capturado en el paso anterior).
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(str)) {
+    const [intPartRaw, decPartRaw] = str.split('.');
+    const normalized = `${intPartRaw.replace(/,/g, '')}${decPartRaw ? `.${decPartRaw}` : ''}`;
+    const num = parseFloat(normalized);
+    return isNaN(num) ? 0 : (isNegative ? -num : num);
+  }
 
-  const intPart = str.substring(0, lastSepIndex).replace(/[.,]/g, '');
-  const decPart = str.substring(lastSepIndex + 1);
+  return 0;
+}
 
-  const normalized = `${intPart}.${decPart}`;
-  const num = parseFloat(normalized);
-  return isNaN(num) ? 0 : (isNegative ? -num : num);
+/**
+ * Parsea un número en modo decimal estricto conservando `null` para vacío y `NaN` para
+ * entradas inválidas (como `"abc"` o `"1.2.3"`), evitando confundir texto inválido con `0`.
+ * @param {number|string|null|undefined} rawValue
+ * @returns {number|null}
+ */
+export function parseDecimalStrict(rawValue) {
+  if (rawValue === null || rawValue === undefined) return null;
+  if (typeof rawValue === 'number') return Number.isFinite(rawValue) ? rawValue : NaN;
+  const trimmed = String(rawValue).trim();
+  if (!trimmed) return null;
+  const parsed = parseAmount(trimmed, { mode: 'decimal' });
+  if (parsed === 0 && !/^-?(?:Bs\.S|Bs|\$)?\s*(?:0+(?:[.,]0*)?|[.,]0+)$/i.test(trimmed)) {
+    return NaN;
+  }
+  return Object.is(parsed, -0) ? 0 : parsed;
 }
 
 /**
  * Alias de compatibilidad hacia atrás
  */
-export function parseFormattedNumber(val) {
-  return parseAmount(val);
+export function parseFormattedNumber(val, options = {}) {
+  return parseAmount(val, options);
 }
 
 /**
@@ -227,12 +271,13 @@ export function parseFormattedNumber(val) {
  * monetario redondeado al céntimo más próximo (regla única usada por AtmAmountInput y
  * PaymentForm para que ambos redondeen idéntico).
  * @param {number|string} rawValue
+ * @param {{ mode?: 'local'|'decimal', currency?: string }|string} [options]
  * @returns {number} centésimas (ej: "172.786" -> 17279)
  */
-export function amountToCents(rawValue) {
-  const num = parseAmount(rawValue);
+export function amountToCents(rawValue, options = {}) {
+  const num = parseAmount(rawValue, options);
   if (!isFinite(num)) return 0;
-  return Math.round(num * 100);
+  return Math.round(roundUsd(num) * 100);
 }
 
 /**
@@ -291,13 +336,13 @@ export function getLineAmounts(item, fallbackExchangeRate = 1) {
   const unitUSD = Number(item.unitPrice) || 0;
   const subtotalUSD = item.subtotal !== undefined ? Number(item.subtotal) : (qty * unitUSD);
 
-  const unitBsS = Number(item.unitPriceBsS) > 0 
-    ? Number(item.unitPriceBsS) 
-    : (unitUSD > 0 ? Math.ceil(unitUSD * rate * 100) / 100 : 0);
+  const unitBsS = Number(item.unitPriceBsS) > 0
+    ? Number(item.unitPriceBsS)
+    : (unitUSD > 0 ? usdToBs(unitUSD, rate) : 0);
 
-  const subtotalBsS = Number(item.subtotalBsS) > 0 
-    ? Number(item.subtotalBsS) 
-    : (unitBsS > 0 ? Math.round(qty * unitBsS * 100) / 100 : Math.ceil(subtotalUSD * rate * 100) / 100);
+  const subtotalBsS = Number(item.subtotalBsS) > 0
+    ? Number(item.subtotalBsS)
+    : (unitBsS > 0 ? roundBs(qty * unitBsS) : usdToBs(subtotalUSD, rate));
 
   return { unitBsS, subtotalBsS, unitUSD, subtotalUSD };
 }
@@ -314,7 +359,7 @@ export function getLineAmounts(item, fallbackExchangeRate = 1) {
 export function resolveBsSPrice(priceUSD, priceBsS, exchangeRate) {
   const usd = Number(priceUSD) || 0;
   const rate = Number(exchangeRate) || 0;
-  if (usd > 0 && rate > 0) return Math.ceil(usd * rate * 100) / 100;
+  if (usd > 0 && rate > 0) return usdToBs(usd, rate);
   const stored = Number(priceBsS) || 0;
   return stored > 0 ? stored : 0;
 }
@@ -389,14 +434,16 @@ export function formatProductDisplayPrice(product, isWholesale = false, currency
  * Sincronización USD efectivo (ANEXO XV): el $ mostrado en historial/cuentas abiertas es el
  * inverso del Bs.S EFECTIVO (monto realmente transado), no la suma canónica de precios base.
  * Prefiere el valor derivado del servidor y cae al cálculo local / canónico si viniera incompleto.
+ * La inversa local delega en `bsToUsd` (4 decimales contables, misma precisión que el backend);
+ * las vistas la formatean a 2 decimales.
  * @param {object} entity venta/retiro con totalBsS, appliedRate, totalUSD y/o effectiveTotalUSD
- * @returns {number} monto USD efectivo (2 decimales)
+ * @returns {number} monto USD efectivo (4 decimales)
  */
 export function effectiveTotalUsd(entity) {
   if (!entity) return 0;
   if (entity.effectiveTotalUSD > 0) return entity.effectiveTotalUSD;
   if (entity.totalBsS > 0 && entity.appliedRate > 0) {
-    return Math.round((entity.totalBsS / entity.appliedRate) * 100) / 100;
+    return bsToUsd(entity.totalBsS, entity.appliedRate);
   }
   return entity.totalUSD || 0;
 }

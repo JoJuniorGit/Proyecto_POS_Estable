@@ -3,7 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommandCenter.Tests.Integration;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -29,7 +29,7 @@ public class HoldOrderClaimTestsPostgres
         return new SalesService(
             context,
             new Mock<IInventoryService>().Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             new Mock<ICashDrawerService>().Object,
             new Mock<ISystemSettingsService>().Object,
             new Mock<IHoldOrderNotifier>().Object);

@@ -1,6 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
 :root {
+  /* CTA sólido unificado (WCAG AA con texto blanco, ambos temas). */
+  --btn-solid: #7C3AED;
+  --btn-solid-hover: #6D28D9;
+  --btn-solid-active: #5B21B6;
   --bg-primary: #F8F9FA;
   --bg-surface: #FFFFFF;
   --bg-hover: #E2E8F0;

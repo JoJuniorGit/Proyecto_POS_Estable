@@ -1,6 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { buildCheckoutPreviewRequest, computeCheckoutGate } from './CheckoutModal.jsx';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  buildCheckoutPreviewRequest,
+  computeCheckoutGate,
+  isUsdCheckoutPayment,
+  mapCheckoutPaymentToPayload,
+  resolvePreviewFailureError,
+} from './CheckoutModal.jsx';
+import { buildPaymentFormEntry, resolvePaymentMethodCurrencyMode } from './PaymentForm.jsx';
+import { ApiError } from '../../services/api.js';
+import { resolveCreditPocketProfile } from '../credit/creditLogic.js';
 
 const baseGateInput = {
   preview: { isFullyPaid: true, roundingAdjustment: 0.35 },
@@ -87,7 +99,7 @@ describe('CheckoutModal preview gate [8.5-WEB1]', () => {
     assert.strictEqual(request.exchangeRate, 50);
     assert.deepStrictEqual(request.payments, [
       { paymentMethodId: 2, amount: 3, amountBsS: 150 },
-      { paymentMethodId: 1, amount: 10, amountBsS: 500, amountLocal: 500, referenceNumber: 'REF-1' },
+      { paymentMethodId: 1, amount: 0, amountBsS: 500, amountLocal: 500, referenceNumber: 'REF-1' },
     ]);
   });
 
@@ -101,5 +113,124 @@ describe('CheckoutModal preview gate [8.5-WEB1]', () => {
 
     assert.notStrictEqual(build(10), build(20));
     assert.strictEqual(build(10), build(10));
+  });
+
+  it('10. Local and USD payments captured at rate 700 send only their native leg when completed at rate 720', () => {
+    const dualUsdVes = {
+      mode: 'Dual',
+      primaryCurrencyCode: 'USD',
+      primaryCurrencySymbol: '$',
+      secondaryCurrencyCode: 'VES',
+      secondaryCurrencySymbol: 'Bs.S',
+    };
+
+    const localMethod = { id: 2, name: 'Pago Móvil', isCash: false, currency: 'VES' };
+    const usdMethod = { id: 3, name: 'Zelle USD', isCash: false, currency: 'USD' };
+
+    assert.strictEqual(resolvePaymentMethodCurrencyMode(localMethod, dualUsdVes).isUsdMethod, false);
+    assert.strictEqual(resolvePaymentMethodCurrencyMode(usdMethod, dualUsdVes).isUsdMethod, true);
+
+    const localEntry = buildPaymentFormEntry({
+      selectedMethod: localMethod,
+      parsedCents: 700000, // 7000.00 Bs.S at rate 700
+      exchangeRate: 700,
+      reference: 'PM-700',
+      profile: dualUsdVes,
+      uid: 'local-1',
+    });
+    const usdEntry = buildPaymentFormEntry({
+      selectedMethod: usdMethod,
+      parsedCents: 1000, // $10.00 USD at rate 700
+      exchangeRate: 700,
+      reference: 'ZL-700',
+      profile: dualUsdVes,
+      uid: 'usd-1',
+    });
+
+    assert.strictEqual(localEntry.currency, 'VES');
+    assert.strictEqual(usdEntry.currency, 'USD');
+    assert.strictEqual(isUsdCheckoutPayment(localEntry), false);
+    assert.strictEqual(isUsdCheckoutPayment(usdEntry), true);
+
+    // Rate updates from 700 to 720 before preview/finalization: only native legs cross the wire.
+    const previewAt720 = buildCheckoutPreviewRequest({
+      saleId: 91,
+      exchangeRate: 720,
+      payments: [localEntry, usdEntry],
+      overrideSale: null,
+    });
+
+    assert.deepStrictEqual(previewAt720.payments, [
+      { paymentMethodId: 2, amount: 0, amountBsS: 7000, amountLocal: 7000, referenceNumber: 'PM-700' },
+      { paymentMethodId: 3, amount: 10, amountBsS: 0, amountLocal: 0, referenceNumber: 'ZL-700' },
+    ]);
+  });
+
+  it('11. HTTP 400/422 preview errors surface the real server validation message instead of connection error', () => {
+    const err400 = new ApiError('La tasa de cambio 2000 fue rechazada.', 400, {
+      message: 'La tasa de cambio 2000 fue rechazada.',
+    });
+    assert.deepStrictEqual(resolvePreviewFailureError(err400), {
+      isBusinessError: true,
+      message: 'La tasa de cambio 2000 fue rechazada.',
+    });
+
+    const err422 = new ApiError('Error 422: Unprocessable Entity', 422, {
+      errors: { payments: ['El monto excede el saldo permitido.'] },
+    });
+    assert.deepStrictEqual(resolvePreviewFailureError(err422), {
+      isBusinessError: true,
+      message: 'El monto excede el saldo permitido.',
+    });
+
+    const networkErr = new ApiError('Conexión interrumpida', 0, null);
+    networkErr.isNetworkError = true;
+    assert.deepStrictEqual(resolvePreviewFailureError(networkErr), {
+      isBusinessError: false,
+      message: null,
+    });
+
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const source = fs.readFileSync(path.resolve(__dirname, 'CheckoutModal.jsx'), 'utf-8');
+    assert.match(source, /const\s*\{\s*message\s*\}\s*=\s*resolvePreviewFailureError\(err\)/);
+    assert.match(source, /const previewBusinessError = previewFailed && previewError \? previewError : null;/);
+    assert.match(source, /const displayError = error \|\| pendingPickupError \|\| previewBusinessError;/);
+  });
+
+  it('12. Dual USD/COP customer credit pocket sends customerCreditCurrency COP with local leg only', () => {
+    const pocket = resolveCreditPocketProfile(
+      {
+        isDual: true,
+        primaryCurrencyCode: 'USD',
+        primaryCurrencySymbol: '$',
+        localCurrencyCode: 'COP',
+        localCurrencySymbol: 'COP',
+      },
+      {
+        mode: 'Dual',
+        primaryCurrencyCode: 'USD',
+        primaryCurrencySymbol: '$',
+        secondaryCurrencyCode: 'COP',
+        secondaryCurrencySymbol: 'COP',
+      }
+    );
+
+    const payload = mapCheckoutPaymentToPayload({
+      isCustomerCredit: true,
+      customerCreditCurrency: pocket.localCurrencyCode,
+      methodId: 0,
+      amountUsd: 5,
+      amountBsS: 20000,
+      reference: null,
+    });
+
+    assert.deepStrictEqual(payload, {
+      paymentMethodId: 0,
+      customerCreditCurrency: 'COP',
+      amount: 0,
+      amountBsS: 20000,
+      amountLocal: 20000,
+      referenceNumber: null,
+    });
   });
 });

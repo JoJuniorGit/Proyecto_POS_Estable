@@ -478,13 +478,22 @@ public class PettyCashService : IPettyCashService
                             .AsNoTracking()
                             .FirstOrDefaultAsync(candidate => candidate.Id == authorizationRequestId.Value, cancellationToken);
 
+                        // Audit Round 4 (#6): parser compartido fail-closed; un contexto sin
+                        // isCancellation booleano requerido (o monto invalido) jamas habilita.
+                        bool grantIsCancellation = false;
+                        bool grantContextValid = grant is not null
+                            && Core.Security.PettyCashAuthorizationContextParser.TryParse(
+                                grant.ContextJson, out _, out grantIsCancellation);
+                        bool grantIsCancellationValue = grantContextValid && grantIsCancellation;
+
                         if (grant is null
                             || grant.ActionType != AuthorizationActionType.PettyCashExpense
                             || grant.RequestedByUserId != actingUserId.Value
                             || grant.Status != AuthorizationStatus.Approved
                             || grant.ConsumedAt is null
                             || grant.ResolvedByUserId != authorizedByUserId.Value
-                            || TryGetIsCancellationFlag(grant.ContextJson) != true)
+                            || !grantContextValid
+                            || !grantIsCancellationValue)
                         {
                             throw BuildAuthorizationRequired(expense.SessionId, expense.Currency, expense.AmountBsS, expense.AmountUsd, expense.Category, isCancellation: true, expenseId: expense.Id, beneficiary: expense.Beneficiary, concept: expense.Concept);
                         }
@@ -858,13 +867,22 @@ public class PettyCashService : IPettyCashService
             .AsNoTracking()
             .FirstOrDefaultAsync(candidate => candidate.Id == authorizationRequestId.Value, cancellationToken);
 
+        // Audit Round 4 (#6): el egreso exige contexto fail-closed valido con
+        // isCancellation=false explicito; ausente/no-booleano ya no pasa como "no anulacion".
+        bool grantIsCancellation = false;
+        bool grantContextValid = grant is not null
+            && Core.Security.PettyCashAuthorizationContextParser.TryParse(
+                grant.ContextJson, out _, out grantIsCancellation);
+        bool grantIsCancellationValue = grantContextValid && grantIsCancellation;
+
         if (grant is null
             || grant.ActionType != AuthorizationActionType.PettyCashExpense
             || grant.RequestedByUserId != actingUserId
             || grant.Status != AuthorizationStatus.Approved
             || grant.ConsumedAt is null
             || grant.ResolvedByUserId is null
-            || TryGetIsCancellationFlag(grant.ContextJson) == true)
+            || !grantContextValid
+            || grantIsCancellationValue)
         {
             throw BuildSignal();
         }
@@ -901,42 +919,6 @@ public class PettyCashService : IPettyCashService
         }
 
         return grant.ResolvedByUserId.Value;
-    }
-
-    private static bool? TryGetIsCancellationFlag(string? contextJson)
-    {
-        if (string.IsNullOrWhiteSpace(contextJson))
-        {
-            return null;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(contextJson);
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return null;
-            }
-
-            foreach (var property in document.RootElement.EnumerateObject())
-            {
-                if (string.Equals(property.Name, "isCancellation", StringComparison.OrdinalIgnoreCase))
-                {
-                    return property.Value.ValueKind switch
-                    {
-                        JsonValueKind.True => true,
-                        JsonValueKind.False => false,
-                        _ => null
-                    };
-                }
-            }
-
-            return null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # Script de Compilación y Publicación Autónoma (.NET Self-Contained)
 # Uso: .\build-release.ps1 [-Fast]
 #   -Fast: desactiva ReadyToRun y analyzers en publish, y compila el
@@ -6,7 +6,11 @@
 # =====================================================================
 
 param(
-    [switch]$Fast
+    [switch]$Fast,
+    [string]$UpdaterSigningKeyPath = $env:UPDATER_SIGNING_PRIVATE_KEY,
+    [string]$ReleaseVersion = "",
+    [switch]$RequireSignedUpdate,
+    [switch]$SkipInstaller
 )
 
 $ErrorActionPreference = "Stop"
@@ -100,6 +104,31 @@ function Remove-ReleaseFolder {
     return $fileCount
 }
 
+function Invoke-AuthenticodeSign {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string]$Description = "artefacto"
+    )
+
+    if (-not ($env:SIGNTOOL_PATH -and (Test-Path $env:SIGNTOOL_PATH) -and $env:CODE_SIGNING_PFX -and (Test-Path $env:CODE_SIGNING_PFX))) {
+        return $false
+    }
+
+    Write-Host "Firmando ${Description}: $(Split-Path -Leaf $FilePath)..." -ForegroundColor Cyan
+    $certPassSecure = ConvertTo-SecureString -String $env:CODE_SIGNING_PASSWORD -AsPlainText -Force
+    $cert = Import-PfxCertificate -FilePath $env:CODE_SIGNING_PFX -Password $certPassSecure -CertStoreLocation Cert:\CurrentUser\My
+    try {
+        & $env:SIGNTOOL_PATH sign /fd SHA256 /tr http://timestamp.digicert.com /td sha256 /sha1 $cert.Thumbprint $FilePath
+        if ($LASTEXITCODE -ne 0) {
+            throw "signtool fallo al firmar '$FilePath' (exit $LASTEXITCODE)."
+        }
+        Write-Host "${Description} firmado correctamente." -ForegroundColor Green
+        return $true
+    } finally {
+        Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $cert.Thumbprint | Remove-Item -ErrorAction SilentlyContinue
+    }
+}
+
 try {
     $rootDir = Split-Path -Path $PSScriptRoot -Parent
     Set-Location $rootDir
@@ -161,8 +190,28 @@ try {
         throw "dotnet restore falló para win-x64 (exit $LASTEXITCODE)."
     }
 
+    # Wave 4 (#11/#14): resolver y validar la versión efectiva SemVer antes del primer publish
+    # para estampar Version/AssemblyVersion/FileVersion/InformationalVersion en los tres binarios
+    # y reutilizar exactamente la misma versión al firmar el paquete de actualización.
+    $effectiveVersion = $ReleaseVersion.Trim()
+    if ([string]::IsNullOrWhiteSpace($effectiveVersion)) {
+        $issMatch = Select-String -Path (Join-Path $rootDir "installer\setup.iss") -Pattern '#define\s+MyAppVersion\s+"([^"]+)"' | Select-Object -First 1
+        $effectiveVersion = if ($issMatch) { $issMatch.Matches[0].Groups[1].Value.Trim() } else { "1.0.0" }
+    }
+    if (-not ($effectiveVersion -match '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$')) {
+        throw "build-release abortado: versión de release inválida '$effectiveVersion'. Se esperaba formato SemVer 2.0.0 (ej. 1.2.3 o 1.2.3-rc.1)."
+    }
+    $assemblyVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+    $versionMsbuildArgs = @(
+        "-p:Version=$effectiveVersion",
+        "-p:AssemblyVersion=$assemblyVersion",
+        "-p:FileVersion=$assemblyVersion",
+        "-p:InformationalVersion=$effectiveVersion"
+    )
+    Write-Host "Versión efectiva de release: $effectiveVersion (Assembly/FileVersion: $assemblyVersion)" -ForegroundColor Cyan
+
     Write-Host "[4/8] Publicando Backend.API (.NET win-x64 Self-Contained)..." -ForegroundColor Cyan
-    dotnet publish "$rootDir\Backend.API\Backend.API.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs -o "$rootDir\publish\BackendAPI"
+    dotnet publish "$rootDir\Backend.API\Backend.API.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs @versionMsbuildArgs -o "$rootDir\publish\BackendAPI"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish falló para Backend.API (exit $LASTEXITCODE)."
     }
@@ -172,7 +221,8 @@ try {
     }
 
     Write-Host "[5/8] Publicando Desktop.Client (.NET win-x64 Self-Contained)..." -ForegroundColor Cyan
-    dotnet publish "$rootDir\Desktop.Client\Desktop.Client.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs -o "$rootDir\publish\DesktopClient"
+    # Wave 3 #10: production installer build excludes the --e2e mock (DISABLE_E2E_MOCK).
+    dotnet publish "$rootDir\Desktop.Client\Desktop.Client.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DisableE2EMock=true --no-restore @publishOptimizationArgs @versionMsbuildArgs -o "$rootDir\publish\DesktopClient"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish falló para Desktop.Client (exit $LASTEXITCODE)."
     }
@@ -182,7 +232,7 @@ try {
     }
 
     Write-Host "[6/8] Publicando UpdaterService (.NET win-x64 Self-Contained)..." -ForegroundColor Cyan
-    dotnet publish "$rootDir\UpdaterService\UpdaterService.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs -o "$rootDir\publish\UpdaterService"
+    dotnet publish "$rootDir\UpdaterService\UpdaterService.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs @versionMsbuildArgs -o "$rootDir\publish\UpdaterService"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish falló para UpdaterService (exit $LASTEXITCODE)."
     }
@@ -194,19 +244,133 @@ try {
     Get-ChildItem "$rootDir\publish" -Recurse -File -Filter "*.pdb" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     Get-ChildItem "$rootDir\publish" -Recurse -File -Filter "secrets.json" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
+    if (-not (Invoke-AuthenticodeSign -FilePath $updaterExe -Description "UpdaterService")) {
+        Write-Host "Firma Authenticode de UpdaterService.exe omitida: configure SIGNTOOL_PATH y CODE_SIGNING_PFX (opcional)." -ForegroundColor Yellow
+    }
+
+    # Empaquetado de herramientas cliente PostgreSQL 18 (pg_dump, pg_restore y DLLs mínimas).
+    # Sobreescribible vía variable de entorno PG18_BIN_PATH; falla explícitamente si faltan binarios.
+    $pg18BinSource = if (-not [string]::IsNullOrWhiteSpace($env:PG18_BIN_PATH)) {
+        $env:PG18_BIN_PATH.Trim()
+    } else {
+        "C:\Program Files\PostgreSQL\18\bin"
+    }
+    $pgRequiredFiles = @(
+        "pg_dump.exe",
+        "pg_restore.exe",
+        "libpq.dll",
+        "libcrypto-3-x64.dll",
+        "libssl-3-x64.dll",
+        "libintl-9.dll",
+        "libiconv-2.dll",
+        "libwinpthread-1.dll",
+        "zlib1.dll"
+    )
+    $pgOptionalFiles = @("liblz4.dll", "libzstd.dll", "libcurl.dll")
+
+    $missingPgFiles = $pgRequiredFiles | Where-Object { -not (Test-Path (Join-Path $pg18BinSource $_)) }
+    if ($missingPgFiles) {
+        throw "Faltan binarios cliente PostgreSQL 18 en '$pg18BinSource' (defina PG18_BIN_PATH): $($missingPgFiles -join ', ')"
+    }
+
+    $pgTargetDirs = @(
+        (Join-Path $rootDir "publish\tools\postgres"),
+        (Join-Path $rootDir "publish\BackendAPI\tools\postgres")
+    )
+    foreach ($targetDir in $pgTargetDirs) {
+        New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+        foreach ($file in $pgRequiredFiles) {
+            Copy-Item -Path (Join-Path $pg18BinSource $file) -Destination (Join-Path $targetDir $file) -Force
+        }
+        foreach ($file in $pgOptionalFiles) {
+            $optPath = Join-Path $pg18BinSource $file
+            if (Test-Path $optPath) {
+                Copy-Item -Path $optPath -Destination (Join-Path $targetDir $file) -Force
+            }
+        }
+    }
+    Write-Host "Herramientas cliente PostgreSQL 18 empaquetadas desde '$pg18BinSource'." -ForegroundColor Green
+
     # # 8.27-A04: verificación de que los artefactos publicados NO contienen literales de
-    # credenciales conocidos (p. ej. PosHttpsDev2026! o la clave JWT dev histórica). Si un
+    # credenciales conocidos (certificado HTTPS dev o claves JWT dev históricas). Si un
     # publish stale o un cambio deja escapar estos valores, el build se ABORTA antes de
     # empaquetar el instalador que recibiría un cliente.
     Write-Host "[7/8] Escaneando publish/ por secretos conocidos..." -ForegroundColor Cyan
-    $forbiddenLiterals = @('PosHttpsDev2026!', 'ddf95c83c01224202681eee4525087512ece338e47f4c4897b6c5d72459b8795')
+    $forbiddenHashes = @(
+        'f0448221686732c1af048ca24972b0332333f22f29b2660dc68af31e85248533',
+        'a6e0b29ebaaa560491c752c99c1117b8647e353e736ea0b8af48c361706f958d',
+        '227b24c5e56ccd0bf44f8f857de2fd622693e709489553afd58ab7fdf609a9ad',
+        'c88f9985bd43e904bafb083b93a417dab7b3798ca1e483090f7d9c1107aaca53'
+    )
+    $forbiddenHashSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    foreach ($h in $forbiddenHashes) { $null = $forbiddenHashSet.Add($h) }
     $forbiddenPatterns = @('"Password"\s*:\s*"[^"]+"', '"Key"\s*:\s*"[^"]+"')
     $leakLines = @()
-    foreach ($needle in $forbiddenLiterals) {
-        $leakLines += Get-ChildItem "$rootDir\publish" -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -in '.json', '.config', '.xml', '.txt', '.iss', '.ps1' } |
-            Select-String -SimpleMatch -Pattern $needle -ErrorAction SilentlyContinue |
-            ForEach-Object { "{0}:{1} -> {2}" -f $_.Path, $_.LineNumber, $needle }
+    $scanFiles = Get-ChildItem "$rootDir\publish" -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -in '.json', '.config', '.xml', '.txt', '.iss', '.ps1' }
+    if ($scanFiles) {
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        $safeCandidates = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        $extractors = @(
+            ([regex]'"([^"\r\n]+)"'),
+            ([regex]"'([^'\r\n]+)'"),
+            ([regex]'>([^<>\r\n]+)<'),
+            ([regex]'[^\s"''=;,:<>]+')
+        )
+        try {
+            foreach ($file in $scanFiles) {
+                $lineNumber = 0
+                foreach ($line in [System.IO.File]::ReadLines($file.FullName)) {
+                    $lineNumber++
+                    $candidates = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+                    $trimmedLine = $line.Trim()
+                    if ($trimmedLine.Length -ge 16) {
+                        $null = $candidates.Add($trimmedLine)
+                    }
+                    foreach ($rx in $extractors) {
+                        foreach ($m in $rx.Matches($line)) {
+                            if ($m.Groups.Count -gt 1) {
+                                $val = $m.Groups[1].Value.Trim()
+                            } else {
+                                $val = $m.Value
+                            }
+                            if ($val.Length -ge 16) {
+                                $null = $candidates.Add($val)
+                            }
+                        }
+                    }
+
+                    foreach ($candidate in $candidates) {
+                        if ($safeCandidates.Contains($candidate)) {
+                            continue
+                        }
+
+                        $matchedHash = $null
+                        $exactHash = [System.BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($candidate))).Replace('-', '').ToLowerInvariant()
+                        if ($forbiddenHashSet.Contains($exactHash)) {
+                            $matchedHash = $exactHash
+                        } else {
+                            $lowerCandidate = $candidate.ToLowerInvariant()
+                            if ($lowerCandidate -cne $candidate) {
+                                $lowerHash = [System.BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($lowerCandidate))).Replace('-', '').ToLowerInvariant()
+                                if ($forbiddenHashSet.Contains($lowerHash)) {
+                                    $matchedHash = $lowerHash
+                                }
+                            }
+                        }
+
+                        if ($null -ne $matchedHash) {
+                            $leakLines += "{0}:{1} -> matched forbidden secret hash ({2})" -f $file.FullName, $lineNumber, $matchedHash
+                        } else {
+                            $null = $safeCandidates.Add($candidate)
+                        }
+                    }
+                }
+            }
+        }
+        finally {
+            $sha256.Dispose()
+        }
     }
     foreach ($pattern in $forbiddenPatterns) {
         $leakLines += Get-ChildItem "$rootDir\publish" -Recurse -File -ErrorAction SilentlyContinue |
@@ -244,6 +408,59 @@ try {
         throw "build-release abortado: appsettings.Development.json no debe viajar en el artefacto de cliente."
     }
     Write-Host "Verificacion de config dev OK: publish/ sin appsettings.Development.json." -ForegroundColor Green
+
+    # Empaquetado de backend-update.zip + sidecar .sha256 y firma ECDsa P-256 si hay clave privada configurada.
+    $backendPublishDir = Join-Path $rootDir "publish\BackendAPI"
+    $updateZipPath = Join-Path $rootDir "publish\backend-update.zip"
+    if (Test-Path $updateZipPath) {
+        Remove-Item -LiteralPath $updateZipPath -Force
+    }
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $backendRootPrefix = $backendPublishDir.TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
+    $excludedRootFiles = @('appsettings.Production.json', 'appsettings.Development.json', 'secrets.json')
+    $zipArchive = [System.IO.Compression.ZipFile]::Open($updateZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in (Get-ChildItem -LiteralPath $backendPublishDir -Recurse -File)) {
+            $relPath = $file.FullName.Substring($backendRootPrefix.Length).Replace('\', '/')
+            if ($relPath -in $excludedRootFiles -or $relPath.StartsWith('certs/', [System.StringComparison]::OrdinalIgnoreCase)) {
+                continue
+            }
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zipArchive,
+                $file.FullName,
+                $relPath,
+                [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally {
+        $zipArchive.Dispose()
+    }
+
+    $updateZipSha256 = (Get-FileHash -LiteralPath $updateZipPath -Algorithm SHA256).Hash
+    [System.IO.File]::WriteAllText("$updateZipPath.sha256", $updateZipSha256 + [System.Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "Paquete de actualizacion generado: $updateZipPath (SHA-256: $updateZipSha256)" -ForegroundColor Green
+
+    if (-not [string]::IsNullOrWhiteSpace($UpdaterSigningKeyPath)) {
+        $resolvedSigningKey = [System.IO.Path]::GetFullPath($UpdaterSigningKeyPath)
+        if (-not (Test-Path -LiteralPath $resolvedSigningKey -PathType Leaf)) {
+            throw "build-release abortado: la clave privada de firma '$resolvedSigningKey' no existe."
+        }
+        $pwshCmd = Get-Command pwsh -ErrorAction SilentlyContinue
+        if (-not $pwshCmd) {
+            throw "build-release abortado: Sign-UpdatePackage.ps1 requiere PowerShell 7 (pwsh.exe) en PATH."
+        }
+        & $pwshCmd.Source -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rootDir "scripts\Sign-UpdatePackage.ps1") `
+            -PackagePath $updateZipPath `
+            -PrivateKeyPath $resolvedSigningKey `
+            -Version $effectiveVersion
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$updateZipPath.sig.json" -PathType Leaf)) {
+            throw "build-release abortado: fallo la firma ECDsa P-256 de '$updateZipPath'."
+        }
+    } elseif ($RequireSignedUpdate) {
+        throw "build-release abortado: -RequireSignedUpdate exige -UpdaterSigningKeyPath o UPDATER_SIGNING_PRIVATE_KEY."
+    } else {
+        Write-Host "ADVERTENCIA: backend-update.zip generado SIN manifiesto firmado (.sig.json). Defina -UpdaterSigningKeyPath o UPDATER_SIGNING_PRIVATE_KEY para firmar." -ForegroundColor Yellow
+    }
 
     # 8.80-F3/F4 (IMP-1): smoke de migracion "desde cero" opcional en el release. Si
     # TEST_POSTGRES_CONNECTION esta definida, se ejecutan los smokes MigratedSchema
@@ -288,7 +505,9 @@ try {
         }
         $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
     }
-    if ($iscc -and (Test-Path $iscc)) {
+    if ($SkipInstaller) {
+        Write-Host "Instalador omitido (-SkipInstaller): publish/ listo para compilar con ISCC en forma manual." -ForegroundColor Yellow
+    } elseif ($iscc -and (Test-Path $iscc)) {
         $setupIss = Join-Path $rootDir "installer\setup.iss"
 
         $nssmPath = Join-Path $rootDir "installer\nssm.exe"
@@ -331,20 +550,8 @@ try {
             throw "iscc.exe fallo al compilar el instalador (codigo $LASTEXITCODE)."
         }
         $builtInstaller = Get-ChildItem $installerOutput -Filter *.exe | Select-Object -First 1
-        if ($builtInstaller -and $env:SIGNTOOL_PATH -and (Test-Path $env:SIGNTOOL_PATH) -and $env:CODE_SIGNING_PFX -and (Test-Path $env:CODE_SIGNING_PFX)) {
-            Write-Host "Firmando instalador: $($builtInstaller.Name)..." -ForegroundColor Cyan
-            $certPassSecure = ConvertTo-SecureString -String $env:CODE_SIGNING_PASSWORD -AsPlainText -Force
-            $cert = Import-PfxCertificate -FilePath $env:CODE_SIGNING_PFX -Password $certPassSecure -CertStoreLocation Cert:\CurrentUser\My
-            & $env:SIGNTOOL_PATH sign /fd SHA256 /tr http://timestamp.digicert.com /td sha256 /sha1 $cert.Thumbprint $builtInstaller.FullName
-            $exitCode = $LASTEXITCODE
-            Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $cert.Thumbprint | Remove-Item -ErrorAction SilentlyContinue
-            if ($exitCode -ne 0) {
-                Write-Host "ADVERTENCIA: signtool fallo; el instalador queda sin firmar." -ForegroundColor Yellow
-            } else {
-                Write-Host "Instalador firmado correctamente." -ForegroundColor Green
-            }
-        } else {
-            Write-Host "Firma omitida: configure SIGNTOOL_PATH y CODE_SIGNING_PFX (opcional)." -ForegroundColor Yellow
+        if ($builtInstaller -and -not (Invoke-AuthenticodeSign -FilePath $builtInstaller.FullName -Description "Instalador")) {
+            Write-Host "Firma Authenticode del instalador omitida: configure SIGNTOOL_PATH y CODE_SIGNING_PFX (opcional)." -ForegroundColor Yellow
         }
     } else {
         Write-Host "ISCC no configurado (env ISCC_PATH); se omite la compilacion del instalador." -ForegroundColor Yellow

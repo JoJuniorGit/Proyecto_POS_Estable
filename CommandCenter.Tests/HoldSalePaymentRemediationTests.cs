@@ -6,7 +6,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -53,7 +53,7 @@ public class HoldSalePaymentRemediationTests
         return new SalesService(
             context,
             resolvedInventory,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawer ?? CreateMockCashDrawer().Object,
             new Mock<ISystemSettingsService>().Object);
     }
@@ -113,7 +113,7 @@ public class HoldSalePaymentRemediationTests
     }
 
     [Fact]
-    public async Task UpdateSaleItemsAsync_PriceDifferentFromEffectiveWholesale_ThrowsUnauthorizedAccessException()
+    public async Task UpdateSaleItemsAsync_PriceOutsideCatalog_ThrowsUnauthorizedAccessException()
     {
         using var context = NewInMemoryDb(Guid.NewGuid().ToString());
         var inventory = new Mock<IInventoryService>();
@@ -129,14 +129,14 @@ public class HoldSalePaymentRemediationTests
         var service = CreateService(context, inventory.Object);
         var ex = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.UpdateSaleItemsAsync(1, new UpdateSaleItemsRequestDto
         {
-            Items = new List<UpdateSaleItemDto> { new() { ProductId = 500, Quantity = 6m, UnitPrice = 10m } }
+            Items = new List<UpdateSaleItemDto> { new() { ProductId = 500, Quantity = 6m, UnitPrice = 9m } }
         }, actingUserId: TestActorId));
 
         Assert.Contains("Modificación de precio no autorizada", ex.Message);
     }
 
     [Fact]
-    public async Task UpdateSaleItemsAsync_PriceDifferentFromEffectiveWholesale_WithOverride_AcceptsCustomPrice()
+    public async Task UpdateSaleItemsAsync_PriceEqualsCatalogTier_IsNotTreatedAsManualOverride()
     {
         using var context = NewInMemoryDb(Guid.NewGuid().ToString());
         var inventory = new Mock<IInventoryService>();
@@ -152,12 +152,39 @@ public class HoldSalePaymentRemediationTests
         var service = CreateService(context, inventory.Object);
         var result = await service.UpdateSaleItemsAsync(1, new UpdateSaleItemsRequestDto
         {
+            // El cliente envía Detal en una línea que sí califica a Mayor: manda el servidor.
             Items = new List<UpdateSaleItemDto> { new() { ProductId = 500, Quantity = 6m, UnitPrice = 10m } }
+        }, actingUserId: TestActorId);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal(8m, item.UnitPrice);
+        Assert.True(item.IsWholesaleApplied);
+        Assert.False(item.IsCustomPrice);
+    }
+
+    [Fact]
+    public async Task UpdateSaleItemsAsync_PriceOutsideCatalog_WithOverride_AcceptsCustomPrice()
+    {
+        using var context = NewInMemoryDb(Guid.NewGuid().ToString());
+        var inventory = new Mock<IInventoryService>();
+        var product = BuildWholesaleProduct();
+        inventory.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>())).ReturnsAsync(new List<SaleProductInfoDto> { product });
+        inventory.Setup(i => i.GetSaleProductByIdAsync(500)).ReturnsAsync(product);
+
+        var sale = BuildClaimedOnHoldSale(1, 10m, 50m);
+        sale.PriceListType = "Wholesale";
+        context.Sales.Add(sale);
+        await context.SaveChangesAsync();
+
+        var service = CreateService(context, inventory.Object);
+        var result = await service.UpdateSaleItemsAsync(1, new UpdateSaleItemsRequestDto
+        {
+            Items = new List<UpdateSaleItemDto> { new() { ProductId = 500, Quantity = 6m, UnitPrice = 9m } }
         }, isPriceOverrideAuthorized: true, actingUserId: TestActorId);
 
-        Assert.Equal(60m, result.TotalUSD);
+        Assert.Equal(54m, result.TotalUSD);
         var item = Assert.Single(result.Items);
-        Assert.Equal(10m, item.UnitPrice);
+        Assert.Equal(9m, item.UnitPrice);
         Assert.True(item.IsCustomPrice);
     }
 

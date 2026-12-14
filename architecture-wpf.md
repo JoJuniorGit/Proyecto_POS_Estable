@@ -23,7 +23,7 @@ MainWindow, PosView, InventoryView, SalesHistoryView, PendingOrdersView, Pending
 
 ```
 HttpClient
-  └─ UserSessionHeaderHandler (X-User-Id, X-User-Role, X-Client-Version)
+  └─ UserSessionHeaderHandler (X-Client-Version, X-Claim-Session, X-Claim-Terminal, Authorization: Bearer; X-Client-Platform es informativa)
       └─ ResilienceHandler (retry + jitter, circuit breaker)
           └─ Backend API
 ```
@@ -43,7 +43,7 @@ LoginVM ──► AuthController ──► TokenService
 UserSessionHeaderHandler ──► ResilienceHandler ──► Backend
 ```
 
-### Web (JWT + Context)
+### Web (cookie JWT httpOnly)
 
 ```
 LoginPage ──► AuthContext ──► Backend API
@@ -51,7 +51,7 @@ LoginPage ──► AuthContext ──► Backend API
   ◄── JWT ◄──────┘
   │
   ▼ (cada petición)
-api.js (agrega Bearer token)
+api.js (credentials: 'include'; cookie httpOnly pos_jwt)
 ```
 
 ---
@@ -65,8 +65,8 @@ api.js (agrega Bearer token)
 │  Request ──► UserSessionHeaderHandler ──► ResilienceHandler ──► API │
 │                  │                          │                      │
 │                  │ Agrega:                  │ Retry:              │
-│                  │ • X-User-Id              │ • Exponential backoff│
-│                  │ • X-User-Role            │ • Max 3 intentos    │
+│                  │ • X-Claim-Session        │ • Exponential backoff│
+│                  │ • X-Claim-Terminal       │ • Max 3 intentos    │
 │                  │ • X-Client-Version       │ Circuit Breaker:    │
 │                  │ • Authorization: Bearer  │ • 5 fallos → open 30s│
 └─────────────────────────────────────────────────────────┘

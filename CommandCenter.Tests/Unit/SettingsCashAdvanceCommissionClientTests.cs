@@ -29,8 +29,8 @@ public sealed class SettingsCashAdvanceCommissionClientTests
             request,
             HttpMethod.Get,
             "/api/settings/cash-advance-commission",
-            typeof(SettingsController),
-            nameof(SettingsController.GetCashAdvanceCommissionAsync));
+            typeof(SettingsPricingController),
+            nameof(SettingsPricingController.GetCashAdvanceCommissionAsync));
     }
 
     [Fact]
@@ -49,8 +49,8 @@ public sealed class SettingsCashAdvanceCommissionClientTests
             request,
             HttpMethod.Put,
             "/api/settings/cash-advance-commission",
-            typeof(SettingsController),
-            nameof(SettingsController.SetCashAdvanceCommissionAsync));
+            typeof(SettingsPricingController),
+            nameof(SettingsPricingController.SetCashAdvanceCommissionAsync));
 
         Assert.False(string.IsNullOrWhiteSpace(request.Body), "El PUT de comisiones debe llevar body.");
         using var document = JsonDocument.Parse(request.Body!);

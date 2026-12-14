@@ -83,6 +83,11 @@ public class CashTransaction
     [MaxLength(10)]
     public string? CurrencyCode { get; set; }
 
+    // Money Refund Wave 1 (2A): structured bank reference for electronic payouts. Reporting
+    // reads this column, never parses Description.
+    [MaxLength(100)]
+    public string? ReferenceNumber { get; set; }
+
     // 8.188-T1 (Paso 13, S6): vinculo del movimiento con el gasto de caja chica. Tanto el
     // Expense original (PettyCashExpense) como su reversa compensatoria (PettyCashReversal)
     // apuntan al mismo gasto. La FK vive aqui para evitar el ciclo con PettyCashExpenses.

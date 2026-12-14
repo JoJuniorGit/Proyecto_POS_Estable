@@ -87,7 +87,7 @@ public partial class UserSession : ObservableObject
 
     /// <summary>
     /// Intenta restaurar la sesión del usuario a partir del token JWT resguardado mediante DPAPI.
-    /// Valida que el token no esté expirado, que posea el scope pos:desktop y que contenga los claims de identidad válidos.
+    /// Valida que el token no esté expirado y que contenga los claims de identidad válidos.
     /// </summary>
     /// <returns>True si la sesión fue restaurada con éxito; false en caso contrario.</returns>
     public bool TryRestoreTokenFromStorage()
@@ -124,15 +124,6 @@ public partial class UserSession : ObservableObject
                     _secureTokenStorage.ClearToken();
                     return false;
                 }
-            }
-
-            // Verificar scope de cliente de escritorio
-            var scope = GetClaimValue(root, "scope");
-            if (!string.Equals(scope, "pos:desktop", StringComparison.OrdinalIgnoreCase))
-            {
-                ClientStateLogger.LogWarning($"[SESSION] Token resguardado tiene scope incompatible ({scope}). Purgando.", nameof(UserSession));
-                _secureTokenStorage.ClearToken();
-                return false;
             }
 
             // Verificar presencia de security_stamp para compatibilidad con la política de revocación y auditoría

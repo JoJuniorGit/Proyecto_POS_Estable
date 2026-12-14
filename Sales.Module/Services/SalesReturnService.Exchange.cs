@@ -17,8 +17,6 @@ namespace Sales.Module.Services;
 
 public partial class SalesReturnService
 {
-    private const decimal ExchangeCustomPriceToleranceLocal = 0.05m;
-
     private sealed record ExchangeSettlementOutcome(
         Sale ExchangeSale,
         decimal AppliedCreditBsS,
@@ -54,9 +52,20 @@ public partial class SalesReturnService
         }
 
         decimal effectiveRate = await ResolveExchangeRateAsync(profile, cancellationToken);
-        decimal snapshotRate = profile.IsDual
-            ? PricingCalculator.RoundExchangeRateCeiling(effectiveRate)
-            : 1m;
+        // Lote 14A (S7): the manual pair (not USD/VES nor identity) freezes the 4dp quote without
+        // ceiling; BCV keeps its canonical 2dp ceiling. effectiveRate itself is never rounded up.
+        bool isBcvPair = (string.Equals(profile.PrimaryCurrencyCode, "USD", StringComparison.Ordinal)
+                && string.Equals(profile.SecondaryCurrencyCode, "VES", StringComparison.Ordinal))
+            || (string.Equals(profile.PrimaryCurrencyCode, "VES", StringComparison.Ordinal)
+                && string.Equals(profile.SecondaryCurrencyCode, "USD", StringComparison.Ordinal));
+        bool usesManualPairRate = profile.IsDual
+            && !isBcvPair
+            && !string.Equals(profile.PrimaryCurrencyCode, profile.SecondaryCurrencyCode, StringComparison.Ordinal);
+        decimal snapshotRate = !profile.IsDual
+            ? 1m
+            : usesManualPairRate
+                ? PricingCalculator.RoundExchangeRate(effectiveRate, PricingCalculator.RateSnapshotDecimals)
+                : PricingCalculator.RoundExchangeRateCeiling(effectiveRate);
 
         var productIds = request.Items.Select(i => i.ProductId).Distinct().ToList();
         var products = (await _inventoryService.GetSaleProductsByIdsAsync(productIds, cancellationToken))
@@ -70,8 +79,8 @@ public partial class SalesReturnService
         bool neverRoundDown = true;
         if (useVesCashRules)
         {
-            var nrd = await _settingsService.GetSettingAsync("NeverRoundDown");
-            neverRoundDown = !string.Equals(nrd, "False", StringComparison.OrdinalIgnoreCase);
+            var neverRoundDownRaw = await _settingsService.GetSettingAsync(SettingKeys.Pricing.DefaultEnforceMinimumMarginFloor);
+            neverRoundDown = SalesService.ResolveNeverRoundDownFrom(neverRoundDownRaw);
         }
 
         string? globalCashRuleRaw = await _settingsService.GetSettingAsync(SettingKeys.Pricing.DefaultCashBsRoundingRule);
@@ -101,7 +110,7 @@ public partial class SalesReturnService
             PrimaryCurrencyCode = profile.PrimaryCurrencyCode,
             SecondaryCurrencyCode = profile.IsDual ? profile.SecondaryCurrencyCode : null,
             MonetaryMode = profile.IsDual ? "Dual" : "Single",
-            AppliedRateSource = profile.IsDual ? "Bcv" : "Identity"
+            AppliedRateSource = !profile.IsDual ? "Identity" : usesManualPairRate ? "Manual" : "Bcv"
         };
 
         var stockDeductions = new List<StockDeductionRequest>();
@@ -164,16 +173,13 @@ public partial class SalesReturnService
                 }
                 unitPriceUsd = requestedUsd.Value;
 
-                // Lote 10 (S3): si el ítem envía ambas monedas, deben ser coherentes con la tasa
-                // efectiva del servidor; una pareja inflada no puede colarse como precio aprobado.
-                if (lineReq.CustomUnitPriceLocal.HasValue && effectiveRate > 0m)
+                // Lote 20: misma validación compartida que el alta de ítems; solo contrasta
+                // cuando el cliente envía ambas monedas y la tasa efectiva es válida.
+                if (lineReq.CustomUnitPriceLocal.HasValue
+                    && !ManualPriceConsistency.IsConsistent(unitPriceUsd, lineReq.CustomUnitPriceLocal.Value, effectiveRate))
                 {
-                    decimal expectedLocal = PricingCalculator.RoundToDigital(unitPriceUsd * effectiveRate);
-                    if (Math.Abs(lineReq.CustomUnitPriceLocal.Value - expectedLocal) > ExchangeCustomPriceToleranceLocal)
-                    {
-                        throw new ArgumentException(
-                            $"El precio personalizado para '{product.Name}' no coincide con la tasa de cambio vigente.");
-                    }
+                    throw new ArgumentException(
+                        $"El precio personalizado para '{product.Name}' no coincide con la tasa de cambio vigente.");
                 }
             }
             else

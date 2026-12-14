@@ -2,6 +2,8 @@ import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import { registerOpenModal } from '../../utils/modalRegistry';
 
+const ICON_TONES = ['primary', 'emerald', 'amber', 'danger', 'neutral'];
+
 export default function Modal({
   isOpen,
   onClose,
@@ -12,10 +14,23 @@ export default function Modal({
   hideHeader = false,
   className = '',
   ariaLabel = '',
+  icon = null,
+  iconTone = 'primary',
+  headerExtra = null,
+  footer = null,
 }) {
   const modalRef = useRef(null);
   const registrationRef = useRef(null);
+  const onCloseRef = useRef(onClose);
   const titleId = useId();
+  const safeIconTone = ICON_TONES.includes(iconTone) ? iconTone : 'primary';
+  const hasRichHeader = Boolean(icon || headerExtra);
+
+  // La identidad de onClose cambia con cada render del dueño; el efecto de foco no debe
+  // re-suscribirse por eso o devolvería el foco al abridor en cada tecla.
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -37,7 +52,7 @@ export default function Modal({
     function handleKeyDown(e) {
       if (e.key === 'Escape') {
         if (registrationRef.current?.isTopmost()) {
-          onClose?.();
+          onCloseRef.current?.();
         }
         return;
       }
@@ -69,12 +84,16 @@ export default function Modal({
     }
 
     const timer = setTimeout(() => {
-      if (modalRef.current) {
-        const autofocus = modalRef.current.querySelector('[data-autofocus]:not(:disabled)');
-        const focusable = autofocus
-          || modalRef.current.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-        if (focusable) focusable.focus();
-      }
+      if (!modalRef.current) return;
+
+      // Nunca arrancar en el botón de cierre: campo editable explícito, primer campo
+      // editable disponible y, como último recurso, el contenedor del diálogo.
+      const autofocus = modalRef.current.querySelector('[data-autofocus]:not(:disabled)');
+      const firstEditable = modalRef.current.querySelector(
+        'input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)'
+      );
+      const target = autofocus || firstEditable || modalRef.current;
+      target.focus();
     }, 50);
 
     window.addEventListener('keydown', handleKeyDown);
@@ -86,7 +105,7 @@ export default function Modal({
         previouslyFocused.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -104,8 +123,17 @@ export default function Modal({
         onClick={(e) => e.stopPropagation()}
       >
         {!hideHeader && (
-          <div className="modal-header">
+          <div className={`modal-header${hasRichHeader ? ' modal-header--rich' : ''}`}>
+            {icon && (
+              <span
+                className={`modal-header-badge modal-header-badge--${safeIconTone}`}
+                aria-hidden="true"
+              >
+                {icon}
+              </span>
+            )}
             <h3 id={titleId} className="modal-title">{title}</h3>
+            {headerExtra}
             <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Cerrar">
               <X size={18} />
             </button>
@@ -114,6 +142,7 @@ export default function Modal({
         <div className="modal-body">
           {children}
         </div>
+        {footer && <div className="modal-footer">{footer}</div>}
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.Diagnostics;
 using Core.Helpers;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using System;
 using System.Collections.Generic;
@@ -333,12 +334,17 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
 
         if (ActiveSession != null && ActiveSession.Transactions != null)
         {
-            TotalIncomeBsS = ActiveSession.Transactions
-                .Where(t => t.Type == CashTransactionType.Income && t.Source != CashTransactionSource.Opening && t.IsPhysicalCash)
-                .Sum(t => t.AmountLocal);
-            TotalExpenseBsS = ActiveSession.Transactions
-                .Where(t => t.Type == CashTransactionType.Expense && t.Source != CashTransactionSource.Closing && t.IsPhysicalCash)
-                .Sum(t => t.AmountLocal);
+            // Lote 21 (S6): totals come from the server over the full session (the payload only
+            // carries recent rows). Null total = legacy payload/test double, so fall back to the
+            // rows actually present.
+            TotalIncomeBsS = ActiveSession.TotalPhysicalIncomeLocal
+                ?? ActiveSession.Transactions
+                    .Where(t => t.Type == CashTransactionType.Income && t.Source != CashTransactionSource.Opening && t.IsPhysicalCash)
+                    .Sum(t => t.AmountLocal);
+            TotalExpenseBsS = ActiveSession.TotalPhysicalExpenseLocal
+                ?? ActiveSession.Transactions
+                    .Where(t => t.Type == CashTransactionType.Expense && t.Source != CashTransactionSource.Closing && t.IsPhysicalCash)
+                    .Sum(t => t.AmountLocal);
         }
         else
         {
@@ -475,7 +481,9 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
             _allPhysicalTransactions.Clear();
             if (history != null && history.Count > 0)
             {
-                _allPhysicalTransactions.AddRange(history.Take(HistoryWindowSize));
+                // Wave 2 Money Refund: the movement ledger stays 100% physical; electronic
+                // refunds are audited in Daily Closure and never count as drawer cash.
+                _allPhysicalTransactions.AddRange(history.Where(t => t.IsPhysicalCash).Take(HistoryWindowSize));
             }
 
             if (ActiveSession != null)
@@ -688,7 +696,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
             methodBalances = new System.Collections.Generic.List<OpenSessionMethodBalanceClientRequest>();
             foreach (var entry in OpeningPhysicalMethods)
             {
-                if (!FlexibleDecimalParser.TryParse(entry.AmountText, out decimal amount) || amount < 0m)
+                if (!DesktopMoneyParser.TryParse(entry.AmountText, out decimal amount) || amount < 0m)
                 {
                     _dialogService?.ShowWarning(
                         "Apertura de Caja",
@@ -714,7 +722,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
         }
         else
         {
-            if (!FlexibleDecimalParser.TryParse(OpeningBalanceLocalText, out local) || local < 0m)
+            if (!DesktopMoneyParser.TryParse(OpeningBalanceLocalText, out local) || local < 0m)
             {
                 _dialogService?.ShowWarning(
                     "Apertura de Caja",
@@ -722,7 +730,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            if (!FlexibleDecimalParser.TryParse(OpeningBalanceUsdText, out usd) || usd < 0m)
+            if (!DesktopMoneyParser.TryParse(OpeningBalanceUsdText, out usd) || usd < 0m)
             {
                 _dialogService?.ShowWarning(
                     "Apertura de Caja",

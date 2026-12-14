@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using System.Text.RegularExpressions;
+using Desktop.Client.Helpers;
 
 namespace Desktop.Client.Views;
 
@@ -38,14 +39,14 @@ public partial class CashAdvanceDialog : Window
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        if (decimal.TryParse(AmountBox.Text, out decimal amount) && amount > 0)
+        if (DesktopMoneyParser.TryParse(AmountBox.Text, out decimal amount) && amount > 0)
         {
             RequestedAmountBsS = amount;
             DialogResult = true;
         }
         else
         {
-            ErrorText.Text = "Please enter a valid amount greater than 0.";
+            ErrorText.Text = "Ingrese un monto válido mayor que 0.";
             ErrorText.Visibility = Visibility.Visible;
         }
     }

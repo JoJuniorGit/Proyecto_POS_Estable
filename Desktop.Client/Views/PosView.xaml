@@ -10,7 +10,6 @@
              xmlns:converters="clr-namespace:Desktop.Client.Converters"
              xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
              xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
-             xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              mc:Ignorable="d" 
              d:DesignHeight="600" d:DesignWidth="900"
@@ -162,6 +161,49 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Precio manual (F6): botón cuadrado de sólo ícono, 48x48 para calzar con el buscador. -->
+        <Style x:Key="PosManualPriceToolbarButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="Height" Value="48"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="Foreground" Value="#6D28D9"/>
+            <Setter Property="BorderBrush" Value="#C4B5FD"/>
+            <Setter Property="BorderThickness" Value="1.2"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ManualPriceBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ManualPriceBorder" Property="Background" Value="#F5F3FF"/>
+                                <Setter TargetName="ManualPriceBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter Property="Foreground" Value="#5B21B6"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ManualPriceBorder" Property="Background" Value="#EDE9FE"/>
+                                <Setter TargetName="ManualPriceBorder" Property="BorderBrush" Value="#6D28D9"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ManualPriceBorder" Property="Background" Value="#F8FAFC"/>
+                                <Setter TargetName="ManualPriceBorder" Property="BorderBrush" Value="#E2E8F0"/>
+                                <Setter Property="Foreground" Value="#94A3B8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <UserControl.InputBindings>
@@ -169,7 +211,6 @@
         <KeyBinding Key="F3" Command="{Binding ChangeCustomerCommand}" />
         <KeyBinding Key="F4" Command="{Binding HoldOrderCommand}" />
         <KeyBinding Key="F5" Command="{Binding SyncExchangeRateCommand}" />
-        <KeyBinding Key="F6" Command="{Binding AddManualPriceSuggestionCommand}" />
         <KeyBinding Key="F7" Command="{Binding TogglePriceListCommand}" />
         <KeyBinding Key="F8" Command="{Binding ClearCartCommand}" />
         <KeyBinding Key="Escape" Command="{Binding CancelOrClearCommand}" />
@@ -222,166 +263,66 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                <!-- Header: Search -->
+                <!-- Header: Search + Manual Price Action -->
                 <Grid Margin="0,0,0,10">
-                    <Border Style="{StaticResource EnterpriseSearchFrameStyle}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                            <materialDesign:PackIcon Grid.Column="0"
-                                                     Kind="Magnify"
-                                                     Width="16" Height="16"
-                                                     Foreground="#334155"
-                                                     VerticalAlignment="Center"
-                                                     Margin="12,0,4,0"/>
+                    <controls:ProductSearchBox Grid.Column="0"
+                                               x:Name="ProductSearch"
+                                               Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                               ItemsSource="{Binding Suggestions}"
+                                               SelectedItem="{Binding SelectedSuggestion, Mode=TwoWay}"
+                                               IsOpen="{Binding HasSuggestions, Mode=TwoWay}"
+                                               Placeholder="Ingrese el producto deseado o escanee código"
+                                               EnterCommand="{Binding SubmitSearchOrScanCommand}"
+                                               ClearCommand="{Binding ClearSearchCommand}"
+                                               FocusCommand="{Binding SearchGotFocusCommand}"
+                                               InputTag="PosSearchBox"
+                                               AutomationId="Pos_SearchInput"
+                                               SuggestionsAutomationId="Pos_SuggestionsList"
+                                               HasNoResults="{Binding HasSearchNotFound}"
+                                               NoResultsText="{Binding SearchNotFoundMessage}">
+                        <controls:ProductSearchBox.PopupFooter>
+                            <Button Command="{Binding AddManualPriceSuggestionCommand}"
+                                    Style="{DynamicResource MaterialDesignFlatButton}"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Center"
+                                    Height="34"
+                                    Margin="6,2,6,6"
+                                    AutomationProperties.AutomationId="Pos_ManualPriceButton"
+                                    AutomationProperties.Name="Precio manual"
+                                    AutomationProperties.HelpText="Agregar el producto seleccionado con un precio manual."
+                                    ToolTip="Agregar el producto seleccionado con un precio manual (F6)">
+                                <StackPanel Orientation="Horizontal">
+                                    <materialDesign:PackIcon Kind="PencilOutline"
+                                                             Width="16" Height="16"
+                                                             VerticalAlignment="Center"
+                                                             Foreground="{DynamicResource PrimaryHueMidBrush}"/>
+                                    <TextBlock Text="Precio manual (F6)"
+                                               Margin="6,0,0,0"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </controls:ProductSearchBox.PopupFooter>
+                    </controls:ProductSearchBox>
 
-                            <Grid Grid.Column="1">
-                                <TextBox x:Name="SearchInput"
-                                         AutomationProperties.AutomationId="Pos_SearchInput"
-                                         Tag="PosSearchBox"
-                                         Style="{StaticResource EnterpriseSearchTextBoxStyle}"
-                                         Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
-                                    <i:Interaction.Behaviors>
-                                        <behaviors:SearchKeyboardBehavior TargetListBox="{Binding ElementName=SuggestionsList}"
-                                                                          EnterCommand="{Binding AddSelectedSuggestionCommand}" />
-                                    </i:Interaction.Behaviors>
-                                    <i:Interaction.Triggers>
-                                        <i:EventTrigger EventName="GotFocus">
-                                            <i:InvokeCommandAction Command="{Binding SearchGotFocusCommand}" />
-                                        </i:EventTrigger>
-                                    </i:Interaction.Triggers>
-                                </TextBox>
-                                <TextBlock Text="Ingrese el producto deseado o escanee código"
-                                           IsHitTestVisible="False"
-                                           FontSize="13.5" Foreground="#475569"
-                                           VerticalAlignment="Center" Margin="10,0,0,0"
-                                           TextTrimming="CharacterEllipsis">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding SearchText}" Value="">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding SearchText}" Value="{x:Null}">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
+                    <Button Grid.Column="1"
+                            Command="{Binding HandleManualPriceShortcutCommand}"
+                            Margin="8,0,0,0"
+                            Style="{StaticResource PosManualPriceToolbarButtonStyle}"
+                            AutomationProperties.AutomationId="Pos_ManualPriceToolbarButton"
+                            AutomationProperties.Name="Precio manual (F6)"
+                            AutomationProperties.HelpText="Agregar el producto seleccionado con un precio manual (F6)."
+                            ToolTip="Precio manual (F6)">
+                        <materialDesign:PackIcon Kind="TagEditOutline" Width="20" Height="20"
+                                                 Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </Button>
 
-                            <Button Grid.Column="2" Content="×"
-                                    Command="{Binding ClearSearchCommand}"
-                                    Style="{StaticResource EnterpriseSearchClearButtonStyle}"
-                                    Width="28" Height="28" Margin="4,0,4,0"
-                                    Visibility="{Binding SearchText, Converter={StaticResource StringToVisibilityConverter}}"
-                                    ToolTip="Limpiar búsqueda"/>
-                        </Grid>
-                    </Border>
-
-                    <Popup IsOpen="{Binding HasSuggestions, Mode=TwoWay}"
-                           StaysOpen="False"
-                           PlacementTarget="{Binding ElementName=SearchInput}"
-                           AllowsTransparency="True"
-                           PopupAnimation="Slide">
-                        <materialDesign:Card MaxHeight="340" Width="{Binding ElementName=SearchInput, Path=ActualWidth}">
-                            <DockPanel>
-                                <Button DockPanel.Dock="Bottom"
-                                        Command="{Binding AddManualPriceSuggestionCommand}"
-                                        Style="{DynamicResource MaterialDesignFlatButton}"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Center"
-                                        Height="34"
-                                        Margin="6,2,6,6"
-                                        AutomationProperties.AutomationId="Pos_ManualPriceButton"
-                                        AutomationProperties.Name="Precio manual"
-                                        AutomationProperties.HelpText="Agregar el producto seleccionado con un precio manual."
-                                        ToolTip="Agregar el producto seleccionado con un precio manual (F6)">
-                                    <StackPanel Orientation="Horizontal">
-                                        <materialDesign:PackIcon Kind="PencilOutline"
-                                                                 Width="16" Height="16"
-                                                                 VerticalAlignment="Center"
-                                                                 Foreground="{DynamicResource PrimaryHueMidBrush}"/>
-                                        <TextBlock Text="Precio manual (F6)"
-                                                   Margin="6,0,0,0"
-                                                   FontSize="12"
-                                                   FontWeight="SemiBold"
-                                                   VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Button>
-                                <ListBox x:Name="SuggestionsList"
-                                     AutomationProperties.AutomationId="Pos_SuggestionsList"
-                                     ItemsSource="{Binding Suggestions}"
-                                     SelectedItem="{Binding SelectedSuggestion, Mode=TwoWay}"
-                                     BorderThickness="0"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                                     ScrollViewer.VerticalScrollBarVisibility="Auto">
-                                <ListBox.ItemContainerStyle>
-                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource MaterialDesignListBoxItem}">
-                                        <Setter Property="Focusable" Value="False"/>
-                                        <Setter Property="Cursor" Value="Hand"/>
-                                        <Setter Property="Padding" Value="0"/>
-                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                    </Style>
-                                </ListBox.ItemContainerStyle>
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="Transparent" 
-                                                Padding="12,8" 
-                                                Cursor="Hand">
-                                            <i:Interaction.Triggers>
-                                                <i:EventTrigger EventName="PreviewMouseLeftButtonDown">
-                                                    <i:InvokeCommandAction Command="{Binding DataContext.AddSelectedSuggestionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
-                                                                           CommandParameter="{Binding}"/>
-                                                </i:EventTrigger>
-                                            </i:Interaction.Triggers>
-                                            <StackPanel Orientation="Vertical">
-                                                <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="14"/>
-                                                <StackPanel Orientation="Horizontal" Opacity="0.7">
-                                                    <StackPanel.Style>
-                                                        <Style TargetType="StackPanel">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding Id}" Value="-1">
-                                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </StackPanel.Style>
-                                                    <TextBlock FontWeight="Bold" FontSize="13" Margin="0,0,10,0">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Setter Property="Text" Value="{Binding PriceBsS, Converter={StaticResource LocalAmountConverter}}"/>
-                                                                <Setter Property="Foreground" Value="{DynamicResource PrimaryHueMidBrush}"/>
-                                                                <Style.Triggers>
-                                                                    <MultiDataTrigger>
-                                                                        <MultiDataTrigger.Conditions>
-                                                                            <Condition Binding="{Binding IsGroupHeader}" Value="True"/>
-                                                                            <Condition Binding="{Binding HasIndependentPricing}" Value="True"/>
-                                                                        </MultiDataTrigger.Conditions>
-                                                                        <Setter Property="Text" Value="Precios indiv."/>
-                                                                        <Setter Property="Foreground" Value="Gray"/>
-                                                                        <Setter Property="FontStyle" Value="Italic"/>
-                                                                    </MultiDataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                            </DockPanel>
-                        </materialDesign:Card>
-                    </Popup>
                 </Grid>
 
                 <!-- Content Area -->
@@ -849,6 +790,11 @@
                                              <DataTrigger Binding="{Binding Cart.IsEmpty}" Value="True">
                                                 <Setter Property="IsEnabled" Value="False"/>
                                             </DataTrigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Opacity" Value="1"/>
+                                                <Setter Property="Foreground" Value="#334155"/>
+                                                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                            </Trigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Button.Style>
@@ -862,19 +808,25 @@
                                     AutomationProperties.AutomationId="Pos_CheckoutButton"
                                     Command="{Binding CheckoutCommand}" 
                                     Height="54"
-                                    Background="#5E35B1"
-                                    BorderBrush="#5E35B1"
-                                    Foreground="White"
-                                    FontSize="16" 
+                                    FontSize="16"
                                     FontWeight="Bold"
                                     materialDesign:ButtonAssist.CornerRadius="8">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignRaisedButton}">
                                         <Setter Property="IsEnabled" Value="True"/>
+                                        <Setter Property="Background" Value="#5E35B1"/>
+                                        <Setter Property="BorderBrush" Value="#5E35B1"/>
+                                        <Setter Property="Foreground" Value="White"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Cart.IsEmpty}" Value="True">
                                                 <Setter Property="IsEnabled" Value="False"/>
                                             </DataTrigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Opacity" Value="1"/>
+                                                <Setter Property="Background" Value="#CBD5E1"/>
+                                                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                                <Setter Property="Foreground" Value="#0F172A"/>
+                                            </Trigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Button.Style>
@@ -909,7 +861,7 @@
                             <TextBlock AutomationProperties.AutomationId="Pos_ExchangeRateText"
                                        FontWeight="Bold" FontSize="12" Foreground="#166534" VerticalAlignment="Center"
                                        Typography.NumeralAlignment="Tabular">
-                                <Run Text="{Binding CurrentExchangeRate, Mode=OneWay, StringFormat='{}{0:N2}'}"/>
+                                <Run Text="{Binding CurrentExchangeRate, Mode=OneWay, StringFormat='{}{0:N2}', ConverterCulture='es-VE'}"/>
                                 <Run Text=" "/>
                                 <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyDisplayCode, Mode=OneWay}"/>
                             </TextBlock>
@@ -951,6 +903,12 @@
                         <TextBlock Text="F4" FontWeight="Bold" FontSize="11" Foreground="#333"/>
                     </Border>
                     <TextBlock Text="Guardar" VerticalAlignment="Center" FontSize="11"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,14,0">
+                    <Border Background="#EEE" CornerRadius="3" Padding="5,2" Margin="0,0,4,0">
+                        <TextBlock Text="F6" FontWeight="Bold" FontSize="11" Foreground="#333"/>
+                    </Border>
+                    <TextBlock Text="Precio manual" VerticalAlignment="Center" FontSize="11"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,0,14,0">
                     <Border Background="#EEE" CornerRadius="3" Padding="5,2" Margin="0,0,4,0">

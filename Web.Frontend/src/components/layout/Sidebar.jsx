@@ -18,6 +18,22 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { getAllowedViews, normalizeRole } from '../../navigation/roleViews';
 
+/**
+ * Pie del sidebar: no repite la identidad cuando el nombre ya es el rol
+ * ("Administrador (Administrador)" -> "Administrador").
+ * @param {{ name?: string } | null} user
+ * @param {string} roleLabel
+ * @returns {string}
+ */
+export function resolveSidebarIdentity(user, roleLabel) {
+  if (!user) return 'Sin sesión';
+  const name = String(user.name || '').trim();
+  if (!name) return roleLabel;
+  return name.toLowerCase() === String(roleLabel).toLowerCase()
+    ? roleLabel
+    : `${name} (${roleLabel})`;
+}
+
 const NAV_SECTIONS = [
   {
     label: 'PRINCIPAL',
@@ -58,12 +74,15 @@ export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
   const { user, logout } = useAuth();
   const allowedViews = getAllowedViews(user?.role);
 
+  const normalizedRole = normalizeRole(user?.role);
+
   const handleNav = (viewId) => {
     onNavigate(viewId);
     onClose();
   };
 
-  const roleLabel = normalizeRole(user?.role) === 'Admin' ? 'Administrador' : 'Cajero';
+  const roleLabel = normalizedRole === 'Admin' ? 'Administrador' : 'Cajero';
+  const identityLabel = resolveSidebarIdentity(user, roleLabel);
 
   return (
     <>
@@ -77,11 +96,8 @@ export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
         {/* Header */}
         <div className="sidebar-header">
           <div className="sidebar-brand">
-            <ShoppingCart size={22} />
-            <div>
-              Administrador
-              <div className="sidebar-brand-sub">Sistema POS</div>
-            </div>
+            <ShoppingCart size={22} aria-hidden="true" />
+            <span>Sistema POS</span>
           </div>
         </div>
 
@@ -113,7 +129,7 @@ export default function Sidebar({ currentView, onNavigate, isOpen, onClose }) {
           <div className="d-flex flex-align-center justify-between gap-2">
             <div className="sidebar-user">
               <User size={14} />
-              <span>{user ? `${user.name} (${roleLabel})` : 'Sin sesión'}</span>
+              <span>{identityLabel}</span>
             </div>
             <button
               type="button"

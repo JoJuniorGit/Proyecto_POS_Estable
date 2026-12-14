@@ -8,9 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="DotNetEnv" />
     <PackageReference Include="HtmlAgilityPack" />
-    <PackageReference Include="MediatR" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
@@ -18,7 +16,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
-    <PackageReference Include="Swashbuckle.AspNetCore" />
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
   </ItemGroup>
 
   <ItemGroup>
@@ -41,6 +39,19 @@
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
     <Content Update="secrets.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
+
+  <!-- Wave 3 #20-Web: wwwroot es generado por el build de Web.Frontend y no se
+       versiona. Este chequeo corre SOLO en publish (build/test/run no lo invocan) y falla
+       con la accion correcta si el bundle no fue regenerado. Escape: property SkipWebBundleCheck=true. -->
+  <Target Name="CheckWebBundleBeforePublish" BeforeTargets="Publish" Condition="'$(SkipWebBundleCheck)' != 'true'">
+    <ItemGroup>
+      <_WebBundleAssets Include="$(MSBuildProjectDirectory)\wwwroot\assets\**\*" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\wwwroot\index.html')"
+           Text="Backend.API/wwwroot/index.html no encontrado: el bundle web es generado y no se versiona. Ejecute 'npm --prefix Web.Frontend run build' (o scripts/build-release.ps1) antes de publicar, o pase -p:SkipWebBundleCheck=true para omitir este chequeo." />
+    <Error Condition="'@(_WebBundleAssets)' == ''"
+           Text="Backend.API/wwwroot/assets vacio o ausente: el bundle web es generado y no se versiona. Ejecute 'npm --prefix Web.Frontend run build' (o scripts/build-release.ps1) antes de publicar, o pase -p:SkipWebBundleCheck=true para omitir este chequeo." />
+  </Target>
 
   <!-- Certificado HTTPS de desarrollo (scripts/create-https-cert.ps1): se copia a la salida en
        builds de desarrollo. En Release NO se empaqueta: en el sitio el certificado se genera por

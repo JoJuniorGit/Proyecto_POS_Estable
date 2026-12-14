@@ -1,7 +1,9 @@
+using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
-using System.Windows.Input;
+using System.Windows.Threading;
 using Desktop.Client.ViewModels;
 
 namespace Desktop.Client.Views;
@@ -23,6 +25,9 @@ public partial class LoginView : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         HookViewModel(DataContext as LoginViewModel);
+
+        // Sin foco inicial el primer keystroke del cajero se pierde hasta que hace clic.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => UsernameInput.Focus()));
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -66,23 +71,38 @@ public partial class LoginView : UserControl
 
     private void Vm_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (sender is LoginViewModel vm && e.PropertyName == nameof(LoginViewModel.Password))
+        if (sender is not LoginViewModel vm) return;
+
+        if (e.PropertyName == nameof(LoginViewModel.Password))
         {
             if (PasswordInput != null && PasswordInput.Password != (vm.Password ?? string.Empty))
             {
                 PasswordInput.Password = vm.Password ?? string.Empty;
             }
-        }
-    }
 
-    private void TextBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
+            return;
+        }
+
+        if (e.PropertyName == nameof(LoginViewModel.ErrorMessage) && !string.IsNullOrWhiteSpace(vm.ErrorMessage))
         {
-            if (DataContext is LoginViewModel vm && vm.LoginCommand.CanExecute(null))
+            // Diferido: primero la vista debe reflejar el mensaje (visibilidad incluida)
+            // antes de anunciarlo y de mover el foco al campo que falló.
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {
-                vm.LoginCommand.Execute(null);
-            }
+                if (string.IsNullOrWhiteSpace(vm.Cedula))
+                {
+                    UsernameInput.Focus();
+                }
+                else
+                {
+                    PasswordInput.Focus();
+                    PasswordInput.SelectAll();
+                }
+
+                var peer = UIElementAutomationPeer.FromElement(ErrorMessageText)
+                           ?? UIElementAutomationPeer.CreatePeerForElement(ErrorMessageText);
+                peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            }));
         }
     }
 
@@ -91,17 +111,6 @@ public partial class LoginView : UserControl
         if (DataContext is LoginViewModel vm && sender is PasswordBox pb)
         {
             vm.Password = pb.Password;
-        }
-    }
-
-    private void PasswordInput_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            if (DataContext is LoginViewModel vm && vm.LoginCommand.CanExecute(null))
-            {
-                vm.LoginCommand.Execute(null);
-            }
         }
     }
 }

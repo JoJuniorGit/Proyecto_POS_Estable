@@ -7,9 +7,12 @@ using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Core.Helpers;
 
 namespace Desktop.Client.Services;
 
@@ -23,6 +26,9 @@ public class DiscoveredServer
     public string Version { get; set; } = string.Empty;
     public bool IsHealthy { get; set; }
     public long ResponseTimeMs { get; set; }
+    public string? CertThumbprint { get; set; }
+    public string? CertIssuer { get; set; }
+    public DateTime? CertNotAfterUtc { get; set; }
 
     public string DisplayTitle => string.IsNullOrWhiteSpace(MachineName) 
         ? $"Servidor POS ({IpAddress})" 
@@ -43,6 +49,17 @@ public class SubnetScannerService : ISubnetScannerService
         Timeout = TimeSpan.FromSeconds(4)
     };
 
+    // 15C/S7-S8: el descubrimiento solo observa el certificado presentado; jamás persiste ni
+    // confirma pins. La decisión Case A/B se toma al conectar con el servidor elegido.
+    private static readonly HttpClient DiscoveryClient = new HttpClient(CreateDiscoveryHandler())
+    {
+        Timeout = TimeSpan.FromSeconds(4)
+    };
+
+    private static readonly ConcurrentDictionary<string, CapturedCertificate> CapturedCertificates = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed record CapturedCertificate(string Thumbprint, string Issuer, DateTime? NotAfterUtc);
+
     /// <summary>
     /// 8.212-WU6: the TLS callback must receive an <see cref="HttpRequestMessage"/> to resolve the
     /// host used by the TOFU pin. <c>SocketsHttpHandler.SslOptions</c> supplies an <c>SslStream</c>
@@ -60,23 +77,49 @@ public class SubnetScannerService : ISubnetScannerService
                 return errors == System.Net.Security.SslPolicyErrors.None;
             }
 
-            return CertificatePinning.IsTrusted(uri.Host, certificate, errors);
+            // El callback TLS real siempre entrega certificado; el caso nulo conserva el contrato
+            // request-aware del handler sin debilitar la validación de certificados presentados.
+            if (certificate is null)
+            {
+                return errors == System.Net.Security.SslPolicyErrors.None;
+            }
+
+            return CertificatePinning.IsTrusted(uri.Host, certificate, errors, uri.Port);
         };
         return handler;
     }
 
-    private static readonly string[] VirtualKeywords = new[]
+    internal static HttpClientHandler CreateDiscoveryHandler()
     {
-        "virtual", "hyper-v", "wsl", "docker", "vmware", "vethernet",
-        "default switch", "bluetooth", "npcap", "tailscale", "zerotier",
-        "wireguard", "vpn", "loopback"
-    };
+        var handler = new HttpClientHandler();
+        handler.ServerCertificateCustomValidationCallback = (request, certificate, _, _) =>
+        {
+            if (request?.RequestUri is { } uri && certificate is not null)
+            {
+                var certificate2 = certificate as X509Certificate2;
+                CapturedCertificates[BuildCertificateKey(uri.Host, uri.Port)] = new CapturedCertificate(
+                    Convert.ToHexString(certificate.GetCertHash(HashAlgorithmName.SHA256)),
+                    certificate2?.Issuer ?? certificate.Issuer,
+                    certificate2?.NotAfter.ToUniversalTime());
+            }
+
+            // Sondeo de descubrimiento: acepta para leer /api/health y difiere la decisión de pin.
+            return true;
+        };
+        return handler;
+    }
+
+    private static string BuildCertificateKey(string host, int port) => $"{host}:{port}";
 
     private DateTime _lastScanUtc = DateTime.MinValue;
     private List<DiscoveredServer> _lastScanResults = new();
     private readonly object _lock = new object();
 
-    public async Task<DiscoveredServer?> ProbeSingleHostAsync(string hostOrIp, int port = 5001, int timeoutMs = 1500, CancellationToken ct = default)
+    public Task<DiscoveredServer?> ProbeSingleHostAsync(string hostOrIp, int port = 5001, int timeoutMs = 1500, CancellationToken ct = default)
+        => ProbeSingleHostCoreAsync(hostOrIp, port, timeoutMs, SharedScannerClient, captureCertificate: false, ct);
+
+    private async Task<DiscoveredServer?> ProbeSingleHostCoreAsync(
+        string hostOrIp, int port, int timeoutMs, HttpClient client, bool captureCertificate, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(hostOrIp)) return null;
 
@@ -130,7 +173,12 @@ public class SubnetScannerService : ISubnetScannerService
 
         try
         {
-            using var response = await SharedScannerClient.GetAsync(targetUrl, cts.Token).ConfigureAwait(false);
+            if (captureCertificate)
+            {
+                CapturedCertificates.TryRemove(BuildCertificateKey(cleanHost, targetPort), out _);
+            }
+
+            using var response = await client.GetAsync(targetUrl, cts.Token).ConfigureAwait(false);
             sw.Stop();
 
             if (response.IsSuccessStatusCode)
@@ -155,7 +203,7 @@ public class SubnetScannerService : ISubnetScannerService
                     catch { }
                 }
 
-                return new DiscoveredServer
+                var discovered = new DiscoveredServer
                 {
                     IpAddress = cleanHost,
                     Port = targetPort,
@@ -166,6 +214,16 @@ public class SubnetScannerService : ISubnetScannerService
                     IsHealthy = status.Equals("Healthy", StringComparison.OrdinalIgnoreCase),
                     ResponseTimeMs = sw.ElapsedMilliseconds
                 };
+
+                if (captureCertificate
+                    && CapturedCertificates.TryRemove(BuildCertificateKey(cleanHost, targetPort), out var captured))
+                {
+                    discovered.CertThumbprint = captured.Thumbprint;
+                    discovered.CertIssuer = captured.Issuer;
+                    discovered.CertNotAfterUtc = captured.NotAfterUtc;
+                }
+
+                return discovered;
             }
         }
         catch
@@ -181,13 +239,15 @@ public class SubnetScannerService : ISubnetScannerService
         // Paso 0: Probar IP preferida / anterior si existe
         if (!string.IsNullOrWhiteSpace(preferredHostOrIp))
         {
-            var cachedProbe = await ProbeSingleHostAsync(preferredHostOrIp, port: ServerPortResolver.Resolve(preferredHostOrIp), timeoutMs: 400, ct).ConfigureAwait(false);
+            var cachedProbe = await ProbeSingleHostCoreAsync(
+                preferredHostOrIp, ServerPortResolver.Resolve(preferredHostOrIp), 400, DiscoveryClient, captureCertificate: true, ct).ConfigureAwait(false);
             if (cachedProbe != null)
                 return cachedProbe;
         }
 
         // Paso 1: Probar localhost
-        var localProbe = await ProbeSingleHostAsync("127.0.0.1", port: ServerPortResolver.HttpsPort, timeoutMs: 400, ct).ConfigureAwait(false);
+        var localProbe = await ProbeSingleHostCoreAsync(
+            "127.0.0.1", ServerPortResolver.HttpsPort, 400, DiscoveryClient, captureCertificate: true, ct).ConfigureAwait(false);
         if (localProbe != null)
             return localProbe;
 
@@ -228,7 +288,8 @@ public class SubnetScannerService : ISubnetScannerService
         {
             await Parallel.ForEachAsync(candidateIps, parallelOptions, async (ip, token) =>
             {
-                var result = await ProbeSingleHostAsync(ip, port: ServerPortResolver.Resolve(ip), timeoutMs: 500, token).ConfigureAwait(false);
+                var result = await ProbeSingleHostCoreAsync(
+                    ip, ServerPortResolver.Resolve(ip), 500, DiscoveryClient, captureCertificate: true, token).ConfigureAwait(false);
                 if (result != null)
                 {
                     foundServers.Add(result);
@@ -268,10 +329,7 @@ public class SubnetScannerService : ISubnetScannerService
                 if (adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                     continue;
 
-                var name = adapter.Name.ToLowerInvariant();
-                var desc = adapter.Description.ToLowerInvariant();
-
-                if (VirtualKeywords.Any(k => name.Contains(k) || desc.Contains(k)))
+                if (NetworkInterfaceFilter.IsVirtualAdapter(adapter))
                     continue;
 
                 var ipProps = adapter.GetIPProperties();
@@ -307,26 +365,18 @@ public class SubnetScannerService : ISubnetScannerService
         if (string.IsNullOrWhiteSpace(host)) return false;
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
 
-        if (System.Net.IPAddress.TryParse(host, out var ip))
+        if (IPAddress.TryParse(host, out var ip))
         {
-            if (System.Net.IPAddress.IsLoopback(ip)) return true;
-
-            var bytes = ip.GetAddressBytes();
-            if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+            if (PrivateNetworkAddress.IsPrivateOrLoopback(ip))
             {
-                // 10.0.0.0/8
-                if (bytes[0] == 10) return true;
-                // 172.16.0.0/12
-                if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
-                // 192.168.0.0/16
-                if (bytes[0] == 192 && bytes[1] == 168) return true;
-                // 169.254.0.0/16 (Link Local)
-                if (bytes[0] == 169 && bytes[1] == 254) return true;
+                return true;
             }
-            else if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+
+            if (ip.AddressFamily == AddressFamily.InterNetworkV6)
             {
+                var bytes = ip.GetAddressBytes();
                 // IPv6 link local (fe80::/10) or unique local (fc00::/7)
-                if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || (bytes[0] & 0xFE) == 0xFC) return true;
+                return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || (bytes[0] & 0xFE) == 0xFC;
             }
         }
 

@@ -24,12 +24,13 @@
   --set-accent-soft-2: #F5F3FF;
   --set-accent-contrast: #FFFFFF;
   --set-icon-bg: #F5F3FF;
-  --set-success: #15803D;
-  --set-success-soft: #DCFCE7;
-  --set-success-border: #BBF7D0;
+  --set-success: #065F46;
+  --set-success-soft: #D1FAE5;
+  --set-success-border: #6EE7B7;
   --set-danger: #DC2626;
   --set-danger-text: #B91C1C;
   --set-danger-soft: #FEE2E2;
+  --set-danger-pill-soft: #FEF2F2;
   --set-danger-border: #FECACA;
   --set-danger-solid: #B91C1C;
   --set-danger-hover: #991B1B;
@@ -41,6 +42,9 @@
   --set-warning-border-strong: #F59E0B;
   --set-info: #0284C7;
   --set-info-soft: #E0F2FE;
+  --set-info-pill-soft: #EFF6FF;
+  --set-info-pill-border: #BFDBFE;
+  --set-info-pill-text: #1D4ED8;
   --set-focus-ring: rgba(109, 40, 217, 0.22);
   --set-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   --set-shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.03);
@@ -65,12 +69,13 @@
   --set-accent-soft-2: rgba(167, 139, 250, 0.09);
   --set-accent-contrast: #0F172A;
   --set-icon-bg: rgba(167, 139, 250, 0.14);
-  --set-success: #4ADE80;
-  --set-success-soft: rgba(74, 222, 128, 0.12);
-  --set-success-border: rgba(74, 222, 128, 0.35);
+  --set-success: #6EE7B7;
+  --set-success-soft: rgba(16, 185, 129, 0.12);
+  --set-success-border: rgba(16, 185, 129, 0.35);
   --set-danger: #F87171;
   --set-danger-text: #F87171;
   --set-danger-soft: rgba(248, 113, 113, 0.1);
+  --set-danger-pill-soft: rgba(248, 113, 113, 0.08);
   --set-danger-border: rgba(248, 113, 113, 0.3);
   --set-danger-solid: #B91C1C;
   --set-danger-hover: #991B1B;
@@ -82,6 +87,9 @@
   --set-warning-border-strong: #FBBF24;
   --set-info: #38BDF8;
   --set-info-soft: rgba(56, 189, 248, 0.12);
+  --set-info-pill-soft: rgba(56, 189, 248, 0.12);
+  --set-info-pill-border: rgba(56, 189, 248, 0.35);
+  --set-info-pill-text: #7DD3FC;
   --set-focus-ring: rgba(167, 139, 250, 0.32);
   --set-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   --set-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.25);
@@ -200,6 +208,26 @@
   min-width: 0;
 }
 
+/* Paridad con los PackIcon de los tabs WPF: el ícono identifica la sección. */
+.set-tab-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  margin-right: 10px;
+  color: var(--set-subtle);
+}
+
+.set-tab:hover .set-tab-icon {
+  color: var(--set-rail-text);
+}
+
+.set-tab.is-active .set-tab-icon {
+  color: var(--set-accent);
+}
+
 .set-visually-hidden {
   position: absolute;
   width: 1px;
@@ -241,7 +269,7 @@
   border: 1px solid var(--set-border);
   border-radius: 12px;
   background: var(--set-surface);
-  box-shadow: var(--set-shadow);
+  box-shadow: none;
   color: var(--set-text);
 }
 
@@ -352,15 +380,49 @@
   margin-top: 12px;
 }
 
+.set-form-grid--commission.is-single {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.set-form-grid--identity {
+  grid-template-columns: minmax(220px, 1fr) auto auto;
+  align-items: end;
+  margin-top: 12px;
+}
+
 .set-form-grid--name {
   grid-template-columns: minmax(200px, 2fr) auto auto auto;
   align-items: end;
   margin-top: 12px;
 }
 
+/* Two fields plus an action, the shape used by the pricing and commission cards. */
+.set-form-grid--fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  margin-top: 12px;
+}
+
+/* Single mode hides the secondary-rounding field and the remaining column spans the row. */
+.set-form-grid--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .set-form-grid--fees {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   margin-top: 12px;
+}
+
+.set-required {
+  color: var(--set-danger);
+}
+
+.set-method-add-btn:not(:disabled) {
+  background: #7C3AED;
+}
+
+.set-method-add-btn:not(:disabled):hover {
+  background: #6D28D9;
 }
 
 .set-form-panel {
@@ -425,7 +487,59 @@
 .set-check-label input[type="checkbox"] {
   width: 18px;
   height: 18px;
-  accent-color: var(--set-accent);
+  accent-color: #7C3AED;
+}
+
+/* Enterprise checkbox: native input kept for accessibility, chrome drawn on the control. */
+.set-page .set-enterprise-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  margin: 0;
+  border: 1.5px solid var(--set-border-strong);
+  border-radius: 4px;
+  background-color: var(--set-surface);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .set-page .set-enterprise-checkbox {
+  background-color: var(--set-soft);
+}
+
+.set-page .set-enterprise-checkbox:checked {
+  border-color: #7C3AED;
+  background-color: #7C3AED;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5 6.5 11.5 12.5 4.5' fill='none' stroke='%23FFFFFF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 12px 12px;
+}
+
+.set-page .set-enterprise-checkbox:disabled {
+  cursor: not-allowed;
+}
+
+.set-check-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+.set-check-label--locked {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.set-form-margin {
+  margin-top: 16px;
+}
+
+.set-page .set-inline-error {
+  margin: 12px 0 0;
 }
 
 /* ── Botones heredados de modales y acción crítica ── */
@@ -474,10 +588,49 @@
   color: var(--set-accent);
 }
 
+/* Shared stadium pill: 26px height with 13px radius, mirroring WPF SettingsPillStyle. */
 .set-page .ent-pill {
-  padding: 4px 10px;
-  font-size: 10.5px;
-  line-height: 1.3;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: var(--ent-surface-soft);
+  border-color: var(--ent-border);
+  /* #64748B on #F1F5F9 measured 4.34:1; the rail tone reaches 6.9:1 without looking loud. */
+  color: var(--set-rail-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.set-page .ent-pill.is-success {
+  background: var(--set-success-soft);
+  border-color: var(--set-success-border);
+  color: var(--set-success);
+}
+
+.set-page .ent-pill.is-danger {
+  background: var(--set-danger-pill-soft);
+  border-color: var(--set-danger-border);
+  color: var(--set-danger-text);
+}
+
+.set-page .ent-pill.is-warning {
+  background: var(--set-warning-soft);
+  border-color: var(--set-warning-border);
+  color: var(--set-warning);
+}
+
+/* USD currency pill mirrors the WPF blue stadium (#EFF6FF/#BFDBFE/#1D4ED8). */
+.set-page .ent-pill.is-info {
+  background: var(--set-info-pill-soft);
+  border-color: var(--set-info-pill-border);
+  color: var(--set-info-pill-text);
+}
+
+.set-page .ent-pill.is-accent {
+  background: var(--set-accent-soft-2);
+  border-color: var(--ent-accent-soft-strong);
+  color: var(--set-accent);
 }
 
 .set-pill-button {
@@ -537,6 +690,7 @@
 /* ── Tablas ── */
 .set-page .ent-table-card {
   border-color: var(--set-border);
+  box-shadow: none;
 }
 
 .set-page .ent-table-scroll {
@@ -555,8 +709,13 @@
   padding: 32px 24px;
 }
 
-.set-row-inactive {
-  opacity: 0.55;
+/* Inactive rows: mute the surface, never the status pill (opacity on the row broke AA). */
+.set-page .set-row-inactive {
+  background: var(--set-soft);
+}
+
+.set-page .set-row-inactive td {
+  color: var(--set-muted);
 }
 
 /* ── Callouts semánticos ── */
@@ -587,6 +746,12 @@
 .set-callout--warning {
   border-left-color: var(--set-warning);
   background: var(--set-warning-soft);
+}
+
+.set-callout--danger {
+  border-left-color: var(--set-danger);
+  background: var(--set-danger-pill-soft);
+  color: var(--set-danger-text);
 }
 
 .set-callout-title {
@@ -655,7 +820,6 @@
 
 .set-preview-value {
   color: var(--set-text);
-  font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -780,8 +944,8 @@
 }
 
 .set-fee-mobile-grid span {
-  color: var(--set-subtle);
-  font-size: 10px;
+  color: var(--set-muted);
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -801,7 +965,7 @@
 /* ── Emparejamiento y conexión manual ── */
 .set-pairing-grid {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -830,13 +994,28 @@
   border: 1px solid var(--set-border-strong);
   border-radius: 12px;
   background: #FFFFFF;
-  box-shadow: var(--set-shadow-soft);
 }
 
 .set-qr-frame .qr-code-container {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Estado vacío: sin HTTPS no hay payload y el marco no debe quedar en blanco. */
+.set-qr-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 200px;
+  height: 200px;
+  padding: 0 12px;
+  color: var(--set-muted);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
 }
 
 .set-qr-hint {
@@ -907,6 +1086,27 @@
   overflow-wrap: anywhere;
 }
 
+.set-info-value-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.set-info-value-row .set-code {
+  margin-top: 0;
+}
+
+/* Sin HTTPS el estado de la caja URL es prosa, no una referencia monoespaciada. */
+.set-pairing-url-state {
+  display: block;
+  margin-top: 3px;
+  color: var(--set-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
 .set-code {
   display: block;
   margin-top: 3px;
@@ -923,6 +1123,14 @@
 
 .set-copy-btn {
   flex-shrink: 0;
+}
+
+.set-page .set-copy-btn--inactive,
+.set-page .set-copy-btn--inactive:disabled {
+  border: 1px solid var(--set-border);
+  background: var(--set-soft);
+  color: var(--set-muted);
+  opacity: 1;
 }
 
 .set-copy-btn.is-copied {
@@ -1013,20 +1221,32 @@
   gap: 7px;
   min-height: 40px;
   padding: 0 16px;
-  border: 1px solid var(--set-warning-border-strong);
+  border: 1px solid #FBBF24;
   border-radius: 8px;
-  background: var(--set-warning-soft);
-  color: var(--set-warning);
+  background: #FFFBEB;
+  color: #78350F;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
+  box-shadow: none;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
+[data-theme="dark"] .set-btn-warning {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(245, 158, 11, 0.15);
+  color: #FDE68A;
+}
+
 .set-btn-warning:hover:not(:disabled) {
-  border-color: var(--set-warning-border-strong);
-  background: var(--set-warning-surface);
+  border-color: #F59E0B;
+  background: #FEF3C7;
+}
+
+[data-theme="dark"] .set-btn-warning:hover:not(:disabled) {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(245, 158, 11, 0.25);
 }
 
 .set-btn-warning:disabled {
@@ -1067,18 +1287,20 @@
   }
 
   .set-nav-tabs {
-    flex-direction: row;
-    gap: 4px;
-    overflow-x: auto;
-    padding-bottom: 2px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    overflow: visible;
+    padding-bottom: 0;
   }
 
   .set-tab {
-    width: auto;
-    flex: 0 0 auto;
+    width: 100%;
     margin: 0;
-    padding: 9px 14px;
-    white-space: nowrap;
+    padding: 9px 12px;
+    white-space: normal;
+    justify-content: flex-start;
+    text-align: left;
   }
 
   .set-panels {
@@ -1091,6 +1313,10 @@
   }
 
   .set-form-grid--commission {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .set-form-grid--commission.is-single {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1150,7 +1376,10 @@
   }
 
   .set-form-grid--commission,
+  .set-form-grid--commission.is-single,
+  .set-form-grid--identity,
   .set-form-grid--name,
+  .set-form-grid--fields,
   .set-form-grid--fees {
     grid-template-columns: 1fr;
   }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -31,10 +32,37 @@ public partial class CustomerAdvanceTicketViewModel : ObservableObject
 
     [ObservableProperty] private bool _isDownloadingPdf;
 
-    public string AmountDisplay => $"{Ticket.CurrencySymbol} {Ticket.AmountReceived:N2}";
-    public string BalanceBeforeDisplay => $"{Ticket.CurrencySymbol} {Ticket.BalanceBefore:N2}";
-    public string BalanceAfterDisplay => $"{Ticket.CurrencySymbol} {Ticket.BalanceAfter:N2}";
-    public string ThermalPreviewText => string.Join(Environment.NewLine, Ticket.ThermalLines);
+    public string AmountDisplay => $"{Ticket.CurrencySymbol} {CurrencyDisplay.Number(Ticket.AmountReceived)}";
+    public string BalanceBeforeDisplay => $"{Ticket.CurrencySymbol} {CurrencyDisplay.Number(Ticket.BalanceBefore)}";
+    public string BalanceAfterDisplay => $"{Ticket.CurrencySymbol} {CurrencyDisplay.Number(Ticket.BalanceAfter)}";
+
+    public string ThermalPreviewText => Ticket.ThermalLines.Count > 0
+        ? string.Join(Environment.NewLine, Ticket.ThermalLines)
+        : BuildThermalFallback();
+
+    // The thermal lines are server-owned; this minimal fallback keeps the receipt box from ever
+    // rendering empty if a DTO arrives without them.
+    private string BuildThermalFallback()
+    {
+        var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(Ticket.BusinessName))
+        {
+            lines.Add(Ticket.BusinessName.ToUpperInvariant());
+        }
+        if (!string.IsNullOrWhiteSpace(Ticket.BusinessRif))
+        {
+            lines.Add($"RIF: {Ticket.BusinessRif}");
+        }
+        lines.Add($"Recibo: {Ticket.ReceiptNumber}");
+        lines.Add($"Cliente: {Ticket.CustomerName}");
+        if (!string.IsNullOrWhiteSpace(Ticket.CreatedAtLocalFormatted))
+        {
+            lines.Add($"Fecha: {Ticket.CreatedAtLocalFormatted}");
+        }
+        lines.Add($"Anticipo recibido: {AmountDisplay}");
+        lines.Add($"Nuevo saldo disponible: {BalanceAfterDisplay}");
+        return string.Join(Environment.NewLine, lines);
+    }
 
     [RelayCommand]
     private async Task OpenPdfAsync()

@@ -16,9 +16,16 @@ using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
 
-public sealed record ReturnReasonChoice(SalesReturnReasonCategory Category, string Label);
+public sealed record ReturnReasonChoice(SalesReturnReasonCategory Category, string Label)
+{
+    // Records print their structure by default; every ItemsControl/ComboBox must show the readable label.
+    public override string ToString() => Label;
+}
 
-public sealed record ReturnResolutionChoice(SalesReturnResolutionType ResolutionType, string Label, string Description);
+public sealed record ReturnResolutionChoice(SalesReturnResolutionType ResolutionType, string Label, string Description)
+{
+    public override string ToString() => Label;
+}
 
 public sealed record RegisterReturnDialogResult(
     SalesReturnResultDto? CompletedReturn,
@@ -52,6 +59,7 @@ public partial class ReturnLineEntryViewModel : ObservableObject
     public bool CanReturnAny => !IsCashAdvance && TotalAvailableToReturnQuantity > 0m;
 
     public string OriginalUnitPriceDisplay => $"Bs.S {Source.OriginalUnitPriceBsS:N2}";
+    public decimal OriginalUnitPriceBsS => Source.OriginalUnitPriceBsS;
     public string AvailableSummaryDisplay => HasCustodyAvailable && HasDeliveredAvailable
         ? $"Entreg.: {AvailableDeliveredQuantity:0.###} · Cust.: {AvailableCustodyQuantity:0.###}"
         : HasCustodyAvailable
@@ -102,6 +110,11 @@ public partial class ReturnLineEntryViewModel : ObservableObject
     public decimal CustodyReleasedQty => ParseNonNegative(CustodyReleasedQtyText, IsFractional);
     public decimal TotalSelectedQty => GoodConditionQty + DamagedMermaQty + CustodyReleasedQty;
 
+    public bool HasSelectedQty => TotalSelectedQty > 0m;
+    public bool HasGoodConditionQty => GoodConditionQty > 0m;
+    public bool HasDamagedMermaQty => DamagedMermaQty > 0m;
+    public bool HasCustodyQty => CustodyReleasedQty > 0m;
+
     public decimal LineSubtotalBsS => PricingCalculator.RoundToDigital(TotalSelectedQty * Source.OriginalUnitPriceBsS);
     public string LineSubtotalDisplay => $"Bs.S {LineSubtotalBsS:N2}";
 
@@ -113,15 +126,27 @@ public partial class ReturnLineEntryViewModel : ObservableObject
             {
                 return "Los adelantos de efectivo no admiten devolución.";
             }
-            if (CustodyReleasedQty > AvailableCustodyQuantity + 0.0005m)
+
+            return CustodyLineError ?? DeliveredLineError;
+        }
+    }
+
+    public string? CustodyLineError => CustodyReleasedQty > AvailableCustodyQuantity + 0.0005m
+        ? $"Custodia excede lo pendiente ({AvailableCustodyQuantity:0.###})."
+        : null;
+
+    public string? DeliveredLineError
+    {
+        get
+        {
+            if (AvailableDeliveredQuantity <= 0m && DamagedMermaQty > 0m)
             {
-                return $"Custodia excede lo pendiente ({AvailableCustodyQuantity:0.###}).";
+                return "No aplica merma a mercancía en custodia.";
             }
-            if (GoodConditionQty + DamagedMermaQty > AvailableDeliveredQuantity + 0.0005m)
-            {
-                return $"Entregado + Merma excede lo disponible ({AvailableDeliveredQuantity:0.###}).";
-            }
-            return null;
+
+            return GoodConditionQty + DamagedMermaQty > AvailableDeliveredQuantity + 0.0005m
+                ? $"Entregado + Merma excede lo disponible ({AvailableDeliveredQuantity:0.###})."
+                : null;
         }
     }
 
@@ -144,28 +169,68 @@ public partial class ReturnLineEntryViewModel : ObservableObject
         CustodyReleasedQtyText = "0";
     }
 
+    [RelayCommand]
+    private void IncrementGoodCondition()
+        => GoodConditionQtyText = FormatStepQty(ClampStep(GoodConditionQty, 1m, Math.Max(0m, AvailableDeliveredQuantity - DamagedMermaQty)));
+
+    [RelayCommand]
+    private void DecrementGoodCondition()
+        => GoodConditionQtyText = FormatStepQty(ClampStep(GoodConditionQty, -1m, Math.Max(0m, AvailableDeliveredQuantity - DamagedMermaQty)));
+
+    [RelayCommand]
+    private void IncrementDamagedMerma()
+        => DamagedMermaQtyText = FormatStepQty(ClampStep(DamagedMermaQty, 1m, Math.Max(0m, AvailableDeliveredQuantity - GoodConditionQty)));
+
+    [RelayCommand]
+    private void DecrementDamagedMerma()
+        => DamagedMermaQtyText = FormatStepQty(ClampStep(DamagedMermaQty, -1m, Math.Max(0m, AvailableDeliveredQuantity - GoodConditionQty)));
+
+    [RelayCommand]
+    private void IncrementCustody()
+        => CustodyReleasedQtyText = FormatStepQty(ClampStep(CustodyReleasedQty, 1m, AvailableCustodyQuantity));
+
+    [RelayCommand]
+    private void DecrementCustody()
+        => CustodyReleasedQtyText = FormatStepQty(ClampStep(CustodyReleasedQty, -1m, AvailableCustodyQuantity));
+
     private void NotifyLineComputed()
     {
         OnPropertyChanged(nameof(GoodConditionQty));
         OnPropertyChanged(nameof(DamagedMermaQty));
         OnPropertyChanged(nameof(CustodyReleasedQty));
         OnPropertyChanged(nameof(TotalSelectedQty));
+        OnPropertyChanged(nameof(HasSelectedQty));
+        OnPropertyChanged(nameof(HasGoodConditionQty));
+        OnPropertyChanged(nameof(HasDamagedMermaQty));
+        OnPropertyChanged(nameof(HasCustodyQty));
         OnPropertyChanged(nameof(LineSubtotalBsS));
         OnPropertyChanged(nameof(LineSubtotalDisplay));
         OnPropertyChanged(nameof(LineValidationError));
         OnPropertyChanged(nameof(HasLineValidationError));
+        OnPropertyChanged(nameof(CustodyLineError));
+        OnPropertyChanged(nameof(DeliveredLineError));
     }
 
-    private static string FormatQty(decimal value) => value <= 0m ? "0" : value.ToString("0.###", CultureInfo.InvariantCulture);
+    private static decimal ClampStep(decimal current, decimal delta, decimal max)
+        => Math.Min(Math.Max(current + delta, 0m), Math.Max(0m, max));
+
+    private string FormatStepQty(decimal value)
+        => IsFractional
+            ? value.ToString("0.###", Core.Helpers.MoneyFormat.Culture)
+            : Math.Truncate(value).ToString("0", CultureInfo.InvariantCulture);
+
+    /// <summary>Formato de cantidad compartido con las filas de presentación.</summary>
+    public string FormatQuantity(decimal value) => FormatQty(value);
+
+    private static string FormatQty(decimal value) => value <= 0m ? "0" : value.ToString("0.###", Core.Helpers.MoneyFormat.Culture);
 
     private static decimal ParseNonNegative(string? text, bool allowFraction)
     {
-        if (string.IsNullOrWhiteSpace(text)) return 0m;
-        string norm = text.Trim().Replace(',', '.');
-        if (!decimal.TryParse(norm, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal val) || val < 0m)
+        if (!DesktopMoneyParser.TryParse(text, out decimal val) || val < 0m)
         {
             return 0m;
         }
+
         return allowFraction ? Math.Round(val, 3, MidpointRounding.AwayFromZero) : Math.Truncate(val);
     }
 }
@@ -174,6 +239,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
 {
     private readonly int _saleId;
     private readonly ISalesReturnClientService _salesReturnService;
+    private readonly IPaymentService? _paymentService;
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
     private readonly SalesReturnClaimClientContext? _claimContext;
@@ -189,10 +255,12 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         ISalesReturnClientService salesReturnService,
         IDialogService dialogService,
         UserSession? userSession = null,
-        SalesReturnClaimClientContext? claimContext = null)
+        SalesReturnClaimClientContext? claimContext = null,
+        IPaymentService? paymentService = null)
     {
         _saleId = saleId;
         _salesReturnService = salesReturnService ?? throw new ArgumentNullException(nameof(salesReturnService));
+        _paymentService = paymentService;
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _userSession = userSession;
         _claimContext = claimContext;
@@ -208,23 +276,42 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         };
         _selectedReason = ReasonOptions[0];
 
-        ResolutionOptions = new[]
-        {
-            new ReturnResolutionChoice(
-                SalesReturnResolutionType.StoreCredit,
-                "Acreditar a Saldo a Favor (Bs.S)",
-                "Se abona al Bolsillo Bs.S del cliente tras liquidar cualquier deuda abierta en CxC."),
-            new ReturnResolutionChoice(
-                SalesReturnResolutionType.MerchandiseExchange,
-                "Cambio por Mercancía",
-                "Traslada el crédito neto en Bs.S directamente al POS para llevar otros artículos en la misma transacción.")
-        };
+        ResolutionOptions = BuildResolutionOptions(includeMoneyRefund: false);
         _selectedResolution = ResolutionOptions[0];
     }
 
     public IReadOnlyList<ReturnReasonChoice> ReasonOptions { get; }
-    public IReadOnlyList<ReturnResolutionChoice> ResolutionOptions { get; }
+
+    // Wave 2 Money Refund: "Devolución de dinero" (resolución 3) solo se ofrece en ventas pagadas
+    // en su totalidad (OpenDebtUsd &lt;= 0); se reconstruye al cargar la venta (InitializeAsync).
+    public IReadOnlyList<ReturnResolutionChoice> ResolutionOptions { get; private set; }
+
+    private static IReadOnlyList<ReturnResolutionChoice> BuildResolutionOptions(bool includeMoneyRefund)
+    {
+        var options = new List<ReturnResolutionChoice>
+        {
+            new(
+                SalesReturnResolutionType.StoreCredit,
+                "Acreditar a Saldo a Favor (Bs.S)",
+                "Se abona al Bolsillo Bs.S del cliente tras liquidar cualquier deuda abierta en CxC."),
+            new(
+                SalesReturnResolutionType.MerchandiseExchange,
+                "Cambio por Mercancía",
+                "Traslada el crédito neto en Bs.S directamente al POS para llevar otros artículos en la misma transacción.")
+        };
+
+        if (includeMoneyRefund)
+        {
+            options.Add(new ReturnResolutionChoice(
+                SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+                "Devolución de dinero",
+                "Devuelve el monto efectivamente pagado en efectivo desde caja o por transferencia / pago móvil, según el método elegido."));
+        }
+
+        return options;
+    }
     public ObservableCollection<ReturnLineEntryViewModel> Lines { get; } = new();
+    public ObservableCollection<ReturnLineRowViewModel> Rows { get; } = new();
 
     [ObservableProperty] private ReturnableSaleDto? _returnableSale;
     [ObservableProperty] private SalesReturnPreviewDto? _preview;
@@ -236,6 +323,11 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isPreviewing;
     [ObservableProperty] private bool _isSubmitting;
     [ObservableProperty] private string? _errorMessage;
+    [ObservableProperty] private PaymentMethodDto? _selectedPayoutMethod;
+    [ObservableProperty] private string _refundReferenceNumber = string.Empty;
+
+    /// <summary>Wave 2: active methods strictly flagged AllowsRefundPayout (Card etc. excluded).</summary>
+    public ObservableCollection<PaymentMethodDto> RefundPayoutMethods { get; } = new();
 
     public RegisterReturnDialogResult? DialogResult { get; private set; }
 
@@ -243,11 +335,30 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         ? $"Registrar Devolución · Factura N° {ReturnableSale.InvoiceNumber.Value:D6}"
         : $"Registrar Devolución · Venta #{_saleId}";
 
-    public string CustomerBadgeDisplay => ReassignedCustomer != null
-        ? $"Reasignado: {ReassignedCustomer.Name} ({ReassignedCustomer.CedulaOrRif})"
-        : ReturnableSale != null
-            ? $"{ReturnableSale.CustomerName} · {ReturnableSale.CustomerCedula}"
-            : "Cargando cliente...";
+    public string CustomerBadgeDisplay
+    {
+        get
+        {
+            if (ReassignedCustomer != null)
+            {
+                string name = ReassignedCustomer.Name?.Trim() ?? string.Empty;
+                string cedula = ReassignedCustomer.CedulaOrRif?.Trim() ?? string.Empty;
+                if (name.Length == 0 && cedula.Length == 0) return string.Empty;
+                return name.Length == 0 ? $"Reasignado: {cedula}" : $"Reasignado: {name} ({cedula})";
+            }
+
+            if (ReturnableSale == null) return string.Empty;
+
+            string customerName = ReturnableSale.CustomerName?.Trim() ?? string.Empty;
+            string customerCedula = ReturnableSale.CustomerCedula?.Trim() ?? string.Empty;
+            if (customerName.Length == 0) return customerCedula;
+            return customerCedula.Length == 0 ? customerName : $"{customerName} · {customerCedula}";
+        }
+    }
+
+    public string InvoiceBadgeDisplay => ReturnableSale?.InvoiceNumber.HasValue == true
+        ? $"Factura N° {ReturnableSale.InvoiceNumber.Value:D6}"
+        : $"Venta #{_saleId}";
 
     public string OriginalRateDisplay => ReturnableSale != null
         ? $"Tasa histórica factura: 1 $ = {ReturnableSale.OriginalExchangeRate:N2} Bs.S"
@@ -255,7 +366,49 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
 
     public bool HasAnyCustodyLines => Lines.Any(l => l.HasCustodyAvailable);
 
+    public int SelectedLineCount => Rows.Count(r => r.HasQuantity);
+
+    public string SelectionSummary => $"{SelectedLineCount} de {Rows.Count} seleccionados";
+
+    public bool HasAnySelectedQuantity => TotalSelectedUnits > 0m;
+
     public bool HasOpenReceivable => ReturnableSale?.HasOpenReceivable == true;
+
+    /// <summary>
+    /// Wave 2 Money Refund gate: Wave 1 canRefundMoney flag AND no open debt (OpenDebtUsd &lt;= 0
+    /// within tolerance). Server sets the flag only when eligible with zero pending debt.
+    /// </summary>
+    public bool CanRefundMoney => ReturnableSale != null
+        && ReturnableSale.CanRefundMoney
+        && ReturnableSale.OpenDebtUsd <= 0.005m;
+
+    public bool ShowMoneyRefundDebtNote => ReturnableSale != null && ReturnableSale.OpenDebtUsd > 0m;
+
+    public string MoneyRefundDebtNoteDisplay => ShowMoneyRefundDebtNote
+        ? "Las ventas a crédito con deuda pendiente solo reducen la deuda pendiente."
+        : string.Empty;
+
+    public bool ShowRefundReferenceInput => SelectedPayoutMethod?.RequiresReference == true;
+
+    public bool IsElectronicRefundPayout => SelectedPayoutMethod != null && !SelectedPayoutMethod.IsCash;
+
+    public int? RefundPayoutMethodId => SelectedPayoutMethod?.Id;
+
+    public string? RefundCurrencyCode => string.IsNullOrWhiteSpace(SelectedPayoutMethod?.Currency)
+        ? null
+        : SelectedPayoutMethod.Currency.Trim();
+
+    public string RefundPayoutCurrencyDisplay => SelectedPayoutMethod?.Currency ?? string.Empty;
+
+    public string RefundPayoutKindDisplay => SelectedPayoutMethod == null
+        ? string.Empty
+        : SelectedPayoutMethod.IsCash ? "Efectivo" : "Transferencia / Pago Móvil";
+
+    public string RefundPayoutStatusDisplay => SelectedPayoutMethod == null
+        ? string.Empty
+        : SelectedPayoutMethod.IsCash
+            ? "Egreso físico de caja"
+            : "Registro electrónico en turno · no afecta efectivo en caja";
 
     public bool IsEffectiveGeneralCustomer => ReassignedCustomer == null && ReturnableSale?.IsGeneralCustomer == true;
 
@@ -282,6 +435,27 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// Equivalente local del abono a CxC a la tasa congelada de la factura (nunca la del día).
+    /// </summary>
+    public decimal LocalCxcReducedBsS
+    {
+        get
+        {
+            decimal rate = Preview?.OriginalExchangeRate > 0m
+                ? Preview.OriginalExchangeRate
+                : (ReturnableSale?.OriginalExchangeRate > 0m ? ReturnableSale.OriginalExchangeRate : 0m);
+            return rate > 0m
+                ? PricingCalculator.RoundToDigital(LocalCxcReducedUsd * rate)
+                : 0m;
+        }
+    }
+
+    public bool HasCxcReduction => LocalCxcReducedUsd > 0.005m;
+
+    /// <summary>El KPI de CxC solo aplica a ventas a crédito con deuda abierta o abono real.</summary>
+    public bool ShowCxcKpi => HasOpenReceivable || HasCxcReduction;
+
     public decimal LocalAvailableCreditBsS
     {
         get
@@ -298,13 +472,89 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
 
     public decimal TotalMermaUnits => Lines.Sum(l => l.DamagedMermaQty);
     public decimal TotalSelectedUnits => Lines.Sum(l => l.TotalSelectedQty);
+    public decimal TotalRestockUnits => Lines.Sum(l => l.GoodConditionQty);
+    public decimal TotalCustodyUnits => Lines.Sum(l => l.CustodyReleasedQty);
+    public bool HasImpactSummary => TotalRestockUnits > 0m || TotalCustodyUnits > 0m || TotalMermaUnits > 0m;
+    public string ImpactSummary => BuildImpactSummary();
+
+    private string BuildImpactSummary()
+    {
+        var parts = new List<string>(3);
+        if (TotalRestockUnits > 0m)
+        {
+            parts.Add($"Reingresa {FormatUnits(TotalRestockUnits)} al stock");
+        }
+        if (TotalCustodyUnits > 0m)
+        {
+            parts.Add($"Libera {FormatUnits(TotalCustodyUnits)} de custodia");
+        }
+        if (TotalMermaUnits > 0m)
+        {
+            parts.Add($"Merma {FormatUnits(TotalMermaUnits)}");
+        }
+        return string.Join(" · ", parts);
+    }
+
+    private static string FormatUnits(decimal value) => Validation.QuantityInputParser.Format(value);
 
     public string TotalReturnedSummaryDisplay => $"Bs.S {LocalTotalReturnedBsS:N2}";
+    public string TotalReturnedUsdSummaryDisplay => $"$ {LocalTotalReturnedUsd:N2}";
+    public string CxcReducedBsSDisplay => $"Bs.S {LocalCxcReducedBsS:N2}";
     public string CxcReducedSummaryDisplay => $"$ {LocalCxcReducedUsd:N2}";
-    public string AvailableCreditSummaryDisplay => $"Bs.S {LocalAvailableCreditBsS:N2}";
-
     public bool HasPositiveAvailableCredit => LocalAvailableCreditBsS > 0.005m;
-    public bool IsCxcOnlyResolution => TotalSelectedUnits > 0m && !HasPositiveAvailableCredit && HasOpenReceivable;
+    public bool IsCxcOnlyResolution => TotalSelectedUnits > 0m && !HasPositiveAvailableCredit && HasOpenReceivable && !IsCashRefundResolutionSelected;
+
+    /// <summary>Símbolo local de la venta (perfil monetario del servidor); nunca recalcular el del día.</summary>
+    public string LocalCurrencySymbol => !string.IsNullOrWhiteSpace(ReturnableSale?.LocalCurrencySymbol)
+        ? ReturnableSale.LocalCurrencySymbol
+        : "Bs.S";
+
+    public bool IsCashRefundResolutionSelected =>
+        SelectedResolution?.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund;
+
+    /// <summary>El selector permanece visible con reembolso en efectivo elegido aunque el excedente caiga a cero.</summary>
+    public bool ShowResolutionPicker => HasPositiveAvailableCredit || IsCashRefundResolutionSelected;
+
+    /// <summary>
+    /// Reembolso en efectivo elegible según el preview del servidor (excedente efectivamente
+    /// pagado, topeado). Sin preview es solo una estimación local: exceso sobre la deuda abierta.
+    /// </summary>
+    public decimal LocalEligibleCashRefundUsd
+    {
+        get
+        {
+            if (Preview != null) return Preview.EligibleCashRefundUsd;
+            if (ReturnableSale == null) return 0m;
+            return Math.Max(0m, LocalTotalReturnedUsd - ReturnableSale.OpenDebtUsd);
+        }
+    }
+
+    public decimal LocalEligibleCashRefundBsS
+    {
+        get
+        {
+            if (Preview != null) return Preview.EligibleCashRefundBsS;
+            decimal rate = ReturnableSale?.OriginalExchangeRate > 0m ? ReturnableSale.OriginalExchangeRate : 0m;
+            return rate > 0m
+                ? PricingCalculator.RoundToDigital(LocalEligibleCashRefundUsd * rate)
+                : 0m;
+        }
+    }
+
+    public bool HasEligibleCashRefund => LocalEligibleCashRefundUsd > 0.005m;
+
+    public string CashRefundSummaryDisplay =>
+        $"$ {LocalEligibleCashRefundUsd.ToString("N2", MoneyFormat.Culture)} · {LocalCurrencySymbol} {LocalEligibleCashRefundBsS.ToString("N2", MoneyFormat.Culture)}";
+
+    /// <summary>Admin/Manager sellan el reembolso en el servidor; el cajero exige autorización de supervisor.</summary>
+    public bool RequiresSupervisorForCashRefund =>
+        IsCashRefundResolutionSelected && _userSession?.IsAdmin != true && _userSession?.IsManager != true;
+
+    public string CashRefundNoticeDisplay => RequiresSupervisorForCashRefund
+        ? "La devolución de dinero requiere autorización de un Administrador o Supervisor al confirmar."
+        : IsElectronicRefundPayout
+            ? "Registro electrónico en turno · no afecta efectivo en caja."
+            : "El monto se devuelve físicamente desde caja tras registrar la devolución.";
     public bool RequiresMandatoryNotes => SelectedReason?.Category == SalesReturnReasonCategory.Other || TotalMermaUnits > 0m;
 
     public string NotesHint => RequiresMandatoryNotes
@@ -331,9 +581,22 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             if (ReturnableSale == null) return null;
             if (!ReturnableSale.IsEligible) return ReturnableSale.IneligibilityReason ?? "La factura no es elegible para devolución.";
             if (Lines.Any(l => l.HasLineValidationError)) return Lines.First(l => l.HasLineValidationError).LineValidationError;
-            if (TotalSelectedUnits <= 0m) return "Indique al menos 1 artículo en buen estado, merma o custodia para devolver.";
+            if (TotalSelectedUnits <= 0m) return "Indique al menos 1 artículo para devolver.";
             if (RequiresMandatoryNotes && string.IsNullOrWhiteSpace(Notes))
                 return "La observación es obligatoria cuando el motivo es 'Otro' o incluye unidades en merma.";
+            if (IsCashRefundResolutionSelected)
+            {
+                if (!CanRefundMoney)
+                    return "Las ventas a crédito con deuda pendiente solo reducen la deuda pendiente; la devolución de dinero aplica a ventas pagadas en su totalidad.";
+                if (SelectedPayoutMethod == null)
+                    return "Seleccione un método de devolución válido antes de confirmar.";
+                if (ShowRefundReferenceInput && string.IsNullOrWhiteSpace(RefundReferenceNumber))
+                    return "Ingrese el número de referencia de la devolución de dinero.";
+                if (LocalAvailableCreditBsS <= 0.005m)
+                    return "Sin monto efectivamente pagado por devolver: la devolución de dinero no aplica a esta devolución.";
+                if (Preview != null && Preview.EligibleCashRefundUsd <= 0.005m && Preview.AvailableCreditUsd > 0.005m)
+                    return "El excedente no corresponde a dinero efectivamente pagado: no existe devolución de dinero elegible para esta devolución.";
+            }
             if (NeedsRegisteredCustomerForStoreCredit)
                 return "CLIENTE GENERAL no puede acumular Saldo a Favor. Cambie a 'Cambio por Mercancía' o asigne un cliente registrado.";
             return null;
@@ -355,6 +618,9 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         {
             var data = await _salesReturnService.GetReturnableSaleAsync(_saleId, cancellationToken);
             ReturnableSale = data;
+            ResolutionOptions = BuildResolutionOptions(includeMoneyRefund: data.CanRefundMoney && data.OpenDebtUsd <= 0.005m);
+            OnPropertyChanged(nameof(ResolutionOptions));
+            await LoadRefundPayoutMethodsAsync(cancellationToken);
 
             Lines.Clear();
             foreach (var item in data.Items)
@@ -364,6 +630,8 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
                     Lines.Add(new ReturnLineEntryViewModel(item, OnLineQuantitiesChanged));
                 }
             }
+
+            RebuildRows();
 
             if (!data.IsEligible && !string.IsNullOrWhiteSpace(data.IneligibilityReason))
             {
@@ -394,6 +662,62 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.CustomerPreview");
     }
 
+    partial void OnSelectedPayoutMethodChanged(PaymentMethodDto? value)
+    {
+        NotifyDerived();
+        TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.PayoutMethodPreview");
+    }
+
+    partial void OnRefundReferenceNumberChanged(string value)
+    {
+        NotifyDerived();
+        TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.PayoutReferencePreview");
+    }
+
+    /// <summary>Filters strictly to AllowsRefundPayout == true and selects the first payout method.</summary>
+    public void ApplyRefundPayoutMethods(IEnumerable<PaymentMethodDto>? methods)
+    {
+        RefundPayoutMethods.Clear();
+        if (methods != null)
+        {
+            foreach (var method in methods
+                .Where(m => m.AllowsRefundPayout && m.IsActive && !m.IsDeleted)
+                .OrderBy(m => m.DisplayOrder)
+                .ThenBy(m => m.Id))
+            {
+                RefundPayoutMethods.Add(method);
+            }
+        }
+
+        SelectedPayoutMethod = RefundPayoutMethods.FirstOrDefault(m => m.IsCash) ?? RefundPayoutMethods.FirstOrDefault();
+        NotifyDerived();
+    }
+
+    private async Task LoadRefundPayoutMethodsAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            IEnumerable<PaymentMethodDto>? methods = null;
+            if (_paymentService != null)
+            {
+                methods = await _paymentService.GetActiveMethodsAsync();
+            }
+            else if (_salesReturnService is IRefundPayoutMethodsProvider provider)
+            {
+                // Real-app path: ReturnFlowHelper constructs this VM with the sales-return service
+                // only, so the payout list comes from that same HttpClient plumbing.
+                methods = await provider.GetRefundPayoutMethodsAsync(cancellationToken);
+            }
+
+            ApplyRefundPayoutMethods(methods);
+        }
+        catch
+        {
+            // Load failed: the list stays empty and money-refund validation blocks confirm (fail-closed).
+            ApplyRefundPayoutMethods(null);
+        }
+    }
+
     [RelayCommand]
     private async Task PickReassignCustomerAsync()
     {
@@ -415,9 +739,20 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void FillAllMax()
     {
+        foreach (var row in Rows)
+        {
+            row.FillMaxCommand.Execute(null);
+        }
+    }
+
+    [RelayCommand]
+    private void ClearAllQuantities()
+    {
         foreach (var line in Lines)
         {
-            line.FillMaxCommand.Execute(null);
+            line.GoodConditionQtyText = "0";
+            line.DamagedMermaQtyText = "0";
+            line.CustodyReleasedQtyText = "0";
         }
     }
 
@@ -443,9 +778,11 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var resolutionType = IsCxcOnlyResolution
-            ? SalesReturnResolutionType.CxCDebtReductionOnly
-            : SelectedResolution?.ResolutionType ?? SalesReturnResolutionType.StoreCredit;
+        var resolutionType = IsCashRefundResolutionSelected
+            ? SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            : IsCxcOnlyResolution
+                ? SalesReturnResolutionType.CxCDebtReductionOnly
+                : SelectedResolution?.ResolutionType ?? SalesReturnResolutionType.StoreCredit;
 
         if (resolutionType == SalesReturnResolutionType.MerchandiseExchange && LocalAvailableCreditBsS > 0m)
         {
@@ -485,6 +822,11 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             ReasonCategory = SelectedReason?.Category,
             Notes = notes,
             ReassignCustomerId = ReassignedCustomer?.Id,
+            RefundPayoutMethodId = IsCashRefundResolutionSelected ? RefundPayoutMethodId : null,
+            RefundCurrencyCode = IsCashRefundResolutionSelected ? RefundCurrencyCode : null,
+            RefundReferenceNumber = IsCashRefundResolutionSelected && !string.IsNullOrWhiteSpace(RefundReferenceNumber)
+                ? RefundReferenceNumber.Trim()
+                : null,
             Items = selectedLines
         });
 
@@ -494,6 +836,10 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
             ReasonCategory = SelectedReason?.Category ?? SalesReturnReasonCategory.DefectiveOrDamaged,
             Notes = notes,
             ReassignCustomerId = ReassignedCustomer?.Id,
+            RefundPayoutMethodId = IsCashRefundResolutionSelected ? RefundPayoutMethodId : null,
+            RefundReferenceNumber = IsCashRefundResolutionSelected && !string.IsNullOrWhiteSpace(RefundReferenceNumber)
+                ? RefundReferenceNumber.Trim()
+                : null,
             Items = selectedLines,
             IdempotencyKey = _attemptKey.GetOrCreate(signature)
         };
@@ -624,6 +970,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         {
             waitResult = await _dialogService.ShowAuthorizationWaitAsync(context, async token =>
             {
+                // Same request instance + same idempotency key; payout fields ride along unchanged.
                 authorizedResult = await _salesReturnService.ExecuteReturnAsync(
                     saleId,
                     request,
@@ -672,9 +1019,45 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.Preview");
     }
 
+    /// <summary>
+    /// Separa cada línea en una fila Entregado y/o una fila En custodia. El estado vive en la
+    /// línea compartida, así que el payload se consolida por SaleItemId al confirmar.
+    /// </summary>
+    private void RebuildRows()
+    {
+        foreach (var row in Rows)
+        {
+            row.Dispose();
+        }
+        Rows.Clear();
+
+        foreach (var line in Lines)
+        {
+            if (line.HasDeliveredAvailable)
+            {
+                Rows.Add(new ReturnLineRowViewModel(line, ReturnLineRowKind.Delivered));
+            }
+            if (line.HasCustodyAvailable)
+            {
+                Rows.Add(new ReturnLineRowViewModel(line, ReturnLineRowKind.Custody));
+            }
+        }
+
+        OnPropertyChanged(nameof(SelectedLineCount));
+        OnPropertyChanged(nameof(SelectionSummary));
+    }
+
     private async Task TriggerPreviewAsync()
     {
         if (_disposed || ReturnableSale == null || !ReturnableSale.IsEligible) return;
+
+        // Wave 2: never preview a money refund whose required bank reference is still blank.
+        if (IsCashRefundResolutionSelected && ShowRefundReferenceInput && string.IsNullOrWhiteSpace(RefundReferenceNumber))
+        {
+            Preview = null;
+            NotifyDerived();
+            return;
+        }
 
         var selectedLines = Lines
             .Where(l => l.TotalSelectedQty > 0m && !l.HasLineValidationError)
@@ -709,6 +1092,10 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
                 {
                     ReassignCustomerId = ReassignedCustomer?.Id,
                     ResolutionType = SelectedResolution?.ResolutionType ?? SalesReturnResolutionType.StoreCredit,
+                    RefundPayoutMethodId = IsCashRefundResolutionSelected ? RefundPayoutMethodId : null,
+                    RefundReferenceNumber = IsCashRefundResolutionSelected && !string.IsNullOrWhiteSpace(RefundReferenceNumber)
+                        ? RefundReferenceNumber.Trim()
+                        : null,
                     Items = selectedLines
                 },
                 newCts.Token);
@@ -741,21 +1128,52 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(HeaderTitle));
         OnPropertyChanged(nameof(CustomerBadgeDisplay));
+        OnPropertyChanged(nameof(InvoiceBadgeDisplay));
         OnPropertyChanged(nameof(OriginalRateDisplay));
         OnPropertyChanged(nameof(HasAnyCustodyLines));
+        OnPropertyChanged(nameof(SelectedLineCount));
+        OnPropertyChanged(nameof(SelectionSummary));
+        OnPropertyChanged(nameof(HasAnySelectedQuantity));
         OnPropertyChanged(nameof(HasOpenReceivable));
+        OnPropertyChanged(nameof(CanRefundMoney));
+        OnPropertyChanged(nameof(ShowMoneyRefundDebtNote));
+        OnPropertyChanged(nameof(MoneyRefundDebtNoteDisplay));
+        OnPropertyChanged(nameof(ShowRefundReferenceInput));
+        OnPropertyChanged(nameof(IsElectronicRefundPayout));
+        OnPropertyChanged(nameof(RefundPayoutMethodId));
+        OnPropertyChanged(nameof(RefundCurrencyCode));
+        OnPropertyChanged(nameof(RefundPayoutCurrencyDisplay));
+        OnPropertyChanged(nameof(RefundPayoutKindDisplay));
+        OnPropertyChanged(nameof(RefundPayoutStatusDisplay));
         OnPropertyChanged(nameof(IsEffectiveGeneralCustomer));
         OnPropertyChanged(nameof(LocalTotalReturnedBsS));
         OnPropertyChanged(nameof(LocalTotalReturnedUsd));
         OnPropertyChanged(nameof(LocalCxcReducedUsd));
+        OnPropertyChanged(nameof(LocalCxcReducedBsS));
         OnPropertyChanged(nameof(LocalAvailableCreditBsS));
         OnPropertyChanged(nameof(TotalMermaUnits));
         OnPropertyChanged(nameof(TotalSelectedUnits));
+        OnPropertyChanged(nameof(TotalRestockUnits));
+        OnPropertyChanged(nameof(TotalCustodyUnits));
+        OnPropertyChanged(nameof(HasImpactSummary));
+        OnPropertyChanged(nameof(ImpactSummary));
         OnPropertyChanged(nameof(TotalReturnedSummaryDisplay));
+        OnPropertyChanged(nameof(TotalReturnedUsdSummaryDisplay));
+        OnPropertyChanged(nameof(HasCxcReduction));
+        OnPropertyChanged(nameof(ShowCxcKpi));
         OnPropertyChanged(nameof(CxcReducedSummaryDisplay));
-        OnPropertyChanged(nameof(AvailableCreditSummaryDisplay));
+        OnPropertyChanged(nameof(CxcReducedBsSDisplay));
         OnPropertyChanged(nameof(HasPositiveAvailableCredit));
         OnPropertyChanged(nameof(IsCxcOnlyResolution));
+        OnPropertyChanged(nameof(LocalCurrencySymbol));
+        OnPropertyChanged(nameof(IsCashRefundResolutionSelected));
+        OnPropertyChanged(nameof(ShowResolutionPicker));
+        OnPropertyChanged(nameof(LocalEligibleCashRefundUsd));
+        OnPropertyChanged(nameof(LocalEligibleCashRefundBsS));
+        OnPropertyChanged(nameof(HasEligibleCashRefund));
+        OnPropertyChanged(nameof(CashRefundSummaryDisplay));
+        OnPropertyChanged(nameof(RequiresSupervisorForCashRefund));
+        OnPropertyChanged(nameof(CashRefundNoticeDisplay));
         OnPropertyChanged(nameof(RequiresMandatoryNotes));
         OnPropertyChanged(nameof(NotesHint));
         OnPropertyChanged(nameof(NeedsRegisteredCustomerForStoreCredit));
@@ -768,6 +1186,11 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        foreach (var row in Rows)
+        {
+            row.Dispose();
+        }
+        Rows.Clear();
         _attemptKey.Reset();
         var oldCts = Interlocked.Exchange(ref _previewCts, null);
         try { oldCts?.Cancel(); oldCts?.Dispose(); } catch (ObjectDisposedException) { }

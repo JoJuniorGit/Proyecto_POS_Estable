@@ -4,7 +4,6 @@ using Core.Events;
 using Core.Helpers;
 using Core.Interfaces;
 using Core.Common;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Memory;
@@ -327,11 +326,46 @@ public partial class SalesService
         }
     }
 
+    /// <summary>
+    /// Audit #1: tender classification rows for preview segregation, loaded in a single
+    /// query by payment method ids (IsCash, RequiresReference, Currency).
+    /// </summary>
+    public async Task<IReadOnlyList<PaymentMethodTenderInfo>> GetPaymentMethodTenderInfosAsync(
+        IReadOnlyCollection<int> paymentMethodIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paymentMethodIds);
+        if (paymentMethodIds.Count == 0)
+        {
+            return Array.Empty<PaymentMethodTenderInfo>();
+        }
+
+        return await _context.PaymentMethods
+            .AsNoTracking()
+            .Where(paymentMethod => paymentMethodIds.Contains(paymentMethod.Id))
+            .Select(paymentMethod => new PaymentMethodTenderInfo(
+                paymentMethod.Id,
+                paymentMethod.IsCash,
+                paymentMethod.RequiresReference,
+                paymentMethod.Currency))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Audit Round 2 (#1): catalog-presence probe for checkout preview. True when the
+    /// payment-method table has any row, regardless of the referenced ids.
+    /// </summary>
+    public async Task<bool> HasAnyPaymentMethodAsync(CancellationToken cancellationToken = default)
+    {
+        return await _context.PaymentMethods
+            .AsNoTracking()
+            .AnyAsync(cancellationToken);
+    }
+
     public async Task<int> CompleteSaleAsync(
         int saleId, 
         decimal exchangeRate, 
         IEnumerable<PaymentInfo> payments, 
-        decimal roundingAdjustment = 0, 
         int? cashierId = null, 
         bool isPendingPickup = false, 
         string? idempotencyKey = null,
@@ -345,7 +379,6 @@ public partial class SalesService
             saleId,
             exchangeRate,
             payments,
-            roundingAdjustment,
             cashierId,
             isPendingPickup,
             idempotencyKey,
@@ -368,7 +401,6 @@ public partial class SalesService
         int saleId, 
         decimal exchangeRate, 
         IEnumerable<PaymentInfo> payments, 
-        decimal roundingAdjustment, 
         int? cashierId, 
         bool isPendingPickup, 
         string? idempotencyKey,
@@ -434,75 +466,21 @@ public partial class SalesService
             // recalculated with the calculation rate below, never with this snapshot.
             decimal roundedAppliedRate = RoundSnapshotRate(exchangeRate, monetaryProfile);
 
-            // PERF-06: Pre-validación de métodos de pago y carga de catálogo fuera de la transacción
-            // y del advisory lock para reducir la ventana de contención sobre tablas de ventas/caja.
-            var paymentMethodsDict = new Dictionary<int, PaymentMethod>();
-            bool allowsFractionalCash = AllowsFractionalLocalCash(monetaryProfile);
-            bool hasCustomerCreditPayment = payments != null && payments.Any(p => !string.IsNullOrWhiteSpace(p.CustomerCreditCurrency));
-            if (payments != null && payments.Any())
+            IReadOnlyList<PaymentInfo> paymentList = payments switch
             {
-                var paymentMethodIds = payments
-                    .Where(p => string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
-                    .Select(p => p.PaymentMethodId)
-                    .Distinct()
-                    .ToList();
-                if (paymentMethodIds.Count > 0)
-                {
-                    paymentMethodsDict = await _context.PaymentMethods
-                        .AsNoTracking()
-                        .Where(pm => paymentMethodIds.Contains(pm.Id))
-                        .ToDictionaryAsync(pm => pm.Id, cancellationToken);
-                }
+                IReadOnlyList<PaymentInfo> list => list,
+                null => Array.Empty<PaymentInfo>(),
+                _ => payments.ToList()
+            };
 
-                foreach (var p in payments)
-                {
-                    if (p.Amount < 0m || p.AmountLocal < 0m)
-                    {
-                        throw new ArgumentException($"La validación del método de pago (PaymentMethodId={p.PaymentMethodId}) rechaza montos negativos. Monto USD={p.Amount}, Monto Bs.S={p.AmountLocal}.");
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
-                    {
-                        if (_customerCreditService == null)
-                        {
-                            throw new InvalidOperationException("El servicio de saldo a favor no está configurado en esta instancia.");
-                        }
-
-                        if (!sale.CustomerId.HasValue)
-                        {
-                            throw new ArgumentException("Para pagar con Saldo a Favor debe seleccionar un cliente registrado.");
-                        }
-
-                        if (p.Amount > 0m || p.AmountLocal > 0m)
-                        {
-                            ResolveConsistentPaymentAmounts(p.Amount, p.AmountLocal, exchangeRate);
-                        }
-
-                        continue;
-                    }
-
-                    var (_, amountLocal) = ResolveConsistentPaymentAmounts(p.Amount, p.AmountLocal, exchangeRate);
-
-                    paymentMethodsDict.TryGetValue(p.PaymentMethodId, out var paymentMethod);
-
-                    // 8.6-B3: Validación pre-persistencia del método de pago: un PaymentMethodId inexistente
-                    // o inactivo aborta el cobro (evita asociar pagos a configuraciones inválidas).
-                    if (paymentMethod == null || !paymentMethod.IsActive)
-                    {
-                        throw new ArgumentException($"Método de pago inválido o inactivo: PaymentMethodId={p.PaymentMethodId}. Verifique la configuración de métodos de pago.");
-                    }
-
-                    // 8.211-T3c3b2 (S7/S8): el método debe pertenecer al perfil monetario activo.
-                    EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, paymentMethod);
-
-                    // Validación de integridad: en Dual el efectivo solo acepta montos enteros
-                    // (política histórica Bs.S). Single usa la unidad menor de su moneda primaria.
-                    if (paymentMethod.IsCash && !allowsFractionalCash && amountLocal % 1 != 0)
-                    {
-                        throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
-                    }
-                }
-            }
+            var prevalidation = await ValidateAndLoadCheckoutPaymentMethodsAsync(
+                sale,
+                paymentList,
+                monetaryProfile,
+                exchangeRate,
+                cancellationToken);
+            var paymentMethodsDict = prevalidation.PaymentMethods;
+            bool hasCustomerCreditPayment = prevalidation.HasCustomerCreditPayment;
 
             await using var transaction = _context.Database.IsRelational()
                 ? await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken)
@@ -513,6 +491,10 @@ public partial class SalesService
                 var rawDbTx = transaction.GetDbTransaction();
                 await _inventoryService.EnrollInTransactionAsync(rawDbTx, cancellationToken);
             }
+
+            bool committed = false;
+            int? completedInvoiceNumber = null;
+            IReadOnlyList<SaleItemSnapshot> completedSnapshot = Array.Empty<SaleItemSnapshot>();
 
             try
             {
@@ -555,10 +537,7 @@ public partial class SalesService
                     if (transaction != null)
                     {
                         await transaction.RollbackAsync(cancellationToken);
-                        if (_inventoryService != null)
-                        {
-                            await _inventoryService.DetachFromTransactionAsync(cancellationToken);
-                        }
+                        await DetachInventorySafelyAsync();
                     }
 
                     _logger?.LogInformation("[SalesService] Idempotency (post-lock): Venta #{SaleId} ya se encontraba completada con Factura N° {InvoiceNumber}. Retornando consecutivo.", saleId, sale.InvoiceNumber.Value);
@@ -617,87 +596,19 @@ public partial class SalesService
 
                 await RecalculateTotalAsync(sale, cancellationToken: cancellationToken, calculationRate: exchangeRate);
 
-            decimal existingPaidUsd = sale.Payments.Sum(p => p.Amount);
-            decimal newPaymentsPaidUsd = payments != null 
-                ? payments.Sum(p => p.Amount > 0 ? p.Amount : (p.AmountLocal > 0 && exchangeRate > 0 ? Math.Round(p.AmountLocal / exchangeRate, 2, MidpointRounding.AwayFromZero) : 0m)) 
-                : 0m;
-            decimal totalPaidUsd = Math.Round(existingPaidUsd + newPaymentsPaidUsd, 2, MidpointRounding.AwayFromZero);
-            decimal remainingBalanceUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
+            decimal toleranceBsS = CheckoutCalculationService.ComputeToleranceBsS(exchangeRate);
+            var paymentTotals = ComputeCheckoutPaymentTotals(
+                sale,
+                paymentList,
+                paymentMethodsDict,
+                exchangeRate,
+                toleranceBsS);
 
-            // 8.185-T3 (S4/S5): remanente ESPEJO en el dominio Bs.S contra el TotalBsS EFECTIVO
-            // (derivado por línea en RecalculateTotalAsync). Los pagos aportan su monto local y los
-            // solo-USD se convierten por la tasa anclada; la venta se rechaza solo si falta cobertura
-            // en AMBOS dominios (0.05 USD por dominio), de modo que un pago exacto del total
-            // efectivo —aunque difiera del canónico— liquida la venta sin falsos descuadres.
-            decimal existingPaidBsS = sale.Payments.Sum(p => p.AmountBsS > 0m ? p.AmountBsS : PricingCalculator.ToBsS(p.Amount, exchangeRate));
-            decimal newPaymentsPaidBsS = payments != null
-                ? payments.Sum(p => p.AmountLocal > 0m ? p.AmountLocal : PricingCalculator.ToBsS(p.Amount, exchangeRate))
-                : 0m;
-            decimal totalPaidBsSDomain = PricingCalculator.RoundToDigital(existingPaidBsS + newPaymentsPaidBsS);
-            decimal remainingBalanceBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsSDomain);
-            decimal toleranceBsS = 0.05m * exchangeRate;
-            bool isUnderpaidInBothDomains = remainingBalanceUsd > 0.05m && remainingBalanceBsS > toleranceBsS;
-
-            // Segregación estricta de fuentes de pago: Saldo a Favor y métodos no-efectivo jamás
-            // pueden sobre-enterarse ni originar vuelto en efectivo físico.
-            decimal cashPaidBsS = 0m;
-            decimal nonCashCommercialPaidBsS = 0m;
-            decimal walletPaidBsS = 0m;
-            foreach (var existing in sale.Payments)
-                {
-                    decimal existingBsS = existing.AmountBsS > 0m ? existing.AmountBsS : PricingCalculator.ToBsS(existing.Amount, exchangeRate);
-                    if (existing.CustomerCreditMovementId.HasValue || existing.SalesReturnId.HasValue)
-                    {
-                        walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + existingBsS);
-                    }
-                    else if (existing.PaymentMethodId.HasValue
-                             && paymentMethodsDict.TryGetValue(existing.PaymentMethodId.Value, out var existingPm)
-                             && existingPm.IsCash)
-                    {
-                        cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + existingBsS);
-                    }
-                else
-                {
-                    nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + existingBsS);
-                }
-            }
-
-            if (payments != null)
-            {
-                foreach (var payment in payments)
-                {
-                    var (_, resolvedBsS) = ResolveConsistentPaymentAmounts(payment.Amount, payment.AmountLocal, exchangeRate);
-                    if (resolvedBsS <= 0m)
-                    {
-                        continue;
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency))
-                    {
-                        walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + resolvedBsS);
-                    }
-                    else if (paymentMethodsDict.TryGetValue(payment.PaymentMethodId, out var pm) && pm.IsCash)
-                    {
-                        cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + resolvedBsS);
-                    }
-                    else
-                    {
-                        nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + resolvedBsS);
-                    }
-                }
-            }
-
-            decimal targetAmountBsS = sale.TotalBsS;
-            decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS);
-            if (nonCashAndWalletPaidBsS > targetAmountBsS + toleranceBsS)
-            {
-                if (walletPaidBsS > targetAmountBsS + toleranceBsS)
-                {
-                    throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.");
-                }
-
-                throw new ArgumentException("Los pagos electrónicos y/o Saldo a Favor no pueden exceder el total por pagar de la venta ni generar vuelto en efectivo.");
-            }
+            decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
+            decimal totalPaidBsSDomain = paymentTotals.TotalPaidBsSDomain;
+            decimal remainingBalanceBsS = paymentTotals.RemainingBalanceBsS;
+            bool isUnderpaidInBothDomains = paymentTotals.IsUnderpaidInBothDomains;
+            decimal cashPaidBsS = paymentTotals.CashPaidBsS;
 
             if (isPendingPickup)
             {
@@ -715,13 +626,17 @@ public partial class SalesService
 
             var activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(exchangeRate, cancellationToken);
 
-            // 8.202-H1 (S2): orden canónico venta (clase 2) / cliente (clase 3) -> sesión. Solo se
-            // serializa el cierre cuando va a escribir en la gaveta (cobro cash o vuelto físico);
-            // el re-check bajo el lock aborta si la sesión se cerró mientras esperábamos.
-            bool requiresCashDrawerWrite = remainingBalanceBsS < -0.05m * exchangeRate;
-            if (!requiresCashDrawerWrite && payments != null)
+            // 22A-S2: toda escritura de pago (efectivo o electrónico) se serializa con el cierre.
+            // El lock se toma antes del foreach que asigna SalePayment.CreatedAt; el re-check bajo
+            // el lock aborta si la sesión se cerró mientras esperábamos. La lógica de gaveta
+            // (movimientos cash/vuelto) permanece separada.
+            bool hasNewPaymentWrite = paymentList.Any(payment => payment.Amount > 0m || payment.AmountLocal > 0m);
+
+            // 8.202-H1 (S2): solo se necesita serializar por el vuelto físico además de los pagos.
+            bool requiresCashDrawerWrite = remainingBalanceBsS < -toleranceBsS;
+            if (!requiresCashDrawerWrite && paymentList.Count > 0)
             {
-                foreach (var payment in payments)
+                foreach (var payment in paymentList)
                 {
                     if ((payment.Amount > 0m || payment.AmountLocal > 0m)
                         && string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency)
@@ -734,237 +649,31 @@ public partial class SalesService
                 }
             }
 
-            if (requiresCashDrawerWrite)
+            if (hasNewPaymentWrite || requiresCashDrawerWrite)
             {
                 await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
             }
 
-            var addedCashIncomeTransactions = new List<CashTransaction>();
-            if (payments != null && payments.Any())
-            {
-                string localCurrencyCode = ResolveLocalCurrencyCode(monetaryProfile);
+            var addedCashIncomeTransactions = await PersistCheckoutPaymentsAsync(
+                sale,
+                paymentList,
+                paymentMethodsDict,
+                monetaryProfile,
+                exchangeRate,
+                activeSession.Id,
+                actingUserId,
+                cancellationToken);
 
-                // Paso 14 (F2-S5): una sola carga de contextos de comision para todo el
-                // multipago; cada linea calcula su snapshot con la matematica compartida del
-                // resolver en lugar de consultar el metodo/regla por pago.
-                var commercialMethodIds = payments
-                    .Where(p => string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
-                    .Select(p => p.PaymentMethodId)
-                    .Distinct()
-                    .ToList();
-                var feeRuleContexts = commercialMethodIds.Count > 0
-                    ? await PaymentMethodFeeResolver.LoadRuleContextsAsync(
-                        _context,
-                        commercialMethodIds,
-                        DateTime.UtcNow,
-                        cancellationToken)
-                    : new Dictionary<int, PaymentMethodFeeRuleContext>();
-
-                foreach (var p in payments)
-                {
-                    var (amountUsd, amountLocal) = ResolveConsistentPaymentAmounts(p.Amount, p.AmountLocal, exchangeRate);
-
-                    if (!string.IsNullOrWhiteSpace(p.CustomerCreditCurrency))
-                    {
-                        if (amountUsd <= 0m && amountLocal <= 0m)
-                        {
-                            continue;
-                        }
-
-                        var normalizedIso = CurrencyCodeNormalizer.NormalizeToIso(p.CustomerCreditCurrency) ?? p.CustomerCreditCurrency.Trim().ToUpperInvariant();
-                        bool isUsdPocket = string.Equals(normalizedIso, "USD", StringComparison.OrdinalIgnoreCase);
-                        decimal pocketDebitAmount = isUsdPocket
-                            ? Math.Round(amountUsd, 2, MidpointRounding.AwayFromZero)
-                            : Math.Round(amountLocal, 2, MidpointRounding.AwayFromZero);
-
-                        decimal effectiveUsd = isUsdPocket
-                            ? pocketDebitAmount
-                            : Math.Round(amountUsd, 2, MidpointRounding.AwayFromZero);
-                        decimal effectiveLocal = isUsdPocket
-                            ? PricingCalculator.ToBsS(pocketDebitAmount, exchangeRate)
-                            : pocketDebitAmount;
-
-                        var debit = await _customerCreditService!.DebitPocketInTransactionAsync(
-                            sale.CustomerId!.Value,
-                            p.CustomerCreditCurrency!,
-                            pocketDebitAmount,
-                            CustomerCreditMovementType.PosConsumption,
-                            exchangeRate,
-                            actingUserId ?? sale.CashierId ?? 1,
-                            relatedSaleId: sale.Id,
-                            reason: $"Cobro en POS - Venta #{sale.Id}",
-                            cancellationToken: cancellationToken);
-
-                        string creditCurrencyLabel = string.Equals(debit.CanonicalCurrency, "VES", StringComparison.OrdinalIgnoreCase)
-                            ? "Bs.S"
-                            : debit.CanonicalCurrency;
-
-                        var creditPaymentEntity = new SalePayment
-                        {
-                            SaleId = sale.Id,
-                            PaymentMethodId = null,
-                            CustomerCreditMovementId = debit.PrimaryMovementId,
-                            Amount = effectiveUsd,
-                            AmountBsS = effectiveLocal,
-                            ExchangeRate = exchangeRate,
-                            ReferenceNumber = p.Reference,
-                            CreatedAt = DateTime.UtcNow,
-                            CurrencyCode = creditCurrencyLabel,
-                            OriginalAmount = pocketDebitAmount
-                        };
-                        creditPaymentEntity.ApplyFeeSnapshot(PaymentMethodFeeSnapshot.None);
-                        sale.Payments.Add(creditPaymentEntity);
-                        continue;
-                    }
-
-                    paymentMethodsDict.TryGetValue(p.PaymentMethodId, out var paymentMethod);
-
-                    _logger?.LogDebug("[CURRENCY CONVERSION DEBUG] Método: {Method}, Monto Bs.S: {BsS}, Tasa AppliedRate: {Rate}, Monto USD Calculado: {Usd}", p.PaymentMethodId, amountLocal, exchangeRate, amountUsd);
-
-                    var currencyCode = ResolvePaymentMethodCurrency(paymentMethod);
-                    var paymentEntity = new SalePayment
-                    {
-                        SaleId = sale.Id,
-                        PaymentMethodId = p.PaymentMethodId,
-                        Amount = Math.Round(amountUsd, 2, MidpointRounding.AwayFromZero),
-                        AmountBsS = Math.Round(amountLocal, 2, MidpointRounding.AwayFromZero),
-                        ExchangeRate = exchangeRate,
-                        ReferenceNumber = p.Reference,
-                        CreatedAt = DateTime.UtcNow,
-                        CurrencyCode = currencyCode,
-                        OriginalAmount = ResolveOriginalAmount(amountUsd, amountLocal, currencyCode)
-                    };
-
-                    // Paso 14 (S7/F2-S5): la comision es un costo del negocio; se congela aqui y
-                    // no participa de los totales, la tasa ni el vuelto que se cobra al cliente.
-                    // Un contexto ausente (catalogo legacy) conserva el snapshot None.
-                    var feeSnapshot = feeRuleContexts.TryGetValue(p.PaymentMethodId, out var feeRuleContext)
-                        ? PaymentMethodFeeResolver.ComputeSnapshot(
-                            feeRuleContext,
-                            amountUsd,
-                            amountLocal,
-                            exchangeRate,
-                            localCurrencyCode)
-                        : PaymentMethodFeeSnapshot.None;
-                    paymentEntity.ApplyFeeSnapshot(feeSnapshot);
-
-                    sale.Payments.Add(paymentEntity);
-
-                    if ((amountUsd > 0m || amountLocal > 0m) && paymentMethod != null && paymentMethod.IsCash)
-                    {
-                        var cashTx = new CashTransaction
-                        {
-                            SessionId = activeSession.Id,
-                            Type = CashTransactionType.Income,
-                            Source = CashTransactionSource.SalePayment,
-                            AmountUsd = amountUsd,
-                            ExchangeRate = exchangeRate,
-                            AmountLocal = amountLocal,
-                            IsPhysicalCash = true,
-                            Description = $"Venta #{sale.Id}",
-                            TransactionTime = DateTime.UtcNow,
-                            SaleId = sale.Id,
-                            PaymentMethodId = p.PaymentMethodId,
-                            // 8.211-T3b3 (S6): la moneda del ingreso fisico acompania al metodo.
-                            CurrencyCode = currencyCode
-                        };
-                        _context.CashTransactions.Add(cashTx);
-                        addedCashIncomeTransactions.Add(cashTx);
-                    }
-                }
-            }
-
-            // H-SAL-3: Registro de vuelto como egreso (Expense) y validación de límites de sobrepago
-            // 8.6-C1: El vuelto pasa por CashDrawerService.RecordSaleChangeAsync, que aplica advisory lock
-            // y verifica que la caja tenga saldo para cubrirlo (evita saldo negativo).
-            // 8.185-T3 (decisión mantenedor): el vuelto es DUAL — el exceso se mide contra el total
-            // EFECTIVO Bs.S (pagos USD acreditados a la tasa anclada), no contra el canónico. Pagar
-            // exacto el efectivo publicado no devuelve el escalón de la política (queda en caja) y un
-            // pago por encima devuelve SOLO el exceso contra el efectivo. Con ExactMath (efectivo ==
-            // canónico) el resultado coincide con el contrato previo (tolerancia 0.05 USD escalada).
-            if (remainingBalanceBsS < -toleranceBsS)
-            {
-                decimal changeBsS = Math.Abs(remainingBalanceBsS);
-                if (cashPaidBsS <= 0m || changeBsS > cashPaidBsS + toleranceBsS)
-                {
-                    throw new ArgumentException("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.");
-                }
-
-                if (changeBsS > cashPaidBsS)
-                {
-                    changeBsS = cashPaidBsS;
-                }
-
-                decimal changeUsd = PricingCalculator.ToUSD(changeBsS, exchangeRate);
-                if (changeUsd > 100m && changeUsd > sale.TotalUSD)
-                {
-                    throw new ArgumentException($"El sobrepago o vuelto requerido (${changeUsd:F2} USD) excede los límites operacionales de seguridad.");
-                }
-
-                // El vuelto se entrega en la moneda local de la gaveta: Single usa la primaria y
-                // Dual la secundaria normalizada (VES se presenta como Bs.S). Se atribuye al
-                // efectivo de esa moneda, nunca al primer efectivo del pago original (puede ser USD).
-                string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);
-
-                int? cashMethodId = null;
-                foreach (var paymentMethodId in sale.Payments
-                    .Where(p => p.PaymentMethodId.HasValue)
-                    .Select(p => p.PaymentMethodId!.Value)
-                    .Distinct())
-                {
-                    if (paymentMethodsDict.TryGetValue(paymentMethodId, out var cashMethod)
-                        && cashMethod.IsCash
-                        && string.Equals(
-                            PaymentMethodCurrencyResolver.ResolveStoredOrName(cashMethod.Currency, cashMethod.Name),
-                            localDrawerCurrency,
-                            StringComparison.Ordinal))
-                    {
-                        cashMethodId = paymentMethodId;
-                        break;
-                    }
-                }
-
-                // Ingresos cash de la venta aún en el tracker (persistidos junto con todo el cobro): se informan
-                // al chequeo de saldo para que el vuelto NO se rechace por no verlos aún en la BD.
-                // Solo el efectivo de la moneda local de la gaveta financia un vuelto en esa moneda.
-                decimal pendingCashIncomeBsS = _context.CashTransactions.Local
-                    .Where(t => t.SessionId == activeSession.Id
-                             && t.Type == CashTransactionType.Income
-                             && t.Source == CashTransactionSource.SalePayment
-                             && t.IsPhysicalCash
-                             && t.PaymentMethodId.HasValue
-                             && paymentMethodsDict.TryGetValue(t.PaymentMethodId.Value, out var localCashMethod)
-                             && localCashMethod.IsCash
-                             && string.Equals(
-                                 PaymentMethodCurrencyResolver.ResolveStoredOrName(localCashMethod.Currency, localCashMethod.Name),
-                                 localDrawerCurrency,
-                                 StringComparison.Ordinal))
-                    .Sum(t => t.AmountLocal);
-
-                var existingChangeLocalEntries = _context.CashTransactions.Local
-                    .Where(t => t.SessionId == activeSession.Id && t.SaleId == sale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment)
-                    .ToHashSet();
-
-                await _cashDrawerService.RecordSaleChangeAsync(
-                    sessionId: activeSession.Id,
-                    changeUsd: changeUsd,
-                    changeBsS: changeBsS,
-                    exchangeRate: exchangeRate,
-                    description: $"Vuelto Venta #{sale.Id}",
-                    saleId: sale.Id,
-                    cashPaymentMethodId: cashMethodId,
-                    pendingCashIncomeBsS: pendingCashIncomeBsS,
-                    cancellationToken: cancellationToken);
-
-                foreach (var changeTx in _context.CashTransactions.Local
-                    .Where(t => t.SessionId == activeSession.Id && t.SaleId == sale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment && !existingChangeLocalEntries.Contains(t)))
-                {
-                    changeTx.Description = $"__CHANGE_SALE_{sale.Id}__";
-                }
-
-                _logger?.LogInformation("[SalesService] Vuelto registrado en caja: ${ChangeUsd} USD / Bs. {ChangeBsS} para Venta #{SaleId}",
-                    changeUsd, changeBsS, sale.Id);
-            }
+            await RecordCheckoutCashChangeAsync(
+                sale,
+                monetaryProfile,
+                paymentMethodsDict,
+                exchangeRate,
+                remainingBalanceBsS,
+                toleranceBsS,
+                cashPaidBsS,
+                activeSession.Id,
+                cancellationToken);
 
             // 8.187-T2 (F2a, S2/S6): remanente financiado del cierre a crédito derivado del TotalBsS
             // EFECTIVO (política cash incluida) contra lo efectivamente cobrado en el dominio Bs.S.
@@ -1007,123 +716,25 @@ public partial class SalesService
                 throw new ArgumentException("El monto ingresado no cubre la totalidad de la venta. El flujo de cobro requiere liquidación al 100%. Para abonos parciales o guardar pedidos en espera, utilice la opción 'Guardar en Espera'.");
             }
 
-            // Es liquidación total
-            sale.Status = SaleStatus.Completed;
-            ClearHoldClaim(sale);
-            sale.DeliveryStatus = isPendingPickup ? SaleDeliveryStatus.PendingPickup : SaleDeliveryStatus.Delivered;
-            sale.Date = DateTime.UtcNow;
-            sale.AppliedRate = RoundSnapshotRate(exchangeRate, monetaryProfile);
-            await RecalculateTotalAsync(sale, cancellationToken: cancellationToken, calculationRate: exchangeRate);
-            // 8.211-T3c2 (S6): snapshots aditivos de importes con los totales ya definitivos.
-            // 8.211-T3c3b2 (S4): en Single no hay secundaria y la tasa efectiva es identidad.
-            // 8.211-T3c3c1 (S4): la fuente es Bcv para USD/VES y Manual para el resto de Dual.
-            // No recalculan nada: copian los totales canónicos de esta fase.
-            sale.PrimaryAmount = sale.TotalUSD;
-            sale.SecondaryAmount = monetaryProfile.MonetaryMode == "Dual" ? sale.TotalBsS : null;
-            sale.AppliedRateSource = ResolveAppliedRateSource(monetaryProfile);
-            sale.FinalPaidAmountBsS = sale.Payments.Sum(p => p.AmountBsS);
+            // Es liquidación total: el helper compartido (Wave2 S2) congela totales, redondeo,
+            // stock y outbox más abajo; el remanente financiado se crea dentro, antes del stock.
 
-            // Paso 14 (S4/S9): costo local inmutable de cada línea con la tasa snapshot de la
-            // venta. Solo se materializa al completar; las ediciones pendientes no lo escriben.
-            ApplyLocalCostSnapshots(sale);
-
-            // 8.149 (SEC-01): `roundingAdjustment` queda en la firma por compatibilidad del contrato (API/WPF),
-            // pero se ignora: el ajuste se recalcula contra los pagos persistidos, espejo exacto del checkout-preview.
-            decimal totalPaidBsS = sale.Payments.Sum(p => p.AmountBsS);
-            decimal remainingUsd = Math.Round(sale.TotalUSD - sale.Payments.Sum(p => p.Amount), 2, MidpointRounding.AwayFromZero);
-            sale.RoundingAdjustment = remainingUsd <= 0.01m ? PricingCalculator.RoundToDigital(totalPaidBsS - sale.TotalBsS) : 0m;
-
-            // 8.187-T2 (F2a, S2/S6): el remanente efectivo financiado se constituye como Cuenta por
-            // Cobrar DESPUÉS de fijar los totales definitivos de la factura y ANTES de persistir:
-            // la obligación y la venta entran en el mismo SaveChanges/transacción (factura al emitir).
-            if (hasFinancedRemainder)
-            {
-                await CreateCreditReceivableAsync(sale, financedBsS, financedUsd, creditOverLimitAuthorized, consumeCreditAuthorization, cancellationToken);
-            }
-
-            // Synchronous Stock Deduction inside Transaction (H-SAL-2 / H-INV-1 / A1)
-            var productsDict = new Dictionary<int, SaleProductInfoDto>();
-            if (_inventoryService != null && sale.Items != null)
-            {
-                var productIds = sale.Items.Select(i => i.ProductId).Distinct().ToList();
-                var fetched = await _inventoryService.GetSaleProductsByIdsAsync(productIds, cancellationToken);
-                if (fetched != null)
-                {
-                    productsDict = fetched.ToDictionary(p => p.Id);
-                }
-
-                var stockDeductions = new List<StockDeductionRequest>();
-                foreach (var item in sale.Items)
-                {
-                    if (productsDict.TryGetValue(item.ProductId, out var product) && product.IsCashAdvance)
-                    {
-                        continue;
-                    }
-
-                    stockDeductions.Add(new StockDeductionRequest(
-                        item.ProductId,
-                        -item.Quantity,
-                        $"Sale #{sale.Id}",
-                        sale.Id));
-                }
-
-                if (stockDeductions.Count > 0)
-                {
-                    var allowNegativeStock = await IsAllowNegativeStockEnabledAsync();
-                    await _inventoryService.UpdateStockBatchAsync(
-                        stockDeductions,
-                        userId: cashierId?.ToString(),
-                        allowNegativeStock: allowNegativeStock,
-                        cancellationToken: cancellationToken);
-                }
-            }
-
-            // Generar consecutivo fiscal solo después de validar pagos, cupo CxC, liquidez y stock.
-            if (!sale.InvoiceNumber.HasValue)
-            {
-                sale.InvoiceNumber = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);
-            }
-
-            foreach (var cashTx in addedCashIncomeTransactions)
-            {
-                cashTx.Description = $"Factura N° {sale.InvoiceNumber.Value}";
-            }
-
-            foreach (var changeTx in _context.CashTransactions.Local
-                .Where(t => t.SaleId == sale.Id && t.Description == $"__CHANGE_SALE_{sale.Id}__"))
-            {
-                changeTx.Description = $"Vuelto Factura N° {sale.InvoiceNumber.Value}";
-            }
-
-            foreach (var creditMove in _context.CustomerCreditMovements.Local
-                .Where(m => m.RelatedSaleId == sale.Id && m.MovementType == CustomerCreditMovementType.PosConsumption))
-            {
-                creditMove.Reason = $"Cobro en POS - Factura N° {sale.InvoiceNumber.Value}";
-            }
-
-            // Transactional Outbox Message creation (A1 / H-SAL-2)
-            var outboxPayload = JsonSerializer.Serialize(new
-            {
-                SaleId = sale.Id,
-                InvoiceNumber = sale.InvoiceNumber.Value,
-                Date = sale.Date,
-                TotalUSD = sale.TotalUSD,
-                TotalBsS = sale.TotalBsS,
-                CashierId = sale.CashierId,
-                IdempotencyKey = idempotencyKey,
-                Items = sale.Items?.Select(i => new { i.ProductId, i.Quantity, i.UnitPrice, i.Subtotal }).ToList()
-            });
-
-            _context.OutboxMessages.Add(new OutboxMessage
-            {
-                Id = Guid.NewGuid(),
-                EventType = "SaleCompleted",
-                Payload = outboxPayload,
-                CreatedAtUtc = DateTime.UtcNow,
-                NextRetryUtc = DateTime.UtcNow,
-                Status = "Pending",
-                RetryCount = 0
-            });
+            completedSnapshot = await FinalizeCompletedSaleAsync(
+                sale,
+                monetaryProfile,
+                exchangeRate,
+                calculationRate: exchangeRate,
+                totalPaidUsd,
+                totalPaidBsSDomain,
+                stockUserId: cashierId?.ToString(),
+                addedCashIncomeTransactions,
+                changeMarker: $"__CHANGE_SALE_{sale.Id}__",
+                deliveryStatus: isPendingPickup ? SaleDeliveryStatus.PendingPickup : SaleDeliveryStatus.Delivered,
+                beforeStockDeduction: hasFinancedRemainder
+                    ? () => CreateCreditReceivableAsync(sale, financedBsS, financedUsd, creditOverLimitAuthorized, consumeCreditAuthorization, cancellationToken)
+                    : null,
+                idempotencyKey: idempotencyKey,
+                cancellationToken: cancellationToken);
 
             // Persistencia de IdempotentRequest dentro de la transacción compartida si se proveyó clave y hash
             if (!string.IsNullOrWhiteSpace(idempotencyKey) && idempotencyPayloadHash != null)
@@ -1136,7 +747,7 @@ public partial class SalesService
                     RequestPath = idempotentRequestPath ?? $"/api/sales/{saleId}/complete",
                     PayloadHash = idempotencyPayloadHash,
                     StatusCode = 200,
-                    ResponseBody = JsonSerializer.Serialize(sale.InvoiceNumber.Value),
+                    ResponseBody = JsonSerializer.Serialize(sale.InvoiceNumber!.Value),
                     UserId = actingUserId,
                     CreatedAtUtc = DateTime.UtcNow,
                     ExpiresAtUtc = DateTime.UtcNow.Add(_idempotencyTtl)
@@ -1152,61 +763,57 @@ public partial class SalesService
             if (transaction != null)
             {
                 await transaction.CommitAsync(cancellationToken);
-                if (_inventoryService != null)
-                {
-                    await _inventoryService.DetachFromTransactionAsync(cancellationToken);
-                }
+                committed = true;
+                await DetachInventorySafelyAsync();
             }
-
-            await NotifyHoldOrdersChangedAsync();
-
-            // 8.211-T4a (S10/F4a): el comprobante impreso usa los códigos snapshot de la venta y
-            // el símbolo configurado del perfil. La lectura es best-effort: jamás falla una venta
-            // ya confirmada por no poder leer settings.
-            _logger?.LogInformation("[TX_COMMIT] CorrelationId={CorrelationId}, SaleId={SaleId}, InvoiceNumber={InvoiceNumber}", correlationId, saleId, sale.InvoiceNumber.Value);
-
-            try
+            else
             {
-                var itemsSnapshot = (sale.Items ?? Enumerable.Empty<SaleItem>())
-                    .Where(i => !productsDict.TryGetValue(i.ProductId, out var prod) || !prod.IsCashAdvance)
-                    .Select(i => new SaleItemSnapshot(i.ProductId, i.Quantity))
-                    .ToList();
-                var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, itemsSnapshot, sale.InvoiceNumber.Value);
-                await _mediator.Publish(saleMadeEvent, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogWarning(ex, "[SalesService] Publicación de evento secundario SaleMadeEvent falló, pero la venta y el Outbox están garantizados en base de datos.");
+                committed = true;
             }
 
-            return sale.InvoiceNumber.Value;
+            completedInvoiceNumber = sale.InvoiceNumber!.Value;
         }
         catch (OperationCanceledException opEx)
         {
-            if (transaction != null)
+            if (!committed && transaction != null)
             {
                 await transaction.RollbackAsync(System.Threading.CancellationToken.None);
-                if (_inventoryService != null)
-                {
-                    await _inventoryService.DetachFromTransactionAsync(System.Threading.CancellationToken.None);
-                }
+                await DetachInventorySafelyAsync();
             }
             _logger?.LogWarning(opEx, "[TX_ROLLBACK] CorrelationId={CorrelationId}, SaleId={SaleId}, Reason=OperationCanceled", correlationId, saleId);
             throw;
         }
         catch (Exception ex)
         {
-            if (transaction != null)
+            if (!committed && transaction != null)
             {
                 await transaction.RollbackAsync(System.Threading.CancellationToken.None);
-                if (_inventoryService != null)
-                {
-                    await _inventoryService.DetachFromTransactionAsync(System.Threading.CancellationToken.None);
-                }
+                await DetachInventorySafelyAsync();
             }
             _logger?.LogError(ex, "[TX_ROLLBACK] CorrelationId={CorrelationId}, SaleId={SaleId}, Reason={Reason}", correlationId, saleId, ex.Message);
             throw;
         }
+
+        // Post-commit notifications live outside the rollback try/catch: the sale is already
+        // persisted, so a notification failure must never roll back or surface as a 500.
+        await NotifyHoldOrdersChangedAsync();
+
+        // 8.211-T4a (S10/F4a): el comprobante impreso usa los códigos snapshot de la venta y
+        // el símbolo configurado del perfil. La lectura es best-effort: jamás falla una venta
+        // ya confirmada por no poder leer settings.
+        _logger?.LogInformation("[TX_COMMIT] CorrelationId={CorrelationId}, SaleId={SaleId}, InvoiceNumber={InvoiceNumber}", correlationId, saleId, completedInvoiceNumber!.Value);
+
+        try
+        {
+            var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, completedSnapshot, completedInvoiceNumber.Value);
+            await _domainEventDispatcher.DispatchAsync(saleMadeEvent, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[SalesService] Publicación de evento secundario SaleMadeEvent falló, pero la venta y el Outbox están garantizados en base de datos.");
+        }
+
+        return completedInvoiceNumber.Value;
         });
     }
 
@@ -1239,6 +846,10 @@ public partial class SalesService
             {
                 item.IsFractional = prod.IsFractional;
                 item.UnitOfMeasure = prod.UnitOfMeasure;
+                item.RetailUnitPrice = prod.PriceRetailUSD > 0m ? prod.PriceRetailUSD : prod.PriceUSD;
+                item.WholesaleUnitPrice = prod.PriceWholesaleUSD > 0m ? prod.PriceWholesaleUSD : item.RetailUnitPrice;
+                item.MinWholesaleQuantity = prod.MinWholesaleQuantity > 0m ? prod.MinWholesaleQuantity : 6m;
+                item.HasWholesaleCatalog = prod.HasWholesale;
             }
         }
     }

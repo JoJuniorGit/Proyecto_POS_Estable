@@ -1,12 +1,29 @@
 /* SuccessScreen.css - Pantalla de venta completada / orden en espera */
 
 /* ── SuccessScreen ── */
+.success-modal {
+  font-variant-numeric: tabular-nums;
+}
+
 .ss-icon-accent {
-  color: var(--accent-primary, #6366f1);
+  color: var(--btn-solid, #7C3AED);
 }
 
 .ss-icon-success {
-  color: var(--success, #10b981);
+  color: var(--success, #10B981);
+}
+
+.success-invoice-badge {
+  font-variant-numeric: tabular-nums;
+  background-color: #ECFDF5;
+  color: #047857;
+  border: 1px solid #A7F3D0;
+}
+
+[data-theme="dark"] .success-invoice-badge {
+  background-color: rgba(16, 185, 129, 0.14);
+  color: #34D399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
 .ss-actions-btn {
@@ -15,4 +32,33 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+  background-color: var(--btn-solid, #7C3AED);
+  color: #FFFFFF;
+  font-weight: 600;
+  border: none;
+  box-shadow: none;
+}
+
+.ss-actions-btn:hover:not(:disabled) {
+  background-color: var(--btn-solid-hover, #6D28D9);
+}
+
+.ss-actions-btn:active:not(:disabled) {
+  background-color: var(--btn-solid-active, #5B21B6);
+}
+
+.ss-actions-btn:focus {
+  outline: none;
+}
+
+.ss-actions-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
+}
+
+.ss-enter-hint {
+  margin: 0.625rem 0 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
 }

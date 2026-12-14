@@ -254,7 +254,6 @@ public class ProductCostMaskingTests
             IsCashAdvance = false,
             IsActive = true,
             ProfitPercentage = 100m,
-            ReservedQuantity = 2m,
             ParentProductId = 30,
             ParentIsStockShared = true,
             IsGroupHeader = false,
@@ -283,7 +282,6 @@ public class ProductCostMaskingTests
         Assert.Equal(20m, dto.StockQuantity);
         Assert.False(dto.IsCashAdvance);
         Assert.True(dto.IsActive);
-        Assert.Equal(2m, dto.ReservedQuantity);
         Assert.Equal(30, dto.ParentProductId);
         Assert.True(dto.ParentIsStockShared);
         Assert.False(dto.IsGroupHeader);
@@ -292,7 +290,7 @@ public class ProductCostMaskingTests
         Assert.Equal(5m, dto.ConversionFactor);
         Assert.Equal(2, dto.VariantCount);
         Assert.Equal(40m, dto.ConsolidatedStock);
-        Assert.Equal(18m, dto.AvailableQuantity);
+        Assert.Equal(20m, dto.AvailableQuantity);
         // 8.185-T2 (S6): la regla de efectivo no es sensible y sobrevive al masking de Cashier.
         Assert.Equal(RoundingRuleType.VesCashFriendlyStep5, dto.RoundingRuleCashBs);
     }

@@ -8,16 +8,17 @@
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:PettyCashExpenseDialogViewModel}"
-        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
-        TextElement.FontWeight="Regular"
+        TextElement.Foreground="#0F172A"
         TextElement.FontSize="13"
         TextOptions.TextFormattingMode="Ideal"
         TextOptions.TextRenderingMode="Auto"
-        Background="{DynamicResource MaterialDesignPaper}"
+        Background="#FFFFFF"
         FontFamily="{DynamicResource MaterialDesignFont}"
-        Title="Registrar Gasto de Caja Chica"
-        Height="700" Width="620"
-        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
+        Title="Registrar gasto de caja chica"
+        Width="620"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
 
     <Window.InputBindings>
         <KeyBinding Key="Escape" Command="{Binding CancelCommand}"/>
@@ -25,134 +26,475 @@
 
     <Window.Resources>
         <converters:StringToVisibilityConverter x:Key="StringToVis"/>
+        <converters:EmptyStringToVisibilityConverter x:Key="EmptyStringToVis"/>
+
+        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="FieldCounterStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
+        <Style x:Key="FieldPlaceholderStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
+        <!-- Los TextBox viven dentro de un marco con foco propio; el cromo nativo se anula
+             para que el borde del marco sea el único indicador de foco. -->
+        <Style x:Key="EmbeddedTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="CaretBrush" Value="#0F172A"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Background="Transparent"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"
+                                      Margin="{TemplateBinding Padding}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="InputFrameStyle" TargetType="Border">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1.2"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="#6D28D9"/>
+                    <Setter Property="BorderThickness" Value="2"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="FocusRing" CornerRadius="10" BorderBrush="Transparent"
+                                    BorderThickness="2" Margin="-3" IsHitTestVisible="False"/>
+                            <Border x:Name="ButtonFrame"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusRing" Property="BorderBrush" Value="#6D28D9"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="Background" Value="#6D28D9"/>
+            <Setter Property="BorderBrush" Value="#6D28D9"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="FocusRing" CornerRadius="10" BorderBrush="Transparent"
+                                    BorderThickness="2" Margin="-3" IsHitTestVisible="False"/>
+                            <Border x:Name="ButtonFrame"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Margin="{TemplateBinding Padding}"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#5B21B6"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#4C1D95"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="FocusRing" Property="BorderBrush" Value="#6D28D9"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#E2E8F0"/>
+                                <Setter TargetName="ButtonFrame" Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter TargetName="ButtonFrame" Property="BorderThickness" Value="1"/>
+                                <Setter Property="Foreground" Value="#94A3B8"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
-    <Grid Margin="26">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Encabezado -->
-        <Border Grid.Row="0" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1"
-                CornerRadius="8" Padding="16,12" Margin="0,0,0,16">
+        <!-- Cabecera fija -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Width="36" Height="36" CornerRadius="9" Background="#F5F3FF"
+                        BorderBrush="#DDD6FE" BorderThickness="1" VerticalAlignment="Center">
+                    <materialDesign:PackIcon Kind="CashMinus" Width="18" Height="18"
+                                             Foreground="#6D28D9"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock Text="Registrar gasto de caja chica"
+                               FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
+                    <TextBlock Text="La tasa y la valoración bimonetaria las fija el servidor al confirmar."
+                               FontSize="12" Foreground="#64748B" Margin="0,2,0,0"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <Border Grid.Column="3" Height="28" CornerRadius="14" Background="#ECFDF5"
+                        BorderBrush="#A7F3D0" BorderThickness="1" Padding="12,0"
+                        VerticalAlignment="Center" Margin="12,0,0,0">
+                    <TextBlock Text="{Binding SessionLabel}"
+                               FontSize="12" FontWeight="Bold" Foreground="#047857"
+                               Typography.NumeralAlignment="Tabular"
+                               VerticalAlignment="Center"/>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Cuerpo sobre lienzo -->
+        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14">
+            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                    CornerRadius="10" Padding="16,14">
+                <StackPanel>
+                    <!-- Fila 1: moneda física + monto -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,5">
+                                <Run Text="Moneda de extracción física"/><Run Text=" *" Foreground="#DC2626"/>
+                            </TextBlock>
+                            <ComboBox AutomationProperties.AutomationId="PettyCashExpense_CurrencyCombo"
+                                      ItemsSource="{Binding CurrencyOptions}"
+                                      SelectedItem="{Binding SelectedCurrency, Mode=TwoWay}"
+                                      DisplayMemberPath="Label"
+                                      Style="{StaticResource EnterpriseComboBoxStyle}"
+                                      Height="38"
+                                      FocusVisualStyle="{x:Null}"/>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,5">
+                                <Run Text="Monto"/><Run Text=" *" Foreground="#DC2626"/>
+                            </TextBlock>
+                            <Border Height="38" Style="{StaticResource InputFrameStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="0,0,1,0"
+                                            CornerRadius="7,0,0,7" Padding="10,0">
+                                        <TextBlock Text="{Binding AmountCurrencySymbol}"
+                                                   FontSize="12" FontWeight="Bold" Foreground="#475569"
+                                                   VerticalAlignment="Center"/>
+                                    </Border>
+
+                                    <Grid Grid.Column="1">
+                                        <TextBox x:Name="AmountInput"
+                                                 AutomationProperties.AutomationId="PettyCashExpense_AmountInput"
+                                                 Text="{Binding AmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Style="{StaticResource EmbeddedTextBoxStyle}"
+                                                 FontSize="15" FontWeight="SemiBold" Foreground="#0F172A"
+                                                 TextAlignment="Right" Padding="10,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="0,00" Margin="0,0,11,0"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholderStyle}">
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding Text, ElementName=AmountInput}" Value=""/>
+                                                                <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=AmountInput}" Value="False"/>
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </MultiDataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Fila 2: categoría operativa -->
+                    <StackPanel Margin="0,12,0,0">
+                        <TextBlock Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,5">
+                            <Run Text="Categoría operativa"/><Run Text=" *" Foreground="#DC2626"/>
+                        </TextBlock>
+                        <Grid>
+                            <ComboBox AutomationProperties.AutomationId="PettyCashExpense_CategoryCombo"
+                                      ItemsSource="{Binding CategoryOptions}"
+                                      SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                                      DisplayMemberPath="Label"
+                                      Style="{StaticResource EnterpriseComboBoxStyle}"
+                                      Height="38"
+                                      FocusVisualStyle="{x:Null}"/>
+                            <TextBlock Text="Seleccione una categoría..."
+                                       Margin="11,0,36,0" VerticalAlignment="Center"
+                                       FontSize="13.5" Foreground="#94A3B8"
+                                       TextTrimming="CharacterEllipsis"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedCategory}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Fila 3: concepto detallado -->
+                    <StackPanel Margin="0,12,0,0">
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource FieldLabelStyle}">
+                                <Run Text="Concepto detallado del gasto"/><Run Text=" *" Foreground="#DC2626"/>
+                            </TextBlock>
+                            <TextBlock Grid.Column="1" Text="{Binding ConceptCounterDisplay}"
+                                       Style="{StaticResource FieldCounterStyle}"/>
+                        </Grid>
+                        <Border Height="68" Style="{StaticResource InputFrameStyle}">
+                            <TextBox AutomationProperties.AutomationId="PettyCashExpense_ConceptInput"
+                                     Text="{Binding Concept, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource EmbeddedTextBoxStyle}"
+                                     MaxLength="500" AcceptsReturn="True" TextWrapping="Wrap"
+                                     VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                                     Padding="10,8"/>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Fila 4: beneficiario + referencia -->
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel>
+                            <Grid Margin="0,0,0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource FieldLabelStyle}">
+                                    <Run Text="Beneficiario o proveedor"/><Run Text=" *" Foreground="#DC2626"/>
+                                </TextBlock>
+                                <TextBlock Grid.Column="1" Text="{Binding BeneficiaryCounterDisplay}"
+                                           Style="{StaticResource FieldCounterStyle}"/>
+                            </Grid>
+                            <Border Height="38" Style="{StaticResource InputFrameStyle}">
+                                <TextBox AutomationProperties.AutomationId="PettyCashExpense_BeneficiaryInput"
+                                         Text="{Binding Beneficiary, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource EmbeddedTextBoxStyle}"
+                                         MaxLength="150" Padding="10,0" VerticalAlignment="Center"/>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <Grid Margin="0,0,0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource FieldLabelStyle}">
+                                    <Run Text="Referencia del comprobante"/><Run Text=" *" Foreground="#DC2626"/>
+                                </TextBlock>
+                                <TextBlock Grid.Column="1" Text="{Binding ReferenceCounterDisplay}"
+                                           Style="{StaticResource FieldCounterStyle}"/>
+                            </Grid>
+                            <Border Height="38" Style="{StaticResource InputFrameStyle}">
+                                <TextBox AutomationProperties.AutomationId="PettyCashExpense_ReferenceInput"
+                                         Text="{Binding ReferenceNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource EmbeddedTextBoxStyle}"
+                                         MaxLength="100" Padding="10,0" VerticalAlignment="Center"/>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Franja de equivalencia informativa -->
+                    <Border Margin="0,12,0,0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8"
+                            Visibility="{Binding ShowEquivalentStrip, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Tasa vigente:" FontSize="11.5" Foreground="#64748B"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding ExchangeRateDisplay}" Margin="5,0,0,0"
+                                           FontSize="11.5" FontWeight="SemiBold" Foreground="#475569"
+                                           Typography.NumeralAlignment="Tabular"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <TextBlock Grid.Column="1"
+                                       AutomationProperties.AutomationId="PettyCashExpense_EquivalentText"
+                                       Text="{Binding EquivalentDisplay}"
+                                       FontSize="13" FontWeight="Bold"
+                                       Typography.NumeralAlignment="Tabular"
+                                       VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="#0F172A"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasPositiveEquivalent}" Value="True">
+                                                <Setter Property="Foreground" Value="#B45309"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- Pie anclado -->
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock Text="Registrar Gasto de Caja Chica" FontSize="18" FontWeight="Bold" Foreground="#1E293B"/>
-                    <TextBlock Text="La tasa BCV y la valoración bimonetaria las fija el servidor al confirmar."
-                               FontSize="11" Foreground="#64748B" Margin="0,3,0,0"/>
-                </StackPanel>
-                <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock Text="SESIÓN DE CAJA" FontSize="10" FontWeight="Bold" Foreground="#64748B" HorizontalAlignment="Right"/>
-                    <TextBlock Text="{Binding SessionId, StringFormat='#{0}'}" FontSize="15" FontWeight="Bold"
-                               Foreground="#15803D" HorizontalAlignment="Right"/>
+
+                <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <Grid Visibility="{Binding ErrorMessage, Converter={StaticResource EmptyStringToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Kind="InformationOutline" Width="14" Height="14"
+                                                 Foreground="#64748B" VerticalAlignment="Center"
+                                                 Margin="0,0,6,0"/>
+                        <TextBlock Grid.Column="1" Text="Los campos marcados con * son obligatorios."
+                                   FontSize="12" Foreground="#64748B" TextWrapping="Wrap"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+                    <Grid Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Kind="AlertCircleOutline" Width="14" Height="14"
+                                                 Foreground="#B91C1C" VerticalAlignment="Top"
+                                                 Margin="0,2,6,0"/>
+                        <TextBlock Grid.Column="1"
+                                   AutomationProperties.AutomationId="PettyCashExpense_ErrorText"
+                                   Text="{Binding ErrorMessage}"
+                                   FontSize="12" FontWeight="SemiBold" Foreground="#B91C1C"
+                                   TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </Grid>
+                </Grid>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="Cancelar"
+                            Command="{Binding CancelCommand}"
+                            AutomationProperties.AutomationId="PettyCashExpense_CancelButton"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Margin="0,0,10,0"/>
+                    <Button Content="Confirmar gasto"
+                            Command="{Binding ConfirmCommand}"
+                            AutomationProperties.AutomationId="PettyCashExpense_ConfirmButton"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            IsEnabled="{Binding CanConfirm}"
+                            IsDefault="True"/>
                 </StackPanel>
             </Grid>
         </Border>
-
-        <!-- Formulario -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel>
-                <Grid Margin="0,0,0,14">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1*"/>
-                        <ColumnDefinition Width="14"/>
-                        <ColumnDefinition Width="1*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <ComboBox Grid.Column="0"
-                              AutomationProperties.AutomationId="PettyCashExpense_CurrencyCombo"
-                              ItemsSource="{Binding CurrencyOptions}"
-                              SelectedItem="{Binding SelectedCurrency, Mode=TwoWay}"
-                              DisplayMemberPath="Label"
-                              materialDesign:HintAssist.Hint="Moneda de extracción física"
-                              Style="{DynamicResource MaterialDesignFloatingHintComboBox}"/>
-
-                    <StackPanel Grid.Column="2">
-                        <TextBox AutomationProperties.AutomationId="PettyCashExpense_AmountInput"
-                                 Text="{Binding AmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 materialDesign:HintAssist.Hint="{Binding AmountHint}"
-                                 Style="{DynamicResource MaterialDesignFloatingHintTextBox}"
-                                 FontWeight="Bold" FontSize="16"
-                                 HorizontalContentAlignment="Right"/>
-                        <TextBlock Text="{Binding EquivalentDisplay}"
-                                   AutomationProperties.AutomationId="PettyCashExpense_EquivalentText"
-                                   FontSize="11" Foreground="#475569"
-                                   HorizontalAlignment="Right" Margin="0,2,0,0"/>
-                    </StackPanel>
-                </Grid>
-
-                <ComboBox AutomationProperties.AutomationId="PettyCashExpense_CategoryCombo"
-                          ItemsSource="{Binding CategoryOptions}"
-                          SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
-                          DisplayMemberPath="Label"
-                          materialDesign:HintAssist.Hint="Categoría operativa"
-                          Style="{DynamicResource MaterialDesignFloatingHintComboBox}"
-                          Margin="0,0,0,14"/>
-
-                <TextBox AutomationProperties.AutomationId="PettyCashExpense_ConceptInput"
-                         Text="{Binding Concept, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                         materialDesign:HintAssist.Hint="Concepto detallado del gasto"
-                         Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                         MaxLength="500" AcceptsReturn="True" TextWrapping="Wrap"
-                         MinHeight="76" VerticalContentAlignment="Top"
-                         Margin="0,0,0,14"/>
-
-                <Grid Margin="0,0,0,14">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="1*"/>
-                        <ColumnDefinition Width="14"/>
-                        <ColumnDefinition Width="1*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <TextBox Grid.Column="0"
-                             AutomationProperties.AutomationId="PettyCashExpense_BeneficiaryInput"
-                             Text="{Binding Beneficiary, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                             materialDesign:HintAssist.Hint="Beneficiario o proveedor"
-                             Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                             MaxLength="150"/>
-
-                    <TextBox Grid.Column="2"
-                             AutomationProperties.AutomationId="PettyCashExpense_ReferenceInput"
-                             Text="{Binding ReferenceNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                             materialDesign:HintAssist.Hint="Referencia del comprobante"
-                             Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                             MaxLength="100"/>
-                </Grid>
-
-                <TextBlock Text="{Binding ValidationMessage}"
-                           Visibility="{Binding ValidationMessage, Converter={StaticResource StringToVis}}"
-                           Foreground="#B45309" FontWeight="SemiBold" TextWrapping="Wrap"
-                           Margin="2,0,0,8"/>
-                <TextBlock Text="{Binding ErrorMessage}"
-                           AutomationProperties.AutomationId="PettyCashExpense_ErrorText"
-                           Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVis}}"
-                           Foreground="#B91C1C" TextWrapping="Wrap" Margin="2,0,0,8"/>
-            </StackPanel>
-        </ScrollViewer>
-
-        <!-- Pie de página -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button Content="CANCELAR"
-                    Command="{Binding CancelCommand}"
-                    AutomationProperties.AutomationId="PettyCashExpense_CancelButton"
-                    Style="{DynamicResource MaterialDesignOutlinedButton}"
-                    Height="40" Padding="18,0" Margin="0,0,10,0"/>
-            <Button Content="REGISTRAR GASTO"
-                    Command="{Binding ConfirmCommand}"
-                    AutomationProperties.AutomationId="PettyCashExpense_ConfirmButton"
-                    Style="{DynamicResource MaterialDesignRaisedButton}"
-                    Background="#15803D" Foreground="White"
-                    Height="40" Padding="22,0" FontWeight="Bold"
-                    IsDefault="True"
-                    materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsProcessing}"
-                    materialDesign:ButtonProgressAssist.IsIndeterminate="True"
-                    materialDesign:ButtonProgressAssist.Value="-1"/>
-        </StackPanel>
     </Grid>
 </Window>

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using Core.Entities;
-using Sales.Module.Entities;
+using Desktop.Client.Services.Contracts;
 
 namespace Desktop.Client.Services;
 
@@ -292,6 +292,7 @@ public class CreditPaymentRequestClientDto
 {
     public int CustomerId { get; set; }
     public decimal AmountUSD { get; set; }
+    public decimal AmountLocal { get; set; }
     public int PaymentMethodId { get; set; }
     public string? CustomerCreditCurrency { get; set; }
     public string? ReferenceNumber { get; set; }
@@ -355,47 +356,6 @@ public class CreditCancelClientResultDto
     public SaleStatus SaleStatus { get; set; }
     public DateTime CancelledAtUtc { get; set; }
     public string? Reason { get; set; }
-}
-
-/// <summary>Devolución total o parcial: el valor por línea lo calcula el servidor sobre la base efectiva.</summary>
-public class CreditReturnRequestClientDto
-{
-    public List<CreditReturnItemClientRequestDto> Items { get; set; } = new();
-    public string? Reason { get; set; }
-    public string? IdempotencyKey { get; set; }
-}
-
-public class CreditReturnItemClientRequestDto
-{
-    public int SaleItemId { get; set; }
-    public decimal Quantity { get; set; }
-}
-
-public class CreditReturnItemClientResultDto
-{
-    public int SaleItemId { get; set; }
-    public decimal Quantity { get; set; }
-    public decimal AmountUSD { get; set; }
-}
-
-public class CreditReturnClientResultDto
-{
-    public int ReturnId { get; set; }
-    public int SaleId { get; set; }
-    public int ReceivableId { get; set; }
-    public int CustomerId { get; set; }
-    public decimal ReturnedUSD { get; set; }
-    public decimal RefundedUSD { get; set; }
-    public decimal RefundedBsS { get; set; }
-    public decimal? RefundRate { get; set; }
-    public int? CashTransactionId { get; set; }
-    public decimal BalanceAfterUSD { get; set; }
-    public ReceivableStatus Status { get; set; }
-    public SaleStatus SaleStatus { get; set; }
-    public DateTime CreatedAtUtc { get; set; }
-    public string? Reason { get; set; }
-    public bool IsReplay { get; set; }
-    public List<CreditReturnItemClientResultDto> Items { get; set; } = new();
 }
 
 /// <summary>

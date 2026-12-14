@@ -32,7 +32,15 @@ export async function getSale(saleId) {
  * @param {string} [idempotencyKey]
  * @param {string} [authorizationToken]
  */
-export async function addItemToSale(saleId, productId, quantity, exchangeRate, idempotencyKey = null, authorizationToken = null) {
+export async function addItemToSale(
+  saleId,
+  productId,
+  quantity,
+  exchangeRate,
+  idempotencyKey = null,
+  authorizationToken = null,
+  customPrices = null,
+) {
   const key = idempotencyKey || generateIdempotencyKey('sale-item');
   const headers = {
     'Idempotency-Key': key,
@@ -40,11 +48,18 @@ export async function addItemToSale(saleId, productId, quantity, exchangeRate, i
   if (authorizationToken) {
     headers['X-Authorization-Token'] = authorizationToken;
   }
-  return await api.post(`/api/sales/${saleId}/items`, {
+  const payload = {
     productId,
     quantity,
     exchangeRate,
-  }, { headers });
+  };
+  if (customPrices?.customUnitPriceUsd != null) {
+    payload.customUnitPriceUsd = customPrices.customUnitPriceUsd;
+  }
+  if (customPrices?.customUnitPriceLocal != null) {
+    payload.customUnitPriceLocal = customPrices.customUnitPriceLocal;
+  }
+  return await api.post(`/api/sales/${saleId}/items`, payload, { headers });
 }
 
 /**
@@ -109,18 +124,6 @@ export async function holdSale(saleId, requestData, exchangeRate = 0, initialPay
 }
 
 /**
- * Registra un abono parcial en una venta en espera.
- */
-export async function addPaymentToHoldSale(saleId, paymentReq, idempotencyKey = null) {
-  const key = idempotencyKey || generateIdempotencyKey('hold-pay');
-  return await api.post(`/api/sales/${saleId}/payments`, paymentReq, {
-    headers: {
-      'Idempotency-Key': key,
-    },
-  });
-}
-
-/**
  * 8.29-A05: aplica varios abonos a una venta en espera de forma ATÓMICA (todo o nada)
  * en UNA sola transacción, con un ÚNICO Idempotency-Key para el lote completo.
  * Si un reintento alcanza al servidor, un replay no duplica NINGÚN abono del lote.
@@ -162,7 +165,11 @@ export async function getPendingSalesPage({ limit = 200, offset = 0, search = ''
   }
 
   const { data, totalCount } = await api.getWithMeta(`/api/sales/pending?${params.join('&')}`);
-  return { items: Array.isArray(data) ? data : [], totalCount };
+  const items = Array.isArray(data) ? data : [];
+  // Algunos hosts/proxies no exponen X-Total-Count. Nunca se reporta 0 con filas visibles:
+  // el mínimo comprobable es el final de la página solicitada.
+  const fallbackTotal = items.length > 0 ? (Number(offset) || 0) + items.length : 0;
+  return { items, totalCount: totalCount > 0 ? totalCount : fallbackTotal };
 }
 
 /**

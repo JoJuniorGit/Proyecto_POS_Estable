@@ -275,6 +275,11 @@ modelBuilder.Entity<User>().HasData(
         modelBuilder.Entity<Sale>()
             .HasIndex(s => new { s.Status, s.Date });
 
+        // Historial de ventas filtrado por cajero y rango de fecha.
+        modelBuilder.Entity<Sale>()
+            .HasIndex(s => new { s.Status, s.CashierId, s.Date })
+            .HasDatabaseName("IX_Sales_Status_CashierId_Date");
+
         modelBuilder.Entity<Sale>()
             .HasIndex(s => new { s.Status, s.DeliveryStatus });
 
@@ -492,6 +497,7 @@ modelBuilder.Entity<User>().HasData(
 
         // 8.211-T3b3 (S6): snapshot de la moneda fisica del movimiento (aditivo, sin indice).
         modelBuilder.Entity<CashTransaction>().Property(t => t.CurrencyCode).HasMaxLength(10);
+        modelBuilder.Entity<CashTransaction>().Property(t => t.ReferenceNumber).HasMaxLength(100);
 
         // Daily Closure Configurations
         modelBuilder.Entity<DailyClosure>()
@@ -671,8 +677,8 @@ modelBuilder.Entity<User>().HasData(
 
         // Seed initial payment methods
         modelBuilder.Entity<PaymentMethod>().HasData(
-            new PaymentMethod { Id = 1, Name = "Cash", IsActive = true, RequiresReference = false, IsCash = true, IsDeleted = false, Currency = PaymentMethodCurrencyResolver.LocalCurrency },
-            new PaymentMethod { Id = 2, Name = "Card", IsActive = true, RequiresReference = true, IsCash = false, IsDeleted = false, Currency = PaymentMethodCurrencyResolver.LocalCurrency }
+            new PaymentMethod { Id = 1, Name = "Cash", IsActive = true, RequiresReference = false, IsCash = true, AllowsRefundPayout = true, IsDeleted = false, Currency = PaymentMethodCurrencyResolver.LocalCurrency },
+            new PaymentMethod { Id = 2, Name = "Card", IsActive = true, RequiresReference = true, IsCash = false, AllowsRefundPayout = false, IsDeleted = false, Currency = PaymentMethodCurrencyResolver.LocalCurrency }
         );
 
         // Sequences for consecutive invoice numbers (H-SAL-1 / A2) and atomic DisplayOrder (PostgreSQL)
@@ -1301,6 +1307,12 @@ modelBuilder.Entity<User>().HasData(
             entity.Property(r => r.CxcDebtReducedUsd).HasColumnType("decimal(18,4)");
             entity.Property(r => r.ExchangeAppliedBsS).HasColumnType("decimal(18,2)");
             entity.Property(r => r.CreditNoteGeneratedBsS).HasColumnType("decimal(18,2)");
+            entity.Property(r => r.RefundPayoutMethodName).HasMaxLength(80);
+            entity.Property(r => r.RefundCurrencyCode).HasMaxLength(10);
+            entity.Property(r => r.RefundReferenceNumber).HasMaxLength(100);
+            entity.Property(r => r.RefundedUsd).HasColumnType("decimal(18,4)").HasDefaultValue(0m);
+            entity.Property(r => r.RefundedLocal).HasColumnType("decimal(18,2)").HasDefaultValue(0m);
+            entity.Property(r => r.RefundRate).HasColumnType("decimal(18,4)");
 
             entity.HasOne(r => r.OriginalOrder)
                 .WithMany()
@@ -1342,6 +1354,16 @@ modelBuilder.Entity<User>().HasData(
                 .HasForeignKey(r => r.CashShiftId)
                 .OnDelete(DeleteBehavior.Restrict);
 
+            entity.HasOne(r => r.RefundPayoutMethod)
+                .WithMany()
+                .HasForeignKey(r => r.RefundPayoutMethodId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(r => r.RefundCashTransaction)
+                .WithMany()
+                .HasForeignKey(r => r.RefundCashTransactionId)
+                .OnDelete(DeleteBehavior.Restrict);
+
             entity.HasMany(r => r.Items)
                 .WithOne(item => item.SalesReturn)
                 .HasForeignKey(item => item.SalesReturnId)
@@ -1361,6 +1383,8 @@ modelBuilder.Entity<User>().HasData(
             entity.HasIndex(r => r.CustomerId).HasDatabaseName("IX_SalesReturns_CustomerId");
             entity.HasIndex(r => r.ReceivableId).HasDatabaseName("IX_SalesReturns_ReceivableId");
             entity.HasIndex(r => r.CreditLotId).HasDatabaseName("IX_SalesReturns_CreditLotId");
+            entity.HasIndex(r => r.RefundPayoutMethodId).HasDatabaseName("IX_SalesReturns_RefundPayoutMethodId");
+            entity.HasIndex(r => r.RefundCashTransactionId).HasDatabaseName("IX_SalesReturns_RefundCashTransactionId");
             entity.HasIndex(r => r.CreatedAtUtc).HasDatabaseName("IX_SalesReturns_CreatedAtUtc");
         });
 

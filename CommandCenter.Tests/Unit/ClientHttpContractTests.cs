@@ -71,6 +71,24 @@ public class ClientHttpContractTests
     }
 
     [Fact]
+    public async Task Sales_AddItemAsync_SerializesCustomUnitPriceUsdAndCustomUnitPriceLocal()
+    {
+        var requests = await CaptureAsync<SalesService>(
+            c => new SalesService(c),
+            s => s.AddItemAsync(42, 5, 2m, 36.5m, customUnitPriceUSD: 1.50m, customUnitPriceBsS: 54.75m));
+
+        var request = Assert.Single(requests);
+        Assert.False(string.IsNullOrWhiteSpace(request.Body));
+        var deserialized = System.Text.Json.JsonSerializer.Deserialize<Sales.Module.DTOs.AddItemRequest>(
+            request.Body!,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+        Assert.NotNull(deserialized);
+        Assert.Equal(1.50m, deserialized!.CustomUnitPriceUsd);
+        Assert.Equal(54.75m, deserialized.CustomUnitPriceLocal);
+    }
+
+    [Fact]
     public async Task Sales_AddItemAsync_SendsNonEmptyIdempotencyKey()
     {
         var requests = await CaptureAsync<SalesService>(c => new SalesService(c), s => s.AddItemAsync(42, 5, 2m, 36.5m));
@@ -214,16 +232,6 @@ public class ClientHttpContractTests
             s => s.HoldSaleAsync(42, new HoldSaleRequestDto { CustomerId = 3, ExchangeRate = 36.5m }));
 
         AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/sales/42/hold", typeof(SalesController), nameof(SalesController.HoldSaleAsync));
-    }
-
-    [Fact]
-    public async Task Sales_AddPaymentToHoldSaleAsync_TargetsPaymentsRoute()
-    {
-        var requests = await CaptureAsync<SalesService>(
-            c => new SalesService(c),
-            s => s.AddPaymentToHoldSaleAsync(42, new AddPaymentRequestDto { PaymentMethodId = 1, AmountBsS = 365m, ExchangeRate = 36.5m }));
-
-        AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/sales/42/payments", typeof(SalesController), nameof(SalesController.AddPaymentAsync));
     }
 
     [Fact]
@@ -542,14 +550,6 @@ public class ClientHttpContractTests
         AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/users/5/reactivate", typeof(UsersController), nameof(UsersController.ReactivateUserAsync));
     }
 
-    [Fact]
-    public async Task User_PermanentDeleteUserAsync_DeletesPermanentRoute()
-    {
-        var requests = await CaptureAsync<UserService>(c => new UserService(c), s => s.PermanentDeleteUserAsync(5));
-
-        AssertRequest(Assert.Single(requests), HttpMethod.Delete, "/api/users/5/permanent", typeof(UsersController), nameof(UsersController.HardDeleteUserAsync));
-    }
-
     // ── CashDrawerService ──────────────────────────────────────────────────
 
     [Fact]
@@ -699,6 +699,145 @@ public class ClientHttpContractTests
         Assert.Contains("exchangeRate", request.Body!, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task CashDrawer_ProcessCashAdvanceAsync_SendsIdempotencyKeyAndReusesAcross5xxRetryEvenWhenExchangeRateChanges()
+    {
+        var handler = new CapturingHandler("{}", HttpStatusCode.InternalServerError);
+        using var client = CreateClient(handler);
+        var service = new CashDrawerService(client);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 36.5m));
+
+        await service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 37.25m);
+
+        Assert.Equal(2, handler.Requests.Count);
+        var firstKey = handler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var secondKey = handler.Requests[1].GetHeaderValue("Idempotency-Key");
+        Assert.False(string.IsNullOrWhiteSpace(firstKey));
+        Assert.Equal(firstKey, secondKey);
+    }
+
+    [Fact]
+    public async Task CashDrawer_ProcessCashAdvanceAsync_RotatesIdempotencyKeyAfter4xxAnd2xx()
+    {
+        var handler = new CapturingHandler("{}", HttpStatusCode.BadRequest);
+        using var client = CreateClient(handler);
+        var service = new CashDrawerService(client);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 36.5m));
+        await service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 36.5m);
+        await service.ProcessCashAdvanceAsync(5, 100m, 2, "Pago Movil", false, 36.5m);
+
+        Assert.Equal(3, handler.Requests.Count);
+        var key1 = handler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var key2 = handler.Requests[1].GetHeaderValue("Idempotency-Key");
+        var key3 = handler.Requests[2].GetHeaderValue("Idempotency-Key");
+        Assert.False(string.IsNullOrWhiteSpace(key1));
+        Assert.False(string.IsNullOrWhiteSpace(key2));
+        Assert.False(string.IsNullOrWhiteSpace(key3));
+        Assert.NotEqual(key1, key2);
+        Assert.NotEqual(key2, key3);
+        Assert.NotEqual(key1, key3);
+    }
+
+    [Fact]
+    public async Task Sales_VoidCreditPaymentAsync_ReusesKeyAcross5xxRetryAndRotatesAfter4xxAnd2xx()
+    {
+        var handler = new CapturingHandler("{\"paymentId\":10}", HttpStatusCode.InternalServerError);
+        using var client = CreateClient(handler);
+        var service = new SalesService(client);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.VoidCreditPaymentAsync(10, "Error de captura"));
+        await service.VoidCreditPaymentAsync(10, "Error de captura"); // 200 -> resets
+        await service.VoidCreditPaymentAsync(10, "Error de captura"); // 200 -> rotated
+
+        var badRequestHandler = new CapturingHandler("{\"message\":\"No anulable\"}", HttpStatusCode.BadRequest);
+        using var badClient = CreateClient(badRequestHandler);
+        var badService = new SalesService(badClient);
+        await Assert.ThrowsAsync<ArgumentException>(() => badService.VoidCreditPaymentAsync(10, "Error de captura"));
+        await badService.VoidCreditPaymentAsync(10, "Error de captura"); // 200 -> rotated after 400
+
+        Assert.Equal(3, handler.Requests.Count);
+        var k1 = handler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var k2 = handler.Requests[1].GetHeaderValue("Idempotency-Key");
+        var k3 = handler.Requests[2].GetHeaderValue("Idempotency-Key");
+        Assert.False(string.IsNullOrWhiteSpace(k1));
+        Assert.Equal(k1, k2); // reused across 5xx retry
+        Assert.NotEqual(k2, k3); // rotated after 200
+
+        Assert.Equal(2, badRequestHandler.Requests.Count);
+        var b1 = badRequestHandler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var b2 = badRequestHandler.Requests[1].GetHeaderValue("Idempotency-Key");
+        Assert.False(string.IsNullOrWhiteSpace(b1));
+        Assert.NotEqual(b1, b2); // rotated after 400
+    }
+
+    [Fact]
+    public async Task SupplierInvoice_ConfirmAsync_ReusesKeyAcross5xxRetryAndRotatesAfter4xxAnd2xx()
+    {
+        const string okPayload = """
+        {
+            "id": 1,
+            "supplierId": 2,
+            "supplierName": "Proveedor",
+            "invoiceNumber": "INV-1",
+            "status": "Confirmed",
+            "totalUSD": 100.0,
+            "totalBsS": 3650.0,
+            "appliedRate": 36.5,
+            "currency": "USD",
+            "lines": []
+        }
+        """;
+        var request = new ConfirmSupplierInvoiceRequestDto(Array.Empty<ConfirmLineDto>());
+
+        var retryHandler = new CapturingHandler(okPayload, HttpStatusCode.ServiceUnavailable);
+        using var retryClient = CreateClient(retryHandler);
+        var retryService = new SupplierInvoiceService(retryClient);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => retryService.ConfirmAsync(1, request));
+        await retryService.ConfirmAsync(1, request); // 200 -> resets
+        await retryService.ConfirmAsync(1, request); // 200 -> rotated
+
+        var badHandler = new CapturingHandler(okPayload, HttpStatusCode.UnprocessableEntity);
+        using var badClient = CreateClient(badHandler);
+        var badService = new SupplierInvoiceService(badClient);
+        await Assert.ThrowsAsync<HttpRequestException>(() => badService.ConfirmAsync(1, request));
+        await badService.ConfirmAsync(1, request); // 200 -> rotated after 422
+
+        Assert.Equal(3, retryHandler.Requests.Count);
+        var r1 = retryHandler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var r2 = retryHandler.Requests[1].GetHeaderValue("Idempotency-Key");
+        var r3 = retryHandler.Requests[2].GetHeaderValue("Idempotency-Key");
+        Assert.StartsWith("inv-conf-1-", r1);
+        Assert.Equal(r1, r2); // reused across 503 retry
+        Assert.NotEqual(r2, r3); // rotated after 200
+
+        Assert.Equal(2, badHandler.Requests.Count);
+        var b1 = badHandler.Requests[0].GetHeaderValue("Idempotency-Key");
+        var b2 = badHandler.Requests[1].GetHeaderValue("Idempotency-Key");
+        Assert.StartsWith("inv-conf-1-", b1);
+        Assert.NotEqual(b1, b2); // rotated after 422
+    }
+
+    [Fact]
+    public async Task SupplierInvoice_GetCatalogProductsByIdsAsync_PostsToBatchRoute()
+    {
+        var requests = await CaptureAsync<SupplierInvoiceService>(
+            c => new SupplierInvoiceService(c),
+            s => s.GetCatalogProductsByIdsAsync(new[] { 1, 2 }),
+            payload: "[]");
+
+        AssertRequest(
+            Assert.Single(requests),
+            HttpMethod.Post,
+            "/api/supplier-invoices/catalog-products/batch",
+            typeof(SupplierInvoicesController),
+            nameof(SupplierInvoicesController.GetCatalogProductsBatchAsync));
+    }
+
     // ── SettingsService ────────────────────────────────────────────────────
 
     [Fact]
@@ -706,7 +845,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.GetTimeZoneAsync());
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/timezone", typeof(SettingsController), nameof(SettingsController.GetTimeZoneAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/timezone", typeof(SettingsExchangeRateController), nameof(SettingsExchangeRateController.GetTimeZoneAsync));
     }
 
     [Fact]
@@ -714,7 +853,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.SetTimeZoneAsync("America/Caracas"));
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/settings/timezone", typeof(SettingsController), nameof(SettingsController.SetTimeZoneAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Post, "/api/settings/timezone", typeof(SettingsExchangeRateController), nameof(SettingsExchangeRateController.SetTimeZoneAsync));
     }
 
     [Fact]
@@ -722,7 +861,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.GetCurrencyFormatAsync());
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/currency-format", typeof(SettingsController), nameof(SettingsController.GetCurrencyFormatAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/currency-format", typeof(SettingsPricingController), nameof(SettingsPricingController.GetCurrencyFormatAsync));
     }
 
     [Fact]
@@ -730,7 +869,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.SetCurrencyFormatAsync("International"));
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Put, "/api/settings/currency-format", typeof(SettingsController), nameof(SettingsController.SetCurrencyFormatAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Put, "/api/settings/currency-format", typeof(SettingsPricingController), nameof(SettingsPricingController.SetCurrencyFormatAsync));
     }
 
     [Fact]
@@ -738,7 +877,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.GetAllowNegativeStockAsync());
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/allow-negative-stock", typeof(SettingsController), nameof(SettingsController.GetAllowNegativeStockAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Get, "/api/settings/allow-negative-stock", typeof(SettingsPricingController), nameof(SettingsPricingController.GetAllowNegativeStockAsync));
     }
 
     [Fact]
@@ -746,7 +885,7 @@ public class ClientHttpContractTests
     {
         var requests = await CaptureAsync<SettingsService>(c => new SettingsService(c), s => s.SetAllowNegativeStockAsync(true));
 
-        AssertRequest(Assert.Single(requests), HttpMethod.Put, "/api/settings/allow-negative-stock", typeof(SettingsController), nameof(SettingsController.SetAllowNegativeStockAsync));
+        AssertRequest(Assert.Single(requests), HttpMethod.Put, "/api/settings/allow-negative-stock", typeof(SettingsPricingController), nameof(SettingsPricingController.SetAllowNegativeStockAsync));
     }
 
     [Fact]

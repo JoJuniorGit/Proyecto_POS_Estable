@@ -11,7 +11,8 @@ public static class ShiftReportMapper
     public static DailyClosureResponseDto MapClosure(
         DailyClosure closure,
         PettyCashSummaryDto? pettyCashSummary = null,
-        CustomerCreditClosureSummaryDto? customerCreditSummary = null)
+        CustomerCreditClosureSummaryDto? customerCreditSummary = null,
+        IReadOnlyList<ElectronicRefundClosureDto>? electronicRefunds = null)
     {
         return new DailyClosureResponseDto(
             closure.Id,
@@ -27,7 +28,8 @@ public static class ShiftReportMapper
             closure.ExpectedClosingBalanceUsd,
             closure.ActualClosingBalanceUsd,
             closure.DifferenceUsd,
-            customerCreditSummary);
+            customerCreditSummary,
+            electronicRefunds);
     }
 
     /// <summary>

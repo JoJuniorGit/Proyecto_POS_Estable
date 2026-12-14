@@ -1,11 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
 import { getAllPaymentMethods } from '../services/paymentApi';
-import { Settings, Power, Loader2 } from 'lucide-react';
+import { Settings, Power, Loader2, CircleDollarSign, CreditCard, Wifi, Settings2, Package } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { normalizeRole } from '../navigation/roleViews';
-import { getAdvanceExpirationDays, setAdvanceExpirationDays } from '../services/customerCreditApi';
-import { getReturnWindowDays, setReturnWindowDays } from '../services/salesReturnApi';
 import { useCurrencyFormat } from '../context/CurrencyFormatContext';
 import ConfirmModal from '../components/ui/ConfirmModal';
 import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
@@ -13,7 +11,21 @@ import SettingsPairing from './SettingsPairing';
 import SettingsCurrencyFormat from './SettingsCurrencyFormat';
 import SettingsPaymentMethods from './SettingsPaymentMethods';
 import PaymentMethodFeeRules from '../components/settings/PaymentMethodFeeRules';
+import BackupsSection from '../components/settings/BackupsSection';
+import ManualPriceRolesSection from '../components/settings/ManualPriceRolesSection';
+import SettingsInventoryRules from '../components/settings/SettingsInventoryRules';
+import SettingsPricingPolicies from '../components/settings/SettingsPricingPolicies';
+import SettingsCashAdvanceCommission from '../components/settings/SettingsCashAdvanceCommission';
 import { SETTINGS_SECTIONS, resolveTabIndex } from './settingsSections';
+
+// Parity with the WPF SettingsView tabs: each section carries its own PackIcon.
+const SECTION_ICONS = {
+  currency: CircleDollarSign,
+  payments: CreditCard,
+  inventory: Package,
+  network: Wifi,
+  system: Settings2,
+};
 import { useMediaQuery } from '../utils/useMediaQuery';
 import RoleGuard from '../navigation/RoleGuard';
 import './SettingsPage.css';
@@ -32,15 +44,22 @@ function SettingsPageContent() {
   const { currencyFormat, setCurrencyFormat, formatBsS, formatUSD } = useCurrencyFormat();
   const [methods, setMethods] = useState([]);
   const [loadingMethods, setLoadingMethods] = useState(false);
-  const [advanceExpirationDays, setAdvanceDaysState] = useState('0');
-  const [savingAdvanceDays, setSavingAdvanceDays] = useState(false);
-  const [returnWindowDays, setReturnWindowDaysState] = useState('0');
-  const [savingReturnWindow, setSavingReturnWindow] = useState(false);
   const [message, setMessage] = useState(null);
   const [restarting, setRestarting] = useState(false);
   const [restartModalOpen, setRestartModalOpen] = useState(false);
   const [pairingInfo, setPairingInfo] = useState(null);
-  const [activeSection, setActiveSection] = useState(SETTINGS_SECTIONS[0].id);
+  const [activeSection, setActiveSection] = useState(() => {
+    try {
+      const requested = sessionStorage.getItem('pos_settings_section');
+      if (requested && SETTINGS_SECTIONS.some((s) => s.id === requested)) {
+        sessionStorage.removeItem('pos_settings_section');
+        return requested;
+      }
+    } catch {
+      // ignore
+    }
+    return SETTINGS_SECTIONS[0].id;
+  });
   const tabRefs = useRef([]);
   const compactNav = useMediaQuery('(max-width: 1024px)');
 
@@ -83,12 +102,6 @@ function SettingsPageContent() {
 
   useEffect(() => {
     loadMethods();
-    getAdvanceExpirationDays()
-      .then((days) => setAdvanceDaysState(String(days ?? 0)))
-      .catch(() => {});
-    getReturnWindowDays()
-      .then((days) => setReturnWindowDaysState(String(days ?? 0)))
-      .catch(() => {});
 
     const handleMethodsUpdated = () => {
       loadMethods();
@@ -98,54 +111,6 @@ function SettingsPageContent() {
       window.removeEventListener('onPaymentMethodsUpdated', handleMethodsUpdated);
     };
   }, []);
-
-  const handleSaveAdvanceDays = async (e) => {
-    e.preventDefault();
-    const parsed = Number.parseInt(String(advanceExpirationDays).trim(), 10);
-    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 3650) {
-      setMessage({ type: 'danger', text: 'Ingrese un entero entre 0 y 3650 días para vigencia de anticipos.' });
-      return;
-    }
-    setSavingAdvanceDays(true);
-    try {
-      const saved = await setAdvanceExpirationDays(parsed);
-      setAdvanceDaysState(String(saved));
-      setMessage({
-        type: 'success',
-        text: saved === 0
-          ? 'Vigencia guardada: los anticipos nuevos no tendrán fecha de vencimiento.'
-          : `Vigencia guardada: los anticipos nuevos vencerán tras ${saved} día(s).`,
-      });
-    } catch (err) {
-      setMessage({ type: 'danger', text: err?.message || 'Error al guardar la vigencia de anticipos.' });
-    } finally {
-      setSavingAdvanceDays(false);
-    }
-  };
-
-  const handleSaveReturnWindow = async (e) => {
-    e.preventDefault();
-    const parsed = Number.parseInt(String(returnWindowDays).trim(), 10);
-    if (!Number.isInteger(parsed) || parsed < 0 || parsed > 3650) {
-      setMessage({ type: 'danger', text: 'Ingrese un entero entre 0 y 3650 días para el plazo de devoluciones.' });
-      return;
-    }
-    setSavingReturnWindow(true);
-    try {
-      const saved = await setReturnWindowDays(parsed);
-      setReturnWindowDaysState(String(saved));
-      setMessage({
-        type: 'success',
-        text: saved === 0
-          ? 'Plazo guardado: las devoluciones no tendrán límite de días.'
-          : `Plazo guardado: las devoluciones quedarán habilitadas durante ${saved} día(s) desde la emisión.`,
-      });
-    } catch (err) {
-      setMessage({ type: 'danger', text: err?.message || 'Error al guardar el plazo de devoluciones.' });
-    } finally {
-      setSavingReturnWindow(false);
-    }
-  };
 
   const handleRestartSystem = async () => {
     setRestartModalOpen(false);
@@ -177,7 +142,10 @@ function SettingsPageContent() {
       />
 
       {message && (
-        <div className={`set-alert set-alert--${message.type}`} role="status">
+        <div
+          className={`set-alert set-alert--${message.type}`}
+          role={message.type === 'danger' ? 'alert' : 'status'}
+        >
           {message.text}
         </div>
       )}
@@ -192,6 +160,7 @@ function SettingsPageContent() {
           >
             {SETTINGS_SECTIONS.map((section, index) => {
               const isActive = activeSection === section.id;
+              const Icon = SECTION_ICONS[section.icon];
 
               return (
                 <button
@@ -211,6 +180,9 @@ function SettingsPageContent() {
                   onClick={() => setActiveSection(section.id)}
                   onKeyDown={(event) => handleTabKeyDown(event, index)}
                 >
+                  <span className="set-tab-icon" aria-hidden="true">
+                    <Icon size={16} />
+                  </span>
                   <span className="set-tab-label">{section.label}</span>
                   <span
                     id={`settings-tab-desc-${section.id}`}
@@ -232,12 +204,14 @@ function SettingsPageContent() {
             hidden={activeSection !== 'currency'}
             className="set-panel"
           >
+            <h2 className="set-visually-hidden">Moneda, Tasas y Formato</h2>
             <SettingsCurrencyFormat
               currencyFormat={currencyFormat}
               handleFormatChange={handleFormatChange}
               formatBsS={formatBsS}
               formatUSD={formatUSD}
             />
+            <SettingsPricingPolicies isAdmin={isAdmin} setMessage={setMessage} />
           </section>
 
           <section
@@ -247,6 +221,8 @@ function SettingsPageContent() {
             hidden={activeSection !== 'payments'}
             className="set-panel"
           >
+            <h2 className="set-visually-hidden">Métodos de Pago y Caja</h2>
+            <p className="set-section-label">Métodos de Pago</p>
             <SettingsPaymentMethods
               methods={methods}
               setMethods={setMethods}
@@ -256,55 +232,19 @@ function SettingsPageContent() {
             />
             <PaymentMethodFeeRules methods={methods} setMessage={setMessage} />
 
-            <div className="set-card" style={{ marginTop: '16px' }}>
-              <h3 className="set-card-title">Vigencia de Anticipos y Saldo a Favor</h3>
-              <p className="set-card-subtitle">
-                Configure los días de validez para nuevos anticipos registrados (0 = sin vencimiento). Los lotes previos conservan su fecha original.
-              </p>
-              <form className="set-form-grid set-form-grid--name" onSubmit={handleSaveAdvanceDays} style={{ marginTop: '12px', alignItems: 'end' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="advance-expiration-days">Vigencia de anticipos (días)</label>
-                  <input
-                    id="advance-expiration-days"
-                    type="number"
-                    min="0"
-                    max="3650"
-                    className="form-input"
-                    value={advanceExpirationDays}
-                    onChange={(e) => setAdvanceDaysState(e.target.value)}
-                    disabled={!isAdmin || savingAdvanceDays}
-                  />
-                </div>
-                <button type="submit" className="btn btn-primary set-submit" disabled={!isAdmin || savingAdvanceDays}>
-                  {savingAdvanceDays ? 'Guardando...' : 'Guardar vigencia'}
-                </button>
-              </form>
-            </div>
+            <p className="set-section-label">Adelantos de Caja</p>
+            <SettingsCashAdvanceCommission isAdmin={isAdmin} setMessage={setMessage} />
+          </section>
 
-            <div className="set-card" style={{ marginTop: '16px' }}>
-              <h3 className="set-card-title">Plazo Máximo de Devoluciones (Días)</h3>
-              <p className="set-card-subtitle">
-                Ventana en días calendario desde la emisión de cada factura para admitir devoluciones o cambios (0 = sin límite de plazo).
-              </p>
-              <form className="set-form-grid set-form-grid--name" onSubmit={handleSaveReturnWindow} style={{ marginTop: '12px', alignItems: 'end' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" htmlFor="return-window-days">Plazo máximo (días)</label>
-                  <input
-                    id="return-window-days"
-                    type="number"
-                    min="0"
-                    max="3650"
-                    className="form-input"
-                    value={returnWindowDays}
-                    onChange={(e) => setReturnWindowDaysState(e.target.value)}
-                    disabled={!isAdmin || savingReturnWindow}
-                  />
-                </div>
-                <button type="submit" className="btn btn-primary set-submit" disabled={!isAdmin || savingReturnWindow}>
-                  {savingReturnWindow ? 'Guardando...' : 'Guardar plazo'}
-                </button>
-              </form>
-            </div>
+          <section
+            role="tabpanel"
+            id="settings-panel-inventory"
+            aria-labelledby="settings-tab-inventory"
+            hidden={activeSection !== 'inventory'}
+            className="set-panel"
+          >
+            <h2 className="set-visually-hidden">Inventario y Reglas de Venta</h2>
+            <SettingsInventoryRules isAdmin={isAdmin} setMessage={setMessage} />
           </section>
 
           <section
@@ -314,6 +254,7 @@ function SettingsPageContent() {
             hidden={activeSection !== 'network'}
             className="set-panel"
           >
+            <h2 className="set-visually-hidden">Conectividad y Red Local</h2>
             <SettingsPairing pairingInfo={pairingInfo} setPairingInfo={setPairingInfo} />
           </section>
 
@@ -324,6 +265,10 @@ function SettingsPageContent() {
             hidden={activeSection !== 'system'}
             className="set-panel"
           >
+            <h2 className="set-visually-hidden">Sistema y Mantenimiento</h2>
+            <p className="set-section-label">Permisos y Respaldos</p>
+            <ManualPriceRolesSection isAdmin={isAdmin} />
+            <BackupsSection isAdmin={isAdmin} />
             <p className="set-section-label set-section-label--warning">ZONA DE ACCIONES CRÍTICAS</p>
             <div className="set-card set-critical-card">
               <div className="set-critical-main">
@@ -332,7 +277,7 @@ function SettingsPageContent() {
                 </span>
                 <div className="set-critical-copy">
                   <div className="set-critical-title-row">
-                    <h3 className="set-card-title">Reiniciar Sistema</h3>
+                    <h3 className="set-card-title">Reiniciar sistema</h3>
                     <span className="ent-pill is-warning">Acción crítica</span>
                   </div>
                   <p className="set-card-subtitle">
@@ -351,7 +296,7 @@ function SettingsPageContent() {
                   aria-label="Reiniciar el servicio del sistema POS"
                 >
                   {restarting ? <Loader2 size={16} className="animate-spin" /> : <Power size={16} />}
-                  <span>{restarting ? 'Reiniciando...' : 'Reiniciar Sistema'}</span>
+                  <span>{restarting ? 'Reiniciando...' : 'Reiniciar sistema'}</span>
                 </button>
               </div>
             </div>
@@ -365,7 +310,7 @@ function SettingsPageContent() {
         onConfirm={handleRestartSystem}
         title="¿Reiniciar el sistema POS?"
         message="El servicio se reiniciará durante unos segundos. Ninguna venta ni configuración se perderá, pero las operaciones en curso se interrumpirán brevemente."
-        confirmText="Reiniciar Sistema"
+        confirmText="Reiniciar sistema"
         cancelText="Cancelar"
         variant="primary"
         icon={<Power size={20} />}

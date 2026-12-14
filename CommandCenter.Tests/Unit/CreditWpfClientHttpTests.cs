@@ -249,6 +249,30 @@ public class CreditWpfClientHttpTests
     }
 
     [Fact]
+    public async Task RegisterCreditPayment_LocalLeg_SerializesExactAmountLocal()
+    {
+        var (service, handler) = CreateService(_ => Json(HttpStatusCode.OK, """
+            { "paymentId": 56, "customerId": 7, "amountUSD": 0.5861, "amountBsS": 550.00,
+              "paymentRate": 938.41, "fxDifferenceBsS": 0, "allocations": [] }
+            """));
+
+        await service.RegisterCreditPaymentAsync(new CreditPaymentRequestClientDto
+        {
+            CustomerId = 7,
+            AmountUSD = 0.5861m,
+            AmountLocal = 550m,
+            PaymentMethodId = 2,
+            ReferenceNumber = "REF-550",
+            IdempotencyKey = "idem-550"
+        });
+
+        Assert.Equal("/api/sales/credit-payments", handler.LastRequest!.RequestUri!.AbsolutePath);
+        Assert.Contains("\"amountUSD\":0.5861", handler.LastBody);
+        Assert.Contains("\"amountLocal\":550", handler.LastBody);
+        Assert.DoesNotContain("553.66", handler.LastBody);
+    }
+
+    [Fact]
     public async Task CreditReceipts_ReturnNullOnNotFoundAndBytesOnSuccess()
     {
         var (notFound, _) = CreateService(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
@@ -270,7 +294,7 @@ public class CreditWpfClientHttpTests
     }
 
     [Fact]
-    public async Task CancelAndReturn_SendExpectedPathsAndBodies()
+    public async Task Cancel_SendsExpectedPathAndBody()
     {
         var (service, handler) = CreateService(_ => Json(HttpStatusCode.OK, """
             { "saleId": 9, "receivableId": 3, "customerId": 7, "cancelledOriginalUSD": 100.00,
@@ -280,22 +304,5 @@ public class CreditWpfClientHttpTests
         await service.CancelCreditSaleAsync(9, "Error de digitación");
         Assert.Equal("/api/sales/9/credit-cancel", handler.LastRequest!.RequestUri!.AbsolutePath);
         Assert.Contains("Error de digitaci", handler.LastBody);
-
-        (service, handler) = CreateService(_ => Json(HttpStatusCode.OK, """
-            { "returnId": 2, "saleId": 9, "receivableId": 3, "customerId": 7, "returnedUSD": 10.00,
-              "refundedUSD": 0, "refundedBsS": 0, "balanceAfterUSD": 90.00, "status": 1, "items": [] }
-            """));
-
-        var result = await service.RegisterCreditReturnAsync(9, new CreditReturnRequestClientDto
-        {
-            Items = new List<CreditReturnItemClientRequestDto> { new() { SaleItemId = 4, Quantity = 1m } },
-            Reason = "Producto dañado",
-            IdempotencyKey = "ret-1"
-        });
-
-        Assert.Equal(90.00m, result.BalanceAfterUSD);
-        Assert.Equal("/api/sales/9/credit-return", handler.LastRequest!.RequestUri!.AbsolutePath);
-        Assert.Equal("ret-1", Assert.Single(handler.LastRequest.Headers.GetValues("Idempotency-Key")));
-        Assert.Contains("\"saleItemId\":4", handler.LastBody);
     }
 }

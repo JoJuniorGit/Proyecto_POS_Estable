@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import AtmAmountInput from '../ui/AtmAmountInput';
-import { HandCoins, Loader2, AlertCircle, ShieldAlert } from 'lucide-react';
+import { ReceiptText, Loader2, AlertCircle, ShieldAlert } from 'lucide-react';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { useAuthorization } from '../authorization/AuthorizationProvider';
@@ -17,6 +17,7 @@ import {
 } from '../../services/pettyCashAuthorization';
 import {
   computePettyCashEquivalent,
+  isPettyCashExpenseDraftComplete,
   profileIncludesCurrency,
   resolveLocalCurrencyProfile,
   validatePettyCashDraft,
@@ -107,6 +108,14 @@ export default function PettyCashExpenseModal({
   const equivalentDisplay = !hasRate
     ? 'Configure la tasa de cambio vigente.'
     : (isUsd ? `≈ ${formatSecondary(equivalent.bsS)}` : `≈ ${formatPrimary(equivalent.usd)}`);
+  const equivalentIsZero = !hasRate || !(isUsd ? equivalent.bsS : equivalent.usd);
+  const canSubmit = isPettyCashExpenseDraftComplete({ amount, category, concept, beneficiary, referenceNumber });
+
+  const ratePill = isDual && hasRate ? (
+    <span className="modal-header-pill">
+      Tasa: {formatSecondary(exchangeRate)} / {primaryCurrencyLabel}
+    </span>
+  ) : null;
 
   function handleClose() {
     cashKeyHolderRef.current.reset();
@@ -172,26 +181,60 @@ export default function PettyCashExpenseModal({
     }
   }
 
+  const footer = (
+    <div className="pcm-footer-content">
+      <span className="regmod-help">Los campos con * son obligatorios.</span>
+      <div className="pcm-footer-actions">
+        <button
+          type="button"
+          className="regmod-btn regmod-btn--secondary"
+          onClick={handleClose}
+          disabled={loading}
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          form="petty-cash-expense-form"
+          className="regmod-btn regmod-btn--primary"
+          disabled={loading || !canSubmit}
+          data-testid="petty-cash-expense-submit"
+        >
+          {loading && <Loader2 size={16} className="animate-spin" />}
+          Confirmar gasto
+        </button>
+      </div>
+    </div>
+  );
+
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Registrar Gasto de Caja Chica" maxWidth="560px">
-      <form onSubmit={handleSubmit} className="petty-cash-form">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      title="Registrar gasto de caja chica"
+      maxWidth="560px"
+      icon={<ReceiptText size={17} />}
+      headerExtra={ratePill}
+      footer={footer}
+    >
+      <form id="petty-cash-expense-form" onSubmit={handleSubmit} className="pcm-form">
         {error && (
-          <div className="alert alert-danger mb-3 flex-align-center gap-2">
-            <AlertCircle size={18} />
+          <div className="regmod-alert regmod-alert--danger" role="alert">
+            <AlertCircle size={16} />
             <span>{error}</span>
           </div>
         )}
 
         {authorizationMessage && (
-          <div className="alert alert-warning mb-3 flex-align-center gap-2">
-            <ShieldAlert size={18} className="flex-shrink-0" />
+          <div className="regmod-alert regmod-alert--warning" role="alert">
+            <ShieldAlert size={16} />
             <span>{authorizationMessage}</span>
           </div>
         )}
 
         {role === 'Cashier' && (
-          <div className="alert alert-info mb-3 flex-align-center gap-2 text-sm">
-            <ShieldAlert size={18} className="flex-shrink-0" />
+          <div className="regmod-alert regmod-alert--warning">
+            <ShieldAlert size={16} />
             <span>
               El registro de caja chica iniciado por un cajero requiere autorización de un Administrador
               o Supervisor. Al confirmar se abrirá la espera de autorización y el gasto se completará
@@ -200,12 +243,12 @@ export default function PettyCashExpenseModal({
           </div>
         )}
 
-        <div className="grid grid-2 gap-3 mb-3">
-          <div className="form-group">
-            <label className="form-label font-medium" htmlFor="petty-cash-currency">Moneda de extracción física *</label>
+        <div className="pcm-grid">
+          <div className="pcm-field">
+            <label className="regmod-field-label" htmlFor="petty-cash-currency">Moneda de extracción física *</label>
             <select
               id="petty-cash-currency"
-              className="form-select"
+              className="pcm-select"
               value={currency}
               onChange={(e) => setCurrency(Number(e.target.value))}
               disabled={loading}
@@ -216,25 +259,29 @@ export default function PettyCashExpenseModal({
             </select>
           </div>
 
-          <div className="form-group">
-            <label className="form-label font-medium" htmlFor="petty-cash-amount">
+          <div className="pcm-field">
+            <label className="regmod-field-label" htmlFor="petty-cash-amount">
               Monto ({isUsd ? usdCurrencyLabel : localCurrencyLabel}) *
             </label>
-            <AtmAmountInput
-              value={amount}
-              onChange={(numeric) => setAmount(numeric)}
-              prefix={isUsd ? usdCurrencySymbol : localCurrencySymbol}
-              disabled={loading}
-              autoFocus
-            />
+            <div className="pcm-currency-field">
+              <AtmAmountInput
+                id="petty-cash-amount"
+                value={amount}
+                onChange={(numeric) => setAmount(numeric)}
+                currency={isUsd ? 'USD' : localCurrencyCode}
+                prefix={isUsd ? usdCurrencySymbol : localCurrencySymbol}
+                disabled={loading}
+                data-autofocus
+              />
+            </div>
           </div>
         </div>
 
-        <div className="form-group mb-3">
-          <label className="form-label font-medium" htmlFor="petty-cash-category">Categoría operativa *</label>
+        <div className="pcm-field">
+          <label className="regmod-field-label" htmlFor="petty-cash-category">Categoría operativa *</label>
           <select
             id="petty-cash-category"
-            className="form-select"
+            className="pcm-select"
             value={category}
             onChange={(e) => setCategory(e.target.value === '' ? '' : Number(e.target.value))}
             disabled={loading}
@@ -246,77 +293,74 @@ export default function PettyCashExpenseModal({
           </select>
         </div>
 
-        <div className="form-group mb-3">
-          <label className="form-label font-medium" htmlFor="petty-cash-concept">Concepto del gasto *</label>
+        <div className="pcm-field">
+          <div className="pcm-label-row">
+            <label className="regmod-field-label" htmlFor="petty-cash-concept">Concepto del gasto *</label>
+            <span className="pcm-counter">{concept.length} / 500</span>
+          </div>
           <input
             id="petty-cash-concept"
             type="text"
-            className="form-control"
+            className="pcm-input"
             placeholder="Ej. Compra de jabón y desinfectante para el área de caja"
             maxLength={500}
             value={concept}
             onChange={(e) => setConcept(e.target.value)}
             disabled={loading}
           />
-          <small className="text-muted text-xs mt-1 block">{concept.length}/500 caracteres</small>
         </div>
 
-        <div className="grid grid-2 gap-3 mb-3">
-          <div className="form-group">
-            <label className="form-label font-medium" htmlFor="petty-cash-beneficiary">Beneficiario o proveedor *</label>
+        <div className="pcm-grid">
+          <div className="pcm-field">
+            <div className="pcm-label-row">
+              <label className="regmod-field-label" htmlFor="petty-cash-beneficiary">Beneficiario o proveedor *</label>
+              <span className="pcm-counter">{beneficiary.length} / 150</span>
+            </div>
             <input
               id="petty-cash-beneficiary"
               type="text"
-              className="form-control"
+              className="pcm-input"
               placeholder="Ej. Limpieza Total C.A."
               maxLength={150}
               value={beneficiary}
               onChange={(e) => setBeneficiary(e.target.value)}
               disabled={loading}
             />
-            <small className="text-muted text-xs mt-1 block">{beneficiary.length}/150 caracteres</small>
           </div>
 
-          <div className="form-group">
-            <label className="form-label font-medium" htmlFor="petty-cash-reference">Referencia del comprobante *</label>
+          <div className="pcm-field">
+            <div className="pcm-label-row">
+              <label className="regmod-field-label" htmlFor="petty-cash-reference">Referencia del comprobante *</label>
+              <span className="pcm-counter">{referenceNumber.length} / 100</span>
+            </div>
             <input
               id="petty-cash-reference"
               type="text"
-              className="form-control"
+              className="pcm-input"
               placeholder="Ej. FAC-00123"
               maxLength={100}
               value={referenceNumber}
               onChange={(e) => setReferenceNumber(e.target.value)}
               disabled={loading}
             />
-            <small className="text-muted text-xs mt-1 block">{referenceNumber.length}/100 caracteres</small>
           </div>
         </div>
 
-        {isDual && (
-          <div className="pcm-equivalence flex-between flex-align-center p-2 mb-3">
-            <span className="text-xs text-muted">
-              Tasa vigente: {formatSecondary(exchangeRate || 0)} / {primaryCurrencyLabel}
+        {isDual ? (
+          <div className="pcm-summary-bar">
+            <span className="pcm-summary-main">
+              <span className="pcm-summary-label">Equivalente estimado</span>
+              <span className={`pcm-summary-value${equivalentIsZero ? '' : ' pcm-summary-value--active'}`}>
+                {equivalentDisplay}
+              </span>
             </span>
-            <span className="pcm-equivalence-value font-bold">{equivalentDisplay}</span>
+            <span className="pcm-summary-note">El servidor valida la liquidez de la gaveta al confirmar.</span>
           </div>
+        ) : (
+          <p className="text-muted text-xs">
+            El servidor fija el snapshot monetario definitivo y valida la liquidez de la gaveta {localCurrencyLabel} al confirmar.
+          </p>
         )}
-
-        <p className="text-muted text-xs mb-3">
-          {isDual
-            ? 'La equivalencia es informativa a la tasa vigente; el servidor fija el snapshot bimonetario definitivo y valida la liquidez de la gaveta al confirmar.'
-            : `El servidor fija el snapshot monetario definitivo y valida la liquidez de la gaveta ${localCurrencyLabel} al confirmar.`}
-        </p>
-
-        <div className="modal-actions flex-center gap-3 pt-2 regmod-actions">
-          <button type="button" className="btn btn-outline flex-center regmod-btn-130" onClick={handleClose} disabled={loading}>
-            Cancelar
-          </button>
-          <button type="submit" className="btn btn-primary flex-center gap-2 font-bold regmod-btn-180" disabled={loading}>
-            {loading ? <Loader2 size={16} className="animate-spin" /> : <HandCoins size={16} />}
-            Confirmar Gasto
-          </button>
-        </div>
       </form>
     </Modal>
   );

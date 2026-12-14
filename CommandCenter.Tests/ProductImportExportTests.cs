@@ -225,6 +225,44 @@ public class ProductImportExportTests
     }
 
     [Fact]
+    public async Task ExportProductsAsync_ExceedingMaxExportRows_ThrowsArgumentException()
+    {
+        using var db = CreateInMemoryDbContext();
+        int totalRows = StockKardexService.MaxExportRows + 1;
+        var products = new Product[totalRows];
+        for (int i = 0; i < totalRows; i++)
+        {
+            int id = i + 1;
+            products[i] = new Product
+            {
+                Id = id,
+                SKU = $"BULK-{id:D6}",
+                Name = $"Producto masivo {id}",
+                IsActive = true,
+                UnitOfMeasure = UnitOfMeasureType.Und
+            };
+        }
+
+        db.ChangeTracker.AutoDetectChangesEnabled = false;
+        try
+        {
+            db.Products.AddRange(products);
+            await db.SaveChangesAsync();
+        }
+        finally
+        {
+            db.ChangeTracker.AutoDetectChangesEnabled = true;
+        }
+
+        var service = new InventoryService(db);
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => service.ExportProductsAsync("csv", activeOnly: true));
+
+        Assert.Contains("máximo permitido", exception.Message);
+    }
+
+    [Fact]
     public void MapHeaderToProperty_All11SpanishHeaders_MapsToValidPropertyWithoutIgnored()
     {
         var spanishHeaders = new[]

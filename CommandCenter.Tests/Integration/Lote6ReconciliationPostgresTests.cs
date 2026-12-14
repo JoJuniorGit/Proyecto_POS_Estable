@@ -10,7 +10,7 @@ using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module;
@@ -179,7 +179,7 @@ public sealed class Lote6ReconciliationPostgresTests
 
         var drawer = new CashDrawerService(salesDb, profile.Object);
         var credit = new CustomerCreditService(salesDb, drawer, invService, settings.Object, profile.Object);
-        var sales = new SalesService(salesDb, invService, Mock.Of<IMediator>(), drawer, settings.Object, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile.Object);
+        var sales = new SalesService(salesDb, invService, Mock.Of<IDomainEventDispatcher>(), drawer, settings.Object, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile.Object);
         var returns = new SalesReturnService(salesDb, invService, drawer, credit, settings.Object, profile.Object, todayRateProvider: rateProvider.Object);
         var profitability = new ProfitabilityService(salesDb, tzProvider.Object, profile.Object, invService);
         var closure = new DailyClosureService(salesDb, rateProvider.Object, drawer, settings.Object, profile.Object);

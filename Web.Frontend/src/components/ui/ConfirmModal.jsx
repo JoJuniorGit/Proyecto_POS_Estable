@@ -89,8 +89,7 @@ export default function ConfirmModal({
 
   if (!isOpen) return null;
 
-  const isDanger = variant === 'danger';
-  const isWarning = variant === 'warning';
+  const normalizedVariant = variant === 'danger' || variant === 'primary' ? variant : 'warning';
 
   return (
     <div className="modal-overlay cfm-overlay" onClick={onClose}>
@@ -104,13 +103,7 @@ export default function ConfirmModal({
       >
         <div className="cfm-icon-row">
           {icon || (
-            <div
-              className="cfm-icon-circle"
-              style={{
-                backgroundColor: isDanger ? 'var(--danger-light)' : 'var(--warning-light)',
-                color: isDanger ? 'var(--danger)' : 'var(--warning)',
-              }}
-            >
+            <div className={`cfm-icon-circle cfm-icon-circle--${normalizedVariant}`}>
               <AlertTriangle size={28} />
             </div>
           )}
@@ -130,17 +123,14 @@ export default function ConfirmModal({
         <div className="d-flex gap-3 justify-center">
           <button
             type="button"
-            className="btn btn-outline cfm-btn"
+            className="btn btn-outline cfm-btn cfm-btn-cancel"
             onClick={onClose}
           >
             {cancelText}
           </button>
           <button
             type="button"
-            className="btn cfm-btn cfm-btn-confirm"
-            style={{
-              backgroundColor: isDanger ? 'var(--danger)' : isWarning ? 'var(--warning)' : 'var(--primary-color)',
-            }}
+            className={`btn cfm-btn cfm-btn-confirm cfm-btn-confirm--${normalizedVariant}`}
             onClick={onConfirm}
           >
             {confirmText}

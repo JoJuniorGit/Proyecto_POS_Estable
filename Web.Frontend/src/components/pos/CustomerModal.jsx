@@ -5,7 +5,7 @@ import CreditProfilePanel from '../credit/CreditProfilePanel';
 import { canEditCreditProfileByRole } from '../credit/creditLogic';
 import { useAuth } from '../../context/AuthContext';
 import useDebounce from '../../hooks/useDebounce';
-import { Search, UserPlus, AlertCircle, Check, CheckCircle2 } from 'lucide-react';
+import { Search, UserPlus, Users, AlertCircle, Check, CheckCircle2, X } from 'lucide-react';
 import './CustomerModal.css';
 import '../credit/credit.css';
 
@@ -150,233 +150,237 @@ export default function CustomerModal({
     }
   };
 
-  const handleConfirm = () => {
-    if (!selectedCustomer) {
-      setError('Debes seleccionar o registrar un cliente obligatoriamente.');
-      return;
-    }
-
-    if (onSelectCustomer) onSelectCustomer(selectedCustomer.id);
-  };
-
-  const modalTitle = '👥 Cambiar Cliente';
-
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={modalTitle} maxWidth="650px">
-      {error && (
-        <div className="alert alert-danger mb-3 d-flex flex-align-center gap-2">
-          <AlertCircle size={20} />
-          <span>{error}</span>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      hideHeader
+      ariaLabel="Cambiar cliente"
+      maxWidth="650px"
+      className="cm-modal"
+    >
+      <div className="cm-header">
+        <div className="cm-header-left">
+          <span className="cm-icon-badge" aria-hidden="true">
+            <Users size={18} />
+          </span>
+          <h3 className="cm-title">Cambiar cliente</h3>
         </div>
-      )}
-
-      {/* Selector de Pestañas Superiores (50/50 en móvil) */}
-
-      <div className="customer-modal-tabs">
         <button
           type="button"
-          className={`btn ${tab === 'search' ? 'btn-primary' : 'btn-outline'}`}
-          onClick={() => { setError(null); setTab('search'); }}
+          className="modal-close-btn cm-close-btn"
+          onClick={onClose}
+          aria-label="Cerrar"
         >
-          <Search size={16} /> Buscar Cliente
-        </button>
-        <button
-          type="button"
-          className={`btn ${tab === 'create' ? 'btn-primary' : 'btn-outline'}`}
-          onClick={() => { setError(null); setTab('create'); }}
-        >
-          <UserPlus size={16} /> Nuevo Cliente
+          <X size={18} />
         </button>
       </div>
 
-      <div className="checkout-section">
-        {tab === 'search' ? (
-          <div>
-            <div className="form-group cm-search-wrapper">
-              <input
-                id="customer-search-input"
-                name="customerSearch"
-                type="text"
-                className="form-control cm-search-input"
-                placeholder="Buscar por Cédula/RIF o Nombre..."
-                value={query}
-                onChange={handleSearchChange}
-              />
-              <Search size={18} className="cm-search-icon" />
-            </div>
+      <div className="cm-body">
+        {error && (
+          <div className="alert alert-danger cm-alert" role="alert">
+            <AlertCircle size={18} />
+            <span>{error}</span>
+          </div>
+        )}
 
-            <div className="customer-list border custom-scrollbar cm-customer-list">
-              {loading ? (
-                <p className="text-center cm-list-state">Cargando clientes...</p>
-              ) : !Array.isArray(customers) || customers.length === 0 ? (
-                <p className="text-center cm-list-state cm-list-empty">No se encontraron clientes registrados.</p>
-              ) : (
-                customers.map((c) => {
-                  const isSelected = selectedCustomer?.id === c.id;
-                  return (
-                    <div
-                      key={c.id}
-                      onClick={() => {
-                        setSelectedCustomer(c);
-                        if (onSelectCustomer) onSelectCustomer(c.id);
-                      }}
-                      className="customer-modal-item"
-                      style={{
-                        backgroundColor: isSelected ? 'var(--accent-primary-light)' : 'transparent',
-                        borderLeft: isSelected ? '4px solid var(--accent-primary)' : '4px solid transparent',
-                      }}
-                    >
-                      <div className="customer-modal-item-info">
-                        <div className="customer-modal-item-name">
-                          {c.name}
-                        </div>
-                        <div className="customer-modal-item-sub">
-                          <span>Cédula/RIF: <strong>{c.cedulaOrRif}</strong></span>
-                          {c.phone && <span>• Tel: {c.phone}</span>}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary cm-select-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
+        {/* Control segmentado */}
+        <div className="cm-tabs" role="tablist" aria-label="Modo de selección de cliente">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'search'}
+            className={`cm-tab${tab === 'search' ? ' is-active' : ''}`}
+            onClick={() => { setError(null); setTab('search'); }}
+          >
+            <Search size={16} /> Buscar cliente
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'create'}
+            className={`cm-tab${tab === 'create' ? ' is-active' : ''}`}
+            onClick={() => { setError(null); setTab('create'); }}
+          >
+            <UserPlus size={16} /> Nuevo cliente
+          </button>
+        </div>
+
+        <div className="checkout-section cm-section">
+          {tab === 'search' ? (
+            <div>
+              <div className="cm-search-wrapper">
+                <Search size={17} className="cm-search-icon" aria-hidden="true" />
+                <input
+                  id="customer-search-input"
+                  name="customerSearch"
+                  type="text"
+                  className="cm-input cm-search-input"
+                  placeholder="Buscar por Cédula/RIF o Nombre..."
+                  value={query}
+                  onChange={handleSearchChange}
+                />
+              </div>
+
+              <div className="custom-scrollbar cm-customer-list">
+                {loading ? (
+                  <p className="cm-list-state">Cargando clientes...</p>
+                ) : !Array.isArray(customers) || customers.length === 0 ? (
+                  <p className="cm-list-state cm-list-empty">No se encontraron clientes registrados.</p>
+                ) : (
+                  customers.map((c) => {
+                    const isSelected = selectedCustomer?.id === c.id;
+                    return (
+                      <div
+                        key={c.id}
+                        onClick={() => {
                           setSelectedCustomer(c);
                           if (onSelectCustomer) onSelectCustomer(c.id);
                         }}
+                        className={`cm-customer-item${isSelected ? ' is-selected' : ''}`}
                       >
-                        <Check size={14} /> Seleccionar
-                      </button>
-                    </div>
-                  );
-                })
-              )}
+                        <div className="customer-modal-item-info">
+                          <div className="cm-item-name">
+                            {c.name}
+                          </div>
+                          <div className="cm-item-sub">
+                            <span className="cm-tabular">Cédula/RIF: <strong>{c.cedulaOrRif}</strong></span>
+                            {c.phone && <span className="cm-tabular">• Tel: {c.phone}</span>}
+                          </div>
+                        </div>
+                        {isSelected ? (
+                          <span className="cm-selected-pill">
+                            <Check size={14} /> Seleccionado
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn cm-select-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedCustomer(c);
+                              if (onSelectCustomer) onSelectCustomer(c.id);
+                            }}
+                          >
+                            <Check size={14} /> Seleccionar
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
-          </div>
-        ) : (
-          <form onSubmit={handleCreateCustomer} className="customer-modal-create-form d-flex flex-column cm-create-form">
-            <div className="customer-modal-form-grid">
-              {/* Cédula / RIF Input Controlado */}
-              <div className="form-group mb-0 customer-form-group">
-                <label htmlFor="customer-cedula-input">Cédula o RIF *</label>
-                <div className="w-full cm-input-wrap">
+          ) : (
+            <form onSubmit={handleCreateCustomer} className="customer-modal-create-form cm-create-form">
+              <div className="customer-modal-form-grid">
+                {/* Cédula / RIF Input Controlado */}
+                <div className="cm-field customer-form-group">
+                  <label htmlFor="customer-cedula-input" className="cm-field-label">Cédula o RIF *</label>
+                  <div className="cm-input-wrap">
+                    <input
+                      id="customer-cedula-input"
+                      name="cedulaOrRif"
+                      type="text"
+                      required
+                      className={`cm-input cm-tabular${isCedulaValid ? ' has-valid-icon' : ''}`}
+                      placeholder="V-12345678"
+                      value={cedulaOrRif}
+                      onChange={handleCedulaChange}
+                    />
+                    {isCedulaValid && (
+                      <CheckCircle2
+                        size={18}
+                        className="cm-valid-icon"
+                        title="Formato Cédula/RIF válido"
+                      />
+                    )}
+                  </div>
+                  <small className="cm-field-hint">Ej: V-12345678 (V/E + 7 u 8 dígitos)</small>
+                </div>
+
+                {/* Teléfono Input Controlado */}
+                <div className="cm-field customer-form-group">
+                  <label htmlFor="customer-phone-input" className="cm-field-label">Teléfono *</label>
+                  <div className="cm-input-wrap">
+                    <input
+                      id="customer-phone-input"
+                      name="phone"
+                      type="text"
+                      className={`cm-input cm-tabular${isPhoneValid ? ' has-valid-icon' : ''}`}
+                      placeholder="0412-1234567"
+                      value={phone}
+                      onChange={handlePhoneChange}
+                    />
+                    {isPhoneValid && (
+                      <CheckCircle2
+                        size={18}
+                        className="cm-valid-icon"
+                        title="Teléfono de 11 dígitos válido"
+                      />
+                    )}
+                  </div>
+                  <small className="cm-field-hint">Ej: 0412-1234567 (11 dígitos)</small>
+                </div>
+              </div>
+
+              {/* Nombre o Razón Social (Límite 50 caracteres) */}
+              <div className="cm-field customer-form-group">
+                <label htmlFor="customer-name-input" className="cm-field-label">Nombre completo o razón social *</label>
+                <div className="cm-input-wrap">
                   <input
-                    id="customer-cedula-input"
-                    name="cedulaOrRif"
+                    id="customer-name-input"
+                    name="name"
                     type="text"
                     required
-                    className="form-control"
-                    placeholder="V-12345678"
-                    value={cedulaOrRif}
-                    onChange={handleCedulaChange}
-                    style={{ paddingRight: isCedulaValid ? '34px' : '12px' }}
+                    maxLength={50}
+                    className="cm-input"
+                    placeholder="Juan Pérez"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
                   />
-                  {isCedulaValid && (
-                    <CheckCircle2
-                      size={18}
-                      className="cm-valid-icon"
-                      title="Formato Cédula/RIF válido"
-                    />
-                  )}
                 </div>
-                <small className="form-text text-muted">Ej: V-12345678 (V/E + 7 u 8 dígitos)</small>
-              </div>
-
-              {/* Teléfono Input Controlado */}
-              <div className="form-group mb-0 customer-form-group">
-                <label htmlFor="customer-phone-input">Teléfono *</label>
-                <div className="w-full cm-input-wrap">
-                  <input
-                    id="customer-phone-input"
-                    name="phone"
-                    type="text"
-                    className="form-control"
-                    placeholder="0412-1234567"
-                    value={phone}
-                    onChange={handlePhoneChange}
-                    style={{ paddingRight: isPhoneValid ? '34px' : '12px' }}
-                  />
-                  {isPhoneValid && (
-                    <CheckCircle2
-                      size={18}
-                      className="cm-valid-icon"
-                      title="Teléfono de 11 dígitos válido"
-                    />
-                  )}
+                <div className="cm-name-footer customer-name-counter-wrapper">
+                  <small className="cm-field-hint">Máximo 50 caracteres para facturas impresas</small>
+                  <span
+                    className={`cm-name-counter cm-tabular${name.length >= 42 ? ' is-near-limit' : ''}`}
+                  >
+                    {name.length} / 50
+                  </span>
                 </div>
-                <small className="form-text text-muted">Ej: 0412-1234567 (11 dígitos)</small>
               </div>
-            </div>
 
-            {/* Nombre o Razón Social (Límite 50 caracteres) */}
-            <div className="form-group mb-0 customer-form-group">
-              <label htmlFor="customer-name-input">Nombre Completo o Razón Social *</label>
-              <div className="w-full">
-                <input
-                  id="customer-name-input"
-                  name="name"
-                  type="text"
-                  required
-                  maxLength={50}
-                  className="form-control"
-                  placeholder="Juan Pérez"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
+              {/* Botón Principal Único de la Pestaña Crear */}
+              <div className="cm-footer">
+                <button type="button" className="btn btn-outline cm-btn-cancel" onClick={onClose}>
+                  Cancelar
+                </button>
+                <button type="submit" className="btn cm-btn-primary">
+                  <UserPlus size={17} /> Guardar cliente y seleccionar
+                </button>
               </div>
-              <div className="d-flex flex-between flex-align-center w-full mt-1 customer-name-counter-wrapper">
-                <small className="form-text text-muted cm-form-hint">Máximo 50 caracteres para facturas impresas</small>
-                <span
-                  className="cm-name-counter"
-                  style={{
-                    fontWeight: name.length >= 42 ? '700' : '400',
-                    color: name.length >= 42 ? 'var(--warning)' : 'var(--text-muted)',
-                  }}
-                >
-                  {name.length} / 50
-                </span>
-              </div>
-            </div>
+            </form>
+          )}
+        </div>
 
+        {/* T5 (S1): perfil crediticio del cliente seleccionado (lectura para caja, edición Admin/Manager). */}
+        {tab === 'search' && selectedCustomer && (
+          <CreditProfilePanel
+            key={selectedCustomer.id}
+            customer={selectedCustomer}
+            canEdit={canEditCreditProfile}
+          />
+        )}
 
-            {/* Botón Principal Único de la Pestaña Crear */}
-            <div className="customer-modal-footer mt-2">
-              <button type="button" className="btn btn-outline flex-1" onClick={onClose}>
-                Cancelar
-              </button>
-              <button type="submit" className="btn btn-primary flex-2">
-                <UserPlus size={18} /> Guardar Cliente y Seleccionar
-              </button>
-            </div>
-          </form>
-
+        {/* Footer simplificado para Búsqueda (pulsar Seleccionar ya asigna directamente) */}
+        {tab === 'search' && (
+          <div className="cm-footer">
+            <button type="button" className="btn btn-outline cm-btn-cancel" onClick={onClose}>
+              Cancelar
+            </button>
+          </div>
         )}
       </div>
-
-      {/* T5 (S1): perfil crediticio del cliente seleccionado (lectura para caja, edición Admin/Manager). */}
-      {tab === 'search' && selectedCustomer && (
-        <CreditProfilePanel
-          key={selectedCustomer.id}
-          customer={selectedCustomer}
-          canEdit={canEditCreditProfile}
-        />
-      )}
-
-      {/* Footer Buttons - Exclusivo para la pestaña de Búsqueda */}
-      {tab === 'search' && (
-        <div className="customer-modal-footer">
-          <button type="button" className="btn btn-outline flex-1" onClick={onClose}>
-            Cancelar
-          </button>
-          <button 
-            type="button" 
-            className="btn btn-primary flex-2" 
-            onClick={handleConfirm} 
-            disabled={!selectedCustomer}
-          >
-            <Check size={18} /> Confirmar Cliente
-          </button>
-        </div>
-      )}
     </Modal>
   );
 }

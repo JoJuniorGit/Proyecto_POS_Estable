@@ -156,31 +156,6 @@ public class UsersController : ControllerBase
         }
     }
 
-    [HttpDelete("{id}/permanent")]
-    public async Task<ActionResult> HardDeleteUserAsync(int id, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            await _userService.HardDeleteUserAsync(id, GetCurrentUserId(), cancellationToken);
-            // 8.157 (SEC-07): invalida caché del sello + expulsa los sockets activos del usuario.
-            if (_stampValidator != null)
-            {
-                await _stampValidator.InvalidateUserSessionsAsync(id);
-            }
-            AppLogger.LogSecurityAudit($"[AUDIT_SECURITY_STAMP_RESET] UserId={id}, Reason=UserPermanentlyDeleted");
-            AppLogger.LogStructuredSecurity("SECURITY_STAMP_RESET", id, HttpContext?.Request?.Path.Value ?? string.Empty, HttpContext?.Connection?.RemoteIpAddress?.ToString(), "UserPermanentlyDeleted");
-            return Ok(new { Message = "Usuario eliminado permanentemente." });
-        }
-        catch (KeyNotFoundException)
-        {
-            return this.ApiNotFound("Usuario no encontrado.");
-        }
-        catch (InvalidOperationException ex)
-        {
-            return this.ApiBadRequest(ex.Message);
-        }
-    }
-
     [HttpPost("{id}/unlock")]
     public async Task<ActionResult> UnlockUserAsync(int id, CancellationToken cancellationToken = default)
     {

@@ -78,28 +78,64 @@ public static class TestDatabaseFactory
         return new SalesDbContext(options);
     }
 
+    private static readonly object InventorySqliteTemplateLock = new();
+    private static Microsoft.Data.Sqlite.SqliteConnection? _inventorySqliteTemplate;
+
+    private static readonly object SalesSqliteTemplateLock = new();
+    private static Microsoft.Data.Sqlite.SqliteConnection? _salesSqliteTemplate;
+
     public static (InventoryDbContext context, Microsoft.Data.Sqlite.SqliteConnection connection) CreateSqliteInventoryDbContext()
     {
         var connection = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
         connection.Open();
+        lock (InventorySqliteTemplateLock)
+        {
+            if (_inventorySqliteTemplate is null)
+            {
+                var template = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+                template.Open();
+                var templateOptions = new DbContextOptionsBuilder<InventoryDbContext>()
+                    .UseSqlite(template)
+                    .Options;
+                using var templateContext = new InventoryDbContext(templateOptions);
+                templateContext.Database.EnsureCreated();
+                _inventorySqliteTemplate = template;
+            }
+
+            _inventorySqliteTemplate.BackupDatabase(connection);
+        }
+
         var options = new DbContextOptionsBuilder<InventoryDbContext>()
             .UseSqlite(connection)
             .Options;
-        var context = new InventoryDbContext(options);
-        context.Database.EnsureCreated();
-        return (context, connection);
+        return (new InventoryDbContext(options), connection);
     }
 
     public static (SalesDbContext context, Microsoft.Data.Sqlite.SqliteConnection connection) CreateSqliteSalesDbContext()
     {
         var connection = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
         connection.Open();
+        lock (SalesSqliteTemplateLock)
+        {
+            if (_salesSqliteTemplate is null)
+            {
+                var template = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+                template.Open();
+                var templateOptions = new DbContextOptionsBuilder<SalesDbContext>()
+                    .UseSqlite(template)
+                    .Options;
+                using var templateContext = new SalesDbContext(templateOptions);
+                templateContext.Database.EnsureCreated();
+                _salesSqliteTemplate = template;
+            }
+
+            _salesSqliteTemplate.BackupDatabase(connection);
+        }
+
         var options = new DbContextOptionsBuilder<SalesDbContext>()
             .UseSqlite(connection)
             .Options;
-        var context = new SalesDbContext(options);
-        context.Database.EnsureCreated();
-        return (context, connection);
+        return (new SalesDbContext(options), connection);
     }
 
     public static SalesDbContext CreateSqliteSalesDbContext(Microsoft.Data.Sqlite.SqliteConnection connection)

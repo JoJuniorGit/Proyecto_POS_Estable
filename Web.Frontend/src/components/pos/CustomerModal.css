@@ -1,45 +1,499 @@
-/* CustomerModal.css - Estilos propios del modal de clientes
-   (reemplazan estilos inline estáticos en CustomerModal.jsx, prefijo cm-) */
+/* CustomerModal.css - Estilos propios del modal de clientes (prefijo cm-) */
+
+.cm-modal {
+  padding: 0;
+  background: #FFFFFF;
+  color: #0F172A;
+  border: 1px solid #E2E8F0;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .cm-modal {
+  background: #151C2C;
+  color: #F8FAFC;
+  border-color: #2A354B;
+}
+
+/* ── Cabecera unificada ── */
+.cm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #E2E8F0;
+  background: #F8FAFC;
+}
+
+[data-theme="dark"] .cm-header {
+  border-bottom-color: #2A354B;
+  background: #182032;
+}
+
+.cm-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cm-icon-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #EDE9FE;
+  color: #6D28D9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .cm-icon-badge {
+  background: rgba(124, 58, 237, 0.2);
+  color: #C4B5FD;
+}
+
+.cm-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: inherit;
+}
+
+.cm-close-btn {
+  position: static;
+  transform: none;
+  flex-shrink: 0;
+}
+
+/* ── Cuerpo ── */
+.cm-body {
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cm-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.cm-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.cm-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Control segmentado de pestañas ── */
+.cm-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+}
+
+[data-theme="dark"] .cm-tabs {
+  background: #111827;
+  border-color: #2A354B;
+}
+
+.cm-tab {
+  flex: 1;
+  height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748B;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cm-tab:hover:not(.is-active) {
+  color: #0F172A;
+  background: rgba(15, 23, 42, 0.04);
+}
+
+[data-theme="dark"] .cm-tab {
+  color: #94A3B8;
+}
+
+[data-theme="dark"] .cm-tab:hover:not(.is-active) {
+  color: #F8FAFC;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.cm-tab.is-active {
+  background: #7C3AED;
+  color: #FFFFFF;
+}
+
+.cm-tab.is-active:hover {
+  background: #6D28D9;
+}
 
 /* ── Buscador de clientes ── */
-.cm-search-wrapper { position: relative; }
-.cm-search-input { padding-left: 35px; }
-.cm-search-icon { position: absolute; left: 10px; top: 10px; opacity: 0.5; }
+.cm-search-wrapper {
+  position: relative;
+}
+
+.cm-search-icon {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #64748B;
+  pointer-events: none;
+}
+
+[data-theme="dark"] .cm-search-icon {
+  color: #94A3B8;
+}
+
+.cm-search-input {
+  padding-left: 38px;
+}
+
 .cm-customer-list {
-  max-height: 220px;
+  max-height: 240px;
   overflow-y: auto;
-  border-radius: 8px;
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
   margin-top: 10px;
 }
 
-/* ── Estados de lista (vacío / cargando) ── */
-.cm-list-state { padding: 15px; }
-.cm-list-empty { color: #888; }
+[data-theme="dark"] .cm-customer-list {
+  border-color: #2A354B;
+  background: #182032;
+}
 
-/* ── Botón "Seleccionar" de cada cliente ── */
-.cm-select-btn {
-  margin-left: 12px;
-  padding: 5px 12px;
-  font-size: 0.8rem;
+.cm-customer-item {
+  padding: 12px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #E2E8F0;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+  min-width: 0;
+}
+
+.cm-customer-item:last-child {
+  border-bottom: none;
+}
+
+.cm-customer-item:hover {
+  background: #F8FAFC;
+}
+
+[data-theme="dark"] .cm-customer-item {
+  border-bottom-color: #2A354B;
+}
+
+[data-theme="dark"] .cm-customer-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.cm-customer-item.is-selected {
+  background: rgba(124, 58, 237, 0.08);
+  box-shadow: inset 3px 0 0 #7C3AED;
+}
+
+[data-theme="dark"] .cm-customer-item.is-selected {
+  background: rgba(124, 58, 237, 0.14);
+}
+
+.cm-item-name {
+  font-weight: 700;
+  font-size: 14px;
+  color: #0F172A;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* ── Formulario crear cliente ── */
-.cm-create-form { gap: 15px; }
-.cm-input-wrap { position: relative; }
+[data-theme="dark"] .cm-item-name {
+  color: #F8FAFC;
+}
+
+.cm-item-sub {
+  font-size: 12.5px;
+  color: #64748B;
+  margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+[data-theme="dark"] .cm-item-sub {
+  color: #94A3B8;
+}
+
+/* ── Estados de lista (vacío / cargando) ── */
+.cm-list-state {
+  padding: 20px 15px;
+  margin: 0;
+  text-align: center;
+  font-size: 13.5px;
+  color: #64748B;
+}
+
+[data-theme="dark"] .cm-list-state {
+  color: #94A3B8;
+}
+
+.cm-list-empty {
+  color: #64748B;
+}
+
+/* ── Botón / Pill de selección en fila ── */
+.cm-select-btn {
+  padding: 6px 12px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #7C3AED;
+  color: #FFFFFF;
+  border: none;
+  flex-shrink: 0;
+}
+
+.cm-select-btn:hover {
+  background: #6D28D9;
+}
+
+.cm-selected-pill {
+  padding: 5px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(124, 58, 237, 0.12);
+  color: #6D28D9;
+  border: 1px solid rgba(124, 58, 237, 0.3);
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .cm-selected-pill {
+  background: rgba(124, 58, 237, 0.2);
+  color: #C4B5FD;
+  border-color: rgba(167, 139, 250, 0.35);
+}
+
+/* ── Formulario crear cliente (estilo ManualPriceModal) ── */
+.cm-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cm-field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+[data-theme="dark"] .cm-field-label {
+  color: #CBD5E1;
+}
+
+.cm-field-hint {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748B;
+  margin: 0;
+}
+
+[data-theme="dark"] .cm-field-hint {
+  color: #94A3B8;
+}
+
+.cm-input-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.cm-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-size: 14.5px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cm-input.cm-search-input {
+  padding-left: 38px;
+}
+
+.cm-input.has-valid-icon {
+  padding-right: 36px;
+}
+
+.cm-input:focus {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+[data-theme="dark"] .cm-input {
+  border-color: #2A354B;
+  background: #182032;
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .cm-input:focus {
+  border-color: #8B5CF6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
+}
+
 .cm-valid-icon {
   position: absolute;
-  right: 10px;
-  top: 10px;
-  color: var(--success-color, #10b981);
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #16A34A;
 }
-.cm-form-hint { margin: 0; }
-.cm-name-counter { font-size: 0.8rem; white-space: nowrap; }
 
-/* ── Abono inicial ── */
-.cm-payment-col { min-width: 200px; }
-.cm-cash-note { color: var(--accent-primary, #6366f1); }
+[data-theme="dark"] .cm-valid-icon {
+  color: #4ADE80;
+}
 
-/* ── Resumen financiero ── */
-.cm-summary-box { margin-top: 15px; }
-.cm-summary-total { font-size: 1.1rem; }
+.cm-name-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cm-name-counter {
+  font-size: 12px;
+  white-space: nowrap;
+  color: #64748B;
+}
+
+[data-theme="dark"] .cm-name-counter {
+  color: #94A3B8;
+}
+
+.cm-name-counter.is-near-limit {
+  font-weight: 700;
+  color: #D97706;
+}
+
+[data-theme="dark"] .cm-name-counter.is-near-limit {
+  color: #FBBF24;
+}
+
+/* ── Footer de acciones ── */
+.cm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.cm-btn-cancel {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border: 1px solid #E2E8F0;
+  background: transparent;
+  color: #0F172A;
+}
+
+.cm-btn-cancel:hover {
+  background: #F1F5F9;
+}
+
+[data-theme="dark"] .cm-btn-cancel {
+  border-color: #2A354B;
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .cm-btn-cancel:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cm-btn-primary {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border: none;
+  background: #7C3AED;
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cm-btn-primary:hover:not(:disabled) {
+  background: #6D28D9;
+}
+
+.cm-btn-primary:active:not(:disabled) {
+  background: #5B21B6;
+}
+
+@media (max-width: 640px) {
+  .cm-customer-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .cm-select-btn,
+  .cm-selected-pill {
+    align-self: flex-end;
+  }
+
+  .cm-footer {
+    flex-direction: column-reverse;
+  }
+
+  .cm-footer .btn {
+    width: 100%;
+  }
+}

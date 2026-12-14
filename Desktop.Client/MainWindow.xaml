@@ -16,8 +16,9 @@
         Background="{DynamicResource MaterialDesignPaper}"
         FontFamily="{DynamicResource MaterialDesignFont}"
         Title="{Binding Title}" Height="720" Width="1024"
-        MinWidth="1024" MinHeight="720"
+        MinWidth="1024" MinHeight="600"
         WindowStartupLocation="CenterScreen"
+        Focusable="False"
         Icon="Assets/app.ico"
         d:DataContext="{d:DesignInstance Type=vm:MainViewModel}">
 
@@ -85,14 +86,12 @@
         <DataTemplate DataType="{x:Type vm:CreditStatementDialogViewModel}">
             <views:CreditStatementDialog/>
         </DataTemplate>
-        <DataTemplate DataType="{x:Type vm:CreditReturnDialogViewModel}">
-            <views:CreditReturnDialog/>
-        </DataTemplate>
     </Window.Resources>
 
 
     <!-- Root: Drawer Host -->
-    <materialDesign:DrawerHost IsRightDrawerOpen="{Binding IsRightDrawerOpen, Mode=TwoWay}">
+    <materialDesign:DrawerHost IsRightDrawerOpen="{Binding IsRightDrawerOpen, Mode=TwoWay}"
+                              Focusable="False">
         
         <materialDesign:DrawerHost.RightDrawerContent>
             <!-- ════════════════════════════════════════
@@ -122,10 +121,10 @@
                                                      Foreground="{DynamicResource NavTextMutedBrush}"
                                                      VerticalAlignment="Center"/>
                             <StackPanel Margin="8,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding UserSession.UserName}"
+                                <TextBlock Text="{Binding UserSession.UserName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding UserSession.UserName}"
                                            Foreground="{DynamicResource NavTextBrush}"
                                            FontSize="12" FontWeight="Medium"/>
-                                <TextBlock Text="{Binding UserSession.UserRoleDisplay}"
+                                <TextBlock Text="{Binding UserSession.UserRoleDisplay}" TextTrimming="CharacterEllipsis" ToolTip="{Binding UserSession.UserRoleDisplay}"
                                            Foreground="{DynamicResource NavTextMutedBrush}"
                                            FontSize="10"/>
                             </StackPanel>
@@ -150,7 +149,7 @@
                                 ToolTip="Punto de Venta">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="CashRegister" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Punto de Venta" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Punto de Venta" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -162,7 +161,7 @@
                                 ToolTip="Caja y Registro">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="PointOfSale" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Caja" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Caja" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -174,7 +173,7 @@
                                 ToolTip="Historial de Ventas">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="History" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Historial de Ventas" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Historial de Ventas" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -192,7 +191,7 @@
                                 ToolTip="Pedidos Guardados">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ClipboardClock" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Pedidos Guardados" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Pedidos Guardados" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -204,7 +203,7 @@
                                 ToolTip="Retiros Pendientes (Mercancía en Custodia)">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="PackageCheck" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Retiros Pendientes" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Retiros Pendientes" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -216,7 +215,7 @@
                                 ToolTip="Cartera de Cuentas por Cobrar y abonos">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="CashMultiple" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Cuentas por Cobrar" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Cuentas por Cobrar" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -228,7 +227,7 @@
                                 ToolTip="Cierre Diario y Arqueo de Caja">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="CalculatorVariant" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Cierre de Caja" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Cierre de Caja" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -246,7 +245,7 @@
                                 ToolTip="Productos y Catálogo">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="PackageVariantClosed" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Catálogo" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Catálogo" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -258,7 +257,7 @@
                                 ToolTip="Conteo Físico de Inventario">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="FormatListNumbered" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Conteo Físico" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Conteo Físico" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -270,7 +269,7 @@
                                 ToolTip="Centro de Auditoría de Inventario (Kardex)">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ClipboardListOutline" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Kardex / Auditoría" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Kardex / Auditoría" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -282,7 +281,7 @@
                                 ToolTip="Importar productos desde Excel">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="FileExcel" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Importación de Productos" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Importación de Productos" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -294,7 +293,7 @@
                                 ToolTip="Revisar y procesar facturas de proveedores">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="FileDocumentOutline" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Facturas de proveedores" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Facturas de Proveedores" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -312,7 +311,7 @@
                                 ToolTip="Gestión de Usuarios (Admin)">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="AccountGroup" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Gestión Usuarios" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Gestión Usuarios" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -324,7 +323,7 @@
                                 ToolTip="Estado de Resultados y Rentabilidad">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="ChartBar" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Rentabilidad" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Rentabilidad" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -336,7 +335,7 @@
                                 ToolTip="Configuración del Sistema">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="Cog" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Configuración" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Configuración" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -348,7 +347,7 @@
                                 ToolTip="Configuración de Tasa de Cambio">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="CurrencyUsd" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Tasa de Cambio" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Tasa de Cambio" TextTrimming="CharacterEllipsis" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -365,7 +364,7 @@
             <!-- The currently active View (e.g. POS or Inventory or Login) -->
             <!-- Cache de vistas: MainWindow.xaml.cs reutiliza la instancia por ViewModel para
                  no reconstruir el arbol XAML en cada cambio de vista. -->
-            <ContentControl x:Name="MainContent"/>
+            <ContentControl x:Name="MainContent" Focusable="False"/>
         </materialDesign:DialogHost>
 
     </materialDesign:DrawerHost>

@@ -1,7 +1,7 @@
 // F4-WU2 (Paso 14): dashboard web de rentabilidad. La vista es de solo lectura sobre el Estado
 // de Resultados; las comisiones de medios de pago son costo del negocio y nunca se cargan al
 // cliente. Los gráficos usan primitivas nativas SVG/CSS, sin librerías externas.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Filter,
@@ -10,9 +10,9 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
+import { useTopbarConfig } from '../context/TopbarContext';
 import { formatNumberEs } from '../utils/formatters';
 import { resolveUserFacingError } from '../utils/userFacingError';
-import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
 import {
   PROFITABILITY_GROUP_BY,
   PROFITABILITY_PRESET,
@@ -52,7 +52,20 @@ const VIEW_MODE_OPTIONS = Object.freeze([
   { value: PROFITABILITY_VIEW_MODE.Both, label: 'Ambos' },
 ]);
 
+// El formato interno de Excel sigue siendo `xlsx` para la API; la UI lo rotula `Excel`.
 const EXPORT_FORMATS = Object.freeze(['csv', 'xlsx', 'pdf']);
+const EXPORT_LABELS = Object.freeze({ csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' });
+
+/**
+ * Reparte los KPIs de detalle en la grilla de 12 columnas sin dejar huecos: las filas
+ * completas de 4 usan span 3 y el remanente restante se divide en partes iguales.
+ */
+export function kpiSpanClass(index, count) {
+  const total = Math.max(0, Number(count) || 0);
+  const remainder = total % 4;
+  if (remainder === 0 || index < total - remainder) return 'kpi-span-3';
+  return `kpi-span-${12 / remainder}`;
+}
 
 export function formatProfitabilityMoney(summary, value) {
   const symbol = summary?.reportCurrencySymbol || '$';
@@ -232,7 +245,7 @@ function ProfitabilityPageContent() {
     setGroupBy(PROFITABILITY_GROUP_BY.Day);
   };
 
-  const refresh = () => setReloadToken((token) => token + 1);
+  const refresh = useCallback(() => setReloadToken((token) => token + 1), []);
 
   const canExport = Boolean(summary)
     && !loading
@@ -242,6 +255,7 @@ function ProfitabilityPageContent() {
   const handleExport = async (format) => {
     if (!canExport) return;
 
+    const label = EXPORT_LABELS[format] || format.toUpperCase();
     setExportingFormat(format);
     setExportStatus(null);
     try {
@@ -250,18 +264,41 @@ function ProfitabilityPageContent() {
       setExportStatus({
         type: 'success',
         text: saved
-          ? `Reporte ${format.toUpperCase()} exportado correctamente.`
-          : `Reporte ${format.toUpperCase()} generado. La descarga no está disponible en este entorno.`,
+          ? `Reporte ${label} exportado correctamente.`
+          : `Reporte ${label} generado. La descarga no está disponible en este entorno.`,
       });
     } catch (exportError) {
       setExportStatus({
         type: 'danger',
-        text: exportError?.message || `No se pudo exportar el reporte ${format.toUpperCase()}.`,
+        text: exportError?.message || `No se pudo exportar el reporte ${label}.`,
       });
     } finally {
       setExportingFormat('');
     }
   };
+
+  // S4: el título y el refresh viven en el Topbar global; la página ya no pinta un
+  // segundo encabezado con sus propias acciones flotantes.
+  useTopbarConfig(() => ({
+    icon: TrendingUp,
+    title: 'Rentabilidad',
+    subtitle: 'Estado de Resultados devengado y percibido',
+    actions: (
+      <button
+        type="button"
+        className="ent-btn ent-btn-secondary ent-btn-sm"
+        onClick={refresh}
+        disabled={loading}
+        aria-label="Actualizar rentabilidad"
+        title="Actualizar rentabilidad"
+      >
+        {loading
+          ? <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+          : <RefreshCw size={15} aria-hidden="true" />}
+        Actualizar
+      </button>
+    ),
+  }), [refresh, loading]);
 
   // WPF parity: the period/view controls live in the same card above the KPIs, while the
   // web-only category/product/cashier/sale-type/group-by filters stay in their own row.
@@ -395,45 +432,27 @@ function ProfitabilityPageContent() {
 
   return (
     <div className="ent-page profitability-page">
-      <EnterprisePageHeader
-        icon={TrendingUp}
-        badgeShape="round"
-        title="Rentabilidad"
-        subtitle="Estado de Resultados devengado y percibido"
-        actions={(
-          <>
+      <div className="profitability-export-toolbar" role="group" aria-label="Exportaciones del reporte">
+        {EXPORT_FORMATS.map((format) => {
+          const label = EXPORT_LABELS[format];
+          return (
             <button
+              key={format}
               type="button"
-              className="ent-btn ent-btn-icon profitability-refresh-btn"
-              onClick={refresh}
-              disabled={loading}
-              aria-label="Actualizar rentabilidad"
-              title="Actualizar rentabilidad"
+              className="ent-btn ent-btn-secondary profitability-export-btn"
+              onClick={() => handleExport(format)}
+              disabled={!canExport}
+              aria-label={`Exportar ${label}`}
+              title={`Exportar ${label}`}
             >
-              {loading
-                ? <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-                : <RefreshCw size={18} aria-hidden="true" />}
+              {exportingFormat === format && (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              )}
+              {label}
             </button>
-
-            {EXPORT_FORMATS.map((format) => (
-              <button
-                key={format}
-                type="button"
-                className="ent-btn ent-btn-secondary profitability-export-btn"
-                onClick={() => handleExport(format)}
-                disabled={!canExport}
-                aria-label={`Exportar ${format.toUpperCase()}`}
-                title={`Exportar ${format.toUpperCase()}`}
-              >
-                {exportingFormat === format && (
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                )}
-                {format.toUpperCase()}
-              </button>
-            ))}
-          </>
-        )}
-      />
+          );
+        })}
+      </div>
 
       {exportStatus && (
         <div className={`alert alert-${exportStatus.type} profitability-export-status`} role="status">
@@ -471,6 +490,24 @@ export function ProfitabilityDashboard({
   const empty = isProfitabilityEmpty(summary);
   const money = (value) => formatProfitabilityMoney(summary, value);
   const percent = (value) => formatProfitabilityPercent(value);
+
+  // S6: en `Single` la diferencia FX es informativa y se oculta; `kpiSpanClass` reparte
+  // el resto para que la última fila quede completa.
+  const detailKpis = [
+    { label: 'VENTAS NETAS', value: money(accrued.netSales) },
+    { label: 'CMV', value: money(accrued.cogs) },
+    { label: 'UTILIDAD BRUTA', value: money(accrued.grossProfit), tone: 'success' },
+    { label: 'MARGEN BRUTO', value: percent(accrued.grossMarginPercent) },
+    { label: 'COMISIONES DE SERVICIO', value: money(accrued.serviceCommissions) },
+    ...(summary?.isSingleCurrency === true
+      ? []
+      : [{ label: 'DIFERENCIA FX (INFORMATIVA)', value: money(accrued.fxDifferenceInformational) }]),
+    { label: 'CAJA CHICA', value: money(accrued.pettyCashExpenses), tone: 'warning' },
+    { label: 'COMISIONES DE MEDIOS DE PAGO', value: money(accrued.paymentMethodFees), tone: 'warning' },
+    { label: 'GASTOS OPERATIVOS', value: money(accrued.operatingExpenses), tone: 'warning' },
+    { label: 'UTILIDAD NETA', value: money(accrued.netProfit) },
+    { label: 'MARGEN NETO', value: percent(accrued.netMarginPercent) },
+  ];
 
   return (
     <div className="profitability-dashboard" data-testid="profitability-dashboard">
@@ -513,18 +550,16 @@ export function ProfitabilityDashboard({
         />
       </section>
 
-      <section className="ent-kpi-grid is-4 profitability-kpis" aria-label="Indicadores del período">
-        <KpiCard label="VENTAS NETAS" value={money(accrued.netSales)} />
-        <KpiCard label="CMV" value={money(accrued.cogs)} />
-        <KpiCard label="UTILIDAD BRUTA" value={money(accrued.grossProfit)} tone="success" />
-        <KpiCard label="MARGEN BRUTO" value={percent(accrued.grossMarginPercent)} />
-        <KpiCard label="COMISIONES DE SERVICIO" value={money(accrued.serviceCommissions)} />
-        <KpiCard label="DIFERENCIA FX (INFORMATIVA)" value={money(accrued.fxDifferenceInformational)} />
-        <KpiCard label="CAJA CHICA" value={money(accrued.pettyCashExpenses)} tone="warning" />
-        <KpiCard label="COMISIONES DE MEDIOS DE PAGO" value={money(accrued.paymentMethodFees)} tone="warning" />
-        <KpiCard label="GASTOS OPERATIVOS" value={money(accrued.operatingExpenses)} tone="warning" />
-        <KpiCard label="UTILIDAD NETA" value={money(accrued.netProfit)} />
-        <KpiCard label="MARGEN NETO" value={percent(accrued.netMarginPercent)} />
+      <section className="ent-kpi-grid profitability-kpis" aria-label="Indicadores del período">
+        {detailKpis.map((kpi, index) => (
+          <KpiCard
+            key={kpi.label}
+            label={kpi.label}
+            value={kpi.value}
+            tone={kpi.tone}
+            spanClass={kpiSpanClass(index, detailKpis.length)}
+          />
+        ))}
       </section>
 
       {summary && (
@@ -559,21 +594,23 @@ export function ProfitabilityDashboard({
       {summary && !empty && <AlertsPanel alerts={alerts} percent={percent} />}
 
       {summary && empty && (
-        <div className="ent-empty profitability-empty" data-testid="profitability-empty">
-          <span className="ent-empty-icon" aria-hidden="true">
-            <TrendingUp size={26} />
-          </span>
-          <p className="ent-empty-title">Sin movimientos para el período seleccionado</p>
-          <p className="ent-empty-subtitle">
-            Ajuste el rango de fechas o los filtros para ver el Estado de Resultados.
-          </p>
-        </div>
+        <section className="profitability-empty-card">
+          <div className="ent-empty profitability-empty" data-testid="profitability-empty">
+            <span className="ent-empty-icon" aria-hidden="true">
+              <TrendingUp size={26} />
+            </span>
+            <p className="ent-empty-title">Sin movimientos para el período seleccionado</p>
+            <p className="ent-empty-subtitle">
+              Ajuste el rango de fechas o los filtros para ver el Estado de Resultados.
+            </p>
+          </div>
+        </section>
       )}
     </div>
   );
 }
 
-function KpiCard({ label, value, hint, tone = 'default', testId }) {
+function KpiCard({ label, value, hint, tone = 'default', testId, spanClass = '' }) {
   const toneClass = tone === 'success'
     ? ' is-success'
     : tone === 'warning'
@@ -582,7 +619,7 @@ function KpiCard({ label, value, hint, tone = 'default', testId }) {
 
   return (
     <div
-      className={`ent-kpi-card profitability-kpi profitability-kpi--${tone}${toneClass}`}
+      className={`ent-kpi-card profitability-kpi profitability-kpi--${tone}${toneClass}${spanClass ? ` ${spanClass}` : ''}`}
       data-testid={testId}
     >
       <span className="ent-kpi-label profitability-kpi-label">{label}</span>
@@ -619,7 +656,7 @@ function CoverageBanner({ coverage, summary, globalCostsNote }) {
             {' '}{`(${coverage.unknownCostLinesCount || 0} líneas)`}
           </span>
           <span>
-            <strong>Cobros sin fee:</strong> {formatProfitabilityMoney(summary, coverage.unknownFeePaymentAmount)}
+            <strong>Cobros sin comisión:</strong> {formatProfitabilityMoney(summary, coverage.unknownFeePaymentAmount)}
             {' '}{`(${coverage.unknownFeePaymentsCount || 0} pagos)`}
           </span>
         </div>
@@ -828,7 +865,7 @@ function PaymentMethodsTable({ rows, money, percent }) {
               <th>Método</th>
               <th className="is-right">Cobros</th>
               <th className="is-right">Comisión</th>
-              <th className="is-right">Cobertura fee</th>
+              <th className="is-right">Cobertura comisión</th>
             </tr>
           </thead>
           <tbody>

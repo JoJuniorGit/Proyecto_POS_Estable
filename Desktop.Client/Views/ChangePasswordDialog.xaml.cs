@@ -11,7 +11,7 @@ public partial class ChangePasswordDialog : Window
     public ChangePasswordDialog()
     {
         InitializeComponent();
-        CurrentPasswordBox.Focus();
+        Loaded += (_, _) => CurrentPasswordBox.Focus();
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)

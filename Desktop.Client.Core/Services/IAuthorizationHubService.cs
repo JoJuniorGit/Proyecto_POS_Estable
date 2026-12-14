@@ -21,6 +21,9 @@ public interface IAuthorizationHubService : IDisposable
     /// <summary>8.151 (W3, R6/design D4a): el hub recupero el socket; la cola admin debe reconciliarse.</summary>
     event EventHandler? Reconnected;
 
+    /// <summary>8.157 (SEC-07): el servidor revocó la sesión; la UI debe cerrar sesión.</summary>
+    event EventHandler? ForceDisconnected;
+
     Task<AuthorizationRequestInfo> RequestAuthorizationAsync(IAuthorizationRequestContext context);
     Task<AuthorizationResolveInfo> ResolveAuthorizationAsync(int requestId, bool approved, string? reason = null);
     Task<AuthorizationStatusInfo?> GetStatusAsync(int requestId);
@@ -52,6 +55,11 @@ public sealed record AuthorizationRequestContext : IAuthorizationRequestContext
     public decimal Quantity { get; init; }
     public decimal? CustomUnitPriceUsd { get; init; }
     public decimal? CustomUnitPriceLocal { get; init; }
+
+    // Display-only: la base la resuelve el backend y no viaja en BuildRequestPayload ni en el hash.
+    public decimal? BasePriceUsd { get; init; }
+    public decimal? BasePriceLocal { get; init; }
+
     public string? Terminal { get; init; }
 
     // El override manual conserva su contrato historico: sin actionType explicito en el payload.

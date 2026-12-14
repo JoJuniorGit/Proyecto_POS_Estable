@@ -34,7 +34,7 @@ El sistema opera bajo un modelo de desarrollo ágil donde **la automatización y
 #### C. Métricas de Complejidad
 * **Ciclomática (McCabe):** Máximo **10 por método**.
 * **Métodos Públicos:** Máximo **15 a 20** por clase.
-* **Acoplamiento:** Cero dependencias circulares; comunicación entre dominios vía **MediatR**.
+* **Acoplamiento:** Cero dependencias circulares; comunicación entre dominios vía **eventos de dominio** (`IDomainEventDispatcher` en `Core.Events`).
 
 ---
 
@@ -52,7 +52,7 @@ El sistema opera bajo un modelo de desarrollo ágil donde **la automatización y
 | **Campos Privados** | `_` + `camelCase` | `_context` | `_snake_case` |
 | **Propiedades** | `PascalCase` | `InvoiceNumber` | `invoice_number` |
 | **Constantes** | `PascalCase` | `SecurityConstants.RoleAdmin` | `ROLE_ADMIN` |
-| **Enums** | `PascalCase` singular | `OrderStatus.Pending` | `STATUS_PENDING` |
+| **Enums** | `PascalCase` singular | `SaleStatus.Pending` | `STATUS_PENDING` |
 | **DTOs/Eventos** | `PascalCase` + sufijo | `DeliveryOrderDto` | `DeliveryData` |
 
 ### 2.2. Idiomática y Estilo

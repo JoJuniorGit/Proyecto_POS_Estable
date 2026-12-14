@@ -44,11 +44,33 @@ public class CurrencyRateService : ICurrencyRateService
 
     private readonly InventoryDbContext _context;
     private readonly IMemoryCache? _cache;
+    private readonly ITimeZoneProvider? _timeZoneProvider;
 
-    public CurrencyRateService(InventoryDbContext context, IMemoryCache? cache = null)
+    // Seam interno para pruebas (InternalsVisibleTo): instante UTC desde el que se deriva la fecha de la tienda.
+    internal Func<DateTime> UtcNowProvider { get; set; } = () => DateTime.UtcNow;
+
+    public CurrencyRateService(InventoryDbContext context, IMemoryCache? cache = null, ITimeZoneProvider? timeZoneProvider = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _cache = cache;
+        _timeZoneProvider = timeZoneProvider;
+    }
+
+    private async Task<DateOnly> GetStoreDateAsync(CancellationToken cancellationToken)
+    {
+        var utcNow = UtcNowProvider();
+        if (utcNow.Kind != DateTimeKind.Utc)
+        {
+            utcNow = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        }
+
+        if (_timeZoneProvider is null)
+        {
+            return TimeZoneHelper.GetVenezuelaDate(utcNow);
+        }
+
+        var timeZone = await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utcNow, timeZone));
     }
 
     public async Task<CurrencyRateQuote> GetRateAsync(
@@ -59,7 +81,7 @@ public class CurrencyRateService : ICurrencyRateService
     {
         var from = Iso4217.NormalizeAndValidate(fromCurrencyCode, MalformedFromMessage);
         var to = Iso4217.NormalizeAndValidate(toCurrencyCode, MalformedToMessage);
-        var date = rateDate ?? TimeZoneHelper.GetVenezuelaDate();
+        var date = rateDate ?? await GetStoreDateAsync(cancellationToken);
 
         if (from == to)
         {
@@ -80,7 +102,8 @@ public class CurrencyRateService : ICurrencyRateService
 
         var from = Iso4217.NormalizeAndValidate(request.FromCurrencyCode, MalformedFromMessage);
         var to = Iso4217.NormalizeAndValidate(request.ToCurrencyCode, MalformedToMessage);
-        var date = request.RateDate ?? TimeZoneHelper.GetVenezuelaDate();
+        var today = await GetStoreDateAsync(cancellationToken);
+        var date = request.RateDate ?? today;
 
         if (from == to)
         {
@@ -97,7 +120,7 @@ public class CurrencyRateService : ICurrencyRateService
             throw new ArgumentException(InvalidRateMessage);
         }
 
-        if (date > TimeZoneHelper.GetVenezuelaDate())
+        if (date > today)
         {
             throw new ArgumentException(FutureDateMessage);
         }
@@ -152,7 +175,7 @@ public class CurrencyRateService : ICurrencyRateService
         DateOnly? rateDate = null,
         CancellationToken cancellationToken = default)
     {
-        var date = rateDate ?? TimeZoneHelper.GetVenezuelaDate();
+        var date = rateDate ?? await GetStoreDateAsync(cancellationToken);
 
         return await _context.CurrencyPairRates
             .AsNoTracking()

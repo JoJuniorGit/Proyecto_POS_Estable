@@ -30,7 +30,8 @@ namespace CommandCenter.Tests.Unit;
 /// Residual 8.187-8.188: arqueo fisico USD del cierre diario. El esperado se congela desde el
 /// bucket USD de la sesion (mismo calculo por moneda de la gaveta, sin heuristica de nombres),
 /// la diferencia es contado - esperado y el silencio del campo conserva el contrato previo.
-/// La respuesta respeta el cierre ciego 8.153: solo Admin/Manager reciben esperado y diferencia.
+/// La respuesta publica esperado y diferencia a cualquier rol una vez registrado el cierre:
+/// el cierre ciego aplica solo al formulario previo, no al Reporte Z posterior.
 /// </summary>
 public class DailyClosureUsdCountTests
 {
@@ -339,7 +340,7 @@ public class DailyClosureUsdCountTests
     }
 
     [Fact]
-    public async Task DailyClosureController_CashierResponse_BlindsExpectedAndDifferenceUsd()
+    public async Task DailyClosureController_CashierResponse_KeepsUsdReconciliationAfterClosure()
     {
         var (controller, _) = CreateDailyClosureController("Cashier", "2");
 
@@ -356,9 +357,11 @@ public class DailyClosureUsdCountTests
 
         var ok = Assert.IsType<OkObjectResult>(result);
         var body = Assert.IsType<CloseShiftResult>(ok.Value);
-        Assert.Null(body.ExpectedClosingBalanceUsd);
-        Assert.Null(body.DifferenceUsd);
+        Assert.Equal(ExpectedPhysicalUsd, body.ExpectedClosingBalanceUsd);
+        Assert.Equal(0.75m, body.DifferenceUsd);
         Assert.Equal(13.25m, body.ActualClosingBalanceUsd);
+        Assert.Equal(ExpectedPhysicalUsd, Assert.Single(body.Details).SystemAmount);
+        Assert.Equal(0.75m, Assert.Single(body.Details).Difference);
     }
 
     [Fact]
@@ -385,7 +388,7 @@ public class DailyClosureUsdCountTests
     }
 
     [Fact]
-    public async Task ShiftsClose_CashierResponse_BlindsExpectedAndDifferenceUsd()
+    public async Task ShiftsClose_CashierResponse_KeepsUsdReconciliationAfterClosure()
     {
         var service = new Mock<IDailyClosureService>();
         service.Setup(s => s.CreateClosureFromCommandAsync(It.IsAny<CreateClosureCommand>(), It.IsAny<CancellationToken>()))
@@ -402,9 +405,11 @@ public class DailyClosureUsdCountTests
 
         var ok = Assert.IsType<OkObjectResult>(result);
         var body = Assert.IsType<ShiftReportDto>(ok.Value);
-        Assert.Null(body.ExpectedClosingBalanceUsd);
-        Assert.Null(body.DifferenceUsd);
+        Assert.Equal(ExpectedPhysicalUsd, body.ExpectedClosingBalanceUsd);
+        Assert.Equal(0.75m, body.DifferenceUsd);
         Assert.Equal(13.25m, body.ActualClosingBalanceUsd);
+        Assert.Equal(ExpectedPhysicalUsd, Assert.Single(body.Details).SystemAmount);
+        Assert.Equal(0.75m, Assert.Single(body.Details).Difference);
     }
 
     [Fact]
@@ -431,7 +436,7 @@ public class DailyClosureUsdCountTests
     }
 
     [Fact]
-    public async Task ShiftReport_CashierOwner_BlindsUsdReconciliation()
+    public async Task ShiftReport_CashierOwner_SeesUsdReconciliationAfterClosure()
     {
         var service = new Mock<IDailyClosureService>();
         service.Setup(s => s.GetClosureAsync(9, It.IsAny<CancellationToken>()))
@@ -444,9 +449,10 @@ public class DailyClosureUsdCountTests
 
         var ok = Assert.IsType<OkObjectResult>(result);
         var body = Assert.IsType<ShiftReportDto>(ok.Value);
-        Assert.Null(body.ExpectedClosingBalanceUsd);
-        Assert.Null(body.DifferenceUsd);
+        Assert.Equal(ExpectedPhysicalUsd, body.ExpectedClosingBalanceUsd);
+        Assert.Equal(0.75m, body.DifferenceUsd);
         Assert.Equal(13.25m, body.ActualClosingBalanceUsd);
+        Assert.Equal(10m, Assert.Single(body.Details).SystemAmount);
     }
 
     [Fact]

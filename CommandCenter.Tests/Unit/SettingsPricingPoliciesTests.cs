@@ -30,11 +30,11 @@ public class SettingsPricingPoliciesTests
         return new InventoryDbContext(options);
     }
 
-    private static SettingsController CreateController(InventoryDbContext db, bool canMutateSettings)
+    private static SettingsPricingController CreateController(InventoryDbContext db, bool canMutateSettings)
     {
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.CanMutateSettings).Returns(canMutateSettings);
-        return ControllerFactory.CreateSettingsController(db, mockUser.Object, new SystemSettingsService(db));
+        return ControllerFactory.CreateSettingsPricingController(mockUser.Object, new SystemSettingsService(db));
     }
 
     private static async Task SeedSettingAsync(InventoryDbContext db, string key, string value)

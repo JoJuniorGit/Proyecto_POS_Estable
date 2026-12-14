@@ -3,60 +3,337 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:b="clr-namespace:Desktop.Client.Behaviors"
-             Width="400" Padding="24">
-    <StackPanel>
-        <!-- Header -->
-        <TextBlock x:Name="TitleText" Text="Cash Transaction" 
-                   Style="{StaticResource MaterialDesignHeadline5TextBlock}"
-                   FontWeight="SemiBold"
-                   Margin="0,0,0,16"/>
+             Width="480"
+             Background="#FFFFFF"
+             TextElement.Foreground="#0F172A"
+             TextElement.FontSize="13"
+             TextOptions.TextFormattingMode="Ideal"
+             TextOptions.TextRenderingMode="Auto"
+             FontFamily="{DynamicResource MaterialDesignFont}"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
 
-        <TextBlock Text="Enter the amount and reason below."
-                   Foreground="{DynamicResource MaterialDesignBodyLight}"
-                   Margin="0,0,0,24" TextWrapping="Wrap"/>
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
 
-        <!-- Amount (Integer Only using Behavior) -->
-        <TextBox x:Name="AmountBox"
-                 AutomationProperties.AutomationId="CashTransaction_AmountInput"
-                 b:IntegerTextBoxBehavior.IsIntegerOnly="True"
-                 materialDesign:HintAssist.Hint="Amount"
-                 materialDesign:HintAssist.IsFloating="True"
-                 Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                 FontSize="18"
-                 Margin="0,0,0,16" />
+            <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Foreground" Value="#334155"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
 
-        <!-- Description (Reason) -->
-        <TextBox x:Name="ReasonBox"
-                 AutomationProperties.AutomationId="CashTransaction_ReasonInput"
-                 materialDesign:HintAssist.Hint="Reason / Description (Max 40 chars)"
-                 materialDesign:HintAssist.HelperText="Máximo 40 caracteres"
-                 materialDesign:HintAssist.IsFloating="True"
-                 MaxLength="40"
-                 Style="{StaticResource MaterialDesignOutlinedTextBox}"
-                 TextWrapping="Wrap"
-                 AcceptsReturn="True"
-                 VerticalScrollBarVisibility="Auto"
-                 MinHeight="70"
-                 Margin="0,0,0,8" />
+            <Style x:Key="FieldCounterStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="11.5"/>
+                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="HorizontalAlignment" Value="Right"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+            </Style>
 
-        <!-- Error Message -->
-        <TextBlock x:Name="ErrorText" 
-                   Foreground="{DynamicResource PrimaryHueLightBrush}" 
-                   Visibility="Collapsed" 
-                   Margin="0,0,0,16" TextWrapping="Wrap" />
+            <Style x:Key="EmbeddedTextBoxStyle" TargetType="TextBox">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Foreground" Value="#0F172A"/>
+                <Setter Property="CaretBrush" Value="#0F172A"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="TextBox">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Background="Transparent"
+                                          Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden"
+                                          Margin="{TemplateBinding Padding}"/>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
 
-        <!-- Actions -->
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Content="CANCEL" 
-                    Style="{StaticResource MaterialDesignFlatButton}"
-                    Command="{x:Static materialDesign:DialogHost.CloseDialogCommand}"
-                    Margin="0,0,8,0"/>
-            
-            <Button Content="CONFIRM"
-                    AutomationProperties.AutomationId="CashTransaction_ConfirmButton"
-                    Click="Confirm_Click"
-                    Style="{StaticResource MaterialDesignFlatButton}"
-                    Foreground="{DynamicResource PrimaryHueMidBrush}"/>
-        </StackPanel>
-    </StackPanel>
+            <Style x:Key="AmountFrameStyle" TargetType="Border">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="8"/>
+                <Setter Property="SnapsToDevicePixels" Value="True"/>
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter Property="BorderBrush" Value="#6D28D9"/>
+                        <Setter Property="BorderThickness" Value="2"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="ReasonTextBoxStyle" TargetType="TextBox"
+                   BasedOn="{StaticResource EnterpriseInputTextBoxStyle}">
+                <Setter Property="Height" Value="38"/>
+                <Setter Property="FontSize" Value="13.5"/>
+                <Setter Property="Padding" Value="10,0"/>
+                <Setter Property="Foreground" Value="#0F172A"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            </Style>
+
+            <!-- El fondo semántico (esmeralda/rojo) lo elige el DataTrigger; el hover oscurece
+                 ese mismo color con una capa translúcida. -->
+            <Style x:Key="TransactionPrimaryButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#6D28D9"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+                <Setter Property="Height" Value="38"/>
+                <Setter Property="Padding" Value="20,0"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid>
+                                <Border x:Name="FocusRing" CornerRadius="10" BorderBrush="Transparent"
+                                        BorderThickness="2" Margin="-3" IsHitTestVisible="False"/>
+                                <Border x:Name="ButtonFrame"
+                                        Background="{TemplateBinding Background}"
+                                        CornerRadius="8"
+                                        SnapsToDevicePixels="True">
+                                    <Grid>
+                                        <Border x:Name="HoverOverlay" Background="#0F172A" Opacity="0"
+                                                CornerRadius="8" IsHitTestVisible="False"/>
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                          Margin="{TemplateBinding Padding}"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="HoverOverlay" Property="Opacity" Value="0.08"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="HoverOverlay" Property="Opacity" Value="0.14"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="FocusRing" Property="BorderBrush" Value="#6D28D9"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="ButtonFrame" Property="Background" Value="#E2E8F0"/>
+                                    <Setter Property="Foreground" Value="#94A3B8"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsIncome, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                 Value="True">
+                        <Setter Property="Background" Value="#059669"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsWithdrawal, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                 Value="True">
+                        <Setter Property="Background" Value="#DC2626"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="DialogSecondaryButtonStyle" TargetType="Button"
+                   BasedOn="{StaticResource SettingsSecondaryButtonStyle}">
+                <Setter Property="Height" Value="38"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="BorderBrush" Value="#94A3B8"/>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Cabecera fija -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Width="36" Height="36" CornerRadius="9" BorderThickness="1" VerticalAlignment="Center">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="#F5F3FF"/>
+                            <Setter Property="BorderBrush" Value="#DDD6FE"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsIncome, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                             Value="True">
+                                    <Setter Property="Background" Value="#ECFDF5"/>
+                                    <Setter Property="BorderBrush" Value="#A7F3D0"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsWithdrawal, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                             Value="True">
+                                    <Setter Property="Background" Value="#FEF2F2"/>
+                                    <Setter Property="BorderBrush" Value="#FECACA"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <materialDesign:PackIcon Width="18" Height="18"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <materialDesign:PackIcon.Style>
+                            <Style TargetType="materialDesign:PackIcon">
+                                <Setter Property="Kind" Value="CashMultiple"/>
+                                <Setter Property="Foreground" Value="#6D28D9"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsIncome, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                 Value="True">
+                                        <Setter Property="Kind" Value="ArrowDownThick"/>
+                                        <Setter Property="Foreground" Value="#047857"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsWithdrawal, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                 Value="True">
+                                        <Setter Property="Kind" Value="ArrowUpThick"/>
+                                        <Setter Property="Foreground" Value="#DC2626"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </materialDesign:PackIcon.Style>
+                    </materialDesign:PackIcon>
+                </Border>
+
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock x:Name="TitleText"
+                               Text="Ingreso / Retiro de caja"
+                               FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
+                    <TextBlock Text="Ingrese el monto y el motivo del movimiento."
+                               FontSize="12" Foreground="#64748B" Margin="0,2,0,0"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Cuerpo sobre lienzo -->
+        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14">
+            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                    CornerRadius="10" Padding="16,14">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,5">
+                        <Run Text="Monto"/><Run Text=" *" Foreground="#DC2626"/>
+                    </TextBlock>
+
+                    <Border Height="38" Style="{StaticResource AmountFrameStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="0,0,1,0"
+                                    CornerRadius="7,0,0,7" Padding="10,0">
+                                <TextBlock x:Name="AmountCurrencyText"
+                                           FontSize="12" FontWeight="Bold" Foreground="#475569"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+
+                            <Grid Grid.Column="1">
+                                <TextBox x:Name="AmountBox"
+                                         AutomationProperties.AutomationId="CashTransaction_AmountInput"
+                                         b:IntegerTextBoxBehavior.IsIntegerOnly="True"
+                                         Style="{StaticResource EmbeddedTextBoxStyle}"
+                                         FontSize="15" FontWeight="SemiBold" Foreground="#0F172A"
+                                         TextAlignment="Right" Padding="10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="0" Margin="0,0,11,0"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           FontSize="15" Foreground="#94A3B8"
+                                           Typography.NumeralAlignment="Tabular"
+                                           IsHitTestVisible="False">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding Text, ElementName=AmountBox}" Value=""/>
+                                                        <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=AmountBox}" Value="False"/>
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Margin="0,12,0,0">
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Style="{StaticResource FieldLabelStyle}">
+                                <Run Text="Motivo / Descripción"/><Run Text=" *" Foreground="#DC2626"/>
+                            </TextBlock>
+                            <TextBlock x:Name="ReasonCounter" Grid.Column="1" Text="0 / 40"
+                                       Style="{StaticResource FieldCounterStyle}"/>
+                        </Grid>
+
+                        <Grid>
+                            <TextBox x:Name="ReasonBox"
+                                     AutomationProperties.AutomationId="CashTransaction_ReasonInput"
+                                     Style="{StaticResource ReasonTextBoxStyle}"
+                                     MaxLength="40"
+                                     TextChanged="ReasonBox_TextChanged"/>
+                            <TextBlock Text="Ej. Reposición de cambio o pago de flete..."
+                                       FontSize="13" Foreground="#94A3B8"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,12,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Text, ElementName=ReasonBox}" Value=""/>
+                                                    <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=ReasonBox}" Value="False"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </StackPanel>
+
+                    <TextBlock x:Name="ErrorText" Foreground="#B91C1C" Visibility="Collapsed"
+                               Margin="0,10,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+        </Border>
+
+        <!-- Pie anclado -->
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Cancelar"
+                        Style="{StaticResource DialogSecondaryButtonStyle}"
+                        Command="{x:Static materialDesign:DialogHost.CloseDialogCommand}"
+                        Margin="0,0,10,0"/>
+                <Button x:Name="ConfirmButton"
+                        Content="Confirmar"
+                        AutomationProperties.AutomationId="CashTransaction_ConfirmButton"
+                        Style="{StaticResource TransactionPrimaryButtonStyle}"
+                        Click="Confirm_Click"/>
+            </StackPanel>
+        </Border>
+    </Grid>
 </UserControl>

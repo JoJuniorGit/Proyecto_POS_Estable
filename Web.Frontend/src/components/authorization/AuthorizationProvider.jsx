@@ -16,6 +16,7 @@ import {
   getAuthorizationSettlement,
   getRemainingSeconds,
   isAuthorizationPending,
+  normalizeManualPriceAuthorizationContext,
   retryAuthorizationWait,
   startAuthorizationWait,
 } from '../../services/authorizationFlow.js';
@@ -273,10 +274,19 @@ export function AuthorizationProvider({ children }) {
   useEffect(() => {
     if (flow.phase !== AUTHORIZATION_PHASES.WAITING) return undefined;
 
+    // El push de SignalR sigue siendo la via primaria, pero un socket half-open puede conservar
+    // el estado "Connected" y perder el evento: se sondea siempre mientras la espera vive para
+    // que la aprobacion se refleje en <=1s sin esperar al reconnect. El guard evita solapar GETs.
+    let isRecovering = false;
     const poller = createAuthorizationStatusPoller({
-      isHubConnected: () => authorizationHub.isConnected(),
-      // El sondeo es best-effort: un GET fallido no debe romper la espera (se reintenta al tick).
-      recover: () => { recoverStatus().catch(() => {}); },
+      isHubConnected: () => false,
+      recover: () => {
+        if (isRecovering) return;
+        isRecovering = true;
+        recoverStatus()
+          .catch(() => {})
+          .finally(() => { isRecovering = false; });
+      },
     });
     poller.start();
     return () => poller.stop();
@@ -290,10 +300,14 @@ export function AuthorizationProvider({ children }) {
       throw new Error('Ya existe una espera de autorización en curso.');
     }
 
+    // El contrato del hub no cambia: la comparativa base/nuevo solo amplía el contexto que
+    // ven el modal del cajero y el reintento con token.
+    const normalizedContext = normalizeManualPriceAuthorizationContext(context);
+
     pendingRef.current = { pending: true };
     let request;
     try {
-      request = await authorizationHub.requestAuthorization(buildAuthorizationRequestPayload(context));
+      request = await authorizationHub.requestAuthorization(buildAuthorizationRequestPayload(normalizedContext));
     } catch (err) {
       pendingRef.current = null;
       throw err;
@@ -307,7 +321,7 @@ export function AuthorizationProvider({ children }) {
     commitFlow(startAuthorizationWait(createAuthorizationFlowState(), {
       requestId: request.requestId,
       expiresAt: request.expiresAt,
-      context,
+      context: normalizedContext,
       deduplicated: request.deduplicated,
     }));
     setLocalError(null);
@@ -316,7 +330,7 @@ export function AuthorizationProvider({ children }) {
     setRemainingSeconds(getRemainingSeconds(request.expiresAt));
 
     return new Promise((resolve) => {
-      pendingRef.current = { resolve, context, retry, settled: false };
+      pendingRef.current = { resolve, context: normalizedContext, retry, settled: false };
       // Recuperacion inmediata: si la resolucion se emitio antes de registrar el requestId,
       // el GET de estado cierra la ventana de push perdido sin esperar al reconnect.
       recoverStatus();

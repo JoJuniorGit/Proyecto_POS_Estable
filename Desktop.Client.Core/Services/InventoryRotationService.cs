@@ -32,10 +32,7 @@ public sealed class InventoryRotationService : IInventoryRotationService
         using var response = await _httpClient.GetAsync(
             $"api/inventory-rotation/report{BuildQuery(filter)}",
             cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await CreateErrorAsync(response, cancellationToken);
-        }
+        await response.EnsureSuccessWithApiErrorAsync(cancellationToken);
 
         return await response.Content.ReadFromJsonAsync<InventoryRotationReportDto>(
                    cancellationToken: cancellationToken)
@@ -51,10 +48,7 @@ public sealed class InventoryRotationService : IInventoryRotationService
         using var response = await _httpClient.GetAsync(
             $"api/inventory-rotation/dead-stock-ids{BuildQuery(filter)}",
             cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await CreateErrorAsync(response, cancellationToken);
-        }
+        await response.EnsureSuccessWithApiErrorAsync(cancellationToken);
 
         return await response.Content.ReadFromJsonAsync<DeadStockSelectionDto>(
                    cancellationToken: cancellationToken)
@@ -90,13 +84,5 @@ public sealed class InventoryRotationService : IInventoryRotationService
         }
 
         return "?" + string.Join("&", query);
-    }
-
-    private static async Task<Exception> CreateErrorAsync(
-        HttpResponseMessage response,
-        CancellationToken cancellationToken)
-    {
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        return new Exception(ApiErrorParser.FromBody(body, $"Error HTTP {(int)response.StatusCode}"));
     }
 }

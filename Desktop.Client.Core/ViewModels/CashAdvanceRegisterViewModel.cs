@@ -142,6 +142,21 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
         ? total / ExchangeRate
         : null;
 
+    /// <summary>Presentación con prefijo + y moneda local; nunca queda un signo suelto sin cifra.</summary>
+    public string CommissionAmountDisplay => $"+ {CurrencyDisplay.FormatSecondary(CommissionAmountBsS ?? 0m)}";
+
+    /// <summary>Total local con fallback de presentación al monto solicitado mientras no hay comisión.</summary>
+    public string TotalToChargeLocalDisplay => CurrencyDisplay.FormatSecondary(TotalToChargeBsS ?? RequestedAmountBsS);
+
+    /// <summary>Guía neutra mientras no hay error real; el rojo queda reservado para <see cref="ErrorMessage"/>.</summary>
+    public string FooterStatusState => HasError ? "Error" : "Guide";
+
+    public string FooterStatusText => HasError
+        ? ErrorMessage
+        : RequestedAmountBsS <= 0m
+            ? "Ingrese un monto mayor a cero."
+            : string.Empty;
+
     // 8.153 (SEC-06): el tope local se aplica solo cuando el efectivo disponible es visible
     // (supervisores); con null el rechazo definitivo proviene del servidor.
     public bool CanConfirm => RequestedAmountBsS > 0
@@ -215,6 +230,8 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
         OnPropertyChanged(nameof(CommissionAmountBsS));
         OnPropertyChanged(nameof(TotalToChargeBsS));
         OnPropertyChanged(nameof(TotalToChargeUSD));
+        OnPropertyChanged(nameof(CommissionAmountDisplay));
+        OnPropertyChanged(nameof(TotalToChargeLocalDisplay));
         OnPropertyChanged(nameof(SelectedDispensedMethodDisplay));
         OnPropertyChanged(nameof(DispensedAvailableDisplay));
         OnPropertyChanged(nameof(ProjectedBalance));
@@ -228,7 +245,7 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
     {
         if (RequestedAmountBsS <= 0)
         {
-            ErrorMessage = "Ingrese un monto mayor a cero.";
+            ErrorMessage = string.Empty;
         }
         else if (HasPhysicalCashMethods && SelectedDispensedCashMethod is null)
         {
@@ -264,6 +281,8 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
 
         OnPropertyChanged(nameof(ErrorMessage));
         OnPropertyChanged(nameof(HasError));
+        OnPropertyChanged(nameof(FooterStatusState));
+        OnPropertyChanged(nameof(FooterStatusText));
         OnPropertyChanged(nameof(CanConfirm));
     }
 

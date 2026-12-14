@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Windows;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.Views;
@@ -15,13 +16,22 @@ public partial class CashDrawerCloseDialog : Window
     {
         InitializeComponent();
 
-        RateText.Text = $"Tasa vigente: {CurrencyDisplay.LocalCurrencyCode} {CurrencyDisplay.Number(exchangeRate, 2)} / {CurrencyDisplay.PrimaryCurrencyCode}";
-        TheoreticalBsSText.Text = $"Efectivo esperado {CurrencyDisplay.LocalCurrencyCode}: {CurrencyDisplay.FormatSecondary(currentBalanceBsS)}";
-        TheoreticalUsdText.Text = currentBalanceUsd.HasValue
-            ? $"Efectivo esperado {CurrencyDisplay.PrimaryCurrencyCode}: {CurrencyDisplay.FormatPrimary(currentBalanceUsd.Value)}"
-            : $"Efectivo esperado {CurrencyDisplay.PrimaryCurrencyCode}: no disponible";
+        RateText.Text = $"Tasa: {CurrencyDisplay.LocalCurrencyCode} {CurrencyDisplay.Number(exchangeRate, 2)} / {CurrencyDisplay.PrimaryCurrencyCode}";
 
-        LocalAmountBox.Text = currentBalanceBsS.ToString("N2", CultureInfo.InvariantCulture);
+        ExpectedLocalCaption.Text = $"EFECTIVO ESPERADO {CurrencyDisplay.LocalCurrencyCode}";
+        ExpectedLocalAmount.Text = CurrencyDisplay.FormatSecondary(currentBalanceBsS);
+        ExpectedLocalInline.Text = $"Esperado: {CurrencyDisplay.FormatSecondary(currentBalanceBsS)}";
+        LocalFieldLabel.Text = $"Efectivo contado ({CurrencyDisplay.LocalCurrencySymbol} / Moneda local)";
+        LocalCurrencyAdornmentText.Text = CurrencyDisplay.LocalCurrencySymbol;
+
+        ExpectedUsdCaption.Text = $"EFECTIVO ESPERADO {CurrencyDisplay.PrimaryCurrencyCode}";
+        ExpectedUsdAmount.Text = currentBalanceUsd.HasValue
+            ? CurrencyDisplay.FormatPrimary(currentBalanceUsd.Value)
+            : "No disponible";
+        UsdFieldLabel.Text = $"Efectivo contado ({CurrencyDisplay.PrimaryCurrencyCode})";
+        UsdCurrencyAdornmentText.Text = CurrencyDisplay.PrimaryCurrencySymbol;
+        UsdOptionalNoteText.Text = $"El conteo en {CurrencyDisplay.PrimaryCurrencyCode} es opcional; si se deja vacío, el cierre se registra únicamente con el conteo en moneda local.";
+
         Loaded += (_, _) => LocalAmountBox.Focus();
     }
 
@@ -55,22 +65,7 @@ public partial class CashDrawerCloseDialog : Window
     }
 
     private static bool TryParseAmount(string? text, out decimal value)
-    {
-        value = 0m;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return false;
-        }
-
-        string clean = text.Trim();
-        if (clean.Contains(',') && !clean.Contains('.'))
-        {
-            clean = clean.Replace(',', '.');
-        }
-
-        return decimal.TryParse(clean, NumberStyles.Any, CultureInfo.InvariantCulture, out value)
-            || decimal.TryParse(clean, NumberStyles.Any, CultureInfo.CurrentCulture, out value);
-    }
+        => DesktopMoneyParser.TryParse(text, out value);
 
     private void ShowError(string message)
     {

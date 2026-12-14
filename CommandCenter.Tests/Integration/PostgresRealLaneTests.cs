@@ -7,7 +7,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Npgsql;
@@ -309,7 +309,7 @@ public class PostgresRealLaneTests
         return new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             new Mock<ICashDrawerService>().Object,
             new Mock<ISystemSettingsService>().Object,
             creditService: new CreditService(context));

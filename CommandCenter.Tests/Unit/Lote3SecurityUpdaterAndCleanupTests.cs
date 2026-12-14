@@ -37,7 +37,7 @@ public sealed class Lote3SecurityUpdaterAndCleanupTests
     private static PairingController CreatePairingController(HttpContext httpContext)
     {
         var discovery = new Mock<INetworkDiscoveryService>();
-        discovery.Setup(d => d.GetPairingInfo(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>()))
+        discovery.Setup(d => d.GetPairingInfo(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<string>()))
             .Returns(new ServerPairingInfo { HttpPort = 5000, HttpsPort = 5001 });
 
         var controller = new PairingController(
@@ -110,7 +110,10 @@ public sealed class Lote3SecurityUpdaterAndCleanupTests
                 }
             }
 
-            UpdatePackageExtractor.Extract(zipPath, targetDir);
+            UpdatePackageExtractor.Extract(
+                zipPath,
+                targetDir,
+                backupBaseDirectory: Path.Combine(tempRoot, "Backups")).DeleteBackup();
 
             Assert.Contains("\"Preserved\": \"prod\"", File.ReadAllText(prodConfigPath));
             Assert.Contains("\"Preserved\": \"dev\"", File.ReadAllText(devConfigPath));

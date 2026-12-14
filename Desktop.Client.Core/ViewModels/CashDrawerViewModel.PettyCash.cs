@@ -121,6 +121,9 @@ public partial class CashDrawerViewModel
     private void SetPettyCashFilter(PettyCashSectionFilter filter) => PettyCashFilter = filter;
 
     [RelayCommand]
+    private void ClearPettyCashSearch() => PettyCashSearchText = string.Empty;
+
+    [RelayCommand]
     private async Task RefreshPettyCashAsync() => await LoadPettyCashAsync();
 
     partial void OnIsPettyCashPanelOpenChanged(bool value)

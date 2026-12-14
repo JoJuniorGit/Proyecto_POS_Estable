@@ -178,7 +178,10 @@ describe('8.211-T4b2b2a — RegisterPage and HistoryPage labels', () => {
 
     assert.match(html, /EFECTIVO ESPERADO EN CAJA/);
     assert.match(html, /COP/);
-    assert.match(html, /Tasa Actual: COP [\d.,]+ \/ USD/);
+    // Bloque 4 (S3): la tasa repetida salió del cuerpo de la página; la cobertura Dual
+    // se mantiene en la moneda primaria y la local, sin exigir la línea retirada.
+    assert.match(html, /USD/);
+    assert.doesNotMatch(html, /Tasa Actual/);
   });
 
   it('5. RegisterPage in Single COP hides the USD equivalence and shows only COP', () => {
@@ -208,10 +211,10 @@ describe('8.211-T4b2b2a — cash drawer and petty cash labels', () => {
     useProfile(DUAL_USD_COP);
     const html = renderCloseModal();
 
-    assert.match(html, /Efectivo esperado COP:/);
+    assert.match(html, /EFECTIVO ESPERADO COP/);
     assert.match(html, /Efectivo COP contado/);
     assert.match(html, /Efectivo USD contado \(opcional\)/);
-    assert.match(html, /Tasa vigente: COP [\d.,]+ \/ USD/);
+    assert.match(html, /Tasa: COP [\d.,]+ \/ USD/);
   });
 
   it('8. CashDrawerCloseModal in Single COP hides the USD count, equivalence and rate', () => {
@@ -230,7 +233,7 @@ describe('8.211-T4b2b2a — cash drawer and petty cash labels', () => {
 
     assert.match(html, /Fondo inicial COP/);
     assert.match(html, /Fondo inicial USD/);
-    assert.match(html, /Tasa aplicada: COP [\d.,]+ \/ USD/);
+    assert.match(html, /Tasa: COP [\d.,]+ \/ USD/);
   });
 
   it('10. CashDrawerOpenModal in Single COP hides the USD drawer', () => {
@@ -259,7 +262,7 @@ describe('8.211-T4b2b2a — cash drawer and petty cash labels', () => {
     useProfile(DUAL_USD_VES);
     const html = renderCloseModal();
 
-    assert.match(html, /Efectivo esperado Bs\.S:/);
+    assert.match(html, /EFECTIVO ESPERADO Bs\.S/);
     assert.match(html, /Efectivo Bs\.S contado/);
     assert.match(html, /Efectivo USD contado \(opcional\)/);
   });
@@ -290,7 +293,7 @@ describe('8.211-T4b2b2a — cash input precision parity', () => {
       const html = renderCashModal(Component);
       assert.match(html, /step="1"/);
       assert.match(html, /inputMode="numeric"/);
-      assert.match(html, /Solo Enteros/);
+      assert.match(html, /solo (números )?enteros/i);
     }
   });
 

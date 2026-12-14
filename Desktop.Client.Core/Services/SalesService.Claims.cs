@@ -17,7 +17,7 @@ public partial class SalesService
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowOperationErrorAsync(response, "Error del servidor", cancellationToken);
+            await ApiErrorParser.ThrowMappedAsync(response, "Error del servidor", cancellationToken, static (_, msg) => new InvalidOperationException(msg), bodyExceptionFactory: ApiErrorParser.TryMapClaimConflict);
         }
     }
 
@@ -39,7 +39,14 @@ public partial class SalesService
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowOperationErrorAsync(response, $"Error del servidor ({(int)response.StatusCode})", cancellationToken);
+            await ApiErrorParser.ThrowMappedAsync(
+                response,
+                $"Error del servidor ({(int)response.StatusCode})",
+                cancellationToken,
+                static (code, msg) => (int)code >= 500
+                    ? new HttpRequestException(msg, null, code)
+                    : new InvalidOperationException(msg),
+                bodyExceptionFactory: ApiErrorParser.TryMapClaimConflict);
         }
 
         return await response.Content.ReadFromJsonAsync<DeliveryReceiptClientDto>(cancellationToken: cancellationToken)
@@ -64,7 +71,7 @@ public partial class SalesService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo registrar el abono.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo registrar el abono.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditPaymentResultClientDto>(cancellationToken: cancellationToken)
@@ -86,37 +93,11 @@ public partial class SalesService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowCreditErrorAsync(response, "No se pudo anular la venta a crédito.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo anular la venta a crédito.", cancellationToken, static (code, msg) => code == System.Net.HttpStatusCode.UnprocessableEntity ? new SaleCheckoutUnprocessableException(msg) : new InvalidOperationException(msg), bodyExceptionFactory: TryMapCreditError);
         }
 
         return await response.Content.ReadFromJsonAsync<CreditCancelClientResultDto>(cancellationToken: cancellationToken)
             ?? throw new InvalidOperationException("No se pudo leer el resultado de la anulación.");
-    }
-
-    public async Task<CreditReturnClientResultDto> RegisterCreditReturnAsync(
-        int saleId,
-        CreditReturnRequestClientDto request,
-        Guid? claimToken,
-        CancellationToken cancellationToken = default)
-    {
-        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/credit-return")
-        {
-            Content = JsonContent.Create(request)
-        };
-        if (!string.IsNullOrWhiteSpace(request.IdempotencyKey))
-        {
-            httpRequest.Headers.Add("Idempotency-Key", request.IdempotencyKey);
-        }
-        AttachClaimToken(httpRequest, claimToken);
-
-        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            await ThrowCreditErrorAsync(response, "No se pudo registrar la devolución.");
-        }
-
-        return await response.Content.ReadFromJsonAsync<CreditReturnClientResultDto>(cancellationToken: cancellationToken)
-            ?? throw new InvalidOperationException("No se pudo leer el resultado de la devolución.");
     }
 
     public Task<ResourceClaimClientDto?> ClaimPendingPickupAsync(
@@ -205,7 +186,7 @@ public partial class SalesService
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowOperationErrorAsync(response, fallbackError, cancellationToken);
+            await ApiErrorParser.ThrowMappedAsync(response, fallbackError, cancellationToken, static (_, msg) => new InvalidOperationException(msg), bodyExceptionFactory: ApiErrorParser.TryMapClaimConflict);
         }
 
         return await response.Content.ReadFromJsonAsync<ResourceClaimClientDto>(cancellationToken: cancellationToken);
@@ -227,7 +208,7 @@ public partial class SalesService
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowOperationErrorAsync(response, fallbackError, cancellationToken);
+            await ApiErrorParser.ThrowMappedAsync(response, fallbackError, cancellationToken, static (_, msg) => new InvalidOperationException(msg), bodyExceptionFactory: ApiErrorParser.TryMapClaimConflict);
         }
     }
 
@@ -240,19 +221,4 @@ public partial class SalesService
         }
     }
 
-    private static async Task ThrowOperationErrorAsync(
-        HttpResponseMessage response,
-        string fallback,
-        CancellationToken cancellationToken = default)
-    {
-        var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-        if (response.StatusCode == System.Net.HttpStatusCode.Conflict
-            && ClaimConflictException.TryParseFromBody(errorContent, out var claimConflict)
-            && claimConflict != null)
-        {
-            throw claimConflict;
-        }
-
-        throw new InvalidOperationException(ApiErrorParser.FromBody(errorContent, fallback));
-    }
 }

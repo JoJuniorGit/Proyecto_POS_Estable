@@ -80,6 +80,8 @@ describe('AuthorizationWaitModal (structural, SSR)', () => {
     assert.match(html, /00:30/);
     assert.match(html, /Autorización Local/);
     assert.match(html, /Cancelar/);
+    assert.match(html, /La operación continúa automáticamente al aprobarse\./);
+    assert.ok(html.indexOf('Cancelar') < html.indexOf('Autorización Local'), 'Cancelar must appear before Autorización Local');
     assert.ok(!html.includes(AUTHORIZATION_STRINGS.rejected), 'waiting state must not show the rejection copy');
   });
 
@@ -104,6 +106,30 @@ describe('AuthorizationWaitModal (structural, SSR)', () => {
     assert.match(html, /Bs\.S 1825\.00/);
     assert.match(html, /\$ 50\.00/);
     assert.ok(!html.includes('Factura'), 'la caja chica no tiene venta asociada');
+  });
+
+  it('1c. renders the CreditOverLimit context (sale, customer, financed and available USD)', () => {
+    const html = render({
+      context: {
+        actionType: 3,
+        saleId: 77,
+        customerId: 7,
+        customerName: 'Ana Pérez',
+        financedUSD: 200.5,
+        availableCreditUSD: 50,
+        terminal: 'Caja-Web-01',
+      },
+    });
+
+    assert.match(html, /Esperando autorización remota\.\.\./);
+    assert.match(html, /Factura/);
+    assert.match(html, /#77/);
+    assert.match(html, /Cliente/);
+    assert.match(html, /Ana Pérez/);
+    assert.match(html, /Monto a financiar/);
+    assert.match(html, /\$ 200\.50/);
+    assert.match(html, /Crédito disponible/);
+    assert.match(html, /\$ 50\.00/);
   });
 
   it('2. opens the supervisor credential form and keeps the wait state on invalid credentials', () => {
@@ -182,7 +208,7 @@ describe('AuthorizationWaitModal — profile-aware context labels (8.211-T4b2b2b
 
     assert.match(html, /Precio USD/);
     assert.match(html, /Precio COP/);
-    assert.match(html, /\$ 1\.50/);
+    assert.match(html, /\$ 1,50/);
     assert.match(html, /COP 6000\.00/);
     assert.match(html, /Monto COP/);
     assert.match(html, /COP 1825\.00/);
@@ -195,11 +221,98 @@ describe('AuthorizationWaitModal — profile-aware context labels (8.211-T4b2b2b
     const html = render({ context: CONTEXT_WITH_CURRENCIES });
 
     assert.match(html, /Precio COP/);
-    assert.match(html, /COP 1\.50/);
+    assert.match(html, /COP 1,50/);
     assert.match(html, /Monto COP/);
     assert.match(html, /COP 1825\.00/);
     assert.doesNotMatch(html, /Precio USD/);
     assert.doesNotMatch(html, /Monto USD/);
     assert.doesNotMatch(html, /\$ /);
+  });
+});
+
+// Frente 2: el modal del cajero muestra el mismo bloque comparativo base vs. nuevo que la
+// notificación del supervisor. El fallback retrocompatible (solicitudes históricas) conserva
+// las filas clave-valor intactas.
+describe('AuthorizationWaitModal — manual price comparison block (Frente 2)', () => {
+  beforeEach(() => storage.clear());
+
+  const MANUAL_PRICE_CONTEXT = {
+    actionType: 'ManualPriceOverride',
+    saleId: 445,
+    productName: 'Harina PAN 1kg',
+    quantity: 2,
+    sku: 'PAN-1',
+    basePriceUsd: 1.5,
+    basePriceLocal: 75,
+    newPriceUsd: 3.5,
+    newPriceLocal: 175,
+    exchangeRate: 50,
+    customUnitPriceUsd: 3.5,
+    customUnitPriceLocal: 175,
+  };
+
+  it('10. renders product, SKU, quantity, base price, new price and variation', () => {
+    useProfile(DUAL_USD_COP);
+    const html = render({ context: MANUAL_PRICE_CONTEXT });
+
+    assert.match(html, /Harina PAN 1kg/);
+    assert.match(html, /SKU: PAN-1/);
+    assert.match(html, /× 2/);
+    assert.match(html, /PRECIO BASE/);
+    assert.match(html, /PRECIO NUEVO/);
+    assert.match(html, /\$ 1,50/);
+    assert.match(html, /COP 75,00/);
+    assert.match(html, /\$ 3,50/);
+    assert.match(html, /COP 175,00/);
+    assert.match(html, /\+133%/);
+    assert.doesNotMatch(html, /NaN|undefined/);
+  });
+
+  it('11. shows only the active currency in Single mode even when both prices arrive', () => {
+    useProfile(SINGLE_COP);
+    const html = render({ context: MANUAL_PRICE_CONTEXT });
+
+    assert.match(html, /PRECIO BASE/);
+    assert.match(html, /PRECIO NUEVO/);
+    assert.match(html, /COP 1,50/);
+    assert.match(html, /COP 3,50/);
+    assert.doesNotMatch(html, /Precio USD|Precio COP/);
+    assert.doesNotMatch(html, /COP 75|COP 175|COP 75,00|COP 175,00/);
+  });
+
+  it('12. keeps the key-value rendering clean for historical requests without base price', () => {
+    useProfile(DUAL_USD_COP);
+    const html = render({
+      context: {
+        actionType: 'ManualPriceOverride',
+        saleId: 445,
+        productName: 'Café molido',
+        quantity: 1,
+        customUnitPriceUsd: 1.5,
+        customUnitPriceLocal: 75,
+      },
+    });
+
+    assert.match(html, /Café molido/);
+    assert.doesNotMatch(html, /PRECIO BASE|PRECIO NUEVO|authorization-price-comparison/);
+    assert.match(html, /Precio USD/);
+    assert.doesNotMatch(html, /NaN|undefined|0,00/);
+  });
+
+  it('13. leaves non-manual authorization contexts on the key-value layout', () => {
+    useProfile(DUAL_USD_COP);
+    const html = render({
+      context: {
+        actionType: 4,
+        pettyCashSessionId: 42,
+        pettyCashCategory: 2,
+        pettyCashAmountBsS: 1825,
+        pettyCashAmountUsd: 50,
+      },
+    });
+
+    assert.doesNotMatch(html, /PRECIO BASE|PRECIO NUEVO|authorization-price-comparison/);
+    assert.match(html, /Sesión/);
+    assert.match(html, /#42/);
   });
 });

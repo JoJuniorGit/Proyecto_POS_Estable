@@ -7,12 +7,6 @@ namespace CommandCenter.Tests.Unit;
 public class ReceiptArchitectureBaseTests
 {
     [Fact]
-    public void SaleReceiptRenderer_ImplementsContract()
-    {
-        Assert.IsAssignableFrom<IReceiptDocumentRenderer>(new SaleReceiptRenderer());
-    }
-
-    [Fact]
     public void SaleReceiptContext_CreateFromSale_SnapshotsImmutableFields()
     {
         var sale = new Sale

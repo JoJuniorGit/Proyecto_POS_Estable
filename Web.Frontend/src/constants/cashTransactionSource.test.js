@@ -40,14 +40,17 @@ describe('cashTransactionSource — REQ-ADB-05 contract-aligned mapping', () => 
     }
   });
 
-  it('labels 2 as Adelanto Efectivo, 3 as Ajuste Manual and 4 as Cierre Caja', () => {
-    assert.equal(getSourceLabel(2), 'Adelanto Efectivo');
+  it('labels 2 as Adelanto de efectivo, 3 as Ajuste Manual and 4 as Cierre Caja', () => {
+    assert.equal(getSourceLabel(2), 'Adelanto de efectivo');
     assert.equal(getSourceLabel(3), 'Ajuste Manual');
     assert.equal(getSourceLabel(4), 'Cierre Caja');
-    assert.equal(getSourceLabel(CashTransactionSource.CashAdvance), 'Adelanto Efectivo');
-    assert.equal(getSourceLabel('CashAdvance'), 'Adelanto Efectivo');
+    assert.equal(getSourceLabel(CashTransactionSource.CashAdvance), 'Adelanto de efectivo');
+    assert.equal(getSourceLabel('CashAdvance'), 'Adelanto de efectivo');
     assert.equal(getSourceLabel('SalePayment'), 'Venta POS');
     assert.equal(getSourceLabel('Sale'), 'Venta POS');
+    // Bloque 4 (S4): los movimientos manuales también van en sentence case.
+    assert.equal(getSourceLabel(CashTransactionSource.CashIn), 'Ingreso de caja');
+    assert.equal(getSourceLabel(CashTransactionSource.CashOut), 'Retiro de caja');
     // Paso 11/12 (S5): mismas etiquetas que el cliente WPF.
     assert.equal(getSourceLabel(7), 'Abono Crédito');
     assert.equal(getSourceLabel(8), 'Devolución Crédito');
@@ -81,7 +84,7 @@ describe('cashTransactionSource — REQ-ADB-05 contract-aligned mapping', () => 
 
   it('never labels a non-advance value as an advance', () => {
     for (const source of [0, 1, 3, 4, 5, 6, 7, 8, 9, 10]) {
-      assert.notEqual(getSourceLabel(source), 'Adelanto Efectivo');
+      assert.notEqual(getSourceLabel(source), 'Adelanto de efectivo');
     }
   });
 });

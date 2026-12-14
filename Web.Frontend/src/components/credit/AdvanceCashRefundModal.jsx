@@ -5,7 +5,9 @@ import { refundCustomerAdvanceCash } from '../../services/customerCreditApi';
 import { submitCustomerAdvanceRefundWithAuthorization } from '../../services/customerAdvanceAuthorization';
 import { useOptionalAuthorization } from '../authorization/AuthorizationProvider';
 import { formatNumberEs } from '../../utils/formatters';
-import { AlertCircle, CheckCircle2, Loader2, ShieldAlert } from 'lucide-react';
+import { roundUsd } from '../../utils/money';
+import { AlertCircle, Banknote, Loader2, ShieldAlert } from 'lucide-react';
+import '../register/RegisterModals.css';
 import './credit-advances.css';
 
 function parseAmountValue(raw) {
@@ -28,6 +30,20 @@ function resolveMethodIso(method) {
   return 'VES';
 }
 
+export function computeAdvanceRefundProjection(available, amount) {
+  const base = Number(available) || 0;
+  const value = Number(amount) || 0;
+  const remaining = base - value;
+  return { remaining, exceeds: remaining < -0.001 };
+}
+
+export function getAdvanceRefundReasonCounter(reason) {
+  const length = String(reason ?? '').trim().length;
+  if (length === 0) return { text: '0 / 5 mín.', tone: 'neutral' };
+  if (length < 5) return { text: `${length} / 5 mín.`, tone: 'amber' };
+  return { text: `✓ ${length} caracteres`, tone: 'emerald' };
+}
+
 export default function AdvanceCashRefundModal({
   isOpen,
   onClose,
@@ -46,6 +62,7 @@ export default function AdvanceCashRefundModal({
   const [reason, setReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -56,6 +73,7 @@ export default function AdvanceCashRefundModal({
     setAmountText('');
     setReason('');
     setError(null);
+    setSubmitAttempted(false);
 
     getActivePaymentMethods()
       .then((list) => {
@@ -86,6 +104,8 @@ export default function AdvanceCashRefundModal({
     ? (detail?.primaryCurrencySymbol || '$')
     : (detail?.localCurrencySymbol || 'Bs.S');
   const parsedAmount = Math.max(0, parseAmountValue(amountText));
+  const projection = computeAdvanceRefundProjection(availableBalance, parsedAmount);
+  const reasonCounter = getAdvanceRefundReasonCounter(reason);
 
   const validationError = useMemo(() => {
     if (availableBalance <= 0) return 'Este bolsillo no posee saldo disponible para devolver.';
@@ -96,16 +116,26 @@ export default function AdvanceCashRefundModal({
     return null;
   }, [availableBalance, cashMethodId, parsedAmount, symbol, reason]);
 
+  const footerHint = parsedAmount <= 0
+    ? 'Ingrese el monto a devolver en efectivo'
+    : (validationError && !projection.exceeds ? validationError : '');
+
+  const handleFillFullPocket = () => {
+    if (availableBalance > 0) setAmountText(formatNumberEs(availableBalance));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (isSubmitting || validationError || !detail?.customerId) return;
+    if (isSubmitting || !detail?.customerId) return;
+    setSubmitAttempted(true);
+    if (validationError) return;
 
     setIsSubmitting(true);
     setError(null);
     try {
       const payload = {
         currency,
-        amount: Math.round(parsedAmount * 100) / 100,
+        amount: roundUsd(parsedAmount),
         dispensedCashPaymentMethodId: Number(cashMethodId),
         reason: reason.trim(),
       };
@@ -130,25 +160,72 @@ export default function AdvanceCashRefundModal({
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Devolución en Efectivo de Anticipo" maxWidth="520px">
-      <form onSubmit={handleSubmit}>
-        <div className="adv-banner" style={{ borderColor: '#f59e0b', background: 'rgba(245, 158, 11, 0.08)' }}>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', fontWeight: 700, color: '#b45309' }}>
-            <ShieldAlert size={16} />
-            <span>{detail?.customerName}</span>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={(
+        <span className="adv-title-row">
+          <span>Devolución en efectivo de anticipo</span>
+          {detail?.customerName ? (
+            <span className="modal-header-pill adv-client-chip" title={detail.customerName}>
+              {detail.customerName}
+            </span>
+          ) : null}
+        </span>
+      )}
+      maxWidth="520px"
+      icon={<Banknote size={17} />}
+      iconTone="amber"
+      footer={(
+        <div className="adv-footer-content">
+          <span className="adv-footer-hint">{footerHint}</span>
+          <div className="adv-footer-actions">
+            <button
+              type="button"
+              className="regmod-btn regmod-btn--secondary"
+              onClick={onClose}
+              disabled={isSubmitting}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="advance-refund-form"
+              className="regmod-btn regmod-btn--primary"
+              disabled={isSubmitting || Boolean(validationError)}
+            >
+              {isSubmitting && <Loader2 size={15} className="animate-spin" />}
+              {isSubmitting ? 'Procesando...' : 'Confirmar retiro'}
+            </button>
           </div>
-          <small style={{ color: 'var(--text-muted)', display: 'block', marginTop: '4px' }}>
-            {isAdmin
-              ? 'Como Administrador autenticado, la devolución se aprobará directamente al confirmar.'
-              : 'Política de seguridad: el retiro de efectivo exige autorización remota o presencial de un Administrador.'}
-          </small>
+        </div>
+      )}
+    >
+      <form id="advance-refund-form" className="regmod-form" onSubmit={handleSubmit}>
+        <div className="adv-kpi-card">
+          <div className="adv-kpi-cell">
+            <span className="adv-kpi-label">DISPONIBLE EN BOLSILLO</span>
+            <span className="adv-kpi-value">{`${symbol} ${formatNumberEs(availableBalance)}`}</span>
+          </div>
+          <span className={`adv-delta-pill${parsedAmount > 0 ? ' is-amber' : ''}${projection.exceeds ? ' is-danger' : ''}`}>
+            {`− ${parsedAmount > 0 ? `${symbol} ` : ''}${formatNumberEs(parsedAmount)} \u2192`}
+          </span>
+          <div className="adv-kpi-cell adv-kpi-cell--end">
+            <span className="adv-kpi-label">SALDO RESTANTE</span>
+            <span className={`adv-kpi-value${parsedAmount > 0 && !projection.exceeds ? ' is-positive' : ''}${projection.exceeds ? ' is-danger' : ''}`}>
+              {`${symbol} ${formatNumberEs(projection.remaining)}`}
+            </span>
+          </div>
         </div>
 
-        <div className="form-row">
-          <div className="form-group flex-1">
-            <label className="form-label">Bolsillo</label>
+        <div className="adv-form-grid">
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="advance-refund-pocket">
+              Bolsillo de origen
+            </label>
             <select
-              className="form-select"
+              id="advance-refund-pocket"
+              className="regmod-select"
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
               disabled={!isDual || isSubmitting}
@@ -156,15 +233,15 @@ export default function AdvanceCashRefundModal({
               {isDual && <option value="VES">{detail?.localCurrencySymbol || 'Bs.S'} (Local)</option>}
               <option value="USD">{detail?.primaryCurrencySymbol || '$'} (Divisas USD)</option>
             </select>
-            <small style={{ color: '#059669', fontWeight: 600 }}>
-              Disponible: {symbol} {formatNumberEs(availableBalance)}
-            </small>
           </div>
 
-          <div className="form-group flex-1">
-            <label className="form-label">Caja / Efectivo físico</label>
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="advance-refund-cash-method">
+              Caja / Efectivo físico
+            </label>
             <select
-              className="form-select"
+              id="advance-refund-cash-method"
+              className="regmod-select"
               value={cashMethodId}
               onChange={(e) => setCashMethodId(e.target.value)}
               disabled={isSubmitting}
@@ -176,23 +253,32 @@ export default function AdvanceCashRefundModal({
           </div>
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Monto a devolver ({symbol})</label>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <input
-              type="text"
-              inputMode="decimal"
-              className="form-input font-bold"
-              style={{ flex: 1 }}
-              placeholder="0.00"
-              value={amountText}
-              onChange={(e) => setAmountText(e.target.value)}
-              disabled={isSubmitting}
-            />
+        <div className="regmod-field">
+          <div className="adv-label-row">
+            <label className="regmod-field-label" htmlFor="advance-refund-amount">
+              Monto a devolver *
+            </label>
+            <span className="adv-max-hint">{`Máx: ${symbol} ${formatNumberEs(availableBalance)}`}</span>
+          </div>
+          <div className="adv-amount-row">
+            <div className="regmod-currency-field">
+              <span className="regmod-currency-prefix">{symbol}</span>
+              <input
+                id="advance-refund-amount"
+                type="text"
+                inputMode="decimal"
+                className="regmod-currency-input"
+                placeholder="0,00"
+                value={amountText}
+                onChange={(e) => setAmountText(e.target.value)}
+                disabled={isSubmitting}
+                data-autofocus=""
+              />
+            </div>
             <button
               type="button"
-              className="btn btn-outline"
-              onClick={() => setAmountText(availableBalance > 0 ? availableBalance.toFixed(2) : '')}
+              className="adv-tonal-btn"
+              onClick={handleFillFullPocket}
               disabled={isSubmitting || availableBalance <= 0}
             >
               Todo el bolsillo
@@ -200,10 +286,16 @@ export default function AdvanceCashRefundModal({
           </div>
         </div>
 
-        <div className="form-group">
-          <label className="form-label">Motivo obligatorio (mín. 5 caracteres) *</label>
+        <div className="regmod-field">
+          <div className="adv-label-row">
+            <label className="regmod-field-label" htmlFor="advance-refund-reason">
+              Motivo de devolución *
+            </label>
+            <span className={`adv-reason-counter is-${reasonCounter.tone}`}>{reasonCounter.text}</span>
+          </div>
           <textarea
-            className="form-input"
+            id="advance-refund-reason"
+            className="adv-textarea"
             rows={2}
             placeholder="Detalle el motivo de la devolución en efectivo..."
             value={reason}
@@ -212,18 +304,21 @@ export default function AdvanceCashRefundModal({
           />
         </div>
 
-        {(error || validationError) && (
-          <div className="alert alert-danger mt-2" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <AlertCircle size={16} /> <span>{error || validationError}</span>
+        <div className="regmod-alert regmod-alert--warning adv-policy-strip" role="note">
+          <ShieldAlert size={15} aria-hidden="true" />
+          <span>
+            {isAdmin
+              ? 'Como Administrador autenticado, la devolución se aprobará directamente al confirmar.'
+              : 'Política de seguridad: el retiro de efectivo exige autorización remota o presencial de un Administrador.'}
+          </span>
+        </div>
+
+        {(error || projection.exceeds || (submitAttempted && validationError)) && (
+          <div className="regmod-alert regmod-alert--danger" role="alert">
+            <AlertCircle size={16} />
+            <span>{error || validationError}</span>
           </div>
         )}
-
-        <div className="credit-modal-actions mt-3">
-          <button type="button" className="btn btn-outline" onClick={onClose} disabled={isSubmitting}>Cancelar</button>
-          <button type="submit" className="btn btn-primary" disabled={isSubmitting || Boolean(validationError)}>
-            {isSubmitting ? <><Loader2 size={16} className="animate-spin" /> Procesando...</> : <><CheckCircle2 size={16} /> Confirmar Retiro</>}
-          </button>
-        </div>
       </form>
     </Modal>
   );

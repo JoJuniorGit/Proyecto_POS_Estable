@@ -3,13 +3,15 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:ReturnReceiptViewModel}"
-        Background="{DynamicResource MaterialDesignPaper}"
+        Background="#F1F5F9"
         FontFamily="{DynamicResource MaterialDesignFont}"
+        TextElement.Foreground="#0F172A"
         Title="Comprobante de Devolución"
-        Height="680" Width="480"
+        Width="520" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
 
     <Window.Resources>
@@ -25,43 +27,107 @@
         <KeyBinding Key="Escape" Command="{Binding CloseCommand}"/>
     </Window.InputBindings>
 
-    <Grid Margin="22">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,12">
+        <!-- Cabecera fija -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="9"
+                        Background="#F5F3FF" BorderBrush="#DDD6FE" BorderThickness="1"
+                        VerticalAlignment="Center" Margin="0,0,12,0">
+                    <materialDesign:PackIcon Kind="ReceiptTextRemoveOutline" Width="19" Height="19"
+                                             Foreground="#6D28D9"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Comprobante de devolución" FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
+                    <TextBlock Text="Nota de crédito / respaldo de devolución registrada." FontSize="12"
+                               Foreground="#64748B" Margin="0,1,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+
+                <Border Grid.Column="2" Height="26" CornerRadius="13" Padding="10,0"
+                        Background="#F5F3FF" BorderBrush="#DDD6FE" BorderThickness="1"
+                        VerticalAlignment="Center" Margin="10,0,0,0">
+                    <TextBlock Text="{Binding ReturnNumberDisplay}" FontSize="12" FontWeight="Bold"
+                               Foreground="#5B21B6" Typography.NumeralAlignment="Tabular"
+                               VerticalAlignment="Center"/>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Cuerpo -->
+        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14">
             <StackPanel>
-                <TextBlock Text="COMPROBANTE DE DEVOLUCIÓN / NOTA DE CRÉDITO" FontSize="10.5" FontWeight="Bold" Foreground="#5B21B6"/>
-                <TextBlock Text="{Binding ReturnNumberDisplay}" FontSize="20" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0"/>
-                <TextBlock Text="{Binding InvoiceReferenceDisplay}" FontSize="12" Foreground="#475569" Margin="0,2,0,0"/>
-                <TextBlock Text="{Binding TotalReturnedDisplay}" FontSize="18" FontWeight="Bold" Foreground="#6D28D9" Margin="0,6,0,0"/>
-                <TextBlock Text="{Binding ExchangeInvoiceDisplay}" FontSize="11.5" FontWeight="SemiBold" Foreground="#047857" Margin="0,4,0,0"
-                           Visibility="{Binding HasExchangeInvoice, Converter={StaticResource BoolToVis}}"/>
+                <!-- Resumen -->
+                <Border Background="#FFFFFF" BorderBrush="#DDD6FE" BorderThickness="1" CornerRadius="10" Padding="14,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding InvoiceReferenceDisplay}" FontSize="12"
+                                       Foreground="#64748B" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Ticket.CustomerName}" FontSize="14" FontWeight="Bold"
+                                       Foreground="#0F172A" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding ExchangeInvoiceDisplay}" FontSize="11.5"
+                                       FontWeight="SemiBold" Foreground="#047857" Margin="0,2,0,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       Visibility="{Binding HasExchangeInvoice, Converter={StaticResource BoolToVis}}"/>
+                        </StackPanel>
+
+                        <TextBlock Grid.Column="1" Text="{Binding TotalReturnedDisplay}" FontSize="20"
+                                   FontWeight="Bold" Foreground="#5B21B6"
+                                   VerticalAlignment="Center" Margin="12,0,0,0"
+                                   Typography.NumeralAlignment="Tabular"/>
+                    </Grid>
+                </Border>
+
+                <!-- Detalle del comprobante -->
+                <Border Margin="0,10,0,0" Background="#FFFFFF" BorderBrush="#E2E8F0"
+                        BorderThickness="1" CornerRadius="10" Padding="14,12">
+                    <ScrollViewer MaxHeight="380"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="False" FocusVisualStyle="{x:Null}">
+                                  
+    <ScrollViewer.Resources>
+                                  
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
+                                  
+    </ScrollViewer.Resources>
+                        <TextBlock Text="{Binding ThermalPreviewText, Mode=OneWay}"
+                                   FontFamily="Consolas" FontSize="12.5" Foreground="#1E293B"
+                                   TextWrapping="Wrap" LineHeight="17" LineStackingStrategy="BlockLineHeight"
+                                   Typography.NumeralAlignment="Tabular"/>
+                    </ScrollViewer>
+                </Border>
             </StackPanel>
         </Border>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12">
-                <TextBox Text="{Binding ThermalPreviewText, Mode=OneWay}"
-                         IsReadOnly="True" BorderThickness="0" Background="Transparent"
-                         FontFamily="Consolas" FontSize="12" Foreground="#1E293B"
-                         TextWrapping="Wrap"/>
-            </Border>
-        </ScrollViewer>
-
-        <Grid Grid.Row="2" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Button Grid.Column="1" Content="Descargar / Abrir PDF" Command="{Binding OpenPdfCommand}"
-                    Style="{StaticResource SettingsPrimaryButtonStyle}" Height="38" Padding="16,0" Margin="0,0,10,0"/>
-            <Button Grid.Column="2" Content="Cerrar" Command="{Binding CloseCommand}"
-                    Style="{StaticResource SettingsSecondaryButtonStyle}" Height="38" Padding="16,0"/>
-        </Grid>
+        <!-- Pie fijo -->
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Cerrar" Command="{Binding CloseCommand}"
+                        Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                        Foreground="#334155" FocusVisualStyle="{x:Null}" Margin="0,0,10,0"/>
+                <Button Content="Descargar / Abrir PDF" Command="{Binding OpenPdfCommand}"
+                        Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                        FocusVisualStyle="{x:Null}"/>
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

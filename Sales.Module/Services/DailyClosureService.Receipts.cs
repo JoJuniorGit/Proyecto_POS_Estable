@@ -1,18 +1,38 @@
 using Core.Entities;
 using Core.Helpers;
-using Microsoft.EntityFrameworkCore;
 using Sales.Module.DTOs;
 using Sales.Module.Receipts;
+
+// #2: seam interno para fijar los directorios de comprobantes en pruebas sin depender del host.
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("CommandCenter.Tests")]
 
 namespace Sales.Module.Services;
 
 public partial class DailyClosureService
 {
+    /// <summary>
+    /// #2: seam de pruebas para reemplazar los directorios destino; null usa las rutas del host.
+    /// </summary>
+    internal Func<IReadOnlyList<string>>? ReceiptDirectoriesProvider { get; set; }
+
+    /// <summary>
+    /// Hora local del cierre en la zona del comercio (fallback Venezuela). Un ClosureDate con
+    /// Kind distinto de Utc se interpreta como UTC, igual que el valor persistido por Npgsql.
+    /// </summary>
+    private static DateTime ConvertClosureDate(DateTime closureDate, TimeZoneInfo? timeZone)
+    {
+        var utc = closureDate.Kind == DateTimeKind.Utc
+            ? closureDate
+            : DateTime.SpecifyKind(closureDate, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(utc, timeZone ?? TimeZoneHelper.GetVenezuelaTimeZone());
+    }
+
     public static string GenerateReceiptContent(
         DailyClosureResponseDto closure,
         bool isBlind = false,
         MoneyDisplayFormat format = MoneyDisplayFormat.Venezuelan,
-        string localCurrencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode)
+        string localCurrencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode,
+        TimeZoneInfo? timeZone = null)
     {
         // 8.211-T4a (S10/F4a): rótulos con la moneda local del perfil (COP en Dual USD/COP);
         // el default conserva Bs.S para composiciones legacy sin perfil.
@@ -22,7 +42,8 @@ public partial class DailyClosureService
             currencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode;
         }
 
-        var dateStr = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss");
+        // Lote 14C: la hora impresa es la del cierre en la zona del comercio, no la del SO ni UTC.
+        var dateStr = ConvertClosureDate(closure.ClosureDate, timeZone).ToString("yyyy-MM-dd HH:mm:ss");
         var userName = string.IsNullOrWhiteSpace(closure.UserId) ? "Usuario" : closure.UserId;
         var sb = new System.Text.StringBuilder();
 
@@ -113,22 +134,42 @@ public partial class DailyClosureService
                     sb.AppendLine($"  Reducción CxC por Devolución: USD {MoneyFormat.Number(ccs.ReturnCxcReducedUsd, format)}");
                 }
             }
+            if (closure.ElectronicRefunds is { Count: > 0 } electronicRefunds)
+            {
+                sb.AppendLine("------------------------------------------------------------------------------------------");
+                sb.AppendLine("DEVOLUCIONES ELECTRÓNICAS (INFORMATIVO):");
+                foreach (var refund in electronicRefunds)
+                {
+                    string reference = string.IsNullOrWhiteSpace(refund.RefundReferenceNumber)
+                        ? string.Empty
+                        : $" Ref: {refund.RefundReferenceNumber}";
+                    sb.AppendLine(
+                        $"  {refund.ReturnNumber} Factura {(refund.InvoiceNumber?.ToString() ?? refund.SaleId.ToString())} "
+                        + $"{refund.RefundPayoutMethodName} {refund.RefundCurrencyCode} {MoneyFormat.Number(refund.RefundedLocal, format)}"
+                        + $" (USD {MoneyFormat.Number(refund.RefundedUsd, format)}){reference}"
+                        + $" Cajero: {refund.CashierName} Autorizador: {refund.AuthorizedByUserName ?? "-"}");
+                }
+            }
             sb.AppendLine("==========================================================================================");
         }
 
         return sb.ToString();
     }
 
-    public async Task WriteClosedClosureReceiptsAsync(
+    public async Task<bool> WriteClosedClosureReceiptsAsync(
         DailyClosureResponseDto closure,
         UserRole? closingUserRole = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(closure);
+        IReadOnlyList<string> targetDirs = Array.Empty<string>();
 
         try
         {
-            bool isBlind = await ResolveIsBlindReceiptAsync(closure, closingUserRole, cancellationToken);
+            // El comprobante se escribe después del cierre: publica monto sistema y diferencia
+            // para cualquier rol, igual que el Reporte Z web. El cierre ciego es solo el
+            // formulario previo, nunca el comprobante oficial ya registrado.
+            bool isBlind = false;
 
             // 8.143: los comprobantes de cierre honran el ajuste CurrencyFormat; best-effort con default Venezuelan.
             var format = MoneyDisplayFormat.Venezuelan;
@@ -143,29 +184,22 @@ public partial class DailyClosureService
             }
 
             string localCurrencyLabel = await ResolveClosureCurrencyLabelAsync(cancellationToken);
-            string txtContent = GenerateReceiptContent(closure, isBlind, format, localCurrencyLabel);
-            byte[] pdfBytes = ClosurePdfGenerator.GeneratePdf(closure, isBlind, format, localCurrencyLabel);
+            TimeZoneInfo timeZone = await ResolveClosureTimeZoneAsync(cancellationToken);
+            string txtContent = GenerateReceiptContent(closure, isBlind, format, localCurrencyLabel, timeZone);
+            byte[] pdfBytes = ClosurePdfGenerator.GeneratePdf(closure, isBlind, format, localCurrencyLabel, timeZone);
 
-            string dateStamp = DateTime.UtcNow.ToString("yyyy-MM-dd_HH-mm-ss");
+            string dateStamp = ConvertClosureDate(closure.ClosureDate, timeZone).ToString("yyyy-MM-dd_HH-mm-ss");
             string uniqueSuffix = Guid.NewGuid().ToString("N")[..8];
             string pdfFileName = $"Cierre_{dateStamp}_{closure.Id}_{uniqueSuffix}.pdf";
             string txtFileName = $"Cierre_{dateStamp}_{closure.Id}_{uniqueSuffix}.txt";
 
-            string commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-            string primaryDir = System.IO.Path.Combine(commonAppData, "CommandCenterPOS", "Closures");
-            string legacyCommonDir = System.IO.Path.Combine(commonAppData, "Registro de cierres");
+            targetDirs = ReceiptDirectoriesProvider?.Invoke() ?? BuildReceiptDirectories();
 
-            string docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            string userDocsDir = !string.IsNullOrWhiteSpace(docsDir) ? System.IO.Path.Combine(docsDir, "Registro de cierres") : string.Empty;
-
-            var targetDirs = new System.Collections.Generic.List<string> { primaryDir, legacyCommonDir };
-            if (!string.IsNullOrWhiteSpace(userDocsDir))
-            {
-                targetDirs.Add(userDocsDir);
-            }
-
+            int savedDirectories = 0;
             foreach (var dir in targetDirs)
             {
+                bool pdfSaved = false;
+                bool txtSaved = false;
                 try
                 {
                     if (!System.IO.Directory.Exists(dir))
@@ -173,19 +207,66 @@ public partial class DailyClosureService
                         System.IO.Directory.CreateDirectory(dir);
                     }
 
-                    await TryWriteFileWithRetryAsync(System.IO.Path.Combine(dir, pdfFileName), pdfBytes, cancellationToken);
-                    await TryWriteTextWithRetryAsync(System.IO.Path.Combine(dir, txtFileName), txtContent, cancellationToken);
+                    pdfSaved = await TryWriteFileWithRetryAsync(System.IO.Path.Combine(dir, pdfFileName), pdfBytes, cancellationToken);
+                    txtSaved = await TryWriteTextWithRetryAsync(System.IO.Path.Combine(dir, txtFileName), txtContent, cancellationToken);
                 }
                 catch (Exception ex)
                 {
                     Core.Logging.AppLogger.LogWarn($"[DailyClosureService] Aviso al escribir comprobantes en '{dir}': {ex.Message}");
                 }
+
+                // El comprobante es el par PDF+TXT: un directorio solo cuenta como guardado si
+                // ambos archivos quedaron escritos, para no reportar un comprobante incompleto.
+                if (pdfSaved && txtSaved)
+                {
+                    savedDirectories++;
+                }
             }
+
+            if (savedDirectories == 0)
+            {
+                LogReceiptsWriteFailure(closure.Id, targetDirs);
+            }
+
+            return savedDirectories > 0;
         }
         catch (Exception ex)
         {
             Core.Logging.AppLogger.LogWarn($"[DailyClosureService] Advertencia general al auto-guardar comprobantes de cierre #{closure.Id}: {ex.Message}");
+            // #2 follow-up: un fallo antes de asignar targetDirs (p. ej. al generar el PDF)
+            // también es un fallo total de escritura: se registra como ERROR aunque la lista
+            // de directorios intentados esté vacía.
+            LogReceiptsWriteFailure(closure.Id, targetDirs);
+
+            return false;
         }
+    }
+
+    private static IReadOnlyList<string> BuildReceiptDirectories()
+    {
+        string commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        string primaryDir = System.IO.Path.Combine(commonAppData, "CommandCenterPOS", "Closures");
+        string legacyCommonDir = System.IO.Path.Combine(commonAppData, "Registro de cierres");
+
+        string docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        string userDocsDir = !string.IsNullOrWhiteSpace(docsDir) ? System.IO.Path.Combine(docsDir, "Registro de cierres") : string.Empty;
+
+        var targetDirs = new System.Collections.Generic.List<string> { primaryDir, legacyCommonDir };
+        if (!string.IsNullOrWhiteSpace(userDocsDir))
+        {
+            targetDirs.Add(userDocsDir);
+        }
+
+        return targetDirs;
+    }
+
+    private static void LogReceiptsWriteFailure(int closureId, IReadOnlyList<string> attemptedDirectories)
+    {
+        Core.Logging.AppLogger.LogStructured(
+            Core.Logging.AppLogger.CrashLogPath,
+            "ERROR",
+            $"No se pudo guardar ningún comprobante del cierre #{closureId}.",
+            new { ClosureId = closureId, AttemptedDirectories = attemptedDirectories });
     }
 
     /// <summary>
@@ -217,41 +298,14 @@ public partial class DailyClosureService
         }
     }
 
-    private async Task<bool> ResolveIsBlindReceiptAsync(
-        DailyClosureResponseDto closure,
-        UserRole? closingUserRole,
-        CancellationToken cancellationToken)
-    {
-        if (closingUserRole.HasValue)
-        {
-            return closingUserRole.Value is not (UserRole.Admin or UserRole.Manager);
-        }
-
-        if (int.TryParse(closure.UserId, out int numericUserId))
-        {
-            UserRole? dbRole = await _context.Users
-                .AsNoTracking()
-                .Where(u => u.Id == numericUserId)
-                .Select(u => (UserRole?)u.Role)
-                .FirstOrDefaultAsync(cancellationToken);
-
-            if (dbRole.HasValue)
-            {
-                return dbRole.Value is not (UserRole.Admin or UserRole.Manager);
-            }
-        }
-
-        return closure.UserId?.Contains("Cajero", StringComparison.OrdinalIgnoreCase) == true;
-    }
-
-    private static async Task TryWriteFileWithRetryAsync(string path, byte[] bytes, CancellationToken cancellationToken)
+    private static async Task<bool> TryWriteFileWithRetryAsync(string path, byte[] bytes, CancellationToken cancellationToken)
     {
         for (int attempt = 0; attempt < 2; attempt++)
         {
             try
             {
                 await System.IO.File.WriteAllBytesAsync(path, bytes, cancellationToken);
-                return;
+                return true;
             }
             catch (Exception ex)
             {
@@ -259,16 +313,18 @@ public partial class DailyClosureService
                 if (attempt == 0) await Task.Delay(200, cancellationToken);
             }
         }
+
+        return false;
     }
 
-    private static async Task TryWriteTextWithRetryAsync(string path, string text, CancellationToken cancellationToken)
+    private static async Task<bool> TryWriteTextWithRetryAsync(string path, string text, CancellationToken cancellationToken)
     {
         for (int attempt = 0; attempt < 2; attempt++)
         {
             try
             {
                 await System.IO.File.WriteAllTextAsync(path, text, cancellationToken);
-                return;
+                return true;
             }
             catch (Exception ex)
             {
@@ -276,5 +332,7 @@ public partial class DailyClosureService
                 if (attempt == 0) await Task.Delay(200, cancellationToken);
             }
         }
+
+        return false;
     }
 }

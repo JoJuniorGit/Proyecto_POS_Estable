@@ -1,5 +1,6 @@
 import { formatUSD, parseAmount } from '../../utils/formatters';
-import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
+import { roundBs, roundUsd, roundUsd4 } from '../../utils/money';
+import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { normalizeRole } from '../../navigation/roleViews';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 
@@ -183,25 +184,24 @@ export function computeCreditCheckoutState({
     ? creditOverLimitMessage({ financedUSD, availableCreditUSD: Number(profile.availableCreditUSD || 0) })
     : null;
 
+  // Paridad WPF: el sobregiro no bloquea el botón; el backend dispara 403 CreditOverLimit
+  // y la terminal web abre la solicitud de autorización remota/local de Supervisor o Admin.
   const canFinalize = Boolean(hasRegisteredCustomer)
     && !isLoadingProfile
     && !(typeof profileError === 'string' && profileError.trim().length > 0)
     && profile != null
-    && profileBlockMessage == null
-    && !isOverLimit;
+    && profileBlockMessage == null;
 
   return { financedUSD, financedBsS, profileBlockMessage, isOverLimit, overLimitMessage, canFinalize };
 }
 
 /**
- * Mensaje del bloqueo por sobregiro. El residual de esta fase: la terminal web NO abre flujo de
- * solicitud de autorización (el hub web no transporta el contexto CreditOverLimit); la
- * autorización se resuelve presencialmente desde una caja WPF y luego se reintenta acá.
+ * Aviso de sobregiro de cupo: informa los montos antes de confirmar y avisa que al registrar
+ * se solicitará la autorización remota o local de un Administrador o Supervisor.
  */
 export function creditOverLimitMessage({ financedUSD = 0, availableCreditUSD = 0 } = {}) {
   return `El monto financiado (${formatUSD(Number(financedUSD) || 0)}) excede el crédito disponible (${formatUSD(Number(availableCreditUSD) || 0)}). `
-    + 'Se requiere la autorización de un Administrador o Supervisor desde una caja WPF (módulo Cuentas por Cobrar); '
-    + 'esta terminal web no envía solicitudes de autorización en esta fase.';
+    + 'Se solicitará autorización de un Administrador o Supervisor.';
 }
 
 /**
@@ -278,8 +278,12 @@ export function requiresCreditPaymentReference(method) {
 
 function roundPayment(value, decimals = 2) {
   const numeric = Number(value) || 0;
+  if (decimals === 4) return roundUsd4(numeric);
+  if (decimals === 2) return roundUsd(numeric);
   const factor = 10 ** decimals;
-  return Math.round((numeric + Number.EPSILON) * factor) / factor;
+  if (numeric === 0) return 0;
+  const rounded = (Math.sign(numeric) * Math.round(Number((Math.abs(numeric) * factor).toPrecision(12)))) / factor;
+  return rounded === 0 ? 0 : rounded;
 }
 
 /**
@@ -336,7 +340,7 @@ export function creditPaymentAmountToUsd(amount, currencyCode, todayRate, dueUSD
     return due;
   }
 
-  return roundPayment(raw / rate, 2);
+  return roundPayment(raw / rate, 4);
 }
 
 /**
@@ -410,7 +414,47 @@ export function receivableBsSProyeccion(amountUSD, todayRate) {
   const amount = Number(amountUSD) || 0;
   const rate = Number(todayRate) || 0;
   if (rate <= 0) return 0;
-  return Math.round(amount * rate * 100) / 100;
+  return roundBs(amount * rate);
+}
+
+/**
+ * Totaliza un abono por origen de la pierna: la pierna local es la fuente de verdad y aporta su
+ * monto local exacto más su equivalente USD 4dp; la pierna USD aporta su monto exacto más su
+ * proyección local 2dp. El saldo restante Bs.S sale de los totales locales, nunca de reconstruir
+ * el abono local desde un USD redondeado.
+ * @param {Array<{amountUSD?: number, amountLocal?: number}>} legs
+ * @param {number} todayRate
+ * @param {number|null} totalOpenUSD
+ * @returns {{ totalUSD: number, totalBsS: number, remainingBsS: number|null }}
+ */
+export function creditPaymentOriginTotals(legs, todayRate, totalOpenUSD = null) {
+  const rate = Number(todayRate) || 0;
+  let totalUSD = 0;
+  let totalBsS = 0;
+
+  for (const leg of legs || []) {
+    const local = Number(leg?.amountLocal) || 0;
+    const usd = Number(leg?.amountUSD) || (local > 0 && rate > 0 ? roundPayment(local / rate, 4) : 0);
+
+    if (local > 0) {
+      totalUSD += usd;
+      totalBsS += local;
+    } else {
+      totalUSD += usd;
+      totalBsS += receivableBsSProyeccion(usd, rate);
+    }
+  }
+
+  const open = Number(totalOpenUSD);
+  const roundedBsS = roundPayment(totalBsS, 2);
+
+  return {
+    totalUSD: roundPayment(totalUSD, 4),
+    totalBsS: roundedBsS,
+    remainingBsS: Number.isFinite(open)
+      ? Math.max(0, roundPayment(receivableBsSProyeccion(open, rate) - roundedBsS, 2))
+      : null,
+  };
 }
 
 /** Saldo resultante del cliente tras el abono capturado (USD, solo display). */
@@ -448,12 +492,64 @@ export function canReturnReceivable(item) {
 export const RECEIVABLE_STATUS_OPTIONS = Object.freeze(['Todas las pendientes', 'Vigente', 'Parcial', 'En mora']);
 
 /**
- * Parsea el monto USD capturado por el operador (acepta coma decimal y separadores de miles)
+ * Parsea el monto capturado por el operador según la moneda (`'USD'` usa modo decimal para que
+ * `"1.500"` sea 1.5; monedas locales como `'VES'`/`'COP'` conservan miles VE `"1.500"` -> 1500)
  * y lo fija a 4dp (precisión de la deuda); el servidor revalida el saldo real.
  */
-export function parseCreditAmount(rawValue) {
-  const parsed = parseAmount(rawValue);
+export function parseCreditAmount(rawValue, currencyCode = 'VES') {
+  const mode = normalizeCurrencyCode(currencyCode) === 'USD' ? 'decimal' : 'local';
+  const parsed = parseAmount(rawValue, { mode });
   if (!Number.isFinite(parsed)) return 0;
-  return Math.round(parsed * 10000) / 10000;
+  return roundUsd4(parsed);
+}
+
+/**
+ * Resolves customer-credit pocket codes and display symbols from `/customer-credit/customers/{id}/balances`
+ * with defensive fallback to the active monetary profile when fields are absent.
+ * @param {object | null | undefined} customerBalances
+ * @param {object | null | undefined} monetaryProfile
+ */
+export function resolveCreditPocketProfile(customerBalances, monetaryProfile) {
+  const localFromProfile = resolveLocalCurrencyProfile(monetaryProfile || {});
+  const isDual = customerBalances?.isDual !== undefined
+    ? Boolean(customerBalances.isDual)
+    : Boolean(localFromProfile.isDual);
+
+  const primaryCurrencyCode = normalizeCurrencyCode(
+    customerBalances?.primaryCurrencyCode ?? monetaryProfile?.primaryCurrencyCode
+  ) || 'USD';
+  const primaryFallbackSymbol = primaryCurrencyCode === 'USD'
+    ? '$'
+    : (displayCurrencyCode(primaryCurrencyCode) || primaryCurrencyCode);
+  const primaryCurrencySymbol = (typeof customerBalances?.primaryCurrencySymbol === 'string' && customerBalances.primaryCurrencySymbol.trim())
+    || (typeof monetaryProfile?.primaryCurrencySymbol === 'string' && monetaryProfile.primaryCurrencySymbol.trim())
+    || primaryFallbackSymbol;
+
+  const fallbackLocalCode = localFromProfile.code || (isDual ? 'VES' : primaryCurrencyCode);
+  const localCurrencyCode = normalizeCurrencyCode(customerBalances?.localCurrencyCode)
+    || fallbackLocalCode;
+
+  const localCurrencyLabel = displayCurrencyCode(localCurrencyCode)
+    || localFromProfile.label
+    || 'Bs.S';
+  const fallbackLocalSymbol = (localCurrencyCode === localFromProfile.code && localFromProfile.symbol)
+    ? localFromProfile.symbol
+    : (localCurrencyCode === 'VES' ? 'Bs.S' : localCurrencyLabel);
+  const localCurrencySymbol = (typeof customerBalances?.localCurrencySymbol === 'string' && customerBalances.localCurrencySymbol.trim())
+    || fallbackLocalSymbol;
+
+  const showsUsdPocket = primaryCurrencyCode === 'USD';
+  const showsLocalPocket = isDual || primaryCurrencyCode !== 'USD';
+
+  return {
+    isDual,
+    primaryCurrencyCode,
+    primaryCurrencySymbol,
+    localCurrencyCode,
+    localCurrencySymbol,
+    localCurrencyLabel,
+    showsUsdPocket,
+    showsLocalPocket,
+  };
 }
 

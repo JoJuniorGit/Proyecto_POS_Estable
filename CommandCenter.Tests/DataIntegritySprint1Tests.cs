@@ -64,7 +64,7 @@ public class DataIntegritySprint1Tests
             }
         );
 
-        await handler.Handle(saleEvent, default);
+        await handler.HandleAsync(saleEvent, default);
 
         var updated = await db.Products.FindAsync(10);
         Assert.NotNull(updated);

@@ -1,4 +1,4 @@
-/* AuthorizationWaitModal.css - 8.150 T7: modal bloqueante de espera (tokens POS, claro/oscuro) */
+/* AuthorizationWaitModal.css - Modal bloqueante de espera de autorización (claro/oscuro) */
 
 .awm-overlay {
   z-index: 1300;
@@ -8,118 +8,259 @@
   max-width: 460px;
   width: 92%;
   margin: auto;
-  padding: 1.75rem 1.5rem;
+  padding: 24px;
   text-align: center;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-lg);
+  border-radius: 16px;
+  border: 1px solid #E2E8F0;
+  background-color: #FFFFFF;
+  color: #0F172A;
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.16);
+}
+
+[data-theme="dark"] .awm-container {
+  border-color: #2A354B;
+  background-color: #151C2C;
+  color: #F8FAFC;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
 }
 
 .awm-icon-row {
   display: flex;
   justify-content: center;
-  margin-bottom: 1rem;
+  margin-bottom: 12px;
 }
 
-.awm-icon-circle {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-full);
+.awm-icon-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--warning-light);
-  color: var(--warning);
+  background-color: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #D97706;
 }
 
-.awm-icon-circle.awm-icon-danger {
-  background-color: var(--danger-light);
-  color: var(--danger);
+[data-theme="dark"] .awm-icon-badge {
+  background-color: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #FBBF24;
+}
+
+.awm-icon-badge.awm-icon-danger {
+  background-color: #FEF2F2;
+  border-color: #FECACA;
+  color: #DC2626;
+}
+
+[data-theme="dark"] .awm-icon-badge.awm-icon-danger {
+  background-color: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #F87171;
 }
 
 .awm-title {
-  font-size: 1.25rem;
+  font-size: 18px;
   font-weight: 700;
-  margin: 0 0 0.75rem;
-  color: var(--text-primary);
+  line-height: 1.3;
+  margin: 0 0 10px;
+  color: inherit;
 }
 
 .awm-countdown {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  color: var(--text-muted);
+  gap: 6px;
+  padding: 5px 14px;
+  border-radius: 9999px;
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  color: #64748B;
   font-weight: 600;
-  margin-bottom: 1rem;
+  margin-bottom: 16px;
+}
+
+[data-theme="dark"] .awm-countdown {
+  background-color: #182032;
+  border-color: #2A354B;
+  color: #94A3B8;
 }
 
 .awm-countdown-value {
-  font-size: 1.5rem;
+  font-size: 15px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
+  color: #0F172A;
+}
+
+[data-theme="dark"] .awm-countdown-value {
+  color: #F8FAFC;
+}
+
+.awm-countdown.is-warning {
+  background-color: #FFFBEB;
+  border-color: #FDE68A;
+  color: #B45309;
+}
+
+.awm-countdown.is-warning .awm-countdown-value {
+  color: #B45309;
+}
+
+[data-theme="dark"] .awm-countdown.is-warning {
+  background-color: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #FBBF24;
+}
+
+[data-theme="dark"] .awm-countdown.is-warning .awm-countdown-value {
+  color: #FBBF24;
+}
+
+.awm-countdown.is-critical {
+  background-color: #FEF2F2;
+  border-color: #FECACA;
+  color: #B91C1C;
+}
+
+.awm-countdown.is-critical .awm-countdown-value {
+  color: #B91C1C;
+}
+
+[data-theme="dark"] .awm-countdown.is-critical {
+  background-color: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #F87171;
+}
+
+[data-theme="dark"] .awm-countdown.is-critical .awm-countdown-value {
+  color: #F87171;
 }
 
 .awm-context {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 8px;
   text-align: left;
-  background-color: var(--bg-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 0.75rem 1rem;
-  margin-bottom: 1.25rem;
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+[data-theme="dark"] .awm-context {
+  background-color: #182032;
+  border-color: #2A354B;
 }
 
 .awm-context-row {
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
-  font-size: 0.9rem;
+  align-items: baseline;
+  gap: 16px;
+  font-size: 13.5px;
 }
 
 .awm-context-label {
-  color: var(--text-muted);
+  color: #64748B;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .awm-context-label {
+  color: #94A3B8;
 }
 
 .awm-context-value {
-  color: var(--text-primary);
+  color: #0F172A;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   text-align: right;
+  word-break: break-word;
+}
+
+[data-theme="dark"] .awm-context-value {
+  color: #F8FAFC;
+}
+
+.awm-auto-note {
+  margin: 0 0 18px;
+  font-size: 12.5px;
+  color: #64748B;
+}
+
+[data-theme="dark"] .awm-auto-note {
+  color: #94A3B8;
 }
 
 .awm-reason {
-  color: var(--text-secondary);
-  font-size: 0.95rem;
-  margin: 0 0 1.25rem;
+  color: #64748B;
+  font-size: 14px;
+  margin: 0 0 18px;
+}
+
+[data-theme="dark"] .awm-reason {
+  color: #94A3B8;
+}
+
+.awm-actions-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .awm-actions {
   display: flex;
-  gap: 0.75rem;
+  gap: 10px;
   justify-content: center;
-}
-
-.awm-actions-stacked {
-  flex-direction: column;
 }
 
 .awm-btn {
   flex: 1;
-  padding: 0.75rem 1rem;
+  height: 40px;
+  padding: 0 14px;
   font-weight: 600;
-  font-size: 0.95rem;
-  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  border-radius: 8px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.awm-btn-cancel {
+  border: 1px solid #E2E8F0;
+  background: transparent;
+  color: #0F172A;
+}
+
+.awm-btn-cancel:hover:not(:disabled) {
+  background: #F1F5F9;
+}
+
+[data-theme="dark"] .awm-btn-cancel {
+  border-color: #2A354B;
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .awm-btn-cancel:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .awm-btn-local {
-  background-color: var(--primary-color);
-  color: var(--text-on-accent);
+  background-color: #7C3AED;
+  color: #FFFFFF;
   border: none;
+}
+
+.awm-btn-local:hover:not(:disabled) {
+  background-color: #6D28D9;
+}
+
+.awm-btn-local:active:not(:disabled) {
+  background-color: #5B21B6;
 }
 
 .awm-btn:disabled {
@@ -130,58 +271,86 @@
 .awm-local-form {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 14px;
 }
 
 .awm-field {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 6px;
   text-align: left;
 }
 
 .awm-field-label {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.85rem;
+  gap: 6px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: #64748B;
+}
+
+[data-theme="dark"] .awm-field-label {
+  color: #94A3B8;
 }
 
 .awm-input {
   width: 100%;
-  padding: 0.65rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background-color: var(--bg-input);
-  color: var(--text-primary);
-  font-size: 0.95rem;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  background-color: #FFFFFF;
+  color: #0F172A;
+  font-size: 14px;
 }
 
 .awm-input:focus {
   outline: none;
-  border-color: var(--border-focus);
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+[data-theme="dark"] .awm-input {
+  border-color: #2A354B;
+  background-color: #182032;
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .awm-input:focus {
+  border-color: #8B5CF6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
 }
 
 .awm-error {
-  background-color: var(--danger-light);
-  color: var(--danger);
-  border: 1px solid var(--danger);
-  border-radius: var(--radius-sm);
-  padding: 0.6rem 0.75rem;
-  font-size: 0.9rem;
+  background-color: #FEF2F2;
+  color: #B91C1C;
+  border: 1px solid #FECACA;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
   text-align: left;
+}
+
+[data-theme="dark"] .awm-error {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: #F87171;
+  border-color: rgba(239, 68, 68, 0.35);
 }
 
 .awm-spinner {
   width: 32px;
   height: 32px;
-  margin: 0.5rem auto 0;
+  margin: 8px auto 0;
   border-radius: 50%;
-  border: 3px solid var(--border);
-  border-top-color: var(--primary-color);
+  border: 3px solid #E2E8F0;
+  border-top-color: #7C3AED;
   animation: awmSpin 0.9s linear infinite;
+}
+
+[data-theme="dark"] .awm-spinner {
+  border-color: #2A354B;
+  border-top-color: #7C3AED;
 }
 
 @keyframes awmSpin {

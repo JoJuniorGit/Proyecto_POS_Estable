@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Core.Constants;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Inventory.Module.Services;
 
@@ -20,24 +22,40 @@ namespace Inventory.Module.Services;
 /// </summary>
 public class CategoryService : ICategoryService
 {
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(10);
     private readonly InventoryDbContext _context;
+    private readonly IMemoryCache? _cache;
 
-    public CategoryService(InventoryDbContext context)
+    public CategoryService(InventoryDbContext context, IMemoryCache? cache = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         _context = context;
+        _cache = cache;
     }
 
     public async Task<IReadOnlyList<CategoryDto>> GetCategoriesAsync(CancellationToken cancellationToken = default)
     {
+        if (_cache is not null && _cache.TryGetValue(CacheKeys.AllCategories, out IReadOnlyList<CategoryDto>? cached) && cached is not null)
+        {
+            return cached;
+        }
+
         var categories = await _context.Categories.AsNoTracking().ToListAsync(cancellationToken);
         var byId = categories.ToDictionary(c => c.Id);
 
-        return categories
+        IReadOnlyList<CategoryDto> result = categories
             .Select(c => ToDto(c, byId))
             .OrderBy(d => d.Path, StringComparer.OrdinalIgnoreCase)
             .ThenBy(d => d.Id)
             .ToList();
+
+        _cache?.Set(CacheKeys.AllCategories, result, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = CacheTtl,
+            Size = 1
+        });
+
+        return result;
     }
 
     public async Task<CategoryDto> CreateCategoryAsync(CreateCategoryRequestDto request, CancellationToken cancellationToken = default)
@@ -61,6 +79,7 @@ public class CategoryService : ICategoryService
 
         _context.Categories.Add(category);
         await _context.SaveChangesAsync(cancellationToken);
+        InvalidateCache();
 
         return await BuildDtoAsync(category, cancellationToken);
     }
@@ -85,6 +104,7 @@ public class CategoryService : ICategoryService
         category.ParentCategoryId = request.ParentCategoryId;
         category.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
+        InvalidateCache();
 
         return await BuildDtoAsync(category, cancellationToken);
     }
@@ -106,6 +126,13 @@ public class CategoryService : ICategoryService
 
         _context.Categories.Remove(category);
         await _context.SaveChangesAsync(cancellationToken);
+        InvalidateCache();
+    }
+
+    private void InvalidateCache()
+    {
+        _cache?.Remove(CacheKeys.AllCategories);
+        _cache?.Remove(CacheKeys.CategoryNodes);
     }
 
     private static (string Display, string Normalized) NormalizeName(string? name)

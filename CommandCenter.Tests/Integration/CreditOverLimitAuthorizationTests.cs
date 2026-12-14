@@ -14,7 +14,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
@@ -863,7 +863,7 @@ public class CreditOverLimitAuthorizationTests
         var settings = new Mock<ISystemSettingsService>();
         settings.Setup(instance => instance.GetSettingAsync("CurrencyFormat")).ReturnsAsync("Venezuelan");
 
-        var controller = new ReceiptsController(new SalesReceiptService(context), new SaleReceiptRenderer(), currentUser.Object, settings.Object);
+        var controller = new ReceiptsController(new SalesReceiptService(context), currentUser.Object, settings.Object);
         AttachUser(controller, int.Parse(userId, CultureInfo.InvariantCulture), role);
         return controller;
     }
@@ -884,7 +884,7 @@ public class CreditOverLimitAuthorizationTests
         return new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawer.Object,
             new Mock<ISystemSettingsService>().Object,
             creditService: new CreditService(context));
@@ -904,7 +904,7 @@ public class CreditOverLimitAuthorizationTests
         return new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawer.Object,
             new Mock<ISystemSettingsService>().Object,
             creditService: new CreditService(context));

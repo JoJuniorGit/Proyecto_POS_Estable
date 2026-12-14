@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using CommandCenter.Tests.Integration;
 using Core.Entities;
 using Core.Security;
@@ -118,7 +119,7 @@ public class AuthorizationServiceTests
             FullName = $"Usuario {id}",
             Role = role,
             IsActive = isActive,
-            PasswordHash = password is null ? string.Empty : PasswordHasher.HashPassword(password),
+            PasswordHash = password is null ? string.Empty : TestPasswordHashes.GetOrCreate(password),
             AccessFailedCount = accessFailedCount,
             LockoutEndUtc = lockoutEndUtc,
             MustChangePassword = mustChangePassword
@@ -753,6 +754,29 @@ public class AuthorizationServiceTests
         Assert.Equal(LocalResolveOutcome.Resolved, result.Outcome);
         var user = await db.Users.AsNoTracking().SingleAsync(candidate => candidate.Id == 84);
         Assert.Equal(0, user.AccessFailedCount);
+        Assert.Null(user.LockoutEndUtc);
+    }
+
+    [Fact]
+    public async Task ResolveLocalAsync_ExpiredLockout_WrongPassword_RestartsCounterWithoutRelocking()
+    {
+        using var scope = new DatabaseScope();
+        var db = scope.Db;
+        await SeedUserAsync(
+            db,
+            88,
+            UserRole.Admin,
+            password: "SuperClave123!",
+            accessFailedCount: LoginLockoutPolicy.MaxFailedAttempts,
+            lockoutEndUtc: DateTime.UtcNow.AddMinutes(-1));
+        var service = CreateService(db);
+        var created = await service.CreateAsync(Command(userId: 70));
+
+        var result = await service.ResolveLocalAsync(created.Request!.Id, "usuario88", "ClaveIncorrecta");
+
+        Assert.Equal(LocalResolveOutcome.InvalidCredentials, result.Outcome);
+        var user = await db.Users.AsNoTracking().SingleAsync(candidate => candidate.Id == 88);
+        Assert.Equal(1, user.AccessFailedCount);
         Assert.Null(user.LockoutEndUtc);
     }
 

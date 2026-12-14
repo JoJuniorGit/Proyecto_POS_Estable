@@ -15,6 +15,7 @@ public class CashDrawerService : ICashDrawerService
     private readonly IdempotentAttemptKey _openAttempt = new();
     private readonly IdempotentAttemptKey _closeAttempt = new();
     private readonly IdempotentAttemptKey _transactionAttempt = new();
+    private readonly IdempotentAttemptKey _cashAdvanceAttempt = new();
 
     public CashDrawerService(HttpClient httpClient)
     {
@@ -224,7 +225,32 @@ public class CashDrawerService : ICashDrawerService
             request["ReceivedPaymentMethodId"] = receivedPaymentMethodId.Value;
         }
 
-        var response = await _httpClient.PostAsJsonAsync("api/cashdrawer/cash-advance", request);
+        // ExchangeRate is excluded so a rate tick between retries never rotates the key and duplicates payout.
+        var signature = IdempotentAttemptSignature.Build(new
+        {
+            SessionId = sessionId,
+            RequestedAmountLocal = requestedAmountLocal,
+            PaymentMethodId = paymentMethodId,
+            PaymentMethodName = paymentMethodName,
+            IsTransfer = isTransfer,
+            DispensedCashPaymentMethodId = dispensedCashPaymentMethodId,
+            DispensedAmount = dispensedAmount,
+            ReceivedPaymentMethodId = receivedPaymentMethodId
+        });
+        var idempotencyKey = _cashAdvanceAttempt.GetOrCreate(signature);
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/cashdrawer/cash-advance")
+        {
+            Content = JsonContent.Create(request)
+        };
+        httpRequest.Headers.Add("Idempotency-Key", idempotencyKey);
+
+        using var response = await _httpClient.SendAsync(httpRequest);
+        if ((int)response.StatusCode is >= 200 and < 300 or >= 400 and < 500)
+        {
+            _cashAdvanceAttempt.Reset();
+        }
+
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<CashAdvanceResultClientDto>();
     }
@@ -248,7 +274,7 @@ public class CashDrawerService : ICashDrawerService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowPettyCashErrorAsync(response, "No se pudo registrar el gasto de caja chica.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo registrar el gasto de caja chica.", cancellationToken, static (_, msg) => new InvalidOperationException(msg), bodyExceptionFactory: TryMapPettyCashError);
         }
 
         return (await response.Content.ReadFromJsonAsync<PettyCashExpenseClientDto>(cancellationToken: cancellationToken))!;
@@ -276,7 +302,7 @@ public class CashDrawerService : ICashDrawerService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowPettyCashErrorAsync(response, "No se pudo anular el gasto de caja chica.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo anular el gasto de caja chica.", cancellationToken, static (_, msg) => new InvalidOperationException(msg), bodyExceptionFactory: TryMapPettyCashError);
         }
 
         return (await response.Content.ReadFromJsonAsync<PettyCashExpenseClientDto>(cancellationToken: cancellationToken))!;
@@ -291,7 +317,7 @@ public class CashDrawerService : ICashDrawerService
             cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowPettyCashErrorAsync(response, "No se pudieron consultar los gastos de caja chica.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudieron consultar los gastos de caja chica.", cancellationToken, static (_, msg) => new InvalidOperationException(msg), bodyExceptionFactory: TryMapPettyCashError);
         }
 
         var rows = await response.Content.ReadFromJsonAsync<List<PettyCashExpenseClientDto>>(
@@ -313,7 +339,7 @@ public class CashDrawerService : ICashDrawerService
 
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowPettyCashErrorAsync(response, "No se pudo generar el vale de caja chica.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo generar el vale de caja chica.", cancellationToken, static (_, msg) => new InvalidOperationException(msg), bodyExceptionFactory: TryMapPettyCashError);
         }
 
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
@@ -328,36 +354,34 @@ public class CashDrawerService : ICashDrawerService
             cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowPettyCashErrorAsync(response, "No se pudieron consultar los saldos físicos de caja.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudieron consultar los saldos físicos de caja.", cancellationToken, static (_, msg) => new InvalidOperationException(msg), bodyExceptionFactory: TryMapPettyCashError);
         }
 
         return await response.Content.ReadFromJsonAsync<PettyCashPhysicalBalancesClientDto>(
             cancellationToken: cancellationToken) ?? new PettyCashPhysicalBalancesClientDto();
     }
 
-    /// <summary>
-    /// T4 (S4): traduce el 403 ProblemDetails al contrato tipado. Solo cuando el backend declara
-    /// authorizationAction=PettyCashExpense y el contexto exacto está completo se lanza la
-    /// excepción tipada; cualquier otro caso conserva la excepción genérica de autorización.
-    /// </summary>
-    private static async Task ThrowPettyCashErrorAsync(HttpResponseMessage response, string fallback)
+    // #9 follow-up: pre-chequeo tipado del gasto de caja chica como factory consciente del
+    // cuerpo para ThrowMappedAsync (403 PettyCashExpense tipado o autorización genérica);
+    // null = mapeo por defecto. Reemplaza los 5 bloques inline duplicados.
+    private static Exception? TryMapPettyCashError(
+        System.Net.Http.HttpResponseMessage response,
+        string body,
+        string message)
     {
-        string body = await response.Content.ReadAsStringAsync();
-        string message = ApiErrorParser.FromBody(body, fallback);
-
         if (response.StatusCode == System.Net.HttpStatusCode.Forbidden
             && ApiErrorParser.TryGetAuthorizationRequirement(body, out var authorizationAction))
         {
             if (string.Equals(authorizationAction, "PettyCashExpense", System.StringComparison.OrdinalIgnoreCase)
                 && TryParsePettyCashContext(body, out var context))
             {
-                throw new PettyCashAuthorizationException(message, context!);
+                return new PettyCashAuthorizationException(message, context!);
             }
 
-            throw new AuthorizationRequiredException(message, authorizationAction);
+            return new AuthorizationRequiredException(message, authorizationAction);
         }
 
-        throw new System.InvalidOperationException(message);
+        return null;
     }
 
     private static bool TryParsePettyCashContext(

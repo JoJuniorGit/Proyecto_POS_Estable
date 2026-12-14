@@ -54,6 +54,15 @@ public partial class PairingQrViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _qrPayload = "https://127.0.0.1:5001/?paired=true";
 
+    /// <summary>15C/S6: huella TLS SHA-256 del servidor (64 hex mayúsculas, sin separadores).</summary>
+    [ObservableProperty]
+    private string _certThumbprint = string.Empty;
+
+    public string FormattedCertThumbprint => FormatThumbprint(CertThumbprint);
+
+    partial void OnCertThumbprintChanged(string value)
+        => OnPropertyChanged(nameof(FormattedCertThumbprint));
+
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
@@ -94,6 +103,7 @@ public partial class PairingQrViewModel : ObservableObject, IDisposable
                     HttpPort = info.HttpPort;
                     HttpsPort = info.HttpsPort;
                     UseHttps = info.IsHttpsEnabled;
+                    CertThumbprint = info.CertThumbprint ?? string.Empty;
 
                     if (!string.IsNullOrEmpty(info.QrPayload))
                     {
@@ -196,7 +206,23 @@ public partial class PairingQrViewModel : ObservableObject, IDisposable
         {
             payload += $"&pair={_pairingToken}";
         }
+        if (!string.IsNullOrEmpty(CertThumbprint))
+        {
+            payload += $"&thumbprint={CertThumbprint}";
+        }
         QrPayload = payload;
+    }
+
+    private static string FormatThumbprint(string thumbprint)
+    {
+        if (string.IsNullOrWhiteSpace(thumbprint))
+        {
+            return string.Empty;
+        }
+
+        var normalized = thumbprint.Replace(":", string.Empty).Replace("-", string.Empty).Trim().ToUpperInvariant();
+        return string.Join(':', Enumerable.Range(0, normalized.Length / 2)
+            .Select(index => normalized.Substring(index * 2, 2)));
     }
 
     [ObservableProperty]
@@ -279,6 +305,7 @@ public partial class PairingQrViewModel : ObservableObject, IDisposable
         public int HttpPort { get; set; } = 5000;
         public int HttpsPort { get; set; } = 5001;
         public bool IsHttpsEnabled { get; set; } = true;
+        public string? CertThumbprint { get; set; }
         public string QrPayload { get; set; } = string.Empty;
         public NetworkInterfaceItem[]? NetworkInterfaces { get; set; }
     }

@@ -230,6 +230,12 @@ public class StockCountService : IStockCountService
         }
         await EnsureProductInScopeAsync(session, product, cancellationToken);
 
+        DateTime now = DateTime.UtcNow;
+        if (_context.Database.IsRelational())
+        {
+            return await ApplyScanDeltaRelationalAsync(id, product, request.QuantityDelta, now, cancellationToken);
+        }
+
         var item = await _context.StockCountItems
             .FirstOrDefaultAsync(i => i.StockCountSessionId == id && i.ProductId == product.Id, cancellationToken);
         if (item is null)
@@ -240,10 +246,103 @@ public class StockCountService : IStockCountService
 
         // El conteo nunca queda negativo: un decremento por debajo de 0 se ancla en 0.
         item.CountedQuantity = Math.Max(0m, item.CountedQuantity + request.QuantityDelta);
-        item.UpdatedAt = DateTime.UtcNow;
+        item.UpdatedAt = now;
         await _context.SaveChangesAsync(cancellationToken);
 
-        return new StockCountItemDto(product.Id, product.SKU, product.Name, item.CountedQuantity, item.UpdatedAt.Value);
+        return new StockCountItemDto(product.Id, product.SKU, product.Name, item.CountedQuantity, now);
+    }
+
+    /// <summary>
+    /// Lote 21 (S7): a relational scan is one atomic UPDATE (no read-modify-write), so two tablets
+    /// scanning the same SKU never lose units. A missing row is inserted; if the insert races with
+    /// another device the unique-index violation is retried a bounded number of times against the
+    /// already-existing row. A decrement below zero is rejected instead of clamped.
+    /// </summary>
+    private async Task<StockCountItemDto> ApplyScanDeltaRelationalAsync(
+        int sessionId,
+        Product product,
+        decimal quantityDelta,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        const int maxAttempts = 3;
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            int updated = await _context.StockCountItems
+                .Where(i => i.StockCountSessionId == sessionId
+                    && i.ProductId == product.Id
+                    && i.CountedQuantity + quantityDelta >= 0m)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(i => i.CountedQuantity, i => i.CountedQuantity + quantityDelta)
+                        .SetProperty(i => i.UpdatedAt, now),
+                    cancellationToken);
+
+            if (updated > 0)
+            {
+                decimal newQuantity = await _context.StockCountItems
+                    .AsNoTracking()
+                    .Where(i => i.StockCountSessionId == sessionId && i.ProductId == product.Id)
+                    .Select(i => i.CountedQuantity)
+                    .FirstAsync(cancellationToken);
+                return new StockCountItemDto(product.Id, product.SKU, product.Name, newQuantity, now);
+            }
+
+            decimal? existingQuantity = await _context.StockCountItems
+                .AsNoTracking()
+                .Where(i => i.StockCountSessionId == sessionId && i.ProductId == product.Id)
+                .Select(i => (decimal?)i.CountedQuantity)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (existingQuantity.HasValue)
+            {
+                throw new InvalidOperationException(
+                    $"El conteo del producto '{product.Name}' (SKU {product.SKU}) no puede quedar negativo: " +
+                    $"cantidad actual {existingQuantity.Value:G29}, ajuste {quantityDelta:G29}.");
+            }
+
+            var item = new StockCountItem
+            {
+                StockCountSessionId = sessionId,
+                ProductId = product.Id,
+                CountedQuantity = Math.Max(0m, quantityDelta),
+                UpdatedAt = now
+            };
+            _context.StockCountItems.Add(item);
+
+            try
+            {
+                await _context.SaveChangesAsync(cancellationToken);
+                return new StockCountItemDto(product.Id, product.SKU, product.Name, item.CountedQuantity, now);
+            }
+            catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+            {
+                // Another tablet created the same (session, product) row first: drop our insert and
+                // retry the atomic update against the row that now exists.
+                _context.Entry(item).State = EntityState.Detached;
+                if (attempt == maxAttempts)
+                {
+                    break;
+                }
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"No se pudo registrar el conteo del producto '{product.Name}' (SKU {product.SKU}) tras {maxAttempts} intentos por concurrencia.");
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException exception)
+    {
+        if (exception.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+        {
+            return true;
+        }
+
+        string message = exception.InnerException?.Message ?? exception.Message;
+        return message.Contains("23505", StringComparison.Ordinal)
+            || message.Contains("UNIQUE constraint failed", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<StockCountItemDto> SetCountedQuantityAsync(int id, int productId, SetCountedQuantityRequestDto request, CancellationToken cancellationToken = default)
@@ -502,13 +601,11 @@ public class StockCountService : IStockCountService
                 }
 
                 // Fail-closed: con stock negativo deshabilitado el ajuste no puede dejar el stock
-                // por debajo de cero NI por debajo de las reservas activas.
+                // por debajo de cero.
                 var resultingStock = currentStock + difference;
-                if (!allowNegativeStock && resultingStock < product.ReservedQuantity)
+                if (!allowNegativeStock && resultingStock < 0m)
                 {
-                    stockGuardErrors.Add(product.ReservedQuantity > 0m
-                        ? $"{product.Name} (SKU {product.SKU}): stock actual {currentStock:G29}, reservado {product.ReservedQuantity:G29}, ajuste {difference:G29}, resultante {resultingStock:G29}"
-                        : $"{product.Name} (SKU {product.SKU}): stock actual {currentStock:G29}, ajuste {difference:G29}, resultante {resultingStock:G29}");
+                    stockGuardErrors.Add($"{product.Name} (SKU {product.SKU}): stock actual {currentStock:G29}, ajuste {difference:G29}, resultante {resultingStock:G29}");
                     continue;
                 }
 
@@ -528,7 +625,7 @@ public class StockCountService : IStockCountService
             if (stockGuardErrors.Count > 0)
             {
                 throw new InvalidOperationException(
-                    $"No se puede aplicar la sesión de conteo #{id} porque dejaría stock negativo o por debajo de las reservas en: {string.Join(" | ", stockGuardErrors)}");
+                    $"No se puede aplicar la sesión de conteo #{id} porque dejaría stock negativo en: {string.Join(" | ", stockGuardErrors)}");
             }
 
             // d) Claim del estado con guard xmin: si otro apply ganó la carrera → 409.

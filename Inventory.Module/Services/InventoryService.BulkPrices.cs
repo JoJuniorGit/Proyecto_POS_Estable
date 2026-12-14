@@ -78,11 +78,22 @@ public partial class InventoryService
 
         BulkPriceUpdateResultDto? result = null;
         bool isReplay = false;
+        bool isRetryAttempt = false;
 
         // 8.16-H02: la transacción manual vive DENTRO de CreateExecutionStrategy().ExecuteAsync()
         // para no lanzar InvalidOperationException bajo NpgsqlRetryingExecutionStrategy.
         await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
         {
+            // SRE-08 (8.171) retry hygiene: the first attempt keeps any tracked rows so their xmin
+            // tokens still reject stale edits; retries clear the failed attempt's dirty state and
+            // re-query the products below, so UpdatedCount and group propagation are recomputed
+            // from database state instead of confirming 0 or persisting children without parent.
+            if (isRetryAttempt)
+            {
+                _context.ChangeTracker.Clear();
+            }
+            isRetryAttempt = true;
+
             await using var transaction = _context.Database.IsRelational() ? await _context.Database.BeginTransactionAsync(cancellationToken) : null;
 
             try

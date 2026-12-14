@@ -131,6 +131,16 @@ public class CashDrawerSingleCurrencyTests
             session.Id, CashTransactionType.Expense, CashTransactionSource.CashOut, 50m, 1m, 50m, "Retiro manual");
         var recordedChange = await service.RecordSaleChangeAsync(
             session.Id, changeUsd: 2m, changeBsS: 100m, exchangeRate: 50m, "Vuelto", saleId: 1, cashPaymentMethodId: null);
+
+        // 22A-S3: cierre manual con actividad exige Reporte Z.
+        context.DailyClosures.Add(new DailyClosure
+        {
+            SessionId = session.Id,
+            ClosureDate = DateTime.UtcNow,
+            ExchangeRate = 50m
+        });
+        await context.SaveChangesAsync();
+
         var closed = await service.CloseSessionAsync(1000m, 50m);
 
         Assert.Equal("Bs.S", cashIn.CurrencyCode);

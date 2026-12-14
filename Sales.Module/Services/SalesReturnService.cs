@@ -9,7 +9,6 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Sales.Module.Data;
@@ -50,7 +49,6 @@ public partial class SalesReturnService : ISalesReturnService
     private readonly ITimeZoneProvider? _timeZoneProvider;
     private readonly ISalesClaimNotifier? _salesClaimNotifier;
     private readonly IHoldOrderNotifier? _holdOrderNotifier;
-    private readonly IMediator? _mediator;
     private readonly ILogger<SalesReturnService>? _logger;
 
     public SalesReturnService(
@@ -65,7 +63,6 @@ public partial class SalesReturnService : ISalesReturnService
         ITimeZoneProvider? timeZoneProvider = null,
         ISalesClaimNotifier? salesClaimNotifier = null,
         IHoldOrderNotifier? holdOrderNotifier = null,
-        IMediator? mediator = null,
         ILogger<SalesReturnService>? logger = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
@@ -79,7 +76,6 @@ public partial class SalesReturnService : ISalesReturnService
         _timeZoneProvider = timeZoneProvider;
         _salesClaimNotifier = salesClaimNotifier;
         _holdOrderNotifier = holdOrderNotifier;
-        _mediator = mediator;
         _logger = logger;
     }
 
@@ -126,6 +122,7 @@ public partial class SalesReturnService : ISalesReturnService
         SalesReturnResolutionType.StoreCredit => "Acreditar a Saldo a Favor (Bs.S)",
         SalesReturnResolutionType.MerchandiseExchange => "Cambio por Mercancía",
         SalesReturnResolutionType.CxCDebtReductionOnly => "Descuento directo en CxC",
+        SalesReturnResolutionType.CxCDebtReductionWithCashRefund => "Reembolso de dinero",
         _ => resolution.ToString()
     };
 
@@ -144,6 +141,13 @@ public partial class SalesReturnService : ISalesReturnService
             TotalReturnedUsd = entity.TotalReturnedUsd,
             CxcDebtReducedUsd = entity.CxcDebtReducedUsd,
             CreditNoteGeneratedBsS = entity.CreditNoteGeneratedBsS,
+            RefundPayoutMethodId = entity.RefundPayoutMethodId,
+            RefundPayoutMethodName = entity.RefundPayoutMethodName,
+            RefundCurrencyCode = entity.RefundCurrencyCode,
+            RefundReferenceNumber = entity.RefundReferenceNumber,
+            RefundedUsd = entity.RefundedUsd,
+            RefundedLocal = entity.RefundedLocal,
+            RefundIsPhysicalCash = entity.RefundIsPhysicalCash,
             ExchangeOrderId = entity.ExchangeOrderId,
             ExchangeInvoiceNumber = entity.ExchangeOrder?.InvoiceNumber,
             CreatedByUserName = entity.CreatedByUser?.Name ?? (entity.CreatedByUserId.HasValue ? $"Usuario #{entity.CreatedByUserId.Value}" : "Sistema"),
@@ -252,26 +256,40 @@ public partial class SalesReturnService : ISalesReturnService
         return $"DEV-{(maxNum + 1):D5}";
     }
 
+    private sealed record CumulativeReturnSummary(
+        Dictionary<int, decimal> DeliveredReturned,
+        Dictionary<int, decimal> CustodyReturned,
+        Dictionary<int, decimal> TotalReturnedQty,
+        Dictionary<int, decimal> CreditedBsS,
+        Dictionary<int, decimal> CreditedUsd);
+
     private static (decimal LineBsS, decimal LineUsd, decimal UnitBsS, decimal UnitUsd) CalculateHistoricalLineValue(
         Sale sale,
         SaleItem item,
-        decimal requestedTotalQty)
+        decimal requestedTotalQty,
+        decimal alreadyReturnedQty = 0m,
+        decimal alreadyCreditedBsS = 0m,
+        decimal alreadyCreditedUsd = 0m)
     {
         decimal effectiveRate = sale.AppliedRate > 0m ? sale.AppliedRate : 1m;
         decimal baseSubtotalBsS = item.SubtotalBsS > 0m
             ? item.SubtotalBsS
             : PricingCalculator.RoundToDigital(item.Quantity * item.UnitPriceBsS);
+        decimal effectiveBaseBsS = PricingCalculator.RoundToDigital(baseSubtotalBsS);
+        decimal fullEffectiveUsd = PricingCalculator.ToUSD(baseSubtotalBsS, effectiveRate, 4);
 
         decimal ratio = item.Quantity > 0m ? requestedTotalQty / item.Quantity : 0m;
-        bool isFullRemainingExact = Math.Abs(requestedTotalQty - item.Quantity) < 0.0001m;
+        // Cierra cualquier residuo de redondeo en el último paso restante de devolución para que
+        // la suma acumulada (multipaso y/o mixta legado + Fase 2) coincida con la devolución total.
+        bool isFinalRemainingStep = item.Quantity > 0m
+            && Math.Abs((alreadyReturnedQty + requestedTotalQty) - item.Quantity) < 0.0001m;
 
-        decimal lineBsS = isFullRemainingExact
-            ? PricingCalculator.RoundToDigital(baseSubtotalBsS)
+        decimal lineBsS = isFinalRemainingStep
+            ? Math.Max(0m, PricingCalculator.RoundToDigital(effectiveBaseBsS - alreadyCreditedBsS))
             : PricingCalculator.RoundToDigital(baseSubtotalBsS * ratio);
 
-        decimal fullEffectiveUsd = PricingCalculator.ToUSD(baseSubtotalBsS, effectiveRate, 4);
-        decimal lineUsd = isFullRemainingExact
-            ? fullEffectiveUsd
+        decimal lineUsd = isFinalRemainingStep
+            ? Math.Max(0m, Math.Round(fullEffectiveUsd - alreadyCreditedUsd, 4, MidpointRounding.AwayFromZero))
             : Math.Round(fullEffectiveUsd * ratio, 4, MidpointRounding.AwayFromZero);
 
         decimal unitBsS = item.Quantity > 0m
@@ -284,10 +302,13 @@ public partial class SalesReturnService : ISalesReturnService
         return (lineBsS, lineUsd, unitBsS, unitUsd);
     }
 
-    private async Task<(Dictionary<int, decimal> DeliveredReturned, Dictionary<int, decimal> CustodyReturned)> LoadCumulativeReturnedQuantitiesAsync(
+    private async Task<CumulativeReturnSummary> LoadCumulativeReturnedQuantitiesAsync(
         int saleId,
+        decimal effectiveRate,
         CancellationToken cancellationToken)
     {
+        decimal rate = effectiveRate > 0m ? effectiveRate : 1m;
+
         var salesReturnRows = await _context.SalesReturnItems
             .AsNoTracking()
             .Where(i => i.SalesReturn.OriginalOrderId == saleId)
@@ -295,31 +316,50 @@ public partial class SalesReturnService : ISalesReturnService
             {
                 i.OriginalOrderItemId,
                 Delivered = i.GoodConditionQty + i.DamagedMermaQty,
-                Custody = i.CustodyReleasedQty
+                Custody = i.CustodyReleasedQty,
+                i.LineTotalBsS,
+                i.LineTotalUsd
             })
             .ToListAsync(cancellationToken);
 
         var legacyCreditRows = await _context.CreditReturnItems
             .AsNoTracking()
             .Where(i => i.CreditReturn.SaleId == saleId)
-            .Select(i => new { i.SaleItemId, i.Quantity })
+            .Select(i => new { i.SaleItemId, i.Quantity, i.AmountUSD })
             .ToListAsync(cancellationToken);
 
         var delivered = new Dictionary<int, decimal>();
         var custody = new Dictionary<int, decimal>();
+        var totalReturned = new Dictionary<int, decimal>();
+        var creditedBsS = new Dictionary<int, decimal>();
+        var creditedUsd = new Dictionary<int, decimal>();
 
         foreach (var row in salesReturnRows)
         {
             delivered[row.OriginalOrderItemId] = delivered.GetValueOrDefault(row.OriginalOrderItemId) + row.Delivered;
             custody[row.OriginalOrderItemId] = custody.GetValueOrDefault(row.OriginalOrderItemId) + row.Custody;
+            totalReturned[row.OriginalOrderItemId] = totalReturned.GetValueOrDefault(row.OriginalOrderItemId) + row.Delivered + row.Custody;
+            creditedBsS[row.OriginalOrderItemId] = PricingCalculator.RoundToDigital(
+                creditedBsS.GetValueOrDefault(row.OriginalOrderItemId) + row.LineTotalBsS);
+            creditedUsd[row.OriginalOrderItemId] = Math.Round(
+                creditedUsd.GetValueOrDefault(row.OriginalOrderItemId) + row.LineTotalUsd,
+                4,
+                MidpointRounding.AwayFromZero);
         }
 
         foreach (var legacy in legacyCreditRows)
         {
             delivered[legacy.SaleItemId] = delivered.GetValueOrDefault(legacy.SaleItemId) + legacy.Quantity;
+            totalReturned[legacy.SaleItemId] = totalReturned.GetValueOrDefault(legacy.SaleItemId) + legacy.Quantity;
+            creditedBsS[legacy.SaleItemId] = PricingCalculator.RoundToDigital(
+                creditedBsS.GetValueOrDefault(legacy.SaleItemId) + PricingCalculator.RoundToDigital(legacy.AmountUSD * rate));
+            creditedUsd[legacy.SaleItemId] = Math.Round(
+                creditedUsd.GetValueOrDefault(legacy.SaleItemId) + legacy.AmountUSD,
+                4,
+                MidpointRounding.AwayFromZero);
         }
 
-        return (delivered, custody);
+        return new CumulativeReturnSummary(delivered, custody, totalReturned, creditedBsS, creditedUsd);
     }
 
     private async Task NotifyAllRelevantChannelsAsync(

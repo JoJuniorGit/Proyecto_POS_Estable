@@ -23,7 +23,6 @@ public partial class CustomerPickerDialog : Window
         ViewModel = viewModel;
         DataContext = viewModel;
         ApplyWorkAreaBounds();
-        Loaded += Window_Loaded;
         Closed += (s, e) =>
         {
             _isClosing = true;
@@ -55,11 +54,10 @@ public partial class CustomerPickerDialog : Window
     {
         if (e.Key == Key.Escape)
         {
+            // Esc siempre cierra el modal (incluida la pestaña de alta): el POS recupera el foco
+            // al volver y nunca queda atrapado en un formulario a medio llenar.
             e.Handled = true;
-
-            if (!ViewModel.IsCreating)
-                CloseWithResult(false);
-
+            CloseWithResult(false);
             return;
         }
 

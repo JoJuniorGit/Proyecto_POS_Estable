@@ -83,6 +83,15 @@ export async function executeSalesReturnWithAuthorization({
       exchangeCustomPrices,
       terminal: getClaimTerminalLabel(),
     };
+    // Money Refund (S6): the canonical hash binds the payout fields ONLY when a payout
+    // method was selected, so supervisor retries must carry them while non-refund
+    // resolutions keep byte-identical contexts (no keys added).
+    const refundPayoutMethodId = ctx.refundPayoutMethodId ?? payload.refundPayoutMethodId ?? null;
+    if (refundPayoutMethodId != null) {
+      authContext.refundPayoutMethodId = refundPayoutMethodId;
+      authContext.refundCurrencyCode = ctx.refundCurrencyCode ?? payload.refundCurrencyCode ?? null;
+      authContext.refundReferenceNumber = ctx.refundReferenceNumber ?? payload.refundReferenceNumber ?? null;
+    }
 
     try {
       let authorizedResult = null;

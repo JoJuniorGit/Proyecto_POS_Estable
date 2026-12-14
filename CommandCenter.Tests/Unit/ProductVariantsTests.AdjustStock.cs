@@ -10,7 +10,6 @@ using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -102,51 +101,6 @@ public partial class ProductVariantsTests
         var parentInDb = await GetProductFromDbAsync(db, parent.Id);
         Assert.NotNull(parentInDb);
         Assert.Equal(4875m, parentInDb.StockQuantity);
-    }
-
-    [Fact]
-    public async Task ReserveStockAsync_VariantWithConversionFactor_ReservesMultipliedQuantity_AndSetsSourceProductId()
-    {
-        var db = CreateInMemoryInventoryDb(Guid.NewGuid().ToString());
-        var userMock = CreateAdminUserServiceMock();
-        var service = new InventoryService(db, userMock.Object);
-
-        var parent = await service.CreateProductFromDtoAsync(new CreateProductDto
-        {
-            Name = "Caja de Huevos 360",
-            IsGroupHeader = true,
-            IsStockShared = true,
-            PriceRetailUSD = 10m,
-            StockQuantity = 360m
-        });
-
-        var carton = await service.CreateProductFromDtoAsync(new CreateProductDto
-        {
-            Name = "Cartón de Huevos (30 Und)",
-            SKU = "759888802",
-            ParentProductId = parent.Id,
-            ConversionFactor = 30.0m
-        });
-
-        // Reservar 3 cartones -> 3 * 30 = 90 huevos base
-        int resId = await service.ReserveStockAsync(carton.Id, 3m, TimeSpan.FromMinutes(15));
-        Assert.True(resId > 0);
-
-        var parentInDb = await GetProductFromDbAsync(db, parent.Id);
-        Assert.NotNull(parentInDb);
-        Assert.Equal(90m, parentInDb.ReservedQuantity);
-
-        var reservation = await db.StockReservations.FindAsync(resId);
-        Assert.NotNull(reservation);
-        Assert.Equal(parent.Id, reservation.ProductId);
-        Assert.Equal(carton.Id, reservation.SourceProductId);
-        Assert.Equal(90m, reservation.Quantity);
-
-        // Cancelar reserva -> Desaloja los 90 del padre
-        await service.CancelReservationAsync(resId);
-        var parentAfterCancel = await GetProductFromDbAsync(db, parent.Id);
-        Assert.NotNull(parentAfterCancel);
-        Assert.Equal(0m, parentAfterCancel.ReservedQuantity);
     }
 
     [Fact]

@@ -12,12 +12,14 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Desktop.Client.Helpers;
 
 namespace Desktop.Client.Services;
 
 public partial class SupplierInvoiceService : ISupplierInvoiceService
 {
     private readonly HttpClient _httpClient;
+    private readonly IdempotentAttemptKey _confirmAttempt = new();
     private readonly object _stageIdempotencyLock = new();
     private string? _stagePayloadSignature;
     private string? _stageIdempotencyKey;
@@ -241,12 +243,24 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        string signature = IdempotentAttemptSignature.Build(new
+        {
+            InvoiceId = invoiceId,
+            Request = request
+        });
+        string key = $"inv-conf-{invoiceId}-{_confirmAttempt.GetOrCreate(signature)}";
+
         using var message = new HttpRequestMessage(HttpMethod.Post, $"api/supplier-invoices/{invoiceId}/confirm")
         {
             Content = JsonContent.Create(request)
         };
-        message.Headers.Add("Idempotency-Key", $"inv-conf-{invoiceId}-{Guid.NewGuid():N}");
+        message.Headers.Add("Idempotency-Key", key);
         using var response = await _httpClient.SendAsync(message, cancellationToken);
+        if ((int)response.StatusCode is >= 200 and < 300 or >= 400 and < 500)
+        {
+            _confirmAttempt.Reset();
+        }
+
         response.EnsureSuccessStatusCode();
         return await ReadRequiredResponseAsync<SupplierInvoiceDetailDto>(response, cancellationToken);
     }
@@ -294,8 +308,8 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
         return paged?.Items?.ToList() ?? [];
     }
 
-    // 8.175-S6: hidratación del modal de actualización. Deduplica ids (> 0) preservando el orden de
-    // primera aparición; un 404 se salta (producto eliminado) y el resto de estados propaga el error.
+    // 8.175-S6: hidratación del modal de actualización en lote único. Deduplica ids (> 0)
+    // preservando el orden de primera aparición; los faltantes se omiten y errores propagan.
     public async Task<IReadOnlyList<ProductDto>> GetCatalogProductsByIdsAsync(
         IReadOnlyList<int> productIds,
         CancellationToken cancellationToken = default)
@@ -312,19 +326,37 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
             }
         }
 
+        if (orderedIds.Count == 0)
+        {
+            return Array.Empty<ProductDto>();
+        }
+
+        using var response = await _httpClient.PostAsJsonAsync(
+            "api/supplier-invoices/catalog-products/batch",
+            new BatchCatalogProductsRequestDto(orderedIds),
+            cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        var products = await response.Content.ReadFromJsonAsync<List<ProductDto>>(
+            cancellationToken: cancellationToken);
+        if (products is null || products.Count == 0)
+        {
+            return Array.Empty<ProductDto>();
+        }
+
+        var productsById = new Dictionary<int, ProductDto>(products.Count);
+        foreach (var product in products)
+        {
+            if (product is not null)
+            {
+                productsById.TryAdd(product.Id, product);
+            }
+        }
+
         var found = new List<ProductDto>(orderedIds.Count);
         foreach (var productId in orderedIds)
         {
-            using var response = await _httpClient.GetAsync($"api/products/{productId}", cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                continue;
-            }
-
-            response.EnsureSuccessStatusCode();
-            var product = await response.Content.ReadFromJsonAsync<ProductDto>(
-                cancellationToken: cancellationToken);
-            if (product is not null)
+            if (productsById.TryGetValue(productId, out var product))
             {
                 found.Add(product);
             }

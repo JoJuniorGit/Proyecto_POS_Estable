@@ -11,11 +11,20 @@ using Core.DTOs;
 
 namespace Desktop.Client.Services;
 
-public class SalesReturnClientService : ISalesReturnClientService
+public class SalesReturnClientService : ISalesReturnClientService, IRefundPayoutMethodsProvider
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true
+    };
+
+    // S5 (#9): mapeo histórico de devoluciones conservado vía factory (incl. 422 tipado).
+    private static readonly Func<HttpStatusCode, string, Exception> ErrorFactory = (code, message) => code switch
+    {
+        HttpStatusCode.BadRequest => new ArgumentException(message),
+        HttpStatusCode.NotFound => new KeyNotFoundException(message),
+        HttpStatusCode.UnprocessableEntity => new SalesReturnUnprocessableException(message),
+        _ => new InvalidOperationException(message)
     };
 
     private readonly HttpClient _httpClient;
@@ -25,6 +34,18 @@ public class SalesReturnClientService : ISalesReturnClientService
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     }
 
+    public async Task<IReadOnlyList<PaymentMethodDto>> GetRefundPayoutMethodsAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync("api/PaymentMethods/active", cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return new List<PaymentMethodDto>();
+        }
+
+        return await response.Content.ReadFromJsonAsync<List<PaymentMethodDto>>(JsonOptions, cancellationToken)
+            ?? new List<PaymentMethodDto>();
+    }
+
     public async Task<ReturnableSaleDto> GetReturnableSaleAsync(
         int saleId,
         CancellationToken cancellationToken = default)
@@ -32,7 +53,7 @@ public class SalesReturnClientService : ISalesReturnClientService
         using var response = await _httpClient.GetAsync($"api/sales-returns/sales/{saleId}/returnable", cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo consultar la elegibilidad de devolución de la factura.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo consultar la elegibilidad de devolución de la factura.", cancellationToken, ErrorFactory);
         }
 
         return await response.Content.ReadFromJsonAsync<ReturnableSaleDto>(JsonOptions, cancellationToken)
@@ -45,15 +66,15 @@ public class SalesReturnClientService : ISalesReturnClientService
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        using var response = await _httpClient.PostAsJsonAsync(
-            $"api/sales-returns/sales/{saleId}/preview",
-            request,
-            JsonOptions,
-            cancellationToken);
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales-returns/sales/{saleId}/preview")
+        {
+            Content = JsonContent.Create(request, options: JsonOptions)
+        };
+        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
 
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo calcular la previsualización de la devolución.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo calcular la previsualización de la devolución.", cancellationToken, ErrorFactory);
         }
 
         return await response.Content.ReadFromJsonAsync<SalesReturnPreviewDto>(JsonOptions, cancellationToken)
@@ -105,22 +126,17 @@ public class SalesReturnClientService : ISalesReturnClientService
         using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            string body = await response.Content.ReadAsStringAsync(cancellationToken);
-
-            if (response.StatusCode == HttpStatusCode.Forbidden
-                && TryBuildAuthorizationException(body, saleId, (int)request.ResolutionType, request.ReassignCustomerId, out var authEx))
-            {
-                throw authEx;
-            }
-
-            if (response.StatusCode == HttpStatusCode.Conflict
-                && TryBuildClaimConflictException(body, out var claimConflict))
-            {
-                throw claimConflict!;
-            }
-
-            string message = ApiErrorParser.FromBody(body, "No se pudo completar la devolución.");
-            throw MapStatusException(response.StatusCode, message);
+            // #9 follow-up: pre-chequeos tipados (403 autorización / 409 reclamo) como
+            // bodyExceptionFactory — una sola lectura del cuerpo, mismos tipos exactos.
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo completar la devolución.", cancellationToken, ErrorFactory,
+                bodyExceptionFactory: (resp, body, _) =>
+                    resp.StatusCode == HttpStatusCode.Forbidden
+                    && TryBuildAuthorizationException(body, saleId, (int)request.ResolutionType, request.ReassignCustomerId, out var authEx)
+                        ? authEx
+                        : resp.StatusCode == HttpStatusCode.Conflict
+                        && TryBuildClaimConflictException(body, out var claimConflict)
+                            ? claimConflict
+                            : null);
         }
 
         return await response.Content.ReadFromJsonAsync<SalesReturnResultDto>(JsonOptions, cancellationToken)
@@ -134,7 +150,7 @@ public class SalesReturnClientService : ISalesReturnClientService
         using var response = await _httpClient.GetAsync($"api/sales-returns/sales/{saleId}", cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo cargar el historial de devoluciones de la factura.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo cargar el historial de devoluciones de la factura.", cancellationToken, ErrorFactory);
         }
 
         return await response.Content.ReadFromJsonAsync<List<SalesReturnSummaryDto>>(JsonOptions, cancellationToken)
@@ -153,7 +169,7 @@ public class SalesReturnClientService : ISalesReturnClientService
 
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo cargar la devolución solicitada.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo cargar la devolución solicitada.", cancellationToken, ErrorFactory);
         }
 
         return await response.Content.ReadFromJsonAsync<SalesReturnResultDto>(JsonOptions, cancellationToken);
@@ -171,7 +187,7 @@ public class SalesReturnClientService : ISalesReturnClientService
 
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo obtener el ticket de devolución.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo obtener el ticket de devolución.", cancellationToken, ErrorFactory);
         }
 
         return await response.Content.ReadFromJsonAsync<SalesReturnTicketDto>(JsonOptions, cancellationToken);
@@ -189,7 +205,7 @@ public class SalesReturnClientService : ISalesReturnClientService
 
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo descargar el PDF del comprobante de devolución.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo descargar el PDF del comprobante de devolución.", cancellationToken, ErrorFactory);
         }
 
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
@@ -217,29 +233,14 @@ public class SalesReturnClientService : ISalesReturnClientService
 
         if (!response.IsSuccessStatusCode)
         {
-            await ThrowParsedErrorAsync(response, "No se pudo guardar el plazo máximo de devolución.");
+            await ApiErrorParser.ThrowMappedAsync(response, "No se pudo guardar el plazo máximo de devolución.", cancellationToken, ErrorFactory);
         }
 
         var saved = await response.Content.ReadFromJsonAsync<ReturnWindowSettingDto>(JsonOptions, cancellationToken);
         return saved?.Days ?? days;
     }
 
-    private static async Task ThrowParsedErrorAsync(HttpResponseMessage response, string fallback)
-    {
-        string body = await response.Content.ReadAsStringAsync();
-        string message = ApiErrorParser.FromBody(body, fallback);
-        throw MapStatusException(response.StatusCode, message);
-    }
-
-    private static Exception MapStatusException(HttpStatusCode statusCode, string message) => statusCode switch
-    {
-        HttpStatusCode.BadRequest => new ArgumentException(message),
-        HttpStatusCode.NotFound => new KeyNotFoundException(message),
-        HttpStatusCode.UnprocessableEntity => new SalesReturnUnprocessableException(message),
-        _ => new InvalidOperationException(message)
-    };
-
-    private static bool TryBuildAuthorizationException(
+    private bool TryBuildAuthorizationException(
         string body,
         int saleId,
         int fallbackResolutionType,
@@ -378,7 +379,7 @@ public class SalesReturnClientService : ISalesReturnClientService
         }
         catch
         {
-            // Ignora JSON inválido para dejar caer en MapStatusException.
+            // Ignora JSON inválido para dejar caer en ThrowMappedAsync.
         }
 
         return false;

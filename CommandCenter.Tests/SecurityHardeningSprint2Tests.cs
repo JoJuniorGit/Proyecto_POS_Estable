@@ -152,24 +152,6 @@ public class SecurityHardeningSprint2Tests
     }
 
     [Fact]
-    public async Task ReservationsController_RejectsNegativeQuantityAndClampsDuration()
-    {
-        using var db = GetInMemoryInventoryDbContext();
-        var inventoryService = new InventoryService(db);
-        var controller = new ReservationsController(inventoryService);
-
-        // Negative quantity must return BadRequest
-        var result = await controller.ReserveStockAsync(new ReserveStockDto
-        {
-            ProductId = 1,
-            Quantity = -5m,
-            DurationSeconds = 300
-        });
-
-        Assert.IsType<BadRequestObjectResult>(result);
-    }
-
-    [Fact]
     public async Task DailyClosureController_UnknownPaymentMethodId_ReturnsBadRequestWithoutCreatingClosure()
     {
         var mockClosure = new Mock<IDailyClosureService>();

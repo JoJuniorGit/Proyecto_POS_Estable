@@ -37,8 +37,8 @@ public partial class UsersManagementViewModel
     public string UserModalTitle => IsEditing ? "Editar Usuario" : "Nuevo Usuario";
 
     public string UserModalSubtitle => IsEditing
-        ? "Actualiza las credenciales y el nivel de acceso"
-        : "Configura credenciales y nivel de acceso al sistema";
+        ? "Actualice las credenciales y el nivel de acceso"
+        : "Configure las credenciales y el nivel de acceso al sistema";
 
     [RelayCommand]
     private void OpenEditUser(UserDto? user)

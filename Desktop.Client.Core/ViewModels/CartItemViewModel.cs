@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Core.DTOs;
 using Desktop.Client.Helpers;
+using Desktop.Client.Validation;
 using System;
 
 namespace Desktop.Client.ViewModels;
@@ -88,17 +89,19 @@ public partial class CartItemViewModel : ObservableObject
     /// <summary>
     /// 8.185-T5 (S1/S4): precio efectivo unitario en Bs.S del carrito — mismo punto único de
     /// cálculo que Catálogo/Modal/POS (helper del cliente sobre USD × tasa vigente), con la regla
-    /// cash snapshot de la línea y el toggle vigente. Las líneas con precio manual y las previas a
-    /// 8.185 (regla null/ExactMath) conservan el techo canónico 8.104, igual que el servidor.
+    /// cash snapshot de la línea y el toggle vigente. Las líneas con precio manual usan el Bs.S
+    /// aprobado persistido (guard del backend); una línea manual sin snapshot cae al techo 8.104.
     /// Las líneas históricas muestran el valor persistido (inmutabilidad post-8.183).
     /// </summary>
     public decimal UnitPriceBsS => _isHistorical 
         ? _saleItem.UnitPriceBsS 
-        : EffectivePriceVesHelper.EffectiveBsS(
-            _saleItem.UnitPrice,
-            _currentExchangeRate,
-            _saleItem.IsCustomPrice ? null : _saleItem.RoundingRuleCashBs,
-            _neverRoundDownCashBs);
+        : _saleItem.IsCustomPrice && _saleItem.UnitPriceBsS > 0m
+            ? PricingHelper.RoundToDigital(_saleItem.UnitPriceBsS)
+            : EffectivePriceVesHelper.EffectiveBsS(
+                _saleItem.UnitPrice,
+                _currentExchangeRate,
+                _saleItem.IsCustomPrice ? null : _saleItem.RoundingRuleCashBs,
+                _neverRoundDownCashBs);
     public string SKU => "-";
 
     public string QuantityDisplay => _saleItem.Quantity % 1m == 0m
@@ -129,8 +132,8 @@ public partial class CartItemViewModel : ObservableObject
     private void OnQuantityTextChanged(string value)
     {
         _wasEdited = true;
-        if (decimal.TryParse(value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal q) ||
-            decimal.TryParse(value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.CurrentCulture, out q))
+        bool allowDecimals = _saleItem.IsFractional || _saleItem.UnitOfMeasure != Core.Entities.UnitOfMeasureType.Und;
+        if (QuantityInputParser.TryParse(value?.Trim(), allowDecimals, QuantityInputParser.DefaultMaxDecimalPlaces, out decimal q, out _))
         {
             _saleItem.Quantity = Math.Round(q, 3, MidpointRounding.AwayFromZero);
         }

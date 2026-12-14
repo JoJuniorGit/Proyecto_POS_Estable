@@ -3,7 +3,9 @@ import assert from 'node:assert';
 import {
   buildCashAdvancePayload,
   formatPhysicalMethodAmount,
+  formatPhysicalMethodLabel,
   resolveDispensedMethod,
+  resolvePhysicalMethodBalance,
   validateDispensedBalance,
 } from './cashDrawerApi.js';
 
@@ -71,5 +73,57 @@ describe('cashDrawerApi - 8.212-WU5', () => {
 
   it('formats the method amount with its own symbol', () => {
     assert.match(formatPhysicalMethodAmount(METHOD, 25), /^Bs\.S 25,00$/);
+  });
+
+  it('omits empty or redundant currency parentheses in method labels', () => {
+    assert.equal(formatPhysicalMethodLabel({ name: 'Efectivo Bs.S', currencyCode: '' }), 'Efectivo Bs.S');
+    assert.equal(formatPhysicalMethodLabel({ name: 'Efectivo USD', currencyCode: 'USD' }), 'Efectivo USD');
+    assert.equal(formatPhysicalMethodLabel({ name: 'Caja Bs.S', currencyCode: 'VES' }), 'Caja Bs.S (VES)');
+    assert.equal(formatPhysicalMethodLabel(null), 'Método físico');
+  });
+
+  it('falls back to legacy balance fields when currentBalance is missing', () => {
+    assert.equal(resolvePhysicalMethodBalance({ currencyCode: 'USD', amountUsd: 100, amountBsS: 5000 }), 100);
+    assert.equal(resolvePhysicalMethodBalance({ currencyCode: 'VES', amountBsS: 5000, amountUsd: 100 }), 5000);
+    assert.equal(resolvePhysicalMethodBalance({ currentBalance: 0, amountBsS: 5000 }), 0);
+  });
+
+  it('keeps insufficient-balance messages free of empty parentheses', () => {
+    const message = validateDispensedBalance(
+      { ...METHOD, name: 'Efectivo Bs.S', currencyCode: '', currencySymbol: '' },
+      700
+    );
+
+    assert.doesNotMatch(message, /\(\s*\)/);
+    assert.match(message, /^Existencia insuficiente en Efectivo Bs\.S: disponible 500,00, requerido 700,00\.$/);
+  });
+
+  it('sends exchangeRate 1 in Single mode even when the loaded rate is missing', () => {
+    const payload = buildCashAdvancePayload({
+      sessionId: 1,
+      requestedAmountLocal: 100,
+      paymentMethodId: 2,
+      paymentMethodName: 'Transferencia',
+      isTransfer: true,
+      exchangeRate: 0,
+      mode: 'Single',
+    });
+
+    assert.equal(payload.exchangeRate, 1);
+  });
+
+  it('rejects missing or non-positive exchangeRate in buildCashAdvancePayload instead of falling back to 1', () => {
+    for (const badRate of [0, -10, null, undefined]) {
+      assert.throws(() => {
+        buildCashAdvancePayload({
+          sessionId: 1,
+          requestedAmountLocal: 100,
+          paymentMethodId: 2,
+          paymentMethodName: 'Transferencia',
+          isTransfer: true,
+          exchangeRate: badRate,
+        });
+      }, /tasa de cambio vigente/);
+    }
   });
 });

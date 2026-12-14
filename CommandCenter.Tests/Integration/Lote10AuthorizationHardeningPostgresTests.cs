@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Backend.API.Services;
 using Core.Entities;
+using Core.Interfaces;
 using Core.Security;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -89,6 +90,79 @@ public sealed class Lote10AuthorizationHardeningPostgresTests
         Assert.Equal(LoginLockoutPolicy.MaxFailedAttempts, user.AccessFailedCount);
         Assert.NotNull(user.LockoutEndUtc);
         Assert.True(user.LockoutEndUtc > DateTime.UtcNow);
+    }
+
+    /// <summary>
+    /// Lote 18: both login and local-authorization failed-attempt paths persist the counter through
+    /// ExecuteUpdate. An expired window must restart the count at 1 instead of re-locking on the
+    /// stale count of 5.
+    /// </summary>
+    [Fact]
+    public async Task ExpiredLockout_WrongPassword_RestartsCounterWithoutRelocking_OnBothExecuteUpdatePaths()
+    {
+        await using var database = await IsolatedPostgresDatabase.CreateAsync(applyMigrations: true);
+
+        int requestId;
+        await using (var seed = database.CreateSalesDbContext())
+        {
+            seed.Users.AddRange(
+                new User
+                {
+                    Id = 90,
+                    Cedula = "V-00000090",
+                    Name = "Login 90",
+                    Username = "usuario90",
+                    FullName = "Login 90",
+                    Role = UserRole.Admin,
+                    IsActive = true,
+                    PasswordHash = PasswordHasher.HashPassword("ClaveCorrecta123!"),
+                    AccessFailedCount = LoginLockoutPolicy.MaxFailedAttempts,
+                    LockoutEndUtc = DateTime.UtcNow.AddMinutes(-1)
+                },
+                new User
+                {
+                    Id = 91,
+                    Cedula = "V-00000091",
+                    Name = "Supervisor 91",
+                    Username = "usuario91",
+                    FullName = "Supervisor 91",
+                    Role = UserRole.Admin,
+                    IsActive = true,
+                    PasswordHash = PasswordHasher.HashPassword("ClaveCorrecta123!"),
+                    AccessFailedCount = LoginLockoutPolicy.MaxFailedAttempts,
+                    LockoutEndUtc = DateTime.UtcNow.AddMinutes(-1)
+                });
+
+            var request = PendingRequest(requestedByUserId: 71);
+            seed.AuthorizationRequests.Add(request);
+            await seed.SaveChangesAsync();
+            requestId = request.Id;
+        }
+
+        await using (var db = database.CreateSalesDbContext())
+        {
+            var authService = new AuthService(db);
+            var loginResult = await authService.AuthenticateAsync("usuario90", "ClaveIncorrecta123!");
+
+            Assert.Equal(AuthenticationOutcome.InvalidCredentials, loginResult.Outcome);
+        }
+
+        await using (var db = database.CreateSalesDbContext())
+        {
+            var authorizationService = new AuthorizationService(db, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60));
+            var localResult = await authorizationService.ResolveLocalAsync(requestId, "usuario91", "ClaveIncorrecta123!");
+
+            Assert.Equal(LocalResolveOutcome.InvalidCredentials, localResult.Outcome);
+        }
+
+        await using var verify = database.CreateSalesDbContext();
+        var loginUser = await verify.Users.AsNoTracking().SingleAsync(candidate => candidate.Id == 90);
+        Assert.Equal(1, loginUser.AccessFailedCount);
+        Assert.Null(loginUser.LockoutEndUtc);
+
+        var supervisor = await verify.Users.AsNoTracking().SingleAsync(candidate => candidate.Id == 91);
+        Assert.Equal(1, supervisor.AccessFailedCount);
+        Assert.Null(supervisor.LockoutEndUtc);
     }
 
     [Fact]

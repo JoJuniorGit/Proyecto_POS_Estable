@@ -13,8 +13,8 @@ import {
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { resolveBsSPrice, resolveEffectiveBsS, shouldRefetchOnRateChange } from '../utils/formatters';
 import { useMediaQuery } from '../utils/useMediaQuery';
-import useDebounce from '../hooks/useDebounce';
-import Pagination from '../components/ui/Pagination';
+import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
+import { useTopbarConfig } from '../context/TopbarContext';
 import RoleGuard from '../navigation/RoleGuard';
 import './CatalogPage.css';
 
@@ -66,6 +66,15 @@ export function resolveCategorySelection(value) {
   return { categoryId: value || '', page: 1 };
 }
 
+/** Al cambiar el término de búsqueda, aplica el filtro y reinicia la paginación a 1. */
+export function resolveCatalogSearchUpdate(searchValue, currentAppliedSearch) {
+  const nextFilter = searchValue ?? '';
+  if (nextFilter === (currentAppliedSearch ?? '')) {
+    return null;
+  }
+  return { debouncedSearch: nextFilter, page: 1 };
+}
+
 /**
  * 8.186-T2 (S1/S3): precios que muestran las grillas del catálogo (escritorio y móvil). El Bs.S
  * Detal/Mayor es el EFECTIVO proyectado por el servidor con el motor único de redondeo
@@ -96,6 +105,20 @@ export function resolveCatalogProductPrices(product, exchangeRate) {
   return { retailUSD, retailBsS, hasRealWholesale, wholesaleUSD, wholesaleBsS };
 }
 
+/**
+ * S6: tono WCAG del pill de stock. `out` si no hay unidades, `low` dentro del umbral del
+ * producto (fallback 5 cuando falta o es <= 0) y `ok` por encima. Compartido por escritorio
+ * y móvil para que color y texto nunca divergan.
+ */
+export function resolveStockTone(stockQty, lowStockThreshold) {
+  const quantity = Number(stockQty);
+  if (!Number.isFinite(quantity) || quantity <= 0) return 'out';
+
+  const threshold = Number(lowStockThreshold);
+  const safeThreshold = Number.isFinite(threshold) && threshold > 0 ? threshold : 5;
+  return quantity <= safeThreshold ? 'low' : 'ok';
+}
+
 export default function CatalogPage() {
   return (
     <RoleGuard view="catalog">
@@ -111,7 +134,10 @@ function CatalogPageContent() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search, 300);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const debouncedSearchRef = useRef(debouncedSearch);
+  debouncedSearchRef.current = debouncedSearch;
+  const searchTimerRef = useRef(null);
 
   const currencyOptions = useMemo(
     () => buildCatalogCurrencyOptions(monetary.profile),
@@ -185,6 +211,26 @@ function CatalogPageContent() {
       });
     return () => controller.abort();
   }, []);
+
+  // Al cambiar el término de búsqueda, aplica el filtro y reinicia la página a 1 en el mismo lote
+  // para emitir un único fetch sin resetear en el montaje inicial ni ante otros filtros.
+  useEffect(() => {
+    const next = resolveCatalogSearchUpdate(search, debouncedSearchRef.current);
+    if (!next) return undefined;
+
+    searchTimerRef.current = setTimeout(() => {
+      searchTimerRef.current = null;
+      setDebouncedSearch(next.debouncedSearch);
+      setCurrentPage(next.page);
+    }, 300);
+
+    return () => {
+      if (searchTimerRef.current) {
+        clearTimeout(searchTimerRef.current);
+        searchTimerRef.current = null;
+      }
+    };
+  }, [search]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -262,6 +308,11 @@ function CatalogPageContent() {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    setDebouncedSearch(search);
     setCurrentPage(1);
   };
 
@@ -271,48 +322,50 @@ function CatalogPageContent() {
     setCurrentPage(next.page);
   };
 
+  const handleRefresh = useCallback(() => {
+    setReloadToken((t) => t + 1);
+  }, []);
+
+  // S4: el título y la acción viven en el slot derecho del Topbar; la página ya no pinta
+  // un segundo encabezado con su propio botón flotante.
+  useTopbarConfig(() => ({
+    icon: Package,
+    title: 'Catálogo de Productos',
+    subtitle: 'Productos con precio de detalle, precio al mayor y stock disponible.',
+    actions: (
+      <button
+        type="button"
+        className="ent-btn ent-btn-secondary ent-btn-sm"
+        onClick={handleRefresh}
+        disabled={loading}
+      >
+        <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Actualizar
+      </button>
+    ),
+  }), [handleRefresh, loading]);
+
   return (
     <div className="catalog-page">
-      {/* ── Encabezado Principal ── */}
-      <div className="catalog-header flex-between mb-4">
-        <h2 className="catalog-title flex-align-center gap-2">
-          <Package size={26} className="color-primary flex-shrink-0" />
-          <span>Catálogo de Productos</span>
-        </h2>
-        <div className="flex-align-center gap-2">
-          <button
-            type="button"
-            className="btn btn-outline btn-sm flex-align-center cat-gap-6"
-            onClick={() => setReloadToken((t) => t + 1)}
-            disabled={loading}
-          >
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Actualizar
-          </button>
-        </div>
-      </div>
-
-      {/* ── Barra de Búsqueda, Selector de Moneda y Botón de Precio al Mayor ── */}
-      <div className="card p-3 cat-card-mb">
-        <div className="catalog-controls-row d-flex align-center gap-3 w-full">
-          <form onSubmit={handleSearchSubmit} className="flex-1 w-full">
-            <div className="form-group mb-0 cat-search-wrap w-full">
-              <input
-                id="catalog-search-input"
-                type="text"
-                className="form-control cat-search-input"
-                placeholder="Buscar por nombre o SKU..."
-                value={search}
-                onChange={handleSearchChange}
-              />
-              <Search size={18} className="cat-search-icon opacity-50" />
-            </div>
+      <section className="ent-table-card cat-table-card">
+        {/* ── Toolbar: búsqueda, categoría, moneda (solo Dual), orden y precios al mayor ── */}
+        <div className="ent-table-toolbar catalog-controls-row cat-toolbar">
+          <form onSubmit={handleSearchSubmit} className="ent-search cat-search" role="search">
+            <Search size={16} className="ent-search-icon" aria-hidden="true" />
+            <input
+              id="catalog-search-input"
+              type="text"
+              value={search}
+              onChange={handleSearchChange}
+              placeholder="Buscar por nombre o SKU..."
+              aria-label="Buscar productos por nombre o SKU"
+            />
           </form>
 
           {/* ── Filtro de Categorías del Catálogo (incluye subcategorías) ── */}
-          <div className="flex-align-center cat-gap-6">
-            <span className="text-xs text-muted font-medium text-nowrap">Categoría:</span>
+          <label className="cat-filter cat-filter-category">
+            <span className="cat-filter-label">Categoría:</span>
             <select
-              className="form-control form-control-sm cat-select-category"
+              className="ent-select is-compact"
               value={categoryId}
               onChange={handleCategoryChange}
               title="Filtrar por categoría (incluye subcategorías)"
@@ -324,27 +377,29 @@ function CatalogPageContent() {
                 </option>
               ))}
             </select>
-          </div>
+          </label>
 
-          {/* ── 1. Selector Desplegable de Moneda (moneda local del perfil por defecto) ── */}
-          <div className="flex-align-center cat-gap-6">
-            <span className="text-xs text-muted font-medium text-nowrap">Moneda:</span>
-            <select
-              className="form-control form-control-sm font-bold cat-select-currency"
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-            >
-              {currencyOptions.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </div>
+          {/* ── Selector de Moneda (solo existe cuando el perfil es Dual) ── */}
+          {currencyOptions.length > 1 && (
+            <label className="cat-filter cat-filter-currency">
+              <span className="cat-filter-label">Moneda:</span>
+              <select
+                className="ent-select is-compact"
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+              >
+                {currencyOptions.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
 
-          {/* ── 2. Selector de Ordenamiento ── */}
-          <div className="flex-align-center cat-gap-6">
-            <span className="text-xs text-muted font-medium text-nowrap">Ordenar:</span>
+          {/* ── Selector de Ordenamiento ── */}
+          <label className="cat-filter cat-filter-sort">
+            <span className="cat-filter-label">Ordenar:</span>
             <select
-              className="form-control form-control-sm cat-select-sort"
+              className="ent-select is-compact"
               value={`${sortBy}_${sortDescending ? 'desc' : 'asc'}`}
               onChange={(e) => {
                 const [col, dir] = e.target.value.split('_');
@@ -363,41 +418,44 @@ function CatalogPageContent() {
               <option value="sku_asc">SKU (Menos dígitos)</option>
               <option value="sku_desc">SKU (Más dígitos)</option>
             </select>
-          </div>
+          </label>
 
-          {/* Botón para mostrar / ocultar Precios al Mayor (Desactivado por defecto) */}
+          {/* Toggle de Precios al Mayor (desactivado por defecto) */}
           <button
             type="button"
-            className={`btn ${showWholesale ? 'btn-primary' : 'btn-outline'} btn-sm catalog-wholesale-toggle-btn cat-wholesale-btn`}
+            className={`ent-btn catalog-wholesale-toggle-btn cat-wholesale-btn ${showWholesale ? 'ent-btn-primary' : 'ent-btn-secondary'}`}
+            aria-pressed={showWholesale}
             onClick={() => setShowWholesale(!showWholesale)}
           >
-            <Tag size={16} /> {showWholesale ? 'Ocultar Precios al Mayor' : 'Mostrar Precios al Mayor'}
+            <Tag size={15} aria-hidden="true" />
+            {showWholesale ? 'Ocultar precios al mayor' : 'Mostrar precios al mayor'}
           </button>
         </div>
-      </div>
 
-      {/* ── Estado de Carga / Sin Resultados ── */}
-      {loading ? (
-        <div className="card text-center flex-column flex-align-center justify-center gap-3 cat-loading-pad">
-          <Loader2 size={36} className="animate-spin color-primary mx-auto" />
-          <p className="text-muted font-medium">Cargando productos del catálogo...</p>
-        </div>
-      ) : products.length === 0 ? (
-        <div className="card text-center text-muted cat-empty-pad">
-          <Package size={48} className="mx-auto mb-3 text-muted opacity-50" />
-          <h3 className="font-bold text-lg mb-1 cat-empty-title">No hay productos encontrados</h3>
-          <p className="text-sm cat-empty-text">
-            {search ? 'No se encontraron productos que coincidan con la búsqueda.' : 'El inventario de productos está vacío.'}
-          </p>
-        </div>
-      ) : (
+        {/* ── Estado de Carga / Sin Resultados ── */}
+        {loading ? (
+          <div className="ent-loading" role="status">
+            <Loader2 size={20} className="animate-spin" aria-hidden="true" />
+            Cargando productos del catálogo...
+          </div>
+        ) : products.length === 0 ? (
+          <div className="ent-empty">
+            <span className="ent-empty-icon" aria-hidden="true">
+              <Package size={26} />
+            </span>
+            <p className="ent-empty-title">No hay productos encontrados</p>
+            <p className="ent-empty-subtitle">
+              {search ? 'No se encontraron productos que coincidan con la búsqueda.' : 'El inventario de productos está vacío.'}
+            </p>
+          </div>
+        ) : (
         <>
           {/* ── 3A. VISTA ESCRITORIO (COLUMNAS DE PRECIO SEGÚN MONEDA SELECCIONADA) ── */}
           {!isMobile && (
-          <div className="catalog-desktop-view card padding-none overflow-hidden cat-desktop-card">
-            <table className="cart-table text-left">
+          <div className="ent-table-scroll catalog-desktop-view">
+            <table className="ent-table ent-table--caps cat-table">
               <thead>
-                <tr className="cat-th-row">
+                <tr>
                   <th
                     className="cat-th cat-th-sku"
                     tabIndex={0}
@@ -406,9 +464,7 @@ function CatalogPageContent() {
                     onKeyDown={(e) => handleHeaderKeyDown(e, 'sku')}
                     title="Ordenar por cantidad de dígitos del código de barras"
                   >
-                    <div className="d-inline-flex align-center gap-1">
-                      SKU {renderSortIcon('sku')}
-                    </div>
+                    <span className="cat-th-inner">SKU {renderSortIcon('sku')}</span>
                   </th>
                   <th
                     className="cat-th"
@@ -418,46 +474,40 @@ function CatalogPageContent() {
                     onKeyDown={(e) => handleHeaderKeyDown(e, 'name')}
                     title="Ordenar alfabéticamente por nombre"
                   >
-                    <div className="d-inline-flex align-center gap-1">
-                      Producto {renderSortIcon('name')}
-                    </div>
+                    <span className="cat-th-inner">Producto {renderSortIcon('name')}</span>
                   </th>
                   <th
-                    className="cat-th text-right text-nowrap"
+                    className="cat-th is-right"
                     tabIndex={0}
                     aria-sort={getAriaSort('price')}
                     onClick={() => handleSort('price')}
                     onKeyDown={(e) => handleHeaderKeyDown(e, 'price')}
                     title="Ordenar por precio al detal"
                   >
-                    <div className="d-inline-flex align-center justify-end gap-1">
-                      Precio Detal ({activeCurrencyLabel}) {renderSortIcon('price')}
-                    </div>
+                    <span className="cat-th-inner">Precio Detal ({activeCurrencyLabel}) {renderSortIcon('price')}</span>
                   </th>
-                  
+
                   {/* Columnas dinámicas de Precio al Mayor */}
                   {showWholesale && (
                     <>
-                      <th className="cat-th-wholesale-price">
+                      <th className="is-right">
                         Precio Mayor ({activeCurrencyLabel})
                       </th>
-                      <th className="cat-th-wholesale-min">
+                      <th className="is-center">
                         Cant. Mín. Mayor
                       </th>
                     </>
                   )}
 
                   <th
-                    className="cat-th text-center cat-th-stock"
+                    className="cat-th is-center cat-th-stock"
                     tabIndex={0}
                     aria-sort={getAriaSort('stock')}
                     onClick={() => handleSort('stock')}
                     onKeyDown={(e) => handleHeaderKeyDown(e, 'stock')}
                     title="Ordenar por cantidad en stock"
                   >
-                    <div className="d-inline-flex align-center justify-center gap-1">
-                      Stock {renderSortIcon('stock')}
-                    </div>
+                    <span className="cat-th-inner">Stock {renderSortIcon('stock')}</span>
                   </th>
                 </tr>
               </thead>
@@ -475,6 +525,7 @@ function CatalogPageContent() {
 
                   const stockQty = p.isGroupHeader ? (p.consolidatedStock ?? 0) : (p.stockQuantity ?? p.stock ?? 0);
                   const unitStr = p.unitOfMeasureStr || (p.unitOfMeasure !== undefined && p.unitOfMeasure !== 0 ? p.unitOfMeasure : 'Und');
+                  const stockTone = resolveStockTone(stockQty, p.lowStockThreshold);
 
                   const isIndepParent = p.isGroupHeader && p.hasIndependentPricing;
 
@@ -483,9 +534,9 @@ function CatalogPageContent() {
                   const displayWholesale = isIndepParent ? '—' : (isPrimaryCurrency ? monetary.formatPrimary(wholesaleUSD) : monetary.formatSecondary(wholesaleBsS));
 
                   return (
-                    <tr key={p.id} className="cat-td-row">
-                      <td className="cat-td font-mono text-muted">{p.sku || '-'}</td>
-                      <td className="cat-td font-medium">
+                    <tr key={p.id}>
+                      <td><span className="cat-sku">{p.sku || '-'}</span></td>
+                      <td>
                         <div className="d-inline-flex align-center gap-2 flex-wrap">
                           <span>{p.name}</span>
                           {p.isGroupHeader && (
@@ -508,14 +559,14 @@ function CatalogPageContent() {
                         </div>
                       </td>
 
-                      <td className="cat-td text-right text-nowrap font-mono font-bold" title={isIndepParent ? 'Precios individuales definidos en cada variante' : undefined}>
+                      <td className="is-right cat-money" title={isIndepParent ? 'Precios individuales definidos en cada variante' : undefined}>
                         {displayRetail}
                       </td>
 
                       {/* Celdas dinámicas de Precio al Mayor */}
                       {showWholesale && (
                         <>
-                          <td className="cat-td-wholesale-price font-bold font-mono" title={isIndepParent ? 'Precios individuales definidos en cada variante' : undefined}>
+                          <td className="is-right cat-money" title={isIndepParent ? 'Precios individuales definidos en cada variante' : undefined}>
                             <span style={{ color: isIndepParent ? 'inherit' : wholesaleColor }}>
                               {displayWholesale}
                             </span>
@@ -525,24 +576,24 @@ function CatalogPageContent() {
                               </span>
                             )}
                           </td>
-                          <td className="cat-td-wholesale-min font-bold">
+                          <td className="is-center font-bold">
                             <span style={{ color: (isIndepParent || hasRealWholesale) ? 'inherit' : 'var(--warning)' }}>
                               {isIndepParent ? '—' : `${minQty} ${unitStr}`}
                             </span>
                           </td>
                         </>
                       )}
-                      <td className="cat-td text-center">
+                      <td className="is-center">
                         {p.isCashAdvance ? (
                           <span className="badge cat-badge-service">
                             Servicio
                           </span>
                         ) : (
                           <>
-                            <span 
-                              className={`badge ${stockQty > 0 ? 'badge-success' : 'badge-danger'}`} 
-                              title={p.isGroupHeader 
-                                ? (p.isStockShared ? 'Inventario centralizado en el producto padre' : 'Suma consolidada de todas las presentaciones') 
+                            <span
+                              className={`cat-stock-pill is-${stockTone}`}
+                              title={p.isGroupHeader
+                                ? (p.isStockShared ? 'Inventario centralizado en el producto padre' : 'Suma consolidada de todas las presentaciones')
                                 : (p.parentProductId && p.parentIsStockShared ? 'Inventario centralizado del producto padre' : 'Inventario disponible')}
                             >
                               {stockQty} {unitStr !== 'Und' ? unitStr : ''}
@@ -565,7 +616,7 @@ function CatalogPageContent() {
 
           {/* ── 3B. VISTA MÓVIL (CARD LAYOUT CON FILTRO DE MONEDA Y ALERTAS VISUALES) ── */}
           {isMobile && (
-          <div className="catalog-mobile-view">
+          <div className="catalog-mobile-view cat-mobile-list">
             {products.map((p) => {
               // 8.186-T2 (S1/S3): Detal/Mayor efectivos proyectados server-side (motor único);
               // el canónico local queda solo como fallback documentado si el campo no viene.
@@ -576,6 +627,7 @@ function CatalogPageContent() {
 
               const stockQty = p.isGroupHeader ? (p.consolidatedStock ?? 0) : (p.stockQuantity ?? p.stock ?? 0);
               const unitStr = p.unitOfMeasureStr || (p.unitOfMeasure !== undefined && p.unitOfMeasure !== 0 ? p.unitOfMeasure : 'Und');
+              const stockTone = resolveStockTone(stockQty, p.lowStockThreshold);
 
               const displayRetail = isPrimaryCurrency ? monetary.formatPrimary(retailUSD) : monetary.formatSecondary(retailBsS);
               const displayWholesale = isPrimaryCurrency ? monetary.formatPrimary(wholesaleUSD) : monetary.formatSecondary(wholesaleBsS);
@@ -584,15 +636,15 @@ function CatalogPageContent() {
                 <div key={p.id} className="catalog-mobile-card">
                   {/* Renglón 1: SKU a la izquierda, STOCK a la derecha */}
                   <div className="catalog-mobile-card-row1">
-                    <span className="font-mono text-xs text-muted">
-                      SKU: <strong>{p.sku || '-'}</strong>
+                    <span className="cat-sku">
+                      SKU: {p.sku || '-'}
                     </span>
                     {p.isCashAdvance ? (
                       <span className="badge cat-badge-service-lg">
                         Servicio
                       </span>
                     ) : (
-                      <span className={`badge ${stockQty > 0 ? 'badge-success' : 'badge-danger'} cat-badge-stock-lg`}>
+                      <span className={`cat-stock-pill is-${stockTone}`}>
                         {p.isGroupHeader ? `Total: ${stockQty}` : `Stock: ${stockQty}`} {unitStr}
                       </span>
                     )}
@@ -626,14 +678,14 @@ function CatalogPageContent() {
                   <div className="catalog-mobile-card-prices">
                     <div className="d-flex flex-column">
                       <span className="text-xs text-muted">Precio Detal ({activeCurrencyLabel})</span>
-                      <span className="font-bold font-mono text-nowrap text-base">
+                      <span className="cat-money text-nowrap text-base">
                         {displayRetail}
                       </span>
                     </div>
 
                     <div className="text-right d-flex flex-column align-end">
                       <span className="text-xs text-muted">Stock Disponible</span>
-                      <span className="font-bold cat-mobile-stock-num">
+                      <span className="cat-money cat-mobile-stock-num">
                         {stockQty} {unitStr}
                       </span>
                     </div>
@@ -648,7 +700,7 @@ function CatalogPageContent() {
                             Precio al Mayor ({activeCurrencyLabel})
                             {!hasRealWholesale && <span className="cat-no-discount-note">(Sin Descuento)</span>}
                           </div>
-                          <div className="font-bold font-mono text-nowrap cat-wholesale-num" style={{ color: wholesaleColor }}>
+                          <div className="cat-money text-nowrap cat-wholesale-num" style={{ color: wholesaleColor }}>
                             {displayWholesale}
                           </div>
                         </div>
@@ -667,17 +719,21 @@ function CatalogPageContent() {
           </div>
           )}
 
-          {/* ── 5. BARRA DE PAGINACIÓN AVANZADA CENTRADA (Ambas Versiones) ── */}
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalCount={totalCount}
-            onPageChange={(p) => setCurrentPage(p)}
-            loading={loading}
-            itemLabel="productos"
-          />
         </>
       )}
+
+        {/* Paginador integrado al pie de la tarjeta (sin segunda tarjeta ni flecha morada) */}
+        <EnterprisePagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalCount={totalCount}
+          onPageChange={(p) => setCurrentPage(p)}
+          loading={loading}
+          itemLabel="productos"
+          itemLabelSingular="producto"
+          pageSize={pageSize}
+        />
+      </section>
     </div>
   );
 }

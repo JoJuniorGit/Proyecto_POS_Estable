@@ -4,7 +4,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -48,7 +48,7 @@ public class CashAdvanceEnvelopeTests
         cashDrawerMock.Setup(c => c.GetOrCreateActiveSessionAsync(It.IsAny<decimal>()))
             .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open });
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var settingsMock = CreateSettingsMock();
 
         var salesService = new SalesService(context, inventoryMock.Object, mediatorMock.Object, cashDrawerMock.Object, settingsMock.Object);
@@ -103,7 +103,7 @@ public class CashAdvanceEnvelopeTests
         var drawerService = new CashDrawerService(context);
         var session = await drawerService.OpenSessionAsync(5000m, 50.0m);
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var salesService = new SalesService(context, inventoryMock.Object, mediatorMock.Object, cashDrawerMock.Object, settingsMock.Object);
         var coordinator = new CashAdvanceCoordinator(context, salesService, drawerService, settingsMock.Object);
@@ -137,7 +137,7 @@ public class CashAdvanceEnvelopeTests
 
         var settingsMock = CreateSettingsMock();
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var salesService = new SalesService(context, inventoryMock.Object, mediatorMock.Object,
             Mock.Of<ICashDrawerService>(), settingsMock.Object);
 

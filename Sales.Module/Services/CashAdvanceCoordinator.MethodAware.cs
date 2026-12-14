@@ -1,5 +1,6 @@
 using Core.Common;
 using Core.DTOs;
+using Core.Helpers;
 using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -113,6 +114,23 @@ public partial class CashAdvanceCoordinator
         {
             await _cashDrawerService.LockOpenSessionForWriteAsync(sessionId, cancellationToken);
 
+            // Lote 14A (S6): a USD dispensed/received amount must be persisted in the local
+            // columns at the applicable rate. Example: $100 + $5 @ 40 => 4200 Bs.S and 200 Bs.S.
+            // Without a positive rate the USD amount is kept as-is (no defined local equivalent).
+            bool convertDispensedToLocal = sides.ExchangeRate > 0m
+                && string.Equals(sides.DispensedCurrency, "USD", StringComparison.Ordinal);
+            bool convertReceivedToLocal = sides.ExchangeRate > 0m
+                && string.Equals(sides.ReceivedCurrency, "USD", StringComparison.Ordinal);
+            decimal dispensedAmountLocal = convertDispensedToLocal
+                ? PricingCalculator.ToBsS(sides.DispensedAmount, sides.ExchangeRate)
+                : sides.DispensedAmount;
+            decimal receivedCommissionLocal = convertReceivedToLocal
+                ? PricingCalculator.ToBsS(sides.ReceivedCommission, sides.ExchangeRate)
+                : sides.ReceivedCommission;
+            decimal receivedTotalLocal = convertReceivedToLocal
+                ? PricingCalculator.ToBsS(sides.ReceivedTotal, sides.ExchangeRate)
+                : sides.ReceivedTotal;
+
             if (idempotency is not null)
             {
                 var replay = await TryReadIdempotentAdvanceAsync(idempotency, cancellationToken);
@@ -170,7 +188,7 @@ public partial class CashAdvanceCoordinator
                 sessionId: sessionId,
                 type: CashTransactionType.Expense,
                 source: CashTransactionSource.CashAdvance,
-                amountLocal: sides.DispensedAmount,
+                amountLocal: dispensedAmountLocal,
                 amountUsd: sides.DispensedUsd,
                 exchangeRate: sides.ExchangeRate,
                 description: $"Adelanto de Efectivo - {sides.ReceivedMethodName} {commissionPercentage:0}% {activeUserName}",
@@ -184,7 +202,7 @@ public partial class CashAdvanceCoordinator
                 sessionId: sessionId,
                 type: CashTransactionType.Income,
                 source: CashTransactionSource.CashAdvance,
-                amountLocal: sides.ReceivedCommission,
+                amountLocal: receivedCommissionLocal,
                 amountUsd: sides.ReceivedCommissionUsd,
                 exchangeRate: sides.ExchangeRate,
                 description: $"Comisión Adelanto ({commissionPercentage:0}% {sides.ReceivedMethodName}) - {activeUserName}",
@@ -206,9 +224,9 @@ public partial class CashAdvanceCoordinator
                 ReceivedAmount = sides.ReceivedPrincipal,
                 ReceivedCommissionAmount = sides.ReceivedCommission,
                 ReceivedTotalAmount = sides.ReceivedTotal,
-                RequestedAmountLocal = sides.DispensedAmount,
-                CommissionAmountLocal = sides.ReceivedCommission,
-                TotalChargedLocal = sides.ReceivedTotal,
+                RequestedAmountLocal = dispensedAmountLocal,
+                CommissionAmountLocal = receivedCommissionLocal,
+                TotalChargedLocal = receivedTotalLocal,
                 CommissionPercentage = commissionPercentage,
                 RelatedSaleId = createdSale?.Id,
                 InvoiceNumber = createdSale?.InvoiceNumber
@@ -402,7 +420,7 @@ public partial class CashAdvanceCoordinator
         decimal receivedTotal = receivedPrincipal + commission;
         decimal totalUsd = receivedIsUsd
             ? receivedTotal
-            : Math.Round(receivedTotal / rate, 4, MidpointRounding.AwayFromZero);
+            : Math.Round(receivedTotal / rate, 2, MidpointRounding.AwayFromZero);
         decimal commissionUsd = receivedIsUsd
             ? commission
             : Math.Round(commission / rate, 4, MidpointRounding.AwayFromZero);

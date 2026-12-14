@@ -62,4 +62,15 @@ describe('salesApi — pending sales server pagination', () => {
     assert.ok(Array.isArray(result.items));
     assert.strictEqual(result.totalCount, 51);
   });
+
+  it('3. falls back to the page end when X-Total-Count is missing or zero', async () => {
+    global.fetch = async () => metaResponse([{ id: 7 }, { id: 8 }], 0);
+
+    const result = await getPendingSalesPage({ limit: 25, offset: 25 });
+
+    assert.deepStrictEqual(result, {
+      items: [{ id: 7 }, { id: 8 }],
+      totalCount: 27
+    });
+  });
 });

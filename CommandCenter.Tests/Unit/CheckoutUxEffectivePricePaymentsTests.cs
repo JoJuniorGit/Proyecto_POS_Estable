@@ -52,8 +52,24 @@ public class CheckoutUxEffectivePricePaymentsTests
     private static CheckoutPreviewClientDto BuildEffectivePreview(decimal effectiveTotalBsS, decimal totalUsd, decimal rate, IEnumerable<SalePaymentDto> payments)
     {
         var list = payments.ToList();
-        decimal paidUsd = list.Sum(p => Math.Round(p.Amount, 2, MidpointRounding.AwayFromZero));
-        decimal paidBsS = list.Sum(p => Math.Round(p.AmountBsS > 0m ? p.AmountBsS : p.AmountLocal, 2, MidpointRounding.AwayFromZero));
+        decimal paidUsd = 0m;
+        decimal paidBsS = 0m;
+        foreach (var p in list)
+        {
+            decimal pUsd = p.Amount;
+            decimal pBsS = p.AmountBsS > 0m ? p.AmountBsS : p.AmountLocal;
+            if (pUsd <= 0m && pBsS > 0m && rate > 0m)
+            {
+                pUsd = Math.Round(pBsS / rate, 2, MidpointRounding.AwayFromZero);
+            }
+            else if (pBsS <= 0m && pUsd > 0m && rate > 0m)
+            {
+                pBsS = Math.Round(pUsd * rate, 2, MidpointRounding.AwayFromZero);
+            }
+
+            paidUsd += Math.Round(pUsd, 2, MidpointRounding.AwayFromZero);
+            paidBsS += Math.Round(pBsS, 2, MidpointRounding.AwayFromZero);
+        }
         decimal remainingUsd = Math.Max(0m, totalUsd - paidUsd);
         decimal remainingBsS = Math.Max(0m, effectiveTotalBsS - paidBsS);
         bool fullyPaid = !(remainingUsd > 0.05m && remainingBsS > 0.05m * rate);
@@ -112,11 +128,13 @@ public class CheckoutUxEffectivePricePaymentsTests
         if (pending != null) await pending;
     }
 
-    private static void AssertPairConsistent(SalePaymentDto payment, decimal rate)
+    private static void AssertSingleLegLocalPair(CheckoutPaymentItem payment, decimal rate)
     {
+        Assert.Equal(0m, payment.Dto.Amount);
+        Assert.Equal(payment.AmountBsS, payment.Dto.AmountBsS);
         Assert.True(
-            Math.Abs(payment.AmountBsS / rate - payment.Amount) <= 0.01m,
-            $"Par USD/Bs.S inconsistente: Bs.S={payment.AmountBsS}, USD={payment.Amount}, tasa={rate}.");
+            Math.Abs(payment.AmountBsS / rate - payment.AmountUsd) <= 0.01m,
+            $"Par USD/Bs.S inconsistente en display: Bs.S={payment.AmountBsS}, USD={payment.AmountUsd}, tasa={rate}.");
     }
 
     [Fact]
@@ -131,11 +149,12 @@ public class CheckoutUxEffectivePricePaymentsTests
         vm.AddPaymentCommand.Execute(null);
         await AwaitPreviewAsync(vm);
 
-        // El pago exacto del precio efectivo se conserva íntegro (sin clamp a la cuota canónica).
+        // El pago exacto del precio efectivo se conserva íntegro (sin clamp a la cuota canónica) y envía solo pierna local.
         var payment = Assert.Single(vm.Payments);
         Assert.Equal(110.00m, payment.Dto.AmountBsS);
-        Assert.Equal(3.01m, payment.Dto.Amount); // 110.00 / 36.51 = 3.0128... → 2dp
-        AssertPairConsistent(payment.Dto, Rate);
+        Assert.Equal(0m, payment.Dto.Amount);
+        Assert.Equal(3.01m, payment.AmountUsd); // 110.00 / 36.51 = 3.0128... → 2dp
+        AssertSingleLegLocalPair(payment, Rate);
 
         Assert.True(vm.IsFullLiquidation);
         Assert.True(vm.CanFinalize);
@@ -159,13 +178,13 @@ public class CheckoutUxEffectivePricePaymentsTests
         Assert.Equal(54.95m, vm.RemainingBalanceLocal);
 
         // El remanente en Bs.S cubre el total efectivo aunque exceda el remanente canónico USD:
-        // el par sigue siendo consistente (una pata derivada de la otra a la tasa vigente).
+        // envía solo pierna local y el display conserva par consistente a la tasa vigente.
         vm.AmountBsSText = "54.95";
         vm.AddPaymentCommand.Execute(null);
         await AwaitPreviewAsync(vm);
 
         Assert.Equal(2, vm.Payments.Count);
-        Assert.All(vm.Payments, p => AssertPairConsistent(p.Dto, Rate));
+        Assert.All(vm.Payments, p => AssertSingleLegLocalPair(p, Rate));
 
         Assert.Equal(110.00m, vm.PaidAmountLocal); // sin decimales añadidos sobre el efectivo publicado
         Assert.Equal(0m, vm.RemainingBalanceLocal);

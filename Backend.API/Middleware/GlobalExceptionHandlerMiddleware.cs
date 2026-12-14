@@ -51,8 +51,6 @@ public class GlobalExceptionHandlerMiddleware
     private static async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         var requestPath = $"{context.Request.Method} {context.Request.Path}";
-        // 8B-B2: RFC 7807 — el cuerpo ya es un problem+json (WriteProblemDetailsAsync).
-        context.Response.ContentType = "application/problem+json";
 
         // 1. PostgreSQL specific exceptions (H-API-6 / H-API-20)
         var postgresEx = FindException<PostgresException>(exception);
@@ -199,28 +197,51 @@ public class GlobalExceptionHandlerMiddleware
             return;
         }
 
-        // 3. Request cancellation, client aborted: do not alarm
-        if (exception is OperationCanceledException)
-        {
-            context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
-            return;
-        }
-
-        // 3b. IOException: socket roto / transporte interrumpido a nivel de flujo de red.
-        // Un corte de red durante la escritura de la respuesta NO debe caer como 500 interno;
-        // los subtipos de I/O de archivos (requisito, plantilla, etc.) se excluyen para no
-        // reportarlos como fallo de BD.
-        var ioEx = FindException<IOException>(exception);
-        if (ioEx != null && !IsFileSystemIOException(ioEx))
+        // 2b. Lote 21 (S11): any other provider DbException is also a database connectivity fault.
+        var dbEx = FindException<System.Data.Common.DbException>(exception);
+        if (dbEx != null)
         {
             AppLogger.LogDbError(exception, $"Request: {requestPath}");
-            string message = "Error de comunicación de red durante la operación. Verifique la conectividad del sistema y vuelva a intentar la operación.";
+            string message = "Error de conexión con la base de datos. Verifique que el servicio de base de datos esté activo e intente nuevamente.";
             await WriteProblemDetailsAsync(
                 context,
                 StatusCodes.Status503ServiceUnavailable,
                 "Service Unavailable",
                 "https://tools.ietf.org/html/rfc7231#section-6.6.4",
                 "DatabaseConnectionError",
+                message,
+                message,
+                requestPath,
+                null);
+            return;
+        }
+
+        // 3. Request cancellation, client aborted: do not alarm
+        if (exception is OperationCanceledException)
+        {
+            if (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            }
+            return;
+        }
+
+        // 3b. Lote 21 (S11): a non-filesystem IOException is a network/transport interruption, not a
+        // database fault. It maps to 503 TransportError and logs as a warning; filesystem IO keeps
+        // falling through to the generic 500 path.
+        var ioEx = FindException<IOException>(exception);
+        if (ioEx != null && !IsFileSystemIOException(ioEx))
+        {
+            AppLogger.LogWarn(
+                $"Handled transport IOException (503) in Request: {requestPath} - {ioEx.Message}",
+                nameof(GlobalExceptionHandlerMiddleware));
+            string message = "Error de comunicación de red durante la operación. Verifique la conectividad del sistema y vuelva a intentar la operación.";
+            await WriteProblemDetailsAsync(
+                context,
+                StatusCodes.Status503ServiceUnavailable,
+                "Error de Transporte",
+                "https://tools.ietf.org/html/rfc7231#section-6.6.4",
+                "TransportError",
                 message,
                 message,
                 requestPath,
@@ -317,6 +338,12 @@ public class GlobalExceptionHandlerMiddleware
         if (exception is Sales.Module.Exceptions.ResourceLockedException lockedEx)
         {
             AppLogger.LogWarn($"Handled ResourceLockedException (409) in Request: {requestPath} - {lockedEx.Message}", nameof(GlobalExceptionHandlerMiddleware));
+            if (context.Response.HasStarted)
+            {
+                return;
+            }
+
+            context.Response.ContentType = "application/problem+json";
             context.Response.StatusCode = StatusCodes.Status409Conflict;
             var traceId = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier;
             var payload = new Dictionary<string, object?>
@@ -391,6 +418,13 @@ public class GlobalExceptionHandlerMiddleware
         string requestPath,
         string? sqlState = null)
     {
+        if (context.Response.HasStarted)
+        {
+            return;
+        }
+
+        // 8B-B2: RFC 7807 — el cuerpo es un problem+json.
+        context.Response.ContentType = "application/problem+json";
         context.Response.StatusCode = statusCode;
         var traceId = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier;
 

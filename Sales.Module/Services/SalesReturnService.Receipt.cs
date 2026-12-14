@@ -42,6 +42,10 @@ public partial class SalesReturnService
             ? cln
             : (settings.GetValueOrDefault("BusinessName") is { Length: > 0 } bn ? bn : "COMMANDCENTER POS");
 
+        var cashRefund = entity.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            ? await LoadCashRefundInfoAsync(entity.OriginalOrderId, entity.ReturnNumber, cancellationToken)
+            : null;
+
         decimal? pocketBalanceAfter = null;
         if (entity.CustomerId.HasValue && entity.CreditNoteGeneratedBsS > 0m)
         {
@@ -77,6 +81,15 @@ public partial class SalesReturnService
             TotalReturnedUsd = entity.TotalReturnedUsd,
             CxcDebtReducedUsd = entity.CxcDebtReducedUsd,
             CreditNoteGeneratedBsS = entity.CreditNoteGeneratedBsS,
+            CashRefundedUsd = entity.RefundedUsd != 0m ? entity.RefundedUsd : cashRefund?.RefundedUsd ?? 0m,
+            CashRefundedBsS = entity.RefundedLocal != 0m ? entity.RefundedLocal : cashRefund?.RefundedBsS ?? 0m,
+            RefundPayoutMethodId = entity.RefundPayoutMethodId ?? cashRefund?.PaymentMethodId,
+            RefundPayoutMethodName = entity.RefundPayoutMethodName,
+            RefundCurrencyCode = entity.RefundCurrencyCode ?? cashRefund?.CurrencyCode,
+            RefundReferenceNumber = entity.RefundReferenceNumber ?? cashRefund?.ReferenceNumber,
+            RefundedUsd = entity.RefundedUsd != 0m ? entity.RefundedUsd : cashRefund?.RefundedUsd ?? 0m,
+            RefundedLocal = entity.RefundedLocal != 0m ? entity.RefundedLocal : cashRefund?.RefundedBsS ?? 0m,
+            RefundIsPhysicalCash = entity.RefundIsPhysicalCash ?? (cashRefund is null ? null : cashRefund.IsPhysicalCash),
             CreditLotReceiptNumber = entity.CreditLot?.ReceiptNumber,
             PocketVesBalanceAfter = pocketBalanceAfter,
             LocalCurrencyCode = profile.LocalPocketCode,

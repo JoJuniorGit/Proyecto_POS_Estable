@@ -14,7 +14,7 @@ using DesktopSvc = Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -58,7 +58,6 @@ public sealed class Lote5ConcurrencyAndLiquidityUnitTests
             _rate = rate;
             (SalesDb, _salesConnection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
             InventoryDb = TestDatabaseFactory.CreateInventoryDbContext("inv_lote5_" + Guid.NewGuid().ToString("N"));
-            InventoryDb.Database.EnsureCreated();
 
             _settingsStore[SettingKeys.Returns.ReturnWindowDays] = "0";
             _settingsStore[SettingKeys.CustomerCredit.AdvanceExpirationDays] = "0";
@@ -153,7 +152,7 @@ public sealed class Lote5ConcurrencyAndLiquidityUnitTests
             SalesService = new SalesService(
                 SalesDb,
                 InventoryService,
-                Mock.Of<IMediator>(),
+                Mock.Of<IDomainEventDispatcher>(),
                 Drawer,
                 Settings.Object,
                 customerCreditService: CreditService,

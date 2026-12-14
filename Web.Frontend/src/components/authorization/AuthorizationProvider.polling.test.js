@@ -18,7 +18,7 @@ describe('AuthorizationProvider — fallback REST del flujo de espera', () => {
     assert.match(source, /if \(flow\.phase !== AUTHORIZATION_PHASES\.WAITING\) return undefined;/);
   });
 
-  it('2. polls only when the hub socket is not connected', () => {
-    assert.match(source, /isHubConnected: \(\) => authorizationHub\.isConnected\(\)/);
+  it('2. polls even with the socket connected to close a lost or half-open push window', () => {
+    assert.match(source, /isHubConnected: \(\) => false/);
   });
 });

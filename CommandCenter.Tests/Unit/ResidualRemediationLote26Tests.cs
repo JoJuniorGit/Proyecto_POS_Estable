@@ -24,116 +24,6 @@ namespace CommandCenter.Tests.Unit;
 public class ResidualRemediationLote26Tests
 {
     [Fact]
-    public async Task ReserveStockAsync_WhenReservationInsertFails_RollsBackReservedQuantity()
-    {
-        var (db, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
-        using (connection)
-        using (db)
-        {
-            db.Products.Add(new Product
-            {
-                Id = 1,
-                SKU = "RES-ATOMIC-01",
-                Name = "Reserva Atomica",
-                StockQuantity = 10m,
-                ReservedQuantity = 0m,
-                PriceRetailUSD = 5.00m,
-                CostPriceUSD = 2.00m
-            });
-            await db.SaveChangesAsync();
-
-            await db.Database.ExecuteSqlRawAsync(
-                "CREATE TRIGGER TR_StockReservations_FailInsert BEFORE INSERT ON StockReservations BEGIN SELECT RAISE(ABORT, 'forced reservation failure'); END;");
-
-            var service = new InventoryService(db);
-
-            await Assert.ThrowsAsync<DbUpdateException>(() =>
-                service.ReserveStockAsync(1, 3m, TimeSpan.FromMinutes(10)));
-
-            db.ChangeTracker.Clear();
-
-            var persisted = await db.Products.AsNoTracking().SingleAsync(p => p.Id == 1);
-            Assert.Equal(0m, persisted.ReservedQuantity);
-            Assert.Empty(await db.StockReservations.AsNoTracking().ToListAsync());
-        }
-    }
-
-    [Fact]
-    public async Task ReserveStockAsync_Relational_CommitsIncrementAndReservationInOneUnit()
-    {
-        var (db, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
-        using (connection)
-        using (db)
-        {
-            db.Products.Add(new Product
-            {
-                Id = 1,
-                SKU = "RES-ATOMIC-02",
-                Name = "Reserva Atomica 2",
-                StockQuantity = 10m,
-                ReservedQuantity = 0m,
-                PriceRetailUSD = 5.00m,
-                CostPriceUSD = 2.00m
-            });
-            await db.SaveChangesAsync();
-
-            var service = new InventoryService(db);
-
-            var reservationId = await service.ReserveStockAsync(1, 3m, TimeSpan.FromMinutes(10));
-
-            Assert.True(reservationId > 0);
-
-            db.ChangeTracker.Clear();
-
-            var persisted = await db.Products.AsNoTracking().SingleAsync(p => p.Id == 1);
-            Assert.Equal(3m, persisted.ReservedQuantity);
-
-            var reservation = await db.StockReservations.AsNoTracking().SingleAsync(r => r.Id == reservationId);
-            Assert.Equal(3m, reservation.Quantity);
-        }
-    }
-
-    [Fact]
-    public async Task ReserveStockAsync_WithAmbientTransaction_RollsBackWithTheEnclosingUnitOfWork()
-    {
-        var (db, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
-        using (connection)
-        using (db)
-        {
-            db.Products.Add(new Product
-            {
-                Id = 1,
-                SKU = "RES-ATOMIC-03",
-                Name = "Reserva Atomica 3",
-                StockQuantity = 10m,
-                ReservedQuantity = 0m,
-                PriceRetailUSD = 5.00m,
-                CostPriceUSD = 2.00m
-            });
-            await db.SaveChangesAsync();
-
-            var service = new InventoryService(db);
-
-            await using (var ambient = await db.Database.BeginTransactionAsync())
-            {
-                var reservationId = await service.ReserveStockAsync(1, 3m, TimeSpan.FromMinutes(10));
-                Assert.True(reservationId > 0);
-
-                db.ChangeTracker.Clear();
-                Assert.Equal(3m, (await db.Products.AsNoTracking().SingleAsync(p => p.Id == 1)).ReservedQuantity);
-
-                await ambient.RollbackAsync();
-            }
-
-            db.ChangeTracker.Clear();
-
-            var persisted = await db.Products.AsNoTracking().SingleAsync(p => p.Id == 1);
-            Assert.Equal(0m, persisted.ReservedQuantity);
-            Assert.Empty(await db.StockReservations.AsNoTracking().ToListAsync());
-        }
-    }
-
-    [Fact]
     public async Task CompleteSale_WithNullPayments_MapsEmptyCollectionAndReturnsOk()
     {
         var mockSalesService = new Mock<ISalesService>();
@@ -143,15 +33,14 @@ public class ResidualRemediationLote26Tests
                 It.IsAny<int>(),
                 It.IsAny<decimal>(),
                 It.IsAny<IEnumerable<PaymentInfo>>(),
-                It.IsAny<decimal>(),
                 It.IsAny<int?>(),
                 It.IsAny<bool>(),
                 It.IsAny<string?>(),
                 It.IsAny<byte[]?>(),
                 It.IsAny<CancellationToken>(),
                 It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, decimal, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (_, _, payments, _, _, _, _, _, _, _) => capturedPayments = payments)
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
+                (_, _, payments, _, _, _, _, _, _) => capturedPayments = payments)
             .ReturnsAsync(321);
 
         var controller = CreateSalesController(mockSalesService);
@@ -175,15 +64,14 @@ public class ResidualRemediationLote26Tests
                 It.IsAny<int>(),
                 It.IsAny<decimal>(),
                 It.IsAny<IEnumerable<PaymentInfo>>(),
-                It.IsAny<decimal>(),
                 It.IsAny<int?>(),
                 It.IsAny<bool>(),
                 It.IsAny<string?>(),
                 It.IsAny<byte[]?>(),
                 It.IsAny<CancellationToken>(),
                 It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, decimal, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (_, _, payments, _, _, _, _, _, _, _) => capturedPayments = payments)
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
+                (_, _, payments, _, _, _, _, _, _) => capturedPayments = payments)
             .ReturnsAsync(321);
 
         var controller = CreateSalesController(mockSalesService);
@@ -209,7 +97,6 @@ public class ResidualRemediationLote26Tests
                 It.IsAny<int>(),
                 It.IsAny<decimal>(),
                 It.IsAny<IEnumerable<PaymentInfo>>(),
-                It.IsAny<decimal>(),
                 It.IsAny<int?>(),
                 It.IsAny<bool>(),
                 It.IsAny<string?>(),
@@ -348,6 +235,10 @@ public class ResidualRemediationLote26Tests
 
     private static SalesController CreateSalesController(Mock<ISalesService> salesService)
     {
+        salesService
+            .Setup(s => s.GetSaleAuthMetadataAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Pending", 1));
+
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.UserId).Returns("1");
 

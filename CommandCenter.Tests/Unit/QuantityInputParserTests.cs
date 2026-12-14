@@ -49,8 +49,20 @@ public class QuantityInputParserTests
         Assert.True(QuantityInputParser.TryParse("1.234", true, 3, out var accepted, out _));
         Assert.Equal(1.234m, accepted);
 
+        Assert.True(QuantityInputParser.TryParse("1,5", true, 3, out var commaVal, out _));
+        Assert.Equal(1.5m, commaVal);
+
+        Assert.True(QuantityInputParser.TryParse("1.500", true, 3, out var threeDpDot, out _));
+        Assert.Equal(1.5m, threeDpDot);
+
+        Assert.True(QuantityInputParser.TryParse("1,500", true, 3, out var threeDpComma, out _));
+        Assert.Equal(1.5m, threeDpComma);
+
         Assert.False(QuantityInputParser.TryParse("1.2345", true, 3, out _, out var error));
         Assert.Equal("Máximo 3 decimales.", error);
+
+        Assert.False(QuantityInputParser.TryParse("1,5000", true, 3, out _, out var commaFourDpError));
+        Assert.Equal("Máximo 3 decimales.", commaFourDpError);
     }
 
     [Fact]

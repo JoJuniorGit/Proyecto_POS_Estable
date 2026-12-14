@@ -5,12 +5,180 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
+             xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              mc:Ignorable="d"
              Width="820" Height="620"
+             FocusVisualStyle="{x:Null}"
              d:DataContext="{d:DesignInstance Type=vm:CreditStatementDialogViewModel}">
 
-    <Grid Margin="24">
+    <UserControl.Resources>
+        <!-- DataGridColumn hubs do not inherit DataContext: the proxy exposes the VM header strings. -->
+        <helpers:BindingProxy x:Key="StatementProxy" Data="{Binding}"/>
+
+        <Style x:Key="CreditStatementColumnHeaderStyle" TargetType="DataGridColumnHeader"
+               BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Background" Value="#F1F5F9"/>
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="BorderBrush" Value="#E2E8F0"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        </Style>
+
+        <Style x:Key="CreditStatementColumnHeaderRightStyle" TargetType="DataGridColumnHeader"
+               BasedOn="{StaticResource CreditStatementColumnHeaderStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Right"/>
+        </Style>
+
+        <Style x:Key="CreditStatementColumnHeaderCenterStyle" TargetType="DataGridColumnHeader"
+               BasedOn="{StaticResource CreditStatementColumnHeaderStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="CreditStatementCellStyle" TargetType="DataGridCell"
+               BasedOn="{StaticResource {x:Type DataGridCell}}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="CreditStatementTextCellStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="None"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
+        <Style x:Key="CreditStatementRowStyle" TargetType="DataGridRow"
+               BasedOn="{StaticResource {x:Type DataGridRow}}">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        </Style>
+
+        <Style x:Key="CreditStatementBoldCellTextStyle" TargetType="TextBlock"
+               BasedOn="{StaticResource CreditStatementTextCellStyle}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+
+        <Style x:Key="CreditStatementNumericCellTextStyle" TargetType="TextBlock"
+               BasedOn="{StaticResource CreditStatementTextCellStyle}">
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
+        <Style x:Key="CreditStatementStatusPillStyle" TargetType="Border">
+            <Setter Property="Background" Value="#F1F5F9"/>
+            <Setter Property="BorderBrush" Value="#CBD5E1"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="Parcial">
+                    <Setter Property="Background" Value="#FFFBEB"/>
+                    <Setter Property="BorderBrush" Value="#FDE68A"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Vencida">
+                    <Setter Property="Background" Value="#FEF2F2"/>
+                    <Setter Property="BorderBrush" Value="#FECACA"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                    <Setter Property="Background" Value="#FEF2F2"/>
+                    <Setter Property="BorderBrush" Value="#FECACA"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="CreditStatementStatusPillTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#475569"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="Parcial">
+                    <Setter Property="Foreground" Value="#B45309"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Vencida">
+                    <Setter Property="Foreground" Value="#B91C1C"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                    <Setter Property="Foreground" Value="#B91C1C"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="CreditStatementProfilePillStyle" TargetType="Border">
+            <Setter Property="Background" Value="#ECFDF5"/>
+            <Setter Property="BorderBrush" Value="#A7F3D0"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsStatusActive}" Value="False">
+                    <Setter Property="Background" Value="#FEF2F2"/>
+                    <Setter Property="BorderBrush" Value="#FECACA"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="CreditStatementProfilePillTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#047857"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsStatusActive}" Value="False">
+                    <Setter Property="Foreground" Value="#B91C1C"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="CreditStatementSecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="CloseBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="CloseBorder" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Background="#F1F5F9">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -18,182 +186,234 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Header -->
-        <DockPanel Grid.Row="0" Margin="0,0,0,14">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <materialDesign:PackIcon Kind="FileAccountOutline" Width="28" Height="28" Foreground="#5E35B1" VerticalAlignment="Center"/>
-                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="Estado de Cuenta del Cliente" FontSize="20" FontWeight="Bold" Foreground="#1E293B"/>
-                    <TextBlock FontSize="12" Foreground="#64748B">
-                        <Run Text="{Binding CustomerName, Mode=OneWay}" FontWeight="SemiBold"/>
-                        <Run Text=" · "/>
-                        <Run Text="{Binding StatusLabel, Mode=OneWay}"/>
-                    </TextBlock>
+        <!-- Cabecera fija, borde a borde -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="9"
+                        Background="#F5F3FF" BorderBrush="#DDD6FE" BorderThickness="1"
+                        VerticalAlignment="Center" Margin="0,0,12,0">
+                    <materialDesign:PackIcon Kind="FileAccountOutline" Width="19" Height="19"
+                                             Foreground="#6D28D9"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Estado de cuenta del cliente" FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                        <TextBlock Text="{Binding CustomerName, Mode=OneWay}" FontSize="12"
+                                   Foreground="#64748B" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <Border Margin="8,0,0,0" Style="{StaticResource CreditStatementProfilePillStyle}">
+                            <TextBlock Text="{Binding StatusLabel, Mode=OneWay}"
+                                       Style="{StaticResource CreditStatementProfilePillTextStyle}"/>
+                        </Border>
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
-            <!-- 8.211-T4c2b4 (S9): the daily rate only exists in Dual. -->
-            <TextBlock DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center"
-                       FontSize="12" FontWeight="SemiBold" Foreground="#166534"
-                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                <Run Text="Tasa del día: "/>
-                <Run Text="{Binding TodayRate, Mode=OneWay, StringFormat='{}{0:N2}'}"/>
-                <Run Text=" "/>
-                <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyCode, Mode=OneWay}"/>
-                <Run Text="/"/>
-                <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, Mode=OneWay}"/>
-            </TextBlock>
-        </DockPanel>
 
-        <!-- Summary -->
-        <Grid Grid.Row="1" Margin="0,0,0,14">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
+                <!-- 8.211-T4c2b4 (S9): la tasa del día solo existe en Dual. -->
+                <Border x:Name="HeaderRatePill" Grid.Column="2" Height="26" CornerRadius="13" Padding="10,0"
+                        Background="#F5F3FF" BorderBrush="#DDD6FE" BorderThickness="1"
+                        VerticalAlignment="Center" Margin="12,0,0,0"
+                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="#5B21B6"
+                               Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"><Run Text="Tasa del día: "/><Run Text="{Binding TodayRateDisplay, Mode=OneWay}"/><Run Text=" "/><Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyDisplayCode, Mode=OneWay}"/><Run Text=" / "/><Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyDisplayCode, Mode=OneWay}"/></TextBlock>
+                </Border>
+            </Grid>
+        </Border>
 
-            <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,10,0">
-                <StackPanel>
-                    <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencySymbol, StringFormat='DEUDA {0}'}" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
-                    <TextBlock Text="{Binding CurrentDebtUSD, Converter={StaticResource PrimaryAmountConverter}}"
-                               AutomationProperties.AutomationId="CreditStatement_DebtUsd"
-                               FontSize="20" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+        <!-- Franja KPI -->
+        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14,20,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencySymbol, StringFormat='DEUDA {0}'}" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
+                        <TextBlock Text="{Binding CurrentDebtUSD, Converter={StaticResource PrimaryAmountConverter}}"
+                                   AutomationProperties.AutomationId="CreditStatement_DebtUsd"
+                                   FontSize="20" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- 8.211-T4c2b4 (S9): la proyección local de hoy solo existe en Dual. -->
+                <Border x:Name="LocalKpiCard" Grid.Column="2" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="8" Padding="14,10"
+                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='EQUIVALENTE {0} HOY'}" FontSize="10" FontWeight="Bold" Foreground="#166534"/>
+                        <TextBlock Text="{Binding CurrentDebtBsS, Converter={StaticResource LocalAmountConverter}}"
+                                   AutomationProperties.AutomationId="CreditStatement_DebtBsS"
+                                   FontSize="20" FontWeight="Bold" Foreground="#166534" Typography.NumeralAlignment="Tabular"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="4" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                    <StackPanel>
+                        <TextBlock Text="CRÉDITO DISPONIBLE" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
+                        <TextBlock Text="{Binding AvailableCreditUSD, Converter={StaticResource PrimaryAmountConverter}}"
+                                   AutomationProperties.AutomationId="CreditStatement_Available"
+                                   FontSize="20" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="6" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                    <StackPanel>
+                        <TextBlock Text="UTILIZACIÓN" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
+                        <TextBlock Text="{Binding UtilizationPercent, StringFormat='{}{0:N2}%', ConverterCulture='es-VE'}"
+                                   AutomationProperties.AutomationId="CreditStatement_Utilization"
+                                   FontSize="20" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Cartera e historial de abonos -->
+        <Border Grid.Row="2" Background="#F1F5F9" Padding="20,14">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="8"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12" Background="#FFFFFF" ClipToBounds="True">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="OBLIGACIONES" FontSize="11" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,6"/>
+                        <DataGrid ItemsSource="{Binding Receivables}"
+                                  AutomationProperties.AutomationId="CreditStatement_ReceivablesGrid"
+                                  AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                                  SelectionMode="Single" BorderThickness="0" Background="Transparent"
+                                  FocusVisualStyle="{x:Null}" Language="es-VE"
+                                  RowStyle="{StaticResource CreditStatementRowStyle}"
+                                  VirtualizingStackPanel.IsVirtualizing="True"
+                                  VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                  VirtualizingPanel.ScrollUnit="Pixel"
+                                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0"
+                                  VerticalGridLinesBrush="Transparent" HeadersVisibility="Column"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  RowHeight="34">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="FACTURA" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding InvoiceDisplay}" Width="1.2*" MinWidth="110"
+                                                    ElementStyle="{StaticResource CreditStatementBoldCellTextStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"/>
+                                <DataGridTextColumn Header="EMISIÓN" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding IssuedAtUtc, StringFormat='{}{0:dd/MM/yyyy}'}" Width="1.1*" MinWidth="110"
+                                                    ElementStyle="{StaticResource CreditStatementTextCellStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"/>
+                                <DataGridTextColumn Header="VENCIMIENTO" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding DueDateUtc, StringFormat='{}{0:dd/MM/yyyy}'}" Width="1.1*" MinWidth="110"
+                                                    ElementStyle="{StaticResource CreditStatementTextCellStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"/>
+                                <DataGridTextColumn Header="{Binding Data.ReceivablesBalanceHeader, Source={StaticResource StatementProxy}}" Binding="{Binding BalanceUSD, Converter={StaticResource PrimaryAmountConverter}}" Width="1.1*" MinWidth="110"
+                                                    HeaderStyle="{StaticResource CreditStatementColumnHeaderRightStyle}"
+                                                    ElementStyle="{StaticResource CreditStatementNumericCellTextStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"/>
+                                <!-- 8.211-T4c2b4 (S9): la proyección de hoy solo existe en Dual. -->
+                                <DataGridTextColumn Header="{Binding Data.ReceivablesBalanceTodayHeader, Source={StaticResource StatementProxy}}" Binding="{Binding BalanceTodayBsS, Converter={StaticResource LocalAmountConverter}}" Width="1.3*" MinWidth="120"
+                                                    HeaderStyle="{StaticResource CreditStatementColumnHeaderRightStyle}"
+                                                    ElementStyle="{StaticResource CreditStatementNumericCellTextStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"
+                                                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                <DataGridTemplateColumn Header="ESTADO" Width="0.9*" MinWidth="96"
+                                                        HeaderStyle="{StaticResource CreditStatementColumnHeaderCenterStyle}"
+                                                        CellStyle="{StaticResource CreditStatementCellStyle}">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border Style="{StaticResource CreditStatementStatusPillStyle}">
+                                                <TextBlock Text="{Binding Status}" Style="{StaticResource CreditStatementStatusPillTextStyle}"/>
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </Border>
+
+                <Border Grid.Row="2" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12" Background="#FFFFFF" ClipToBounds="True">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <TextBlock Text="HISTORIAL DE ABONOS" FontSize="11" FontWeight="Bold" Foreground="#475569"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBlock FontSize="11" Foreground="#64748B" Typography.NumeralAlignment="Tabular"><Run Text="Total abonado: "/><Run Text="{Binding TotalPaymentsUSD, Mode=OneWay, Converter={StaticResource PrimaryAmountConverter}}" FontWeight="Bold"/></TextBlock>
+                                <!-- 8.211-T4c2b4 (S9): el FX realizado solo existe en Dual. -->
+                                <TextBlock FontSize="11" Foreground="#64748B" Typography.NumeralAlignment="Tabular"
+                                           Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"><Run Text=" · FX realizado: "/><Run Text="{Binding TotalFxDifferenceBsS, Mode=OneWay, Converter={StaticResource LocalAmountConverter}}" FontWeight="Bold"/></TextBlock>
+                            </StackPanel>
+                        </Grid>
+                        <DataGrid ItemsSource="{Binding Payments}"
+                                  AutomationProperties.AutomationId="CreditStatement_PaymentsGrid"
+                                  AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                                  SelectionMode="Single" BorderThickness="0" Background="Transparent"
+                                  FocusVisualStyle="{x:Null}" Language="es-VE"
+                                  RowStyle="{StaticResource CreditStatementRowStyle}"
+                                  VirtualizingStackPanel.IsVirtualizing="True"
+                                  VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                  VirtualizingPanel.ScrollUnit="Pixel"
+                                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0"
+                                  VerticalGridLinesBrush="Transparent" HeadersVisibility="Column"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  RowHeight="34">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="FECHA" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding ReceivedAtDisplay}" Width="1.5*" MinWidth="150"
+                                                    ElementStyle="{StaticResource CreditStatementTextCellStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"/>
+                                <DataGridTextColumn Header="MÉTODO" HeaderStyle="{StaticResource CreditStatementColumnHeaderStyle}" Binding="{Binding PaymentMethodName}" Width="1.6*" MinWidth="140"
+                                                    ElementStyle="{StaticResource CreditStatementTextCellStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"/>
+                                <DataGridTextColumn Header="{Binding Data.PaymentsAmountPrimaryHeader, Source={StaticResource StatementProxy}}" Binding="{Binding AmountUSD, Converter={StaticResource PrimaryAmountConverter}}" Width="1.0*"
+                                                    HeaderStyle="{StaticResource CreditStatementColumnHeaderRightStyle}"
+                                                    ElementStyle="{StaticResource CreditStatementNumericCellTextStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"/>
+                                <DataGridTextColumn Header="{Binding Data.PaymentsAmountLocalHeader, Source={StaticResource StatementProxy}}" Binding="{Binding AmountBsS, Converter={StaticResource LocalAmountConverter}}" Width="1.2*"
+                                                    HeaderStyle="{StaticResource CreditStatementColumnHeaderRightStyle}"
+                                                    ElementStyle="{StaticResource CreditStatementNumericCellTextStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"
+                                                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                <!-- 8.211-T4c2b4 (S9): la tasa y el diferencial realizado solo existen en Dual. -->
+                                <DataGridTextColumn Header="TASA" Binding="{Binding PaymentRate, StringFormat='{}{0:N2}', ConverterCulture='es-VE'}" Width="0.8*"
+                                                    HeaderStyle="{StaticResource CreditStatementColumnHeaderRightStyle}"
+                                                    ElementStyle="{StaticResource CreditStatementNumericCellTextStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"
+                                                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                <DataGridTextColumn Header="{Binding Data.PaymentsFxHeader, Source={StaticResource StatementProxy}}" Binding="{Binding FxDifferenceBsS, Converter={StaticResource LocalAmountConverter}}" Width="1.2*"
+                                                    HeaderStyle="{StaticResource CreditStatementColumnHeaderRightStyle}"
+                                                    ElementStyle="{StaticResource CreditStatementNumericCellTextStyle}"
+                                                    CellStyle="{StaticResource CreditStatementCellStyle}"
+                                                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Pie fijo, borde a borde -->
+        <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+            <Grid>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock FontSize="11" Foreground="#64748B" VerticalAlignment="Center"><Run Text="El saldo se mantiene en "/><Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyDisplayCode, Mode=OneWay}"/><Run Text=";"/></TextBlock>
+                    <!-- 8.211-T4c2b4 (S9): la proyección local solo existe en Dual. -->
+                    <TextBlock FontSize="11" Foreground="#64748B" VerticalAlignment="Center"
+                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"><Run Text=" el equivalente en "/><Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyDisplayCode, Mode=OneWay}"/><Run Text=" es una proyección a la tasa del día."/></TextBlock>
                 </StackPanel>
-            </Border>
-
-            <!-- 8.211-T4c2b4 (S9): the local today projection is Dual-only. -->
-            <Border Grid.Column="1" Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,10,0"
-                    Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                <StackPanel>
-                    <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='EQUIVALENTE {0} HOY'}" FontSize="10" FontWeight="Bold" Foreground="#166534"/>
-                    <TextBlock Text="{Binding CurrentDebtBsS, Converter={StaticResource LocalAmountConverter}}"
-                               AutomationProperties.AutomationId="CreditStatement_DebtBsS"
-                               FontSize="20" FontWeight="Bold" Foreground="#166534" Typography.NumeralAlignment="Tabular"/>
-                </StackPanel>
-            </Border>
-
-            <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,10,0">
-                <StackPanel>
-                    <TextBlock Text="CRÉDITO DISPONIBLE" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
-                    <TextBlock Text="{Binding AvailableCreditUSD, Converter={StaticResource PrimaryAmountConverter}}"
-                               AutomationProperties.AutomationId="CreditStatement_Available"
-                               FontSize="20" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
-                </StackPanel>
-            </Border>
-
-            <Border Grid.Column="3" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,10">
-                <StackPanel>
-                    <TextBlock Text="UTILIZACIÓN" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
-                    <TextBlock Text="{Binding UtilizationPercent, StringFormat='{}{0:N2}%'}"
-                               AutomationProperties.AutomationId="CreditStatement_Utilization"
-                               FontSize="20" FontWeight="Bold" Foreground="#0F172A"/>
-                </StackPanel>
-            </Border>
-        </Grid>
-
-        <!-- Receivables + payments -->
-        <Grid Grid.Row="2">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="8"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-
-            <Border Grid.Row="0" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12" Background="#FFFFFF" ClipToBounds="True">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Text="OBLIGACIONES" FontSize="11" FontWeight="Bold" Foreground="#475569" Margin="0,0,0,6"/>
-                    <DataGrid ItemsSource="{Binding Receivables}"
-                              AutomationProperties.AutomationId="CreditStatement_ReceivablesGrid"
-                              AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
-                              SelectionMode="Single" BorderThickness="0" Background="Transparent"
-                              VirtualizingStackPanel.IsVirtualizing="True"
-                              VirtualizingStackPanel.VirtualizationMode="Recycling"
-                              VirtualizingPanel.ScrollUnit="Pixel"
-                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0"
-                              VerticalGridLinesBrush="Transparent" HeadersVisibility="Column"
-                              RowHeight="34">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Factura" Binding="{Binding InvoiceDisplay}" Width="100" FontWeight="SemiBold"/>
-                            <DataGridTextColumn Header="Emisión" Binding="{Binding IssuedAtUtc, StringFormat='{}{0:dd/MM/yyyy}'}" Width="100"/>
-                            <DataGridTextColumn Header="Vence" Binding="{Binding DueDateUtc, StringFormat='{}{0:dd/MM/yyyy}'}" Width="100"/>
-                            <DataGridTextColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencySymbol, StringFormat='Saldo {0}'}" Binding="{Binding BalanceUSD, Converter={StaticResource PrimaryAmountConverter}}" Width="110"/>
-                            <!-- 8.211-T4c2b4 (S9): today projection only exists in Dual. -->
-                            <DataGridTextColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='Saldo {0} hoy'}" Binding="{Binding BalanceTodayBsS, Converter={StaticResource LocalAmountConverter}}" Width="140"
-                                                Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                            <DataGridTextColumn Header="Estado" Binding="{Binding Status}" Width="*"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
-                </DockPanel>
-            </Border>
-
-            <Border Grid.Row="2" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12" Background="#FFFFFF" ClipToBounds="True">
-                <DockPanel>
-                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
-                        <TextBlock Text="HISTORIAL DE ABONOS" FontSize="11" FontWeight="Bold" Foreground="#475569"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <TextBlock FontSize="11" Foreground="#64748B">
-                                <Run Text="Total abonado: "/>
-                                <Run Text="{Binding TotalPaymentsUSD, Mode=OneWay, Converter={StaticResource PrimaryAmountConverter}}" FontWeight="Bold"/>
-                            </TextBlock>
-                            <!-- 8.211-T4c2b4 (S9): the realized FX difference only exists in Dual. -->
-                            <TextBlock FontSize="11" Foreground="#64748B"
-                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                                <Run Text=" · FX realizado: "/>
-                                <Run Text="{Binding TotalFxDifferenceBsS, Mode=OneWay, Converter={StaticResource LocalAmountConverter}}" FontWeight="Bold"/>
-                            </TextBlock>
-                        </StackPanel>
-                    </Grid>
-                    <DataGrid ItemsSource="{Binding Payments}"
-                              AutomationProperties.AutomationId="CreditStatement_PaymentsGrid"
-                              AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
-                              SelectionMode="Single" BorderThickness="0" Background="Transparent"
-                              VirtualizingStackPanel.IsVirtualizing="True"
-                              VirtualizingStackPanel.VirtualizationMode="Recycling"
-                              VirtualizingPanel.ScrollUnit="Pixel"
-                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#E2E8F0"
-                              VerticalGridLinesBrush="Transparent" HeadersVisibility="Column"
-                              RowHeight="34">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Fecha" Binding="{Binding ReceivedAtDisplay}" Width="130"/>
-                            <DataGridTextColumn Header="Método" Binding="{Binding PaymentMethodName}" Width="140"/>
-                            <DataGridTextColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencySymbol}" Binding="{Binding AmountUSD, Converter={StaticResource PrimaryAmountConverter}}" Width="100"
-                                                Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                            <DataGridTextColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol}" Binding="{Binding AmountBsS, Converter={StaticResource LocalAmountConverter}}" Width="130"/>
-                            <!-- 8.211-T4c2b4 (S9): payment rate and realized FX only exist in Dual. -->
-                            <DataGridTextColumn Header="Tasa" Binding="{Binding PaymentRate, StringFormat='{}{0:N2}'}" Width="90"
-                                                Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                            <DataGridTextColumn Header="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='FX {0}'}" Binding="{Binding FxDifferenceBsS, Converter={StaticResource LocalAmountConverter}}" Width="100"
-                                                Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                            <DataGridTextColumn Header="Referencia" Binding="{Binding ReferenceNumber}" Width="*"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
-                </DockPanel>
-            </Border>
-        </Grid>
-
-        <!-- Footer -->
-        <Grid Grid.Row="3" Margin="0,14,0,0">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock FontSize="11" FontStyle="Italic" Foreground="#64748B">
-                    <Run Text="El saldo se mantiene en "/>
-                    <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, Mode=OneWay}"/>
-                    <Run Text=";"/>
-                </TextBlock>
-                <!-- 8.211-T4c2b4 (S9): the local projection only exists in Dual. -->
-                <TextBlock FontSize="11" FontStyle="Italic" Foreground="#64748B"
-                           Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                    <Run Text=" el equivalente en "/>
-                    <Run Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencyCode, Mode=OneWay}"/>
-                    <Run Text=" es una proyección a la tasa del día."/>
-                </TextBlock>
-            </StackPanel>
-            <Button Content="CERRAR"
-                    Command="{Binding CloseCommand}"
-                    AutomationProperties.AutomationId="CreditStatement_CloseButton"
-                    Style="{DynamicResource MaterialDesignOutlinedButton}"
-                    HorizontalAlignment="Right" Height="38" Padding="22,0"/>
-        </Grid>
+                <Button Content="Cerrar"
+                        Command="{Binding CloseCommand}"
+                        AutomationProperties.AutomationId="CreditStatement_CloseButton"
+                        Style="{StaticResource CreditStatementSecondaryButtonStyle}"
+                        HorizontalAlignment="Right"/>
+            </Grid>
+        </Border>
     </Grid>
 </UserControl>
-

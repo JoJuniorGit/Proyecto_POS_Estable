@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Core.Common;
 using Core.DTOs;
 using Core.Entities;
+using Core.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Sales.Module.Entities;
@@ -127,9 +128,26 @@ public partial class SalesService
         // 8.211-T3c3d (S4/S5): the advance amounts use the anchored calculation rate (8dp for a
         // manual pair); AppliedRate freezes the schema snapshot (4dp manual / 2dp BCV).
         decimal snapshotRate = RoundSnapshotRate(anchoredRate, monetaryProfile);
-        decimal totalChargedLocal = receivedTotal ?? (requestedAmountLocal + commissionAmountLocal);
-        decimal totalChargedUSD = receivedTotalUsd
-            ?? (anchoredRate > 0 ? Math.Round(totalChargedLocal / anchoredRate, 4) : 0m);
+        // Lote 14A (S6): when the amount is collected in USD, the Bs.S columns must store its
+        // local equivalent at the applicable rate (e.g. $105 @ 40 => 4200, never 105). All values
+        // persisted into decimal(18,2) columns are rounded 2dp AwayFromZero.
+        bool receivedIsUsd = string.Equals(
+            CurrencyCodeNormalizer.NormalizeToIso(receivedCurrencyCode),
+            PaymentMethodCurrencyResolver.Usd,
+            StringComparison.Ordinal);
+        commissionAmountLocal = receivedIsUsd
+            ? PricingCalculator.ToBsS(commissionAmountLocal, anchoredRate)
+            : Math.Round(commissionAmountLocal, 2, MidpointRounding.AwayFromZero);
+        decimal totalChargedLocal = receivedTotal.HasValue
+            ? (receivedIsUsd
+                ? PricingCalculator.ToBsS(receivedTotal.Value, anchoredRate)
+                : Math.Round(receivedTotal.Value, 2, MidpointRounding.AwayFromZero))
+            : Math.Round(requestedAmountLocal + commissionAmountLocal, 2, MidpointRounding.AwayFromZero);
+        decimal totalChargedUSD = Math.Round(
+            receivedTotalUsd
+                ?? (anchoredRate > 0 ? Math.Round(totalChargedLocal / anchoredRate, 2, MidpointRounding.AwayFromZero) : 0m),
+            2,
+            MidpointRounding.AwayFromZero);
 
         // Consecutivo de Facturación atómico emitido justo antes de persistir venta/ítems/pagos.
         int nextInvoice = await InvoiceNumberGenerator.GenerateNextAsync(_context, cancellationToken);

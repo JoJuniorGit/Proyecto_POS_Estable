@@ -17,13 +17,25 @@ namespace Backend.API.Jobs;
 
 public class OutboxProcessorJob : BackgroundService
 {
+    internal static readonly TimeSpan MinPollInterval = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan MaxIdlePollInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultInitialStartupDelay = TimeSpan.FromSeconds(3);
+
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<OutboxProcessorJob> _logger;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
+    private readonly TimeSpan _initialStartupDelay;
 
-    public OutboxProcessorJob(IServiceScopeFactory scopeFactory, ILogger<OutboxProcessorJob> logger)
+    public OutboxProcessorJob(
+        IServiceScopeFactory scopeFactory,
+        ILogger<OutboxProcessorJob> logger,
+        Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+        TimeSpan? initialStartupDelay = null)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _delayAsync = delayAsync ?? ((delay, ct) => Task.Delay(delay, ct));
+        _initialStartupDelay = initialStartupDelay ?? DefaultInitialStartupDelay;
     }
 
     private DateTime _lastPurgeCheckUtc = DateTime.MinValue;
@@ -32,28 +44,61 @@ public class OutboxProcessorJob : BackgroundService
     // Cubre el crash del worker entre el commit de la tx y el SaveChanges del estado final.
     private static readonly TimeSpan StaleDispatchThreshold = TimeSpan.FromSeconds(90);
 
+    internal static TimeSpan ComputeNextPollDelay(int consecutiveIdleTicks)
+    {
+        if (consecutiveIdleTicks <= 0)
+        {
+            return MinPollInterval;
+        }
+
+        int shift = Math.Min(consecutiveIdleTicks, 10);
+        long seconds = (long)MinPollInterval.TotalSeconds * (1L << shift);
+        var candidate = TimeSpan.FromSeconds(seconds);
+        return candidate > MaxIdlePollInterval ? MaxIdlePollInterval : candidate;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Backend.API.Startup.StartupReadiness.WaitUntilReadyAsync(stoppingToken);
-        _logger.LogInformation("[OutboxProcessor] Background Service iniciado con ciclo de polling de 2 segundos.");
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        _logger.LogInformation(
+            "[OutboxProcessor] Background Service iniciado con polling adaptativo ({MinSeconds}s - {MaxSeconds}s).",
+            MinPollInterval.TotalSeconds,
+            MaxIdlePollInterval.TotalSeconds);
 
         try
         {
             // Initial wait for database and schema migration to settle
-            await Task.Delay(3000, stoppingToken);
+            if (_initialStartupDelay > TimeSpan.Zero)
+            {
+                await _delayAsync(_initialStartupDelay, stoppingToken);
+            }
+
+            int consecutiveIdleTicks = 0;
 
             while (!stoppingToken.IsCancellationRequested)
             {
+                var nextDelay = MinPollInterval;
+
                 try
                 {
-                    await ProcessPendingMessagesAsync(stoppingToken);
+                    int processed = await ProcessPendingMessagesAsync(stoppingToken);
 
                     // Ejecutar purga de mensajes procesados con más de 7 días de antigüedad (cada 1 hora)
                     if (DateTime.UtcNow - _lastPurgeCheckUtc >= TimeSpan.FromHours(1))
                     {
                         await PurgeProcessedMessagesAsync(cancellationToken: stoppingToken);
                         _lastPurgeCheckUtc = DateTime.UtcNow;
+                    }
+
+                    if (processed > 0)
+                    {
+                        consecutiveIdleTicks = 0;
+                        nextDelay = MinPollInterval;
+                    }
+                    else
+                    {
+                        consecutiveIdleTicks++;
+                        nextDelay = ComputeNextPollDelay(consecutiveIdleTicks);
                     }
                 }
                 catch (OperationCanceledException)
@@ -63,11 +108,13 @@ public class OutboxProcessorJob : BackgroundService
                 catch (Exception tickEx)
                 {
                     // 8.5-M5: Un error en un tick NO debe matar el servicio. Se registra y se
-                    // continúa con el siguiente ciclo de polling tras el intervalo normal.
+                    // continúa con el siguiente ciclo de polling tras el intervalo mínimo.
+                    consecutiveIdleTicks = 0;
+                    nextDelay = MinPollInterval;
                     _logger.LogWarning(tickEx, "[OutboxProcessor] Error transitorio en ciclo de polling; se reintentará en el siguiente tick.");
                 }
 
-                await timer.WaitForNextTickAsync(stoppingToken);
+                await _delayAsync(nextDelay, stoppingToken);
             }
         }
         catch (OperationCanceledException)
@@ -151,7 +198,7 @@ return totalPurged;
     }
 
 
-    public async Task ProcessPendingMessagesAsync(CancellationToken cancellationToken = default)
+    public async Task<int> ProcessPendingMessagesAsync(CancellationToken cancellationToken = default)
     {
         try
         {
@@ -160,6 +207,7 @@ return totalPurged;
             var hubContext = scope.ServiceProvider.GetService<IHubContext<ExchangeRateHub>>();
 
             List<OutboxMessage> messages = new();
+            int claimedCount = 0;
 
             if (dbContext.Database.IsNpgsql())
             {
@@ -170,6 +218,7 @@ return totalPurged;
                 // user-initiated ("does not support user-initiated transactions") en la primera query.
                 await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
                 {
+                    claimedCount = 0;
                     if (dbContext.Database.CurrentTransaction is not null)
                         throw new InvalidOperationException("[OutboxProcessor] No se admite una transacción ya abierta al seleccionar mensajes pendientes.");
 
@@ -197,6 +246,7 @@ return totalPurged;
                         return;
                     }
 
+                    claimedCount = pending.Count + stale.Count;
                     var claimedAtUtc = now;
                     foreach (var message in pending)
                     {
@@ -286,12 +336,13 @@ return totalPurged;
                     await dbContext.SaveChangesAsync(cancellationToken);
                 }
 
+                claimedCount = pending.Count + stale.Count;
                 messages = pending
                     .Concat(stale.Where(m => m.Status != "DeadLetter"))
                     .ToList();
             }
 
-            if (messages.Count == 0) return;
+            if (messages.Count == 0) return claimedCount;
 
             foreach (var message in messages)
             {
@@ -330,10 +381,16 @@ return totalPurged;
             }
 
             await dbContext.SaveChangesAsync(cancellationToken);
+            return claimedCount;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "[OutboxProcessor] Error al procesar lote de mensajes Outbox.");
+            return 0;
         }
     }
 

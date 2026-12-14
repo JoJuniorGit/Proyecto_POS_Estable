@@ -27,8 +27,13 @@ const expense = {
   status: 0,
 };
 
+// React intercala marcadores de comentario entre nodos de texto en SSR.
+function visibleText(html) {
+  return html.replace(/<!--[\s\S]*?-->/g, '');
+}
+
 function render(props = {}) {
-  return renderToString(
+  return visibleText(renderToString(
     React.createElement(
       AuthorizationProvider,
       null,
@@ -41,19 +46,22 @@ function render(props = {}) {
         ...props,
       })
     )
-  );
+  ));
 }
 
 describe('PettyCashCancelModal [T5]', () => {
   it('1. renders the expense summary and the mandatory reason field for an Admin', () => {
     const html = render();
 
-    assert.match(html, /Anular Gasto de Caja Chica/);
+    assert.match(html, /Anular gasto de caja chica/);
     assert.match(html, /VCC-000003/);
     assert.match(html, /Cambio de bomba/);
     assert.match(html, /Servicios Hidro/);
     assert.match(html, /Motivo de la anulación/);
-    assert.match(html, /CONFIRMAR ANULACIÓN/);
+    assert.match(html, /Confirmar anulación/);
+    assert.match(html, /0 \/ 500/);
+    assert.match(html, /maxlength="500"/i);
+    assert.match(html, /<button[^>]*form="petty-cash-cancel-form"[^>]*disabled/);
     assert.doesNotMatch(html, /espera de autorización/);
   });
 
@@ -61,7 +69,7 @@ describe('PettyCashCancelModal [T5]', () => {
     for (const role of ['Manager', 'Cashier']) {
       const html = render({ role });
 
-      assert.match(html, /CONFIRMAR ANULACIÓN/);
+      assert.match(html, /Confirmar anulación/);
       assert.match(html, /requiere autorización de un Administrador o Supervisor/);
       assert.match(html, /espera de autorización/);
       assert.doesNotMatch(html, /WPF/);

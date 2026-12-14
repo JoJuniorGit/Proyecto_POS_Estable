@@ -1,8 +1,10 @@
 using System;
 using System.Windows;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.DTOs;
 using Core.Logging;
+using Desktop.Client.Messages;
 using Desktop.Client.Views;
 using Desktop.Client.ViewModels;
 using Microsoft.Extensions.Logging;
@@ -116,10 +118,13 @@ public partial class WpfDialogService
     /// normal. La moneda omitida se deriva dentro del ViewModel con la tasa recibida.
     /// </summary>
     public ManualPriceDialogResult? ShowManualPriceDialog(decimal exchangeRate)
+        => ShowManualPriceDialog(exchangeRate, product: null);
+
+    public ManualPriceDialogResult? ShowManualPriceDialog(decimal exchangeRate, Core.DTOs.ProductQuickInfoDto? product, decimal? initialQuantity = null)
     {
         if (Application.Current == null) return null;
 
-        var viewModel = new ManualPriceDialogViewModel(exchangeRate);
+        var viewModel = new ManualPriceDialogViewModel(exchangeRate, product, initialQuantity: initialQuantity);
         ManualPriceDialogResult? result = null;
         using var _ = TrackModal();
         Action openDialog = () =>
@@ -510,6 +515,9 @@ public partial class WpfDialogService
                 confirmed = true;
                 modifiedItems = dialog.ModifiedItems;
             }
+
+            // El POS recupera el buscador (y sus atajos) apenas se cierra el modal de edición.
+            WeakReferenceMessenger.Default.Send(new EditSaleDialogClosedMessage());
         };
 
 
@@ -685,12 +693,54 @@ public partial class WpfDialogService
                 dialog.Owner = Application.Current.MainWindow;
             }
             dialog.ShowDialog();
+
+            // Frente 2: si el modal persistió cambios (variante creada), el catálogo del POS se
+            // refresca al cerrar; InventoryViewModel ya escucha este mensaje.
+            vm.NotifyCatalogRefreshIfNeeded();
         };
 
         if (Application.Current.Dispatcher.CheckAccess()) openDialog();
         else Application.Current.Dispatcher.Invoke(openDialog);
 
         return System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Frente 2: abre el editor de producto en modo "creación de variante" con el contexto del
+    /// padre congelado. El editor persiste de inmediato con <c>POST api/products</c> y cierra; el
+    /// ViewModel solo se construye en el hilo de UI y el resultado es la variante creada, o null
+    /// cuando se cancela/falla o faltan dependencias.
+    /// </summary>
+    public System.Threading.Tasks.Task<ProductDto?> ShowVariantCreationDialogAsync(VariantCreationContext context)
+    {
+        if (Application.Current == null || _productService == null || _exchangeRateService == null)
+            return System.Threading.Tasks.Task.FromResult<ProductDto?>(null);
+
+        ProductDto? result = null;
+        using var _ = TrackModal();
+        Action openDialog = () =>
+        {
+            var vm = new ViewModels.ProductDialogViewModel(
+                _productService,
+                _exchangeRateService,
+                product: null,
+                userSession: null,
+                dialogService: this,
+                dispatcherInvoker: _dispatcherInvoker,
+                settingsService: null,
+                variantContext: context);
+            var dialog = new ProductDialog(vm)
+            {
+                Owner = Application.Current.MainWindow
+            };
+            dialog.ShowDialog();
+            result = vm.CreatedVariant;
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return System.Threading.Tasks.Task.FromResult(result);
     }
 
     /// <summary>
@@ -895,6 +945,71 @@ public partial class WpfDialogService
     }
 
     /// <summary>
+    /// V0.15 (S1): abre el modal dedicado de creación. El explorador de categorías es la ventana
+    /// activa, así que el modal queda owned por ella (ResolveActiveOwnerWindow) y se cierra con su
+    /// padre. Devuelve la categoría creada o null si el operador cancela.
+    /// </summary>
+    public CategoryDto? ShowCreateCategoryDialog(ViewModels.CreateCategoryDialogViewModel viewModel)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        if (Application.Current == null) return null;
+        using var _ = TrackModal();
+        CategoryDto? created = null;
+
+        Action openDialog = () =>
+        {
+            var dialog = new CreateCategoryDialog(viewModel);
+            var owner = ResolveActiveOwnerWindow();
+            if (owner != null && owner != dialog)
+            {
+                dialog.Owner = owner;
+            }
+
+            if (dialog.ShowDialog() == true)
+            {
+                created = viewModel.CreatedCategory;
+            }
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return created;
+    }
+
+    /// <summary>
+    /// V0.15 (S1): abre el modal dedicado de edición/eliminación. Devuelve null al cancelar o el
+    /// resultado tipado cuando el operador guarda o confirma el borrado.
+    /// </summary>
+    public CategoryEditResult? ShowEditCategoryDialog(ViewModels.EditCategoryDialogViewModel viewModel)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        if (Application.Current == null) return null;
+        using var _ = TrackModal();
+        CategoryEditResult? result = null;
+
+        Action openDialog = () =>
+        {
+            var dialog = new EditCategoryDialog(viewModel);
+            var owner = ResolveActiveOwnerWindow();
+            if (owner != null && owner != dialog)
+            {
+                dialog.Owner = owner;
+            }
+
+            if (dialog.ShowDialog() == true)
+            {
+                result = new CategoryEditResult(viewModel.SavedCategory, viewModel.WasDeleted);
+            }
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return result;
+    }
+
+    /// <summary>
     /// 8.181-T2 (S5): abre el diálogo modal de edición masiva de precios (configuración de
     /// operaciones, vista previa y aplicación con confirmación) y devuelve true cuando la
     /// actualización se aplicó, para que el catálogo se recargue.
@@ -922,34 +1037,6 @@ public partial class WpfDialogService
         else Application.Current.Dispatcher.Invoke(openDialog);
 
         return applied;
-    }
-
-    /// <summary>
-    /// Paso 15 (S6): informe ejecutivo de rotacion. El propio dialogo abre el Paso 9 con los IDs
-    /// de stock muerto; al cerrar, el llamador solo necesita saber si hubo precios aplicados.
-    /// </summary>
-    public bool ShowInventoryHealthDialog(ViewModels.InventoryHealthViewModel viewModel)
-    {
-        ArgumentNullException.ThrowIfNull(viewModel);
-        if (Application.Current == null) return false;
-
-        using var _ = TrackModal();
-        Action openDialog = () =>
-        {
-            var dialog = new InventoryHealthDialog(viewModel);
-            var owner = ResolveActiveOwnerWindow();
-            if (owner != null)
-            {
-                dialog.Owner = owner;
-            }
-
-            dialog.ShowDialog();
-        };
-
-        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
-        else Application.Current.Dispatcher.Invoke(openDialog);
-
-        return viewModel.HasAppliedPriceChanges;
     }
 
     /// <summary>

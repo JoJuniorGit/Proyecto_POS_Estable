@@ -66,10 +66,15 @@ public class DailyClosureTransactionTests
 
             bool transactionPresentDuringRollover = false;
             IsolationLevel? isolationLevelDuringRollover = null;
+            IReadOnlyDictionary<int, decimal>? declaredNativeAmounts = null;
             var cashDrawer = new Mock<ICashDrawerService>();
-            cashDrawer.Setup(c => c.RolloverSessionAfterClosureAsync(It.IsAny<decimal>()))
-                .Callback(() =>
+            cashDrawer.Setup(c => c.RolloverSessionAfterClosureAsync(
+                    It.IsAny<decimal>(),
+                    It.IsAny<IReadOnlyDictionary<int, decimal>>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback<decimal, IReadOnlyDictionary<int, decimal>?, CancellationToken>((_, amounts, _) =>
                 {
+                    declaredNativeAmounts = amounts;
                     transactionPresentDuringRollover = context.Database.CurrentTransaction is not null;
                     isolationLevelDuringRollover = context.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel;
                 })
@@ -83,7 +88,12 @@ public class DailyClosureTransactionTests
             Assert.Equal(IsolationLevel.Serializable, isolationLevelDuringRollover);
             Assert.True(result.ClosureId > 0);
             Assert.Equal(1, await context.DailyClosures.AsNoTracking().CountAsync());
-            cashDrawer.Verify(c => c.RolloverSessionAfterClosureAsync(It.IsAny<decimal>()), Times.Once);
+            Assert.NotNull(declaredNativeAmounts);
+            Assert.Equal(100m, declaredNativeAmounts![1]);
+            cashDrawer.Verify(c => c.RolloverSessionAfterClosureAsync(
+                It.IsAny<decimal>(),
+                It.IsAny<IReadOnlyDictionary<int, decimal>>(),
+                It.IsAny<CancellationToken>()), Times.Once);
         }
     }
 
@@ -99,7 +109,10 @@ public class DailyClosureTransactionTests
 
             bool transactionPresentDuringRollover = false;
             var cashDrawer = new Mock<ICashDrawerService>();
-            cashDrawer.Setup(c => c.RolloverSessionAfterClosureAsync(It.IsAny<decimal>()))
+            cashDrawer.Setup(c => c.RolloverSessionAfterClosureAsync(
+                    It.IsAny<decimal>(),
+                    It.IsAny<IReadOnlyDictionary<int, decimal>>(),
+                    It.IsAny<CancellationToken>()))
                 .Callback(() => transactionPresentDuringRollover = context.Database.CurrentTransaction is not null)
                 .ThrowsAsync(new InvalidOperationException("rollover failure"));
 

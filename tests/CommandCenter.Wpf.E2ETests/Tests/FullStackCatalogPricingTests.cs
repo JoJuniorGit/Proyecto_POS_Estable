@@ -147,14 +147,15 @@ public class FullStackCatalogPricingTests : IClassFixture<FullStackFixture>
         search.Text = sku;
 
         bool dispatched = false;
-        // Wait for the suggestions popup: Enter is only pressed once the list is open and the
-        // first item is not actionable, so the single commit is never consumed too early.
+        // Un solo commit: antes de despacharlo se espera la sugerencia que coincide con el
+        // producto buscado (el debounce de 300 ms puede dejar ítems viejos o placeholders en el
+        // popup); después solo se observa la fila esperada del carrito.
         using var automation = new UIA3Automation();
         var row = Retry.WhileNull(
             () => UiaRetry.RetryUia(() =>
             {
                 var grid = window.FindFirstDescendant(cf => cf.ByAutomationId("Pos_CartGrid"));
-                var existing = grid?.FindFirstDescendant(cf => cf.ByName(productName));
+                var existing = FindCartRow(grid, productName);
                 if (existing != null)
                 {
                     return existing;
@@ -179,11 +180,11 @@ public class FullStackCatalogPricingTests : IClassFixture<FullStackFixture>
                 }
 
                 var suggestion = list.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.ListItem))
-                    .FirstOrDefault();
+                    .FirstOrDefault(item => MatchesProductName(item, productName));
                 if (suggestion == null)
                 {
-                    // El popup puede abrirse antes de que lleguen los resultados: no consumir el
-                    // único commit; se espera a que el primer ítem esté materializado.
+                    // El popup puede abrirse antes de que lleguen los resultados, o mostrar
+                    // placeholders: no consumir el único commit hasta ver el producto buscado.
                     return null;
                 }
 
@@ -198,9 +199,22 @@ public class FullStackCatalogPricingTests : IClassFixture<FullStackFixture>
                 try
                 {
                     suggestion.AsListBoxItem().Select();
-                    suggestion.Click();
-                    dispatched = true;
+                }
+                catch (FlaUI.Core.Exceptions.ElementNotAvailableException)
+                {
+                    // La lista se refrescó antes de seleccionar: reintentar sin commitear.
                     return null;
+                }
+                catch (FlaUI.Core.Exceptions.NoClickablePointException)
+                {
+                    return null;
+                }
+
+                bool clicked = false;
+                try
+                {
+                    suggestion.Click();
+                    clicked = true;
                 }
                 catch (FlaUI.Core.Exceptions.ElementNotAvailableException)
                 {
@@ -209,6 +223,14 @@ public class FullStackCatalogPricingTests : IClassFixture<FullStackFixture>
                 {
                 }
 
+                if (clicked)
+                {
+                    dispatched = true;
+                    return null;
+                }
+
+                // Respaldo por teclado: el behavior confirma SelectedItem, que es el ítem que
+                // coincide y acaba de quedar seleccionado.
                 try
                 {
                     window.SetForeground();
@@ -230,7 +252,38 @@ public class FullStackCatalogPricingTests : IClassFixture<FullStackFixture>
                 $"[CATALOG-DBG] search='{search.Text}' {DescribeSuggestions(window, automation)} {DescribeCart(window)}");
         }
 
-        Assert.True(row.Result != null, $"El producto '{productName}' no se agregó al carrito desde el POS.");
+        Assert.True(
+            row.Result != null,
+            $"El producto '{productName}' (SKU '{sku}') no se agregó al carrito desde el POS.");
+    }
+
+    private static AutomationElement? FindCartRow(AutomationElement? grid, string productName)
+    {
+        if (grid == null)
+        {
+            return null;
+        }
+
+        var exact = grid.FindFirstDescendant(cf => cf.ByName(productName));
+        if (exact != null)
+        {
+            return exact;
+        }
+
+        return grid.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.DataItem))
+            .FirstOrDefault(row => MatchesProductName(row, productName));
+    }
+
+    private static bool MatchesProductName(AutomationElement element, string productName)
+    {
+        try
+        {
+            return element.Name?.Contains(productName, StringComparison.OrdinalIgnoreCase) == true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static void NavigateToView(Window window, string navAutomationId, TimeSpan timeout)

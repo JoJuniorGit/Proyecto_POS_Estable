@@ -21,6 +21,14 @@ public class AuthService : IAuthService
     private readonly IPasswordPolicyService _passwordPolicyService;
     private readonly ILogger<AuthService>? _logger;
 
+    // #4 follow-up: seam interno para que las pruebas fijen que las rutas tempranas
+    // (bloqueada/inactiva/sin contraseña) ejecutan la verificación dummy con el mismo
+    // costo PBKDF2; null usa PasswordHasher directamente (sin costo en producción).
+    internal Func<string, string, bool>? PasswordVerifier { get; set; }
+
+    private bool VerifyPassword(string password, string storedHash)
+        => (PasswordVerifier ?? PasswordHasher.VerifyPassword)(password, storedHash);
+
     public AuthService(
         SalesDbContext db,
         IPasswordPolicyService? passwordPolicyService = null,
@@ -46,16 +54,27 @@ public class AuthService : IAuthService
             return lockedNow;
         }
 
+        // LockoutEndUtc doubles as the window marker: both SET expressions read the pre-update
+        // row, so an expired window restarts the counter at 1 instead of re-locking on the
+        // stale count (immediate lockout only applies when the policy allows a single attempt).
         await _db.Users
             .Where(candidate => candidate.Id == user.Id
                 && (candidate.LockoutEndUtc == null || candidate.LockoutEndUtc <= utcNow))
             .ExecuteUpdateAsync(setters => setters
-                .SetProperty(candidate => candidate.AccessFailedCount, candidate => candidate.AccessFailedCount + 1)
+                .SetProperty(
+                    candidate => candidate.AccessFailedCount,
+                    candidate => candidate.LockoutEndUtc != null && candidate.LockoutEndUtc <= utcNow
+                        ? 1
+                        : candidate.AccessFailedCount + 1)
                 .SetProperty(
                     candidate => candidate.LockoutEndUtc,
-                    candidate => candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
-                        ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
-                        : candidate.LockoutEndUtc),
+                    candidate => candidate.LockoutEndUtc != null && candidate.LockoutEndUtc <= utcNow
+                        ? (LoginLockoutPolicy.MaxFailedAttempts <= 1
+                            ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                            : (DateTime?)null)
+                        : (candidate.AccessFailedCount + 1 >= LoginLockoutPolicy.MaxFailedAttempts
+                            ? utcNow.AddMinutes(LoginLockoutPolicy.LockoutMinutes)
+                            : candidate.LockoutEndUtc)),
                 cancellationToken);
 
         // La mutacion en memoria solo sirve para el log; el valor autoritativo es el UPDATE.
@@ -82,13 +101,15 @@ public class AuthService : IAuthService
 
         if (user == null)
         {
-            PasswordHasher.VerifyPassword(password, _dummyPasswordHash);
+            VerifyPassword(password, _dummyPasswordHash);
             _logger?.LogWarning("Intento fallido de inicio de sesión: usuario {Username} no encontrado.", obfCedula);
             return new AuthenticationResult(AuthenticationOutcome.InvalidCredentials);
         }
 
         if (LoginLockoutPolicy.IsLockedOut(user, DateTime.UtcNow))
         {
+            // #4: mismo costo PBKDF2 que la ruta de contraseña incorrecta, sin alterar el resultado.
+            VerifyPassword(password ?? string.Empty, _dummyPasswordHash);
             _logger?.LogWarning(
                 "Intento de acceso a cuenta bloqueada: usuario {Username}, bloqueada hasta {LockoutEndUtc}.",
                 obfCedula,
@@ -100,17 +121,21 @@ public class AuthService : IAuthService
 
         if (!user.IsActive)
         {
+            // #4: mismo costo PBKDF2 que la ruta de contraseña incorrecta, sin alterar el resultado.
+            VerifyPassword(password ?? string.Empty, _dummyPasswordHash);
             _logger?.LogWarning("Intento fallido de inicio de sesión: usuario {Username} inactivo.", obfCedula);
             return new AuthenticationResult(AuthenticationOutcome.InvalidCredentials);
         }
 
         if (string.IsNullOrWhiteSpace(user.PasswordHash))
         {
+            // #4: mismo costo PBKDF2 que la ruta de contraseña incorrecta, sin alterar el resultado.
+            VerifyPassword(password ?? string.Empty, _dummyPasswordHash);
             _logger?.LogWarning("Intento fallido de inicio de sesión: usuario {Username} sin contraseña configurada.", obfCedula);
             return new AuthenticationResult(AuthenticationOutcome.InvalidCredentials);
         }
 
-        bool passwordMatches = !string.IsNullOrWhiteSpace(password) && PasswordHasher.VerifyPassword(password, user.PasswordHash);
+        bool passwordMatches = !string.IsNullOrWhiteSpace(password) && VerifyPassword(password, user.PasswordHash);
 
         if (!passwordMatches)
         {
@@ -327,19 +352,7 @@ public class AuthService : IAuthService
             return null;
         }
 
-        return ToUserDto(user);
-    }
-
-    private static UserDto ToUserDto(User user)
-    {
-        return new UserDto
-        {
-            Id = user.Id,
-            Cedula = user.Cedula,
-            Name = string.IsNullOrWhiteSpace(user.Name) ? user.FullName : user.Name,
-            Role = user.Role,
-            IsActive = user.IsActive
-        };
+        return UserDto.FromEntity(user);
     }
 
     private static string ObfuscateCedula(string? cedula)

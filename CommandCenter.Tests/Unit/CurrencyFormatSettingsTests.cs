@@ -35,7 +35,7 @@ public class CurrencyFormatSettingsTests
         var mockUserService = new Mock<ICurrentUserService>();
         mockUserService.Setup(u => u.CanMutateSettings).Returns(true);
 
-        var controller = ControllerFactory.CreateSettingsController(db, mockUserService.Object, new SystemSettingsService(db));
+        var controller = ControllerFactory.CreateSettingsPricingController(mockUserService.Object, new SystemSettingsService(db));
 
         var result = await controller.GetCurrencyFormatAsync();
 
@@ -58,7 +58,7 @@ public class CurrencyFormatSettingsTests
         mockHubContext.SetupGet(h => h.Clients).Returns(mockClients.Object);
         mockClients.SetupGet(c => c.All).Returns(mockClientProxy.Object);
 
-        var controller = ControllerFactory.CreateSettingsController(db, mockUserService.Object, new SystemSettingsService(db), mockHubContext.Object);
+        var controller = ControllerFactory.CreateSettingsPricingController(mockUserService.Object, new SystemSettingsService(db), mockHubContext.Object);
 
         var request = new SetCurrencyFormatRequest { Format = "Venezuelan" };
         var result = await controller.SetCurrencyFormatAsync(request);
@@ -92,7 +92,7 @@ public class CurrencyFormatSettingsTests
         mockHubContext.SetupGet(h => h.Clients).Returns(mockClients.Object);
         mockClients.SetupGet(c => c.All).Returns(mockClientProxy.Object);
 
-        var controller = ControllerFactory.CreateSettingsController(db, mockUserService.Object, new SystemSettingsService(db), mockHubContext.Object);
+        var controller = ControllerFactory.CreateSettingsPricingController(mockUserService.Object, new SystemSettingsService(db), mockHubContext.Object);
 
         var request = new SetCurrencyFormatRequest { Format = "International" };
         var result = await controller.SetCurrencyFormatAsync(request);
@@ -121,7 +121,7 @@ public class CurrencyFormatSettingsTests
         var mockUserService = new Mock<ICurrentUserService>();
         mockUserService.Setup(u => u.CanMutateSettings).Returns(true);
 
-        var controller = ControllerFactory.CreateSettingsController(db, mockUserService.Object, new SystemSettingsService(db));
+        var controller = ControllerFactory.CreateSettingsPricingController(mockUserService.Object, new SystemSettingsService(db));
 
         var request = new SetCurrencyFormatRequest { Format = invalidFormat };
         var result = await controller.SetCurrencyFormatAsync(request);
@@ -136,13 +136,52 @@ public class CurrencyFormatSettingsTests
         var mockUserService = new Mock<ICurrentUserService>();
         mockUserService.Setup(u => u.CanMutateSettings).Returns(false); // Cajero
 
-        var controller = ControllerFactory.CreateSettingsController(db, mockUserService.Object, new SystemSettingsService(db));
+        var controller = ControllerFactory.CreateSettingsPricingController(mockUserService.Object, new SystemSettingsService(db));
 
         var request = new SetCurrencyFormatRequest { Format = "International" };
         var result = await controller.SetCurrencyFormatAsync(request);
 
         var statusResult = Assert.IsType<ObjectResult>(result);
         Assert.Equal(StatusCodes.Status403Forbidden, statusResult.StatusCode);
+    }
+
+    [Fact]
+    public async Task GetClientCurrencyFormat_AnyAuthenticatedRole_ReturnsVenezuelanDefault()
+    {
+        using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
+        var controller = new CurrencyFormatClientController(new SystemSettingsService(db));
+
+        var result = await controller.GetCurrencyFormatAsync();
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var formatProp = okResult.Value?.GetType().GetProperty("Format")?.GetValue(okResult.Value) as string;
+        Assert.Equal("Venezuelan", formatProp);
+    }
+
+    [Fact]
+    public async Task GetClientCurrencyFormat_WhenConfigured_ReturnsStoredFormat()
+    {
+        using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
+        db.SystemSettings.Add(new SystemSetting { Key = "CurrencyFormat", Value = "International" });
+        await db.SaveChangesAsync();
+        var controller = new CurrencyFormatClientController(new SystemSettingsService(db));
+
+        var result = await controller.GetCurrencyFormatAsync();
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var formatProp = okResult.Value?.GetType().GetProperty("Format")?.GetValue(okResult.Value) as string;
+        Assert.Equal("International", formatProp);
+    }
+
+    [Fact]
+    public void CurrencyFormatClientEndpoint_RequiresAuthenticationWithoutRoleRestriction()
+    {
+        var authorize = typeof(CurrencyFormatClientController)
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .Single();
+
+        Assert.True(string.IsNullOrEmpty(authorize.Roles));
     }
 
     [Fact]

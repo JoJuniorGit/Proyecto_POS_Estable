@@ -1,6 +1,6 @@
 # Architecture — Web (React, Flujos de Eventos, Multi-Format)
 
-> Cliente web React, flujos de eventos MediatR/SignalR y motor multi-formato monetario.
+> Cliente web React, flujos de eventos de dominio/SignalR y motor multi-formato monetario.
 
 ---
 
@@ -10,10 +10,10 @@ Dependencias: Backend API (HTTP + SignalR)
 
 | Categoría | Contenido |
 |---|---|
-| **Pages** (10) | LoginPage, PosPage, CatalogPage, HistoryPage, PendingOrdersPage, PendingPickupsPage, RegisterPage, RegisterClosePage, SettingsPage, ExchangeRatePage |
-| **Components** (36) | Layout, Cart, ProductGrid, ProductSearch, CustomerSelector, BarcodeScannerModal, CheckoutModal, HoldSaleModal, SuccessScreen, ATMInput, VariantSelectorModal, etc. |
-| **Context** (3) | AuthContext, ExchangeRateContext, CartContext |
-| **Services** | api.js (productService, salesService, cashDrawerService, etc.) |
+| **Pages** (14 principales + 3 subpáginas de Settings) | LoginPage, PosPage, CatalogPage, HistoryPage, ProfitabilityPage, InventoryHealthPage, PendingOrdersPage, PendingPickupsPage, CreditReceivablesPage, RegisterPage, RegisterClosePage, StockCountPage, SettingsPage, ExchangeRatePage; SettingsCurrencyFormat, SettingsPairing, SettingsPaymentMethods |
+| **Components** (67) | Organizados por dominio: authorization, checkout, credit, layout, pending, pos, register, returns, settings, stockcount, shared, ui |
+| **Context** (8) | AuthContext, CartContext, CurrencyFormatContext, ExchangeRateContext, ExchangeReturnContext, MonetaryProfileContext, ThemeContext, TopbarContext |
+| **Services** (25) | api.js, salesApi, creditApi, cashDrawerApi, salesReturnApi, paymentApi, customerCreditApi, signalr, etc. |
 
 **Dependencias npm:**
 - `@microsoft/signalr` ^10.0.5
@@ -25,15 +25,16 @@ Dependencias: Backend API (HTTP + SignalR)
 
 ## 4. Flujos de Eventos
 
-### 4.1 SaleMadeEvent (MediatR)
+### 4.1 SaleMadeEvent (DomainEventDispatcher)
 
 ```
-SalesService ──► MediatR Bus ──► InventorySaleMadeEventHandler
-(crea venta)                       (descuenta stock)
+SalesService ──► IDomainEventDispatcher ──► InventorySaleMadeEventHandler
+(venta completada, post-commit)              (deducción idempotente)
 ```
 
-- Handler descuenta stock con retry (3 intentos)
-- Ítems `IsCashAdvance` se excluyen de deducción física
+- La deducción normal ocurre dentro de la transacción de `CompleteSale`; el evento post-commit es una red de seguridad idempotente que verifica los movimientos por `SaleId` antes de deducir.
+- Handler con 3 reintentos y backoff; ítems `IsCashAdvance` se excluyen de la deducción física.
+- `Core.Events.DomainEventDispatcher` resuelve `IDomainEventHandler<TEvent>` por DI; no hay MediatR en el stack.
 
 ### 4.2 ExchangeRateHub (SignalR)
 
@@ -42,7 +43,7 @@ SalesService ──► MediatR Bus ──► InventorySaleMadeEventHandler
 - **Manual:** Admin sincroniza con `POST /api/exchange-rate/sync-bcv` o tecla F5
 - **Fallback:** Si no hay cotización del día, usa último registro histórico válido
 
-**Propagación:** Cambio → persiste en `ExchangeRateHistory` → purga caché → recalcula ventas en espera → emite `ReceiveRateUpdate` + `OnHoldSalesUpdated` vía SignalR.
+**Propagación:** Cambio → persiste en `ExchangeRateHistory` → invalida la caché de tasa BCV del inventario → recalcula ventas en espera → emite `ReceiveRateUpdate` + `OnHoldSalesUpdated` vía SignalR.
 
 ### 4.3 HealthPolling (Desktop)
 
@@ -53,7 +54,7 @@ HealthPollingService ──► GET /health cada 3s ──► ClientStateService
 ### 4.4 VersionCheck
 
 ```
-VersionCheckService ──► GET /api/version ──► {isCompatible, minVersion, updateUrl}
+VersionCheckService ──► GET /api/system/version-check ──► {serverVersion, minimumClientVersion, updateServerUrl, isClientCompatible}
     │ (si incompatible)
     ▼
 VersionLockoutDialog → Shutdown()

@@ -35,12 +35,14 @@ public class SalesCheckoutControllerPinsTests
     private static Mock<ISalesService> CreateSalesServiceMock(int invoiceNumber, System.Action<int?, IEnumerable<PaymentInfo>> capture)
     {
         var mock = new Mock<ISalesService>();
+        mock.Setup(s => s.GetSaleAuthMetadataAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Pending", 7));
         mock.Setup(s => s.CompleteSaleAsync(
-                It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<decimal>(),
+                It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<PaymentInfo>>(),
                 It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<byte[]?>(),
                 It.IsAny<CancellationToken>(), It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, decimal, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (_, _, payments, _, cashierId, _, _, _, _, _) => capture(cashierId, payments))
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
+                (_, _, payments, cashierId, _, _, _, _, _) => capture(cashierId, payments))
             .ReturnsAsync(invoiceNumber);
         return mock;
     }
@@ -104,7 +106,7 @@ public class SalesCheckoutControllerPinsTests
         var forbidden = Assert.IsType<ObjectResult>(response);
         Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
         mockSales.Verify(s => s.CompleteSaleAsync(
-            It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<decimal>(),
+            It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<PaymentInfo>>(),
             It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<byte[]?>(),
             It.IsAny<CancellationToken>(), It.IsAny<int?>()), Times.Never);
     }

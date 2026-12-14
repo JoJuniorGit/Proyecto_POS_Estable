@@ -35,7 +35,7 @@ public class StockKardexClientService : IStockKardexClientService
 
         var url = $"api/stock-movements?{BuildQuery(filter)}&page={page}&pageSize={pageSize}";
         using var response = await _httpClient.GetAsync(url, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
+        await response.EnsureSuccessWithApiErrorAsync(cancellationToken);
 
         return await response.Content.ReadFromJsonAsync<PagedResultDto<StockKardexRowDto>>(
                    cancellationToken: cancellationToken)
@@ -50,7 +50,7 @@ public class StockKardexClientService : IStockKardexClientService
 
         var url = $"api/stock-movements/summary?{BuildQuery(filter)}";
         using var response = await _httpClient.GetAsync(url, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
+        await response.EnsureSuccessWithApiErrorAsync(cancellationToken);
 
         return await response.Content.ReadFromJsonAsync<StockKardexSummaryDto>(
                    cancellationToken: cancellationToken)
@@ -67,7 +67,7 @@ public class StockKardexClientService : IStockKardexClientService
 
         var url = $"api/stock-movements/export?format={Uri.EscapeDataString(format.Trim())}&{BuildQuery(filter)}";
         using var response = await _httpClient.GetAsync(url, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
+        await response.EnsureSuccessWithApiErrorAsync(cancellationToken);
 
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
     }
@@ -114,15 +114,4 @@ public class StockKardexClientService : IStockKardexClientService
     private static string FormatUtcInstant(DateTime value) => value.Kind == DateTimeKind.Utc
         ? value.ToString("o", CultureInfo.InvariantCulture)
         : value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
-
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var error = await response.Content.ReadAsStringAsync(cancellationToken);
-        throw new Exception(ApiErrorParser.FromBody(error, $"Error HTTP {(int)response.StatusCode}"));
-    }
 }

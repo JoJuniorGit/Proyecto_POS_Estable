@@ -10,9 +10,9 @@ import {
   buildCreditReceivablesQuery,
   getCreditReceivables,
   completeCreditSale,
+  completeCreditSaleWithAuthorization,
   registerCreditPayment,
   cancelCreditSale,
-  registerCreditReturn,
   getCreditSaleReceipt,
   getCreditPaymentReceipt,
   isCreditOverLimitError,
@@ -168,7 +168,7 @@ describe('creditApi — filtros de cartera global', () => {
   });
 });
 
-describe('creditApi — cierre a crédito, abonos, anulación y devolución', () => {
+describe('creditApi — cierre a crédito, abonos y anulación', () => {
   let originalFetch;
   let fetchCalls;
 
@@ -227,6 +227,46 @@ describe('creditApi — cierre a crédito, abonos, anulación y devolución', ()
     });
   });
 
+  it('11b. registerCreditPayment sends the exact local leg (amountLocal 550, never the 0.59-derived 553.66)', async () => {
+    await registerCreditPayment(
+      { customerId: 7, amountUSD: 0.5861, amountLocal: 550, paymentMethodId: 2, referenceNumber: null, receivableIds: [] },
+      'idem-550'
+    );
+
+    const body = JSON.parse(fetchCalls[0].config.body);
+    assert.strictEqual(body.amountUSD, 0.5861);
+    assert.strictEqual(body.amountLocal, 550);
+    assert.notStrictEqual(body.amountLocal, 553.66);
+    assert.strictEqual(body.paymentMethodId, 2);
+  });
+
+  it('11c. registerCreditPayment keeps the local pocket leg exact inside the mixed payments array', async () => {
+    await registerCreditPayment({
+      customerId: 7,
+      amountUSD: 0.5861,
+      paymentMethodId: 0,
+      payments: [{
+        paymentMethodId: null,
+        customerCreditCurrency: 'VES',
+        amountUSD: 0.5861,
+        amountLocal: 550,
+        referenceNumber: null,
+      }],
+      receivableIds: [],
+    }, 'idem-pocket');
+
+    const body = JSON.parse(fetchCalls[0].config.body);
+    assert.deepStrictEqual(body.payments, [{
+      paymentMethodId: null,
+      customerCreditCurrency: 'VES',
+      amountUSD: 0.5861,
+      amountLocal: 550,
+      referenceNumber: null,
+    }]);
+    assert.ok(!('amountLocal' in body), 'la pierna local del mixto viaja dentro de payments');
+    assert.strictEqual(body.amountUSD, 0.5861);
+  });
+
   it('12. registerCreditPayment keeps explicit invoice allocation order', async () => {
     await registerCreditPayment({
       customerId: 7,
@@ -252,21 +292,6 @@ describe('creditApi — cierre a crédito, abonos, anulación y devolución', ()
     assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), { reason: null });
   });
 
-  it('14. registerCreditReturn POSTs items/reason with a stable Idempotency-Key header', async () => {
-    await registerCreditReturn(
-      9,
-      { items: [{ saleItemId: 3, quantity: 2 }], reason: ' dañado ' },
-      'ret-key'
-    );
-
-    assert.strictEqual(fetchCalls[0].url, 'http://localhost:5000/api/sales/9/credit-return');
-    assert.strictEqual(fetchCalls[0].config.headers['Idempotency-Key'], 'ret-key');
-    assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), {
-      items: [{ saleItemId: 3, quantity: 2 }],
-      reason: 'dañado',
-      idempotencyKey: 'ret-key',
-    });
-  });
 });
 
 describe('creditApi — comprobantes PDF', () => {
@@ -362,5 +387,99 @@ describe('creditApi — 403 de sobregiro (authorizationAction=CreditOverLimit)',
         return true;
       }
     );
+  });
+
+  it('19. opens startWait on 403 CreditOverLimit and retries with token + SAME idempotencyKey', async () => {
+    const calls = [];
+    const overLimitError = {
+      status: 403,
+      message: 'Sobregiro requiere autorización.',
+      authorizationAction: 'CreditOverLimit',
+      body: {
+        authorizationRequired: true,
+        authorizationAction: 'CreditOverLimit',
+        authorizationContext: {
+          saleId: 9,
+          customerId: 7,
+          customerName: 'Ana Pérez',
+          financedUSD: 200.5,
+          availableCreditUSD: 50,
+        },
+      },
+    };
+
+    const completeFn = async (saleId, opts) => {
+      calls.push({ saleId, ...opts });
+      if (!opts.authorizationToken) throw overLimitError;
+      return 1042;
+    };
+
+    let capturedContext = null;
+    const startWait = async ({ context, retry }) => {
+      capturedContext = context;
+      await retry('tok-supervisor-123');
+      return { ok: true, outcome: 'granted' };
+    };
+
+    const outcome = await completeCreditSaleWithAuthorization({
+      saleId: 9,
+      exchangeRate: 36.5,
+      payments: [{ paymentMethodId: 1, amount: 10 }],
+      cashierId: 3,
+      idempotencyKey: 'idem-credit-fixed-1',
+      startWait,
+      completeFn,
+    });
+
+    assert.deepStrictEqual(outcome, { ok: true, invoiceNumber: 1042 });
+    assert.strictEqual(calls.length, 2);
+    assert.strictEqual(calls[0].idempotencyKey, 'idem-credit-fixed-1');
+    assert.strictEqual(calls[1].idempotencyKey, 'idem-credit-fixed-1');
+    assert.strictEqual(calls[1].authorizationToken, 'tok-supervisor-123');
+    assert.strictEqual(capturedContext.actionType, 3);
+    assert.strictEqual(capturedContext.saleId, 9);
+    assert.strictEqual(capturedContext.customerId, 7);
+    assert.strictEqual(capturedContext.customerName, 'Ana Pérez');
+    assert.strictEqual(capturedContext.financedUSD, 200.5);
+    assert.strictEqual(capturedContext.availableCreditUSD, 50);
+  });
+
+  it('20. returns clear Spanish error when CreditOverLimit authorization is rejected, expired or cancelled', async () => {
+    const overLimitError = {
+      status: 403,
+      authorizationAction: 'CreditOverLimit',
+      body: {
+        authorizationAction: 'CreditOverLimit',
+        authorizationContext: { saleId: 9, customerId: 7, financedUSD: 200, availableCreditUSD: 50 },
+      },
+    };
+    const completeFn = async () => { throw overLimitError; };
+
+    const rejected = await completeCreditSaleWithAuthorization({
+      saleId: 9,
+      exchangeRate: 36.5,
+      completeFn,
+      startWait: async () => ({ ok: false, outcome: 'rejected', reason: 'Sin cupo hoy' }),
+    });
+    assert.strictEqual(rejected.ok, false);
+    assert.match(rejected.message, /rechazada.*Sin cupo hoy/i);
+
+    const expired = await completeCreditSaleWithAuthorization({
+      saleId: 9,
+      exchangeRate: 36.5,
+      completeFn,
+      startWait: async () => ({ ok: false, outcome: 'expired' }),
+    });
+    assert.strictEqual(expired.ok, false);
+    assert.match(expired.message, /expiró/i);
+
+    const cancelled = await completeCreditSaleWithAuthorization({
+      saleId: 9,
+      exchangeRate: 36.5,
+      completeFn,
+      startWait: async () => ({ ok: false, cancelled: true }),
+    });
+    assert.strictEqual(cancelled.ok, false);
+    assert.match(cancelled.message, /cancelada/i);
   });
 });

@@ -57,6 +57,23 @@ public static class TimeZoneHelper
     }
 
     /// <summary>
+    /// Valida de forma estricta un identificador de zona horaria sin aplicar respaldo a Venezuela.
+    /// Pensado para validar entradas de usuario/API; <see cref="GetTimeZone"/> conserva el fallback para valores legados en BD.
+    /// </summary>
+    public static bool TryGetValidTimeZone(
+        string? timeZoneId,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TimeZoneInfo? timeZone)
+    {
+        timeZone = null;
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            return false;
+        }
+
+        return TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId.Trim(), out timeZone);
+    }
+
+    /// <summary>
     /// Obtiene el objeto TimeZoneInfo correspondiente al identificador provisto.
     /// Si el identificador es nulo, vacío o no válido en el sistema, recurre de forma segura a la hora legal de Venezuela.
     /// </summary>

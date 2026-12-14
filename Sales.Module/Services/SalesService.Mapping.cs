@@ -3,7 +3,6 @@ using Core.Entities;
 using Core.Events;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Memory;
@@ -96,6 +95,11 @@ public partial class SalesService
                 SubtotalBsS = i.SubtotalBsS,
                 IsWholesaleApplied = i.IsWholesaleApplied,
                 IsCustomPrice = i.IsCustomPrice,
+                RetailUnitPrice = i.RetailUnitPrice,
+                WholesaleUnitPrice = i.WholesaleUnitPrice,
+                MinWholesaleQuantity = i.MinWholesaleQuantity,
+                HasWholesale = i.HasWholesaleCatalog,
+                PriceSource = i.IsCustomPrice ? "Manual" : (i.IsWholesaleApplied ? "Wholesale" : "Retail"),
                 RoundingRuleCashBs = i.RoundingRuleCashBs
             }).ToList(),
             Payments = sale.Payments.Select(p => new SalePaymentDto
@@ -117,7 +121,8 @@ public partial class SalesService
                 CurrencyCode = p.CurrencyCode,
                 OriginalAmount = p.OriginalAmount,
                 CustomerCreditCurrency = p.CustomerCreditMovementId.HasValue ? p.CurrencyCode : null,
-                CustomerCreditMovementId = p.CustomerCreditMovementId
+                CustomerCreditMovementId = p.CustomerCreditMovementId,
+                SalesReturnId = p.SalesReturnId
             }).ToList()
         };
     }

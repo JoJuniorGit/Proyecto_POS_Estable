@@ -138,6 +138,54 @@ public partial class ClosureDetailRow : ObservableObject
     }
 }
 
+/// <summary>Wave 2 Money Refund: one electronic-refund audit row (es-VE, tabular amounts).</summary>
+public sealed class ElectronicRefundRowViewModel
+{
+    public ElectronicRefundRowViewModel(ElectronicRefundClientDto source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ReturnNumber = string.IsNullOrWhiteSpace(source.ReturnNumber) ? "—" : source.ReturnNumber;
+        InvoiceDisplay = source.InvoiceNumber.HasValue ? $"Factura N° {source.InvoiceNumber.Value:D6}" : "—";
+        DateDisplay = source.CreatedAtUtc.HasValue
+            ? source.CreatedAtUtc.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm", MoneyFormat.Culture)
+            : "—";
+        PaymentMethodName = string.IsNullOrWhiteSpace(source.PaymentMethodName) ? "—" : source.PaymentMethodName;
+        ReferenceDisplay = string.IsNullOrWhiteSpace(source.ReferenceNumber) ? "—" : source.ReferenceNumber;
+        AmountDisplay = FormatAmount(source);
+        CashierName = string.IsNullOrWhiteSpace(source.CashierName) ? "—" : source.CashierName;
+        AuthorizerDisplay = string.IsNullOrWhiteSpace(source.AuthorizedByUserName) ? "—" : source.AuthorizedByUserName;
+    }
+
+    public string ReturnNumber { get; }
+    public string InvoiceDisplay { get; }
+    public string DateDisplay { get; }
+    public string PaymentMethodName { get; }
+    public string ReferenceDisplay { get; }
+    public string AmountDisplay { get; }
+    public string CashierName { get; }
+    public string AuthorizerDisplay { get; }
+
+    private static string FormatAmount(ElectronicRefundClientDto source)
+    {
+        if (source.Amount != 0m)
+        {
+            string symbol = string.Equals(source.CurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)
+                ? "$"
+                : string.IsNullOrWhiteSpace(source.CurrencyCode) ? "Bs.S" : source.CurrencyCode;
+            return $"{symbol} {source.Amount.ToString("N2", MoneyFormat.Culture)}";
+        }
+        if (source.AmountBsS.HasValue)
+        {
+            return $"Bs.S {source.AmountBsS.Value.ToString("N2", MoneyFormat.Culture)}";
+        }
+        if (source.AmountUsd.HasValue)
+        {
+            return $"$ {source.AmountUsd.Value.ToString("N2", MoneyFormat.Culture)}";
+        }
+        return "—";
+    }
+}
+
 public partial class DailyClosureViewModel : ObservableObject, IDisposable
 {
     private readonly IDailyClosureClientService _closureService;
@@ -181,6 +229,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             ConfirmClosureCommand.NotifyCanExecuteChanged();
         };
 
+        ElectronicRefunds.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasElectronicRefunds));
+
         // 8.143: refresco en vivo del formato de moneda para el cierre diario abierto.
         WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.CurrencyFormatChangedMessage>(this, (r, m) =>
         {
@@ -220,6 +270,27 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     }
 
     public ObservableCollection<ClosureDetailRow> DetailRows { get; } = new();
+
+    /// <summary>Wave 2 Money Refund: electronic refunds audit rows; empty keeps the section hidden.</summary>
+    public ObservableCollection<ElectronicRefundRowViewModel> ElectronicRefunds { get; } = new();
+
+    public bool HasElectronicRefunds => ElectronicRefunds.Count > 0;
+
+    public void SetElectronicRefunds(IEnumerable<ElectronicRefundClientDto>? records)
+    {
+        ElectronicRefunds.Clear();
+        if (records != null)
+        {
+            foreach (var record in records)
+            {
+                if (record != null)
+                {
+                    ElectronicRefunds.Add(new ElectronicRefundRowViewModel(record));
+                }
+            }
+        }
+        OnPropertyChanged(nameof(HasElectronicRefunds));
+    }
 
     private bool _isBlindClosing;
     public bool IsBlindClosing
@@ -299,6 +370,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _lastCreatedClosure, value))
             {
+                SetElectronicRefunds(value?.ElectronicRefunds);
                 OnPropertyChanged(nameof(HasUsdClosureResult));
                 OnPropertyChanged(nameof(ShowUsdReconciliation));
                 OnPropertyChanged(nameof(ExpectedClosingBalanceUsdDisplay));
@@ -328,7 +400,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Interpreta el conteo USD: vacio = sin conteo (null), texto invalido o negativo = error de
-    /// validacion. Reutiliza el parser tolerante del Core (es-VE/internacional).
+    /// validacion. Usa DesktopMoneyParser (UI): un solo separador es siempre decimal ("1.500" -> 1.5).
     /// </summary>
     public bool TryGetActualClosingBalanceUsd(out decimal? amount, out string? error)
     {
@@ -346,7 +418,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             return true;
         }
 
-        if (!FlexibleDecimalParser.TryParse(ActualClosingBalanceUsdText, out decimal parsed))
+        if (!DesktopMoneyParser.TryParse(ActualClosingBalanceUsdText, out decimal parsed))
         {
             error = HasUsdActivity
                 ? $"Ingrese un conteo {CurrencyDisplay.PrimaryCurrencyCode} válido."
@@ -683,7 +755,11 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     /// </summary>
     private string BuildSuccessMessage()
     {
-        var message = $"Cierre diario procesado y guardado exitosamente. Comprobantes guardados automáticamente en Descargas y en Documentos\\Registro de cierres.\n\nLos acumuladores de ingresos y egresos han sido reiniciados a {CurrencyDisplay.FormatSecondary(0m)} para el nuevo turno.";
+        // #2: solo se afirma que los comprobantes se guardaron cuando el servidor lo confirmó.
+        string header = LastCreatedClosure?.ReceiptSaved == true
+            ? "Cierre diario procesado y guardado exitosamente. Comprobantes guardados automáticamente en Descargas y en Documentos\\Registro de cierres."
+            : "Cierre diario procesado y guardado exitosamente.";
+        var message = $"{header}\n\nLos acumuladores de ingresos y egresos han sido reiniciados a {CurrencyDisplay.FormatSecondary(0m)} para el nuevo turno.";
 
         if (!ShowUsdReconciliation || LastCreatedClosure is not { ActualClosingBalanceUsd: { } actual } closure)
         {
@@ -776,6 +852,12 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             ResetClosureAttempt();
             WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
             _dialogService.ShowInfo("Éxito de Cierre", BuildSuccessMessage());
+            if (LastCreatedClosure?.ReceiptSaved == false)
+            {
+                _dialogService.ShowWarning(
+                    "Comprobantes no guardados",
+                    "El cierre se registró correctamente, pero no fue posible guardar los comprobantes automáticos en disco. Exporte el comprobante manualmente si lo necesita.");
+            }
             await LoadExpectedTotalsAsync();
             IsSaved = true;
         }

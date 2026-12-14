@@ -10,7 +10,7 @@ using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -95,7 +95,7 @@ public sealed class Lote6ReconciliationUnitTests
             SalesService = new SalesService(
                 SalesDb,
                 InventoryService,
-                Mock.Of<IMediator>(),
+                Mock.Of<IDomainEventDispatcher>(),
                 Drawer,
                 settings.Object,
                 customerCreditService: CreditService,

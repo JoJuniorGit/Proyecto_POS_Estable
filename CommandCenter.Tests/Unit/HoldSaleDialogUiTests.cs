@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Desktop.Client.ViewModels;
 using Desktop.Client.Views;
@@ -14,6 +15,7 @@ namespace CommandCenter.Tests.Unit;
 /// Contrato visual del modal WPF "Guardar Pedido en Espera": cliente + total + confirmación,
 /// sin ningún capturador de abonos.
 /// </summary>
+[Collection(WpfUiSerialCollection.Name)]
 public class HoldSaleDialogUiTests
 {
     [Fact]
@@ -48,6 +50,7 @@ public class HoldSaleDialogUiTests
     }
 
     [Fact]
+    [Trait("Lane", "WpfUi")]
     public void Dialog_InstantiatesAndMeasuresOffscreen()
     {
         Exception? failure = null;
@@ -68,19 +71,30 @@ public class HoldSaleDialogUiTests
                     _ => Task.FromResult<CustomerDto?>(null));
 
                 var dialog = new HoldSaleDialog(viewModel);
-                var root = (FrameworkElement)dialog.Content;
-                dialog.Content = null;
-                root.DataContext = viewModel;
-                root.Measure(new Size(620, 540));
-                root.Arrange(new Rect(0, 0, root.DesiredSize.Width, root.DesiredSize.Height));
-                root.UpdateLayout();
+                try
+                {
+                    var root = (FrameworkElement)dialog.Content;
+                    dialog.Content = null;
+                    root.DataContext = viewModel;
+                    root.Measure(new Size(620, 540));
+                    root.Arrange(new Rect(0, 0, root.DesiredSize.Width, root.DesiredSize.Height));
+                    root.UpdateLayout();
 
-                Assert.True(root.DesiredSize.Width > 0);
-                Assert.True(root.DesiredSize.Height > 0);
+                    Assert.True(root.DesiredSize.Width > 0);
+                    Assert.True(root.DesiredSize.Height > 0);
+                }
+                finally
+                {
+                    dialog.Close();
+                }
             }
             catch (Exception ex)
             {
                 failure = ex;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
 

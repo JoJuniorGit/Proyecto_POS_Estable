@@ -14,7 +14,7 @@ using Core.Interfaces;
 using Core.Services;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -156,7 +156,7 @@ public sealed class Lote4FinancialSecurityPostgresTests
 
         var drawer = new CashDrawerService(salesDb, profile);
         var credit = new CustomerCreditService(salesDb, drawer, invService, settings, profile);
-        var sales = new SalesService(salesDb, invService, Mock.Of<IMediator>(), drawer, settings, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile);
+        var sales = new SalesService(salesDb, invService, Mock.Of<IDomainEventDispatcher>(), drawer, settings, customerCreditService: credit, creditService: new CreditService(salesDb), monetaryProfileService: profile);
         var returns = new SalesReturnService(salesDb, invService, drawer, credit, settings, profile, todayRateProvider: rateProvider.Object);
         return (sales, returns, credit, drawer);
     }
@@ -241,147 +241,6 @@ public sealed class Lote4FinancialSecurityPostgresTests
         Assert.Equal(1500m, (await verifyDb.CustomerCreditLots.AsNoTracking().SingleAsync(l => l.Id == walletLot.Id)).RemainingAmount);
         Assert.Equal(0, await verifyDb.SalesReturns.AsNoTracking().CountAsync());
         Assert.NotEqual(0, session.Id);
-    }
-
-    // ------------------------------------------------------------------
-    // 2. Legacy credit-return combined with Phase 2 + IsVoided cap
-    // ------------------------------------------------------------------
-
-    [Fact]
-    public async Task LegacyCreditReturn_RespectsPhase2ReturnedUnits_RequiresReason_AndExcludesVoidedPaymentsInPostgres()
-    {
-        await using var database = await IsolatedPostgresDatabase.CreateAsync(seedStandardSalesData: true, applyInventoryMigrations: true);
-        await using var salesDb = database.CreateSalesDbContext();
-        await using var invDb = CreateInventoryDb(database);
-        await SeedTodayRateAsync(invDb);
-        var (prod1, _, customer, admin, manager, _) = await SeedEntitiesAsync(salesDb, invDb);
-
-        var (salesService, returnService, _, drawer) = CreateServices(salesDb, invDb, DefaultSettingsMock().Object, DualProfileMock().Object);
-        await drawer.OpenSessionAsync(5000m, Rate, openingBalanceUsd: 100m);
-
-        // Venta a crédito de 2 unidades ($20 USD)
-        var sale = new Sale
-        {
-            InvoiceNumber = 77001,
-            CustomerId = customer.Id,
-            CustomerName = customer.Name,
-            CustomerCedula = customer.CedulaOrRif,
-            CashierId = admin.Id,
-            Date = DateTime.UtcNow,
-            Status = SaleStatus.Completed,
-            SaleType = SaleType.Merchandise,
-            DeliveryStatus = SaleDeliveryStatus.Delivered,
-            AppliedRate = Rate,
-            Subtotal = 20m,
-            TotalUSD = 20m,
-            SubtotalBsS = 1000m,
-            TotalBsS = 1000m,
-            FinalPaidAmountBsS = 0m,
-            Items =
-            {
-                new SaleItem
-                {
-                    ProductId = prod1.Id,
-                    ProductName = prod1.Name,
-                    Quantity = 2m,
-                    DeliveredQuantity = 2m,
-                    UnitPrice = 10m,
-                    UnitPriceBsS = 500m,
-                    Subtotal = 20m,
-                    SubtotalBsS = 1000m,
-                    UnitCostUSD = 6m,
-                    UnitCostLocal = 300m
-                }
-            }
-        };
-        salesDb.Sales.Add(sale);
-        await salesDb.SaveChangesAsync();
-        var saleItem = sale.Items.First();
-
-        // CxC: abono válido por $5 (deuda queda en $15) + abono anulado por $15 (no cuenta)
-        var receivable = new Receivable
-        {
-            SaleId = sale.Id,
-            CustomerId = customer.Id,
-            OriginalUSD = 20m,
-            BalanceUSD = 15m,
-            OriginalBsS = 1000m,
-            HistoricalRate = Rate,
-            IssuedAtUtc = DateTime.UtcNow,
-            DueDateUtc = DateTime.UtcNow.AddDays(15),
-            Status = ReceivableStatus.Vigente
-        };
-        salesDb.Receivables.Add(receivable);
-        await salesDb.SaveChangesAsync();
-
-        var validPay = new ReceivablePayment
-        {
-            CustomerId = customer.Id,
-            PaymentMethodId = 2,
-            AmountUSD = 5m,
-            AmountBsS = 250m,
-            PaymentRate = Rate,
-            ReceivedAtUtc = DateTime.UtcNow,
-            IsVoided = false
-        };
-        var voidedPay = new ReceivablePayment
-        {
-            CustomerId = customer.Id,
-            PaymentMethodId = 2,
-            AmountUSD = 15m,
-            AmountBsS = 750m,
-            PaymentRate = Rate,
-            ReceivedAtUtc = DateTime.UtcNow,
-            IsVoided = true,
-            VoidedAtUtc = DateTime.UtcNow
-        };
-        salesDb.ReceivablePayments.AddRange(validPay, voidedPay);
-        await salesDb.SaveChangesAsync();
-
-        salesDb.CreditPaymentAllocations.AddRange(
-            new CreditPaymentAllocation { ReceivablePaymentId = validPay.Id, ReceivableId = receivable.Id, AmountUSD = 5m, AmountBsS = 250m },
-            new CreditPaymentAllocation { ReceivablePaymentId = voidedPay.Id, ReceivableId = receivable.Id, AmountUSD = 15m, AmountBsS = 750m }
-        );
-        await salesDb.SaveChangesAsync();
-
-        // Fase 2 devuelve 1 unidad ($10 USD) -> reduce deuda de $15 a $5 USD
-        var phase2Return = await returnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
-        {
-            ResolutionType = SalesReturnResolutionType.CxCDebtReductionOnly,
-            ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
-            Notes = "Devolución parcial Fase 2",
-            Items = { new SalesReturnLineRequest { OriginalOrderItemId = saleItem.Id, GoodConditionQty = 1m } }
-        }, admin.Id);
-        Assert.Equal(10m, phase2Return.CxcDebtReducedUsd);
-
-        // Legacy intenta devolver 2 unidades -> bloqueado porque Fase 2 ya devolvió 1 unidad
-        var qtyEx = await Assert.ThrowsAsync<ArgumentException>(() =>
-            salesService.RegisterCreditReturnAsync(sale.Id, new CreditReturnRequest
-            {
-                Reason = "Intento doble devolución",
-                Items = { new CreditReturnItemRequest { SaleItemId = saleItem.Id, Quantity = 2m } }
-            }, actingUserId: manager.Id));
-        Assert.Contains("ya devuelta 1", qtyEx.Message);
-
-        // Legacy sin Reason -> bloqueado
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            salesService.RegisterCreditReturnAsync(sale.Id, new CreditReturnRequest
-            {
-                Reason = "   ",
-                Items = { new CreditReturnItemRequest { SaleItemId = saleItem.Id, Quantity = 1m } }
-            }, actingUserId: manager.Id));
-
-        // Legacy devuelve la 1 unidad restante ($10 USD): $5 saldan CxC restante y $5 exactos de reembolso neto (abono anulado de $15 excluido)
-        var legacy = await salesService.RegisterCreditReturnAsync(sale.Id, new CreditReturnRequest
-        {
-            Reason = "Devolución gerencial segunda unidad",
-            Items = { new CreditReturnItemRequest { SaleItemId = saleItem.Id, Quantity = 1m } }
-        }, actingUserId: manager.Id);
-
-        Assert.Equal(10m, legacy.ReturnedUSD);
-        Assert.Equal(0m, legacy.BalanceAfterUSD);
-        Assert.Equal(5m, legacy.RefundedUSD);
-        Assert.Equal(250m, legacy.RefundedBsS);
     }
 
     // ------------------------------------------------------------------

@@ -10,12 +10,26 @@ public partial class InventoryService
 {
     public async Task<decimal> GetTodayExchangeRateAsync(System.Threading.CancellationToken cancellationToken = default)
     {
-        if (_cache != null && _cache.TryGetValue(ExchangeRateCacheKey, out decimal cachedRate) && cachedRate > 0)
+        // Ola 2 S3 (#14): lookup date computed ONCE from the same source as the DB lookup
+        // (Venezuela date); a cached entry stamped with another date is a miss.
+        var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+        if (_cache != null && _cache.TryGetValue(ExchangeRateCacheKey, out object? cachedValue))
         {
-            return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(cachedRate);
+            decimal? cachedRate = cachedValue switch
+            {
+                ValueTuple<decimal, DateOnly> entry when entry.Item2 == today && entry.Item1 > 0 => entry.Item1,
+                ValueTuple<decimal, DateTime> entry when DateOnly.FromDateTime(entry.Item2) == today && entry.Item1 > 0 => entry.Item1,
+                // Compat: pre-S3 raw-decimal entries have no lookup date (they expire in 10 min);
+                // new writes below always store the (rate, lookupDate) tuple.
+                decimal legacyRate when legacyRate > 0 => legacyRate,
+                _ => null
+            };
+            if (cachedRate.HasValue)
+            {
+                return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(cachedRate.Value);
+            }
         }
 
-        var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
         var record = await _context.ExchangeRateHistory.AsNoTracking().FirstOrDefaultAsync(r => r.Date == today, cancellationToken);
         decimal rate = 0m;
         if (record != null && record.Rate > 0)
@@ -39,7 +53,7 @@ public partial class InventoryService
         {
             try
             {
-                _cache?.Set(ExchangeRateCacheKey, rate, new MemoryCacheEntryOptions
+                _cache?.Set(ExchangeRateCacheKey, (rate, today), new MemoryCacheEntryOptions
                 {
                     AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10),
                     Size = 1

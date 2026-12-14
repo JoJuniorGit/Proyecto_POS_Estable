@@ -10,13 +10,16 @@ import {
   cancelAuthorizationWait,
   createAuthorizationFlowState,
   createAuthorizationStatusPoller,
+  deriveManualPriceAuthorizationPrices,
   getAuthorizationSettlement,
   getRemainingSeconds,
   isAuthorizationExpired,
   isAuthorizationPending,
+  normalizeManualPriceAuthorizationContext,
   retryAuthorizationWait,
   startAuthorizationWait,
 } from './authorizationFlow.js';
+import { buildAuthorizationRequestPayload } from './authorizationHub.js';
 
 const EXPIRES_AT = '2026-10-08T12:00:30.000Z';
 const NOW = Date.parse('2026-10-08T12:00:00.000Z');
@@ -312,7 +315,7 @@ describe('authorizationFlow status polling fallback (residual 3, 8.188)', () => 
   });
 
   it('16. the poller is injectable and interval-bounded for the 60s wait window', () => {
-    assert.strictEqual(AUTHORIZATION_STATUS_POLL_INTERVAL_MS, 2000);
+    assert.strictEqual(AUTHORIZATION_STATUS_POLL_INTERVAL_MS, 1000);
 
     const timers = createFakeTimers();
     const poller = createAuthorizationStatusPoller({
@@ -325,5 +328,149 @@ describe('authorizationFlow status polling fallback (residual 3, 8.188)', () => 
 
     poller.start();
     assert.strictEqual(timers.scheduled[0].intervalMs, 500);
+  });
+});
+
+// Frente 1 (rediseño bimonetario): el contexto de precio manual viaja al modal de espera y al
+// supervisor. Los campos de comparación son opcionales; la moneda faltante se deriva de la tasa
+// vigente con la misma precisión del flujo de precio manual (USD 4dp, Bs.S techo 2dp).
+describe('manual price authorization context — bimonetary wiring', () => {
+  const MANUAL_CONTEXT = {
+    actionType: 'ManualPriceOverride',
+    saleId: 445,
+    productId: 5,
+    productName: 'Café molido',
+    quantity: 2,
+    customUnitPriceUsd: 1.5,
+    customUnitPriceLocal: 60,
+    terminal: 'Caja-Web-01',
+  };
+
+  it('1. derives the missing local prices from USD × rate with the commercial 2-decimal ceiling', () => {
+    const normalized = normalizeManualPriceAuthorizationContext({
+      ...MANUAL_CONTEXT,
+      basePriceUsd: 2,
+      newPriceUsd: 1.5,
+      exchangeRate: 40.005,
+    });
+
+    assert.strictEqual(normalized.basePriceLocal, 80.01);
+    assert.strictEqual(normalized.newPriceLocal, 60.01);
+    assert.strictEqual(normalized.exchangeRate, 40.005);
+  });
+
+  it('2. derives the missing USD prices from local ÷ rate with 4 decimals', () => {
+    const normalized = normalizeManualPriceAuthorizationContext({
+      ...MANUAL_CONTEXT,
+      customUnitPriceUsd: null,
+      customUnitPriceLocal: null,
+      basePriceLocal: 79.99,
+      newPriceLocal: 60.01,
+      exchangeRate: 40,
+    });
+
+    assert.strictEqual(normalized.basePriceUsd, 1.9998);
+    // 60.01 / 40 = 1.50025 exactly (decimal midpoint) -> AwayFromZero 4dp = 1.5003;
+    // the old binary Math.round gave 1.5002 from 15002.499999999998.
+    assert.strictEqual(normalized.newPriceUsd, 1.5003);
+  });
+
+  it('3. leaves invalid or missing prices as null, never NaN, undefined or a fake 0.00', () => {
+    const normalized = normalizeManualPriceAuthorizationContext({
+      ...MANUAL_CONTEXT,
+      customUnitPriceUsd: undefined,
+      customUnitPriceLocal: null,
+      basePriceUsd: 'abc',
+      basePriceLocal: 0,
+      newPriceUsd: -2,
+      newPriceLocal: Number.NaN,
+      exchangeRate: 'n/a',
+    });
+
+    for (const key of ['basePriceUsd', 'basePriceLocal', 'newPriceUsd', 'newPriceLocal', 'exchangeRate']) {
+      assert.strictEqual(normalized[key], null, `${key} must stay null`);
+    }
+    assert.strictEqual(normalized.customUnitPriceUsd, undefined, 'the legacy custom price is not rewritten');
+    assert.strictEqual(normalized.customUnitPriceLocal, null);
+  });
+
+  it('4. falls back to customUnitPrice* for newPrice* and preserves the legacy fields', () => {
+    const normalized = normalizeManualPriceAuthorizationContext({
+      ...MANUAL_CONTEXT,
+      exchangeRate: 40,
+    });
+
+    assert.strictEqual(normalized.newPriceUsd, 1.5);
+    assert.strictEqual(normalized.newPriceLocal, 60);
+    assert.strictEqual(normalized.customUnitPriceUsd, 1.5);
+    assert.strictEqual(normalized.customUnitPriceLocal, 60);
+    assert.strictEqual(normalized.basePriceUsd, null);
+    assert.strictEqual(normalized.basePriceLocal, null);
+  });
+
+  it('5. merges the product data supplied by the modal (name, sku and base prices)', () => {
+    const normalized = normalizeManualPriceAuthorizationContext(
+      {
+        actionType: 'ManualPriceOverride',
+        saleId: 445,
+        productId: 5,
+        quantity: 2,
+        customUnitPriceUsd: 1.5,
+        customUnitPriceLocal: null,
+        terminal: 'Caja-Web-01',
+      },
+      {
+        product: { name: 'Café molido', sku: 'CAF-1' },
+        basePriceUsd: 2,
+        basePriceLocal: null,
+        newPriceUsd: 1.5,
+        newPriceLocal: null,
+        exchangeRate: 40,
+      },
+    );
+
+    assert.strictEqual(normalized.productName, 'Café molido');
+    assert.strictEqual(normalized.sku, 'CAF-1');
+    assert.strictEqual(normalized.basePriceUsd, 2);
+    assert.strictEqual(normalized.basePriceLocal, 80);
+    assert.strictEqual(normalized.newPriceUsd, 1.5);
+    assert.strictEqual(normalized.newPriceLocal, 60);
+  });
+
+  it('6. leaves non-manual authorization contexts untouched', () => {
+    const pettyCash = {
+      actionType: 4,
+      pettyCashSessionId: 42,
+      pettyCashAmountBsS: 1825,
+      pettyCashAmountUsd: 50,
+      terminal: 'Caja-Web-01',
+    };
+
+    assert.strictEqual(normalizeManualPriceAuthorizationContext(pettyCash), pettyCash);
+  });
+
+  it('7. keeps the legacy seven-key hub payload even with the enriched context', () => {
+    const normalized = normalizeManualPriceAuthorizationContext({
+      ...MANUAL_CONTEXT,
+      basePriceUsd: 2,
+      exchangeRate: 40,
+    });
+    const payload = buildAuthorizationRequestPayload(normalized);
+
+    assert.deepStrictEqual(
+      Object.keys(payload).sort(),
+      ['customUnitPriceLocal', 'customUnitPriceUsd', 'productId', 'productName', 'quantity', 'saleId', 'terminal'].sort(),
+    );
+    assert.strictEqual(payload.basePriceUsd, undefined);
+    assert.strictEqual(payload.newPriceUsd, undefined);
+  });
+
+  it('8. derives the display prices directly without mutating the source context', () => {
+    const context = { customUnitPriceUsd: 3, customUnitPriceLocal: null, exchangeRate: 10 };
+    const prices = deriveManualPriceAuthorizationPrices(context);
+
+    assert.strictEqual(prices.newPriceUsd, 3);
+    assert.strictEqual(prices.newPriceLocal, 30);
+    assert.strictEqual(context.newPriceLocal, undefined);
   });
 });

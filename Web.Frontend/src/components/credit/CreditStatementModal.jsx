@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import Modal from '../ui/Modal';
 import { getCreditStatement } from '../../services/creditApi';
-import { creditStatusLabel, formatDateVe } from './creditLogic';
+import { CREDIT_STATUS, creditStatusLabel, formatDateVe } from './creditLogic';
 import { formatNumberEs } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, FileText, Loader2 } from 'lucide-react';
+import '../register/RegisterModals.css';
+import './credit.css';
+import './CreditStatementModal.css';
 
 /**
  * 8.211-T4b2b2b (S9): etiquetas del perfil monetario activo para el estado de cuenta CxC. La
@@ -57,9 +60,25 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
   }, [isOpen, customerId, loadStatement]);
 
   const profile = statement?.profile;
+  const customerLabel = profile?.customerName || customerName;
+  const isActiveStatus = Number(profile?.creditStatus) === CREDIT_STATUS.ACTIVE;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Estado de Cuenta — ${customerName || 'Cliente'}`} maxWidth="760px">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Estado de cuenta"
+      maxWidth="760px"
+      className="csm-modal"
+      icon={<FileText size={17} />}
+      iconTone="primary"
+      headerExtra={customerLabel ? <span className="modal-header-pill">{customerLabel}</span> : null}
+      footer={(
+        <button type="button" className="regmod-btn regmod-btn--secondary" onClick={onClose}>
+          Cerrar
+        </button>
+      )}
+    >
       {isLoading ? (
         <p className="credit-state" role="status">
           <Loader2 size={18} className="animate-spin" /> Cargando estado de cuenta...
@@ -90,33 +109,29 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                 </div>
                 <div className="credit-amount-preview-row">
                   <span>Tasa del día:</span>
-                  <strong>{formatSecondary(statement.todayRate || 0)} / 1.00 {primaryLabel}</strong>
+                  <strong>
+                    {formatSecondary(statement.todayRate || 0)} / {formatNumberEs(1, 2)} {primaryLabel}
+                  </strong>
                 </div>
               </>
             )}
           </div>
 
           {profile && (
-            <div className="credit-profile-grid">
+            <div className="credit-profile-grid credit-profile-grid--strip">
               <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Estado</span>
-                <span className="credit-profile-stat-value">{creditStatusLabel(profile.creditStatus)}</span>
+                <span className="credit-profile-stat-label">ESTADO</span>
+                <span className={`credit-profile-stat-value${isActiveStatus ? ' credit-profile-stat-value--active' : ''}`}>
+                  {creditStatusLabel(profile.creditStatus)}
+                </span>
               </div>
               <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Cupo</span>
+                <span className="credit-profile-stat-label">CUPO</span>
                 <span className="credit-profile-stat-value">{formatPrimary(profile.creditLimitUSD)}</span>
               </div>
               <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Disponible</span>
+                <span className="credit-profile-stat-label">DISPONIBLE</span>
                 <span className="credit-profile-stat-value">{formatPrimary(profile.availableCreditUSD)}</span>
-              </div>
-              <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Utilización</span>
-                <span className="credit-profile-stat-value">{formatNumberEs(profile.utilizationPercent, 2)}%</span>
-              </div>
-              <div className="credit-profile-stat">
-                <span className="credit-profile-stat-label">Mora</span>
-                <span className="credit-profile-stat-value">{formatPrimary(profile.overdueUSD)} ({profile.overdueCount})</span>
               </div>
             </div>
           )}
@@ -134,7 +149,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                       <th>Emisión</th>
                       <th>Vencimiento</th>
                       <th className="text-right">Saldo {primaryLabel}</th>
-                      {isDual && <th className="text-right">Saldo hoy {localLabel}</th>}
                       <th>Estado</th>
                     </tr>
                   </thead>
@@ -148,9 +162,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                           {item.isOverdue && <span className="credit-overdue-badge">Vencida</span>}
                         </td>
                         <td className="text-right credit-amount">{formatPrimary(item.balanceUSD)}</td>
-                        {isDual && (
-                          <td className="text-right credit-amount">{formatSecondary(item.balanceTodayBsS || 0)}</td>
-                        )}
                         <td><span className="credit-status-badge">{item.status}</span></td>
                       </tr>
                     ))}
@@ -176,7 +187,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                         <>
                           <th className="text-right">{localLabel} cobrados</th>
                           <th className="text-right">Tasa</th>
-                          <th className="text-right">Diferencial {localLabel}</th>
                         </>
                       )}
                     </tr>
@@ -194,7 +204,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                           <>
                             <td className="text-right credit-amount">{formatSecondary(payment.amountBsS || 0)}</td>
                             <td className="text-right credit-amount">{formatNumberEs(payment.paymentRate || 0)}</td>
-                            <td className="text-right credit-amount">{formatSecondary(payment.fxDifferenceBsS || 0)}</td>
                           </>
                         )}
                       </tr>
@@ -203,12 +212,6 @@ export default function CreditStatementModal({ isOpen, onClose, customerId, cust
                 </table>
               </div>
             )}
-          </div>
-
-          <div className="credit-modal-actions">
-            <button type="button" className="btn btn-outline" onClick={onClose}>
-              Cerrar
-            </button>
           </div>
         </>
       ) : null}

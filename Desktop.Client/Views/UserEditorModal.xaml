@@ -79,9 +79,10 @@
                             <TextBox x:Name="UsernameTextBox"
                                      Text="{Binding Cedula, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource ModalTextBoxStyle}"
+                                     Padding="14,0"
                                      AutomationProperties.AutomationId="UserModal_Username"/>
                             <TextBlock Text="Ej. jdavila" FontSize="12" Foreground="#94A3B8"
-                                       Margin="12,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                       Margin="14,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -101,9 +102,10 @@
                         <Grid>
                             <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource ModalTextBoxStyle}"
+                                     Padding="14,0"
                                      AutomationProperties.AutomationId="UserModal_Name"/>
                             <TextBlock Text="Ej. Junior Dávila" FontSize="12" Foreground="#94A3B8"
-                                       Margin="12,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                       Margin="14,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -128,19 +130,19 @@
 
                             <PasswordBox x:Name="UserPasswordBox" Grid.Column="0"
                                          Style="{StaticResource ModalPasswordBoxStyle}"
-                                         Padding="10,0,38,0"
+                                         Padding="14,0,38,0"
                                          Visibility="{Binding IsPasswordVisible, Converter={StaticResource InverseBoolToVis}, FallbackValue=Visible}"
                                          PasswordChanged="UserPasswordBox_PasswordChanged"/>
 
                             <TextBox x:Name="UserPasswordTextBox" Grid.Column="0"
                                      Text="{Binding Password, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource ModalTextBoxStyle}"
-                                     Padding="10,0,38,0"
+                                     Padding="14,0,38,0"
                                      Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"/>
 
                             <TextBlock Grid.Column="0" Text="{Binding PasswordPlaceholder}"
                                        FontSize="12" Foreground="#94A3B8"
-                                       Margin="12,0,42,0" VerticalAlignment="Center"
+                                       Margin="14,0,42,0" VerticalAlignment="Center"
                                        IsHitTestVisible="False" TextTrimming="CharacterEllipsis">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
@@ -179,10 +181,12 @@
 
                     <TextBlock Text="Rol del Usuario *" Style="{StaticResource ModalFieldLabelStyle}"/>
                     <Border Style="{StaticResource ModalFieldFrameStyle}" Margin="0,0,0,14">
-                        <ComboBox ItemsSource="{Binding RoleOptions}"
+                        <ComboBox x:Name="RoleComboBox"
+                                  ItemsSource="{Binding RoleOptions}"
                                   SelectedValuePath="Role"
-                                  SelectedValue="{Binding Role, Mode=TwoWay}"
+                                  SelectedValue="{Binding Role, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                   DisplayMemberPath="Label"
+                                  IsEnabled="{Binding IsEditingSelf, Converter={StaticResource InverseBoolConverter}}"
                                   Style="{StaticResource ModalComboBoxStyle}"
                                   AutomationProperties.AutomationId="UserModal_Role"/>
                     </Border>
@@ -240,16 +244,6 @@
                                     </TextBlock>
                                 </StackPanel>
                             </Button>
-                            <Button Command="{Binding HardDeleteUserCommand}"
-                                    Style="{StaticResource ModalDangerButtonStyle}"
-                                    Height="34"
-                                    AutomationProperties.AutomationId="UserModal_Delete">
-                                <StackPanel Orientation="Horizontal">
-                                    <materialDesign:PackIcon Kind="DeleteForever" Width="15" Height="15"
-                                                             VerticalAlignment="Center" Margin="0,0,5,0"/>
-                                    <TextBlock Text="Eliminar" VerticalAlignment="Center" FontSize="11"/>
-                                </StackPanel>
-                            </Button>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>
@@ -258,12 +252,16 @@
             <!-- Inline error -->
             <Border Grid.Row="2" Style="{StaticResource ModalErrorBannerStyle}"
                     Visibility="{Binding HasUserModalError, Converter={StaticResource BoolToVis}}">
-                <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="AlertCircleOutline" Width="18" Height="18"
-                                             Foreground="#B91C1C" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBlock Text="{Binding UserModalError}" Foreground="#991B1B" FontSize="12"
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <materialDesign:PackIcon Grid.Column="0" Kind="AlertCircleOutline" Width="18" Height="18"
+                                             Foreground="#B91C1C" VerticalAlignment="Top" Margin="0,1,8,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding UserModalError}" Foreground="#991B1B" FontSize="12"
                                TextWrapping="Wrap" VerticalAlignment="Center"/>
-                </StackPanel>
+                </Grid>
             </Border>
 
             <!-- Footer -->

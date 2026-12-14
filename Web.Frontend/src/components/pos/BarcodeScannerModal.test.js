@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import { extractDecodedText } from './BarcodeScannerModal.jsx';
 
 describe('BarcodeScannerModal Cooldown & Recent 3 Items History with Direct Data Binding', () => {
   it('1. Enforces 2000ms cooldown for the same barcode while allowing different barcodes immediately', () => {
@@ -117,5 +118,36 @@ describe('BarcodeScannerModal Cooldown & Recent 3 Items History with Direct Data
     assert.strictEqual(track2Stopped, true);
     assert.strictEqual(zxingReset, true);
     assert.strictEqual(mockVideo.srcObject, null);
+  });
+});
+
+// 14B/S2: el callback continuo de ZXing debe INVOCAR getText() (es una función) antes de
+// recortar; llamar .trim sobre el método era el TypeError original.
+describe('BarcodeScannerModal ZXing text extraction [14B/S2]', () => {
+  it('1. returns an empty string for undefined or missing getText', () => {
+    assert.strictEqual(extractDecodedText(undefined), '');
+    assert.strictEqual(extractDecodedText(null), '');
+    assert.strictEqual(extractDecodedText({}), '');
+    assert.strictEqual(extractDecodedText({ getText: undefined }), '');
+  });
+
+  it('2. returns an empty string when the getter yields no text', () => {
+    assert.strictEqual(extractDecodedText({ getText: () => null }), '');
+    assert.strictEqual(extractDecodedText({ getText: () => '   ' }), '');
+  });
+
+  it('3. invokes the getter and trims the decoded value', () => {
+    let calls = 0;
+    const result = { getText: () => { calls += 1; return '  ABC123 '; } };
+
+    const text = extractDecodedText(result);
+
+    assert.strictEqual(text, 'ABC123');
+    assert.strictEqual(calls, 1);
+  });
+
+  it('4. never applies .trim() to the getText function itself', () => {
+    assert.doesNotThrow(() => extractDecodedText({ getText: () => 'ABC' }));
+    assert.strictEqual(extractDecodedText({ getText: () => 'ABC' }), 'ABC');
   });
 });

@@ -4,7 +4,7 @@
 // USD × tasa vigente. Escenario: la tasa BCV cambió (50 → 60) después de abrir la cuenta; con la
 // tasa vigente la fila "Total Ya Abonado" mostraría 1.200 sobre abonos que fueron 1.000 y las
 // tres filas del resumen dejarían de reconciliar.
-import { describe, it } from 'node:test';
+import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
@@ -14,8 +14,26 @@ import EditSaleModal, {
   resolveUnitPriceBsS,
 } from './EditSaleModal.jsx';
 import { ExchangeRateProvider } from '../../context/ExchangeRateContext';
+import { AuthProvider } from '../../context/AuthContext';
 
-globalThis.window = {};
+const storage = new Map();
+const localStorageMock = {
+  getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+  setItem: (key, value) => storage.set(key, String(value)),
+  removeItem: (key) => storage.delete(key),
+  clear: () => storage.clear(),
+};
+globalThis.localStorage = localStorageMock;
+globalThis.window = { localStorage: localStorageMock };
+
+const SINGLE_COP = {
+  mode: 'Single',
+  primaryCurrencyCode: 'COP',
+  primaryCurrencySymbol: 'COP',
+  secondaryCurrencyCode: null,
+  secondaryCurrencySymbol: null,
+  isConfigured: true,
+};
 
 function stripSsrComments(html) {
   return html.replace(/<!-- -->/g, '');
@@ -58,6 +76,8 @@ const items = [
 ];
 
 describe('EditSaleModal — tasa anclada y Bs.S real de abonos [8.186-T7b]', () => {
+  beforeEach(() => storage.clear());
+
   it('1. El saldo restante usa el Bs.S REAL abonado (1.000), no USD × tasa vigente (1.200)', () => {
     const summary = computeEditSaleSummary({ items, sale, exchangeRate: LIVE_RATE });
 
@@ -131,28 +151,83 @@ describe('EditSaleModal — tasa anclada y Bs.S real de abonos [8.186-T7b]', () 
     assert.strictEqual(resolveAccountRate(null, LIVE_RATE), LIVE_RATE);
   });
 
-  it('8. Render: muestra Total anterior y Saldo restante en moneda local, sin "Ya abonado"', () => {
+  it('8. Render: el pie muestra solo Total (sin filas anteriores) y conserva el resaltado', () => {
     const html = stripSsrComments(
       renderToString(
-        <ExchangeRateProvider>
-          <EditSaleModal
-            isOpen
-            onClose={() => {}}
-            sale={sale}
-            exchangeRate={LIVE_RATE}
-            onSuccess={() => {}}
-          />
-        </ExchangeRateProvider>
+        <AuthProvider>
+          <ExchangeRateProvider>
+            <EditSaleModal
+              isOpen
+              onClose={() => {}}
+              sale={sale}
+              exchangeRate={LIVE_RATE}
+              onSuccess={() => {}}
+            />
+          </ExchangeRateProvider>
+        </AuthProvider>
       )
     );
 
-    assert.match(html, /Total anterior:/);
-    assert.match(html, /Saldo restante:/);
+    assert.match(html, /aria-label="Agregar producto al pedido"/);
+    assert.doesNotMatch(html, />Agregar producto al pedido</);
+    assert.match(html, /es-footer-total/);
+    assert.match(html, />Total</);
+    assert.doesNotMatch(html, /Total anterior|Nuevo total|Saldo restante/);
+    assert.match(html, /Bs\.S 3\.000,00/);
+    assert.match(html, /is-changed/);
     assert.doesNotMatch(html, /Total Ya Abonado/);
-    assert.match(html, /Bs\.S 2\.800,00/);
-    assert.match(html, /\(\$ 56,00\)/);
+    assert.match(html, /\(\$ 60,00\)/);
     assert.doesNotMatch(html, /Bs\.S 1\.000,00/);
     assert.doesNotMatch(html, /Bs\.S 1\.200,00/);
+  });
+
+  it('10. El Total permanece visible sin resaltado cuando no cambió', () => {
+    const unchangedSale = { ...sale, totalBsS: 3000, effectiveTotalUSD: 60 };
+    const html = stripSsrComments(
+      renderToString(
+        <AuthProvider>
+          <ExchangeRateProvider>
+            <EditSaleModal
+              isOpen
+              onClose={() => {}}
+              sale={unchangedSale}
+              exchangeRate={LIVE_RATE}
+              onSuccess={() => {}}
+            />
+          </ExchangeRateProvider>
+        </AuthProvider>
+      )
+    );
+
+    assert.match(html, /es-footer-total/);
+    assert.match(html, />Total</);
+    assert.match(html, /Bs\.S 3\.000,00/);
+    assert.doesNotMatch(html, /is-changed/);
+  });
+
+  it('11. En Single el pie muestra solo Total en moneda primaria y oculta el equivalente USD', () => {
+    storage.set('monetary_profile_client', JSON.stringify(SINGLE_COP));
+    const html = stripSsrComments(
+      renderToString(
+        <AuthProvider>
+          <ExchangeRateProvider>
+            <EditSaleModal
+              isOpen
+              onClose={() => {}}
+              sale={sale}
+              exchangeRate={LIVE_RATE}
+              onSuccess={() => {}}
+            />
+          </ExchangeRateProvider>
+        </AuthProvider>
+      )
+    );
+
+    assert.match(html, /es-footer-total/);
+    assert.match(html, />Total</);
+    assert.match(html, /COP 3\.000,00/);
+    assert.doesNotMatch(html, /\$/);
+    assert.doesNotMatch(html, /Total anterior|Nuevo total|Saldo restante/);
   });
 
   it('9. Venta sin tasa anclada: cae a la vigente (comportamiento legado intacto)', () => {

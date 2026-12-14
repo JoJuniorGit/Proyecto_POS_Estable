@@ -3,7 +3,7 @@ import Modal from '../ui/Modal';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
-import { formatNumberEs, formatQuantity } from '../../utils/formatters';
+import { formatQuantity } from '../../utils/formatters';
 import './OrderDetailModal.css';
 
 /**
@@ -36,6 +36,7 @@ export default function OrderDetailModal({
   const items = Array.isArray(detail.items) ? detail.items : [];
   const payments = Array.isArray(detail.payments) ? detail.payments : [];
   const returns = Array.isArray(detail.salesReturns) ? detail.salesReturns : [];
+  const detailTitle = detail.title || 'Detalle de pedido';
   const itemCountLabel = `${items.length} ${items.length === 1 ? 'ítem' : 'ítems'}`;
   const showNav = Boolean(onPrevious || onNext);
   const showDeliveryProgress = Boolean(detail.showDeliveryProgress);
@@ -76,7 +77,7 @@ export default function OrderDetailModal({
       maxWidth="660px"
       hideHeader
       className="odm-modal"
-      ariaLabel={ariaLabel || detail.title}
+      ariaLabel={ariaLabel || detailTitle}
     >
       {/* Header Band */}
       <div className="odm-header">
@@ -86,7 +87,10 @@ export default function OrderDetailModal({
           </span>
           <div className="odm-title-block">
             <div className="odm-title-row">
-              <h2 className="odm-title">{detail.title}</h2>
+              <h2 className="odm-title">{detailTitle}</h2>
+              {detail.documentLabel && (
+                <span className="odm-document-pill">{detail.documentLabel}</span>
+              )}
               {detail.statusLabel && (
                 <span className={`odm-status-pill is-${statusTone}`}>
                   {statusTone === 'success' && <CheckCircle2 size={13} aria-hidden="true" />}
@@ -98,8 +102,26 @@ export default function OrderDetailModal({
                   {detail.returnBadgeLabel}
                 </span>
               )}
+              {detail.creditBadgeLabel && (
+                <span className="odm-status-pill is-credit" title="Condición de la venta">
+                  Crédito
+                </span>
+              )}
             </div>
             {detail.subtitle && <p className="odm-subtitle">{detail.subtitle}</p>}
+            {detail.creditStatusLabel && (
+              <p className="odm-credit-summary">
+                {detail.creditStatusLabel}
+                {detail.creditBalanceLocal > 0 && (
+                  <span className="odm-credit-balance">
+                    {' · Saldo '}
+                    {isDual
+                      ? formatSecondary(detail.creditBalanceLocal)
+                      : formatPrimary(detail.creditBalancePrimary)}
+                  </span>
+                )}
+              </p>
+            )}
           </div>
         </div>
 
@@ -130,7 +152,7 @@ export default function OrderDetailModal({
           )}
           <button
             type="button"
-            className="odm-icon-btn"
+            className="odm-icon-btn odm-icon-btn--ghost"
             onClick={onClose}
             aria-label="Cerrar detalle"
             title="Cerrar (Esc)"
@@ -157,7 +179,7 @@ export default function OrderDetailModal({
             )}
           </div>
           <div className="odm-context-col">
-            <span className="odm-context-label">{detail.operatorLabel || 'Cajero'}</span>
+            <span className="odm-context-label">CAJERO</span>
             <span className="odm-context-value" title={detail.operatorName || 'Usuario Desconocido'}>
               {detail.operatorName || 'Usuario Desconocido'}
             </span>
@@ -307,38 +329,28 @@ export default function OrderDetailModal({
 
       {/* Footer Band */}
       <div className="odm-footer">
-        {isDual && (
-          <>
-            {Number(detail.rateValue) > 0 && (
-              <div className="odm-summary-row">
-                <span className="odm-summary-label">{detail.rateLabel || 'Tasa aplicada'}</span>
-                <span className="odm-summary-value">
-                  {`1 ${primaryCode} = ${formatNumberEs(detail.rateValue)} ${localLabel}`}
-                </span>
-              </div>
-            )}
-            <div className="odm-summary-row">
-              <span className="odm-summary-label">{detail.secondaryTotalLabel || 'Total equivalente'}</span>
-              <span className="odm-summary-value">{formatPrimary(detail.primaryTotal || 0)}</span>
-            </div>
-            <div className="odm-divider" />
-          </>
-        )}
-
         <div className="odm-total-row">
           <span className="odm-total-label">{detail.primaryTotalLabel || 'Total Factura'}</span>
-          <span className="odm-total-value">
-            {isDual
-              ? formatSecondary(detail.localTotal || 0)
-              : formatPrimary(detail.primaryTotal || detail.localTotal || 0)}
+          <span className="odm-total-values">
+            {isDual && (
+              <span className="odm-total-secondary">{formatPrimary(detail.primaryTotal || 0)}</span>
+            )}
+            <span className="odm-total-value">
+              {isDual
+                ? formatSecondary(detail.localTotal || 0)
+                : formatPrimary(detail.primaryTotal || detail.localTotal || 0)}
+            </span>
           </span>
         </div>
 
         <div className="odm-footer-actions">
-          <button type="button" className="ent-btn ent-btn-secondary" onClick={onClose}>
-            Cerrar (Esc)
-          </button>
-          {footerActions && <div className="odm-footer-primary-actions">{footerActions}</div>}
+          <span className="odm-footer-hint">Esc para cerrar</span>
+          <div className="odm-footer-action-group">
+            <button type="button" className="ent-btn ent-btn-secondary" onClick={onClose}>
+              Cerrar
+            </button>
+            {footerActions && <div className="odm-footer-primary-actions">{footerActions}</div>}
+          </div>
         </div>
       </div>
     </Modal>

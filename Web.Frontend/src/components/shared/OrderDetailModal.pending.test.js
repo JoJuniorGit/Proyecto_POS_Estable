@@ -3,9 +3,20 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import OrderDetailModal from './OrderDetailModal.jsx';
 import { buildPendingDetailModel } from '../../pages/PendingOrdersPage.jsx';
 import { buildPendingSale } from '../../../test/pendingSaleFixture';
+import { orderDetail } from '../../dev/modalGalleryFixtures.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const orderDetailCss = fs.readFileSync(path.resolve(__dirname, 'OrderDetailModal.css'), 'utf-8');
+
+function stripSsrComments(html) {
+  return html.replace(/<!--[\s\S]*?-->/g, '');
+}
 
 const storage = new Map();
 const localStorageMock = {
@@ -93,7 +104,7 @@ describe('OrderDetailModal — Pedidos Guardados', () => {
 
     assert.match(html, /Total/);
     assert.doesNotMatch(html, /Total estimado/);
-    assert.doesNotMatch(html, /Tasa vigente/);
+    assert.doesNotMatch(html, /Tasa vigente|Tasa aplicada/);
     assert.doesNotMatch(html, /Total equivalente/);
     assert.doesNotMatch(html, /\$/);
   });
@@ -116,5 +127,88 @@ describe('OrderDetailModal — Pedidos Guardados', () => {
 
     assert.strictEqual(model.items[0].unitLabel, 'Kg');
     assert.match(renderDetail(model), /odm-qty-unit">Kg/);
+  });
+});
+
+describe('OrderDetailModal — 12 order-detail (S2)', () => {
+  beforeEach(() => storage.clear());
+
+  function renderFixture() {
+    return renderToString(
+      React.createElement(OrderDetailModal, {
+        isOpen: true,
+        onClose: () => {},
+        detail: orderDetail,
+      })
+    );
+  }
+
+  it('1. renders the visible left-aligned title, document pill and status pill', () => {
+    useProfile(DUAL_USD_VES);
+    const html = stripSsrComments(renderFixture());
+
+    assert.match(html, /<h2 class="odm-title">Detalle de pedido<\/h2>/);
+    assert.match(html, /<span class="odm-document-pill">F-00279<\/span>/);
+    assert.match(html, /<span class="odm-status-pill is-warning">Parcial<\/span>/);
+    assert.match(orderDetailCss, /\.odm-title\s*\{[\s\S]*?text-align:\s*left/);
+    assert.match(orderDetailCss, /\.odm-document-pill\s*\{[\s\S]*?font-variant-numeric:\s*tabular-nums/);
+  });
+
+  it('2. renders the exact CLIENTE and CAJERO micro-labels', () => {
+    useProfile(DUAL_USD_VES);
+    const html = renderFixture();
+
+    assert.match(html, /<span class="odm-context-label">CLIENTE<\/span>/);
+    assert.match(html, /<span class="odm-context-label">CAJERO<\/span>/);
+    assert.match(html, /María Rodríguez/);
+    assert.match(html, /Administrador/);
+  });
+
+  it('3. renders real non-zero unit prices, subtotals, equivalents and totals from the fixture', () => {
+    useProfile(DUAL_USD_VES);
+    const html = stripSsrComments(renderFixture());
+
+    assert.match(html, /Bs\.S 75,00/);
+    assert.match(html, /Bs\.S 150,00/);
+    assert.match(html, /Bs\.S 65,00/);
+    assert.doesNotMatch(html, /Tasa aplicada|Tasa vigente/);
+    assert.doesNotMatch(html, /Total equivalente/);
+
+    const totalRow = html.slice(html.indexOf('odm-total-row'), html.indexOf('odm-footer-actions'));
+    assert.match(totalRow, /odm-total-secondary[^>]*>\$ 10,00/);
+    assert.match(totalRow, /Bs\.S 500,00/);
+
+    assert.match(html, /Total Factura/);
+    assert.doesNotMatch(html, />0,00</, 'las celdas no deben renderizar 0,00');
+    assert.doesNotMatch(html, /Bs\.S 0,00/, 'P. UNIT./SUBTOTAL no deben renderizar 0,00');
+    assert.doesNotMatch(html, /\$ 0,00/, 'los totales no deben renderizar 0,00');
+  });
+
+  it('4. renders the `Esc para cerrar` hint and the right-aligned Cerrar footer', () => {
+    useProfile(DUAL_USD_VES);
+    const html = stripSsrComments(renderFixture());
+    const hintIndex = html.indexOf('odm-footer-hint');
+    const actionGroupIndex = html.indexOf('odm-footer-action-group');
+
+    assert.match(html, /<span class="odm-footer-hint">Esc para cerrar<\/span>/);
+    assert.match(html, /class="ent-btn ent-btn-secondary"[^>]*>Cerrar<\/button>/);
+    assert.ok(hintIndex !== -1 && actionGroupIndex !== -1 && hintIndex < actionGroupIndex);
+    assert.match(orderDetailCss, /\.odm-footer-actions\s*\{[\s\S]*?justify-content:\s*space-between/);
+    assert.match(orderDetailCss, /\.odm-footer-action-group\s*\{[\s\S]*?margin-left:\s*auto/);
+  });
+
+  it('5. keeps a single edge-to-edge surface: header border-bottom and footer border-top', () => {
+    useProfile(DUAL_USD_VES);
+    const html = renderFixture();
+
+    assert.match(html, /class="modal-container card odm-modal"/);
+    assert.match(orderDetailCss, /\.odm-modal \.modal-body\s*\{[\s\S]*?padding:\s*0/);
+    assert.match(orderDetailCss, /\.odm-header\s*\{[\s\S]*?border-bottom:\s*1px solid/);
+    assert.match(orderDetailCss, /\.odm-footer\s*\{[\s\S]*?border-top:\s*1px solid/);
+  });
+
+  it('6. el cuerpo no comprime la tabla: conserva la altura de sus hijos y scrollea', () => {
+    assert.match(orderDetailCss, /\.odm-body\s*>\s*\*\s*\{[^}]*?flex-shrink:\s*0/);
+    assert.match(orderDetailCss, /\.odm-body\s*\{[\s\S]*?overflow-y:\s*auto/);
   });
 });

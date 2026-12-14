@@ -4,13 +4,14 @@
 # Salida:  Backend.API\certs\pos-https.pfx por defecto, o el directorio
 #          indicado con -CertOutputDir (el instalador lo fija a
 #          {app}\BackendAPI\certs, que es donde el servicio lo busca).
-# Password: la resuelve en este orden (la contraseña NUNCA debe viajar por
-# línea de comandos en el flujo de instalación del servicio):
-#   1) secrets.json (clave Kestrel.Certificates.Default.Password) si -SecretsFile
-#      apunta a uno, o el Backend.API\secrets.json por defecto cuando existe;
-#   2) variable de entorno HTTPS_CERT_PASSWORD (desarrollo);
-#   3) -certPassword (SOLO para desarrollo local; el instalador no lo usa);
-#   4) si no hay ninguno, se genera una CSPRNG y se persiste en secrets.json
+# Password: la resuelve en este orden, con la misma precedencia que Backend.API
+# al arrancar (la contraseña NUNCA debe viajar por línea de comandos en el
+# flujo de instalación del servicio):
+#   1) variable de entorno HTTPS_CERT_PASSWORD (desarrollo);
+#   2) secrets.json explícito si -SecretsFile apunta a uno;
+#   3) Backend.API\secrets.json por defecto cuando existe;
+#   4) -certPassword (SOLO para desarrollo local; el instalador no lo usa);
+#   5) si no hay ninguno, se genera una CSPRNG y se persiste en secrets.json
 #      (Backend.API\secrets.json) para que Backend.API la lea al arrancar.
 #
 # El certificado incluye SANs para localhost, el nombre del equipo y las
@@ -50,22 +51,28 @@ function Resolve-SecretPassword {
 }
 
 $fallbackSecrets = Join-Path $rootDir "Backend.API\secrets.json"
-$resolvedFromSecrets = ""
 
-if (-not [string]::IsNullOrWhiteSpace($SecretsFile)) {
-    $resolvedFromSecrets = Resolve-SecretPassword -SecretsFilePath $SecretsFile
+# La variable de entorno tiene prioridad, igual que al arrancar Backend.API.
+$resolvedPassword = $env:HTTPS_CERT_PASSWORD
+if ($resolvedPassword -eq "<legacy-default>") {
+    $resolvedPassword = $null
 }
 
-if ([string]::IsNullOrWhiteSpace($resolvedFromSecrets)) {
+if ([string]::IsNullOrWhiteSpace($resolvedPassword) -and -not [string]::IsNullOrWhiteSpace($SecretsFile)) {
+    $resolvedPassword = Resolve-SecretPassword -SecretsFilePath $SecretsFile
+}
+
+if ([string]::IsNullOrWhiteSpace($resolvedPassword)) {
+    # El fallback también garantiza que una contraseña generada se persista ahí.
     $SecretsFile = $fallbackSecrets
-    $resolvedFromSecrets = Resolve-SecretPassword -SecretsFilePath $SecretsFile
+    $resolvedPassword = Resolve-SecretPassword -SecretsFilePath $SecretsFile
 }
 
-$certPassword = "$resolvedFromSecrets"
-
-if ([string]::IsNullOrWhiteSpace($certPassword)) {
-    $certPassword = $env:HTTPS_CERT_PASSWORD
+if ([string]::IsNullOrWhiteSpace($resolvedPassword)) {
+    $resolvedPassword = $certPassword
 }
+
+$certPassword = $resolvedPassword
 
 if ([string]::IsNullOrWhiteSpace($certPassword) -or $certPassword -eq "<legacy-default>") {
     $bytes = New-Object byte[] 24

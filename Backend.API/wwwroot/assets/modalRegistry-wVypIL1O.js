@@ -1,1 +1,0 @@
-var e=0,t=[],n=1;function r(){let r=n++;e+=1,t.push(r);let i=!1,a=()=>{if(i)return;i=!0,e=Math.max(0,e-1);let n=t.lastIndexOf(r);n>=0&&t.splice(n,1)};return a.isTopmost=()=>t.length>0&&t[t.length-1]===r,a}function i(){return e>0}export{r as n,i as t};

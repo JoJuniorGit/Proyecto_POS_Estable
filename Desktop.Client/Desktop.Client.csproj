@@ -2,7 +2,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Core\Core.csproj" />
-    <ProjectReference Include="..\Sales.Module\Sales.Module.csproj" />
     <ProjectReference Include="..\Desktop.Client.Core\Desktop.Client.Core.csproj" />
   </ItemGroup>
 
@@ -13,7 +12,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="ClosedXML" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="MaterialDesignThemes" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
@@ -22,6 +20,19 @@
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Microsoft.Xaml.Behaviors.Wpf" />
     <PackageReference Include="ZXing.Net.Bindings.Windows.Compatibility" />
+  </ItemGroup>
+
+  <!-- Wave 3 #10 / Round 5 #1: opt-in for E2E mock builds. Default true keeps the
+       E2E mock excluded from standard and production builds (DISABLE_E2E_MOCK). CI
+       runs CommandCenter.Wpf.E2ETests with -p:DisableE2EMock=false explicitly so the
+       mock mode is compiled in only for E2E runs. -->
+  <PropertyGroup>
+    <DisableE2EMock Condition="'$(DisableE2EMock)' == ''">true</DisableE2EMock>
+    <DefineConstants Condition="'$(DisableE2EMock)' == 'true'">$(DefineConstants);DISABLE_E2E_MOCK</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(DisableE2EMock)' == 'true'">
+    <Compile Remove="Services\E2EMockHttpMessageHandler.cs" />
   </ItemGroup>
 
   <PropertyGroup>

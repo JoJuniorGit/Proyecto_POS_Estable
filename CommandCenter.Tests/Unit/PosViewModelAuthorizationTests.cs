@@ -27,6 +27,7 @@ public class PosViewModelAuthorizationTests
         var mockDialog = new Mock<IDialogService>();
 
         var cartVm = new CartViewModel(mockSales.Object, mockRate.Object);
+        WeakReferenceMessenger.Default.UnregisterAll(cartVm);
         cartVm.CurrentSale = new SaleDto { Id = 1, Items = new List<SaleItemDto>() };
 
         var vm = new PosViewModel(

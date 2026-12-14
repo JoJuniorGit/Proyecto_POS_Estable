@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import AtmAmountInput from '../ui/AtmAmountInput';
-import { Landmark, Loader2, AlertCircle } from 'lucide-react';
+import { Vault, Loader2, AlertCircle, Info } from 'lucide-react';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
@@ -16,8 +16,9 @@ import {
 } from './registerFormLogic';
 import './RegisterModals.css';
 import './PettyCashModals.css';
+import './CashFlowModals.css';
 
-export const CASH_DRAWER_OPEN_TITLE = 'Apertura de Caja';
+export const CASH_DRAWER_OPEN_TITLE = 'Apertura de caja';
 
 /**
  * 8.201 (S1): apertura manual de la sesión con fondo inicial segregado por moneda. El backend
@@ -165,91 +166,124 @@ export default function CashDrawerOpenModal({
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={CASH_DRAWER_OPEN_TITLE} maxWidth="520px">
-      <form onSubmit={handleSubmit}>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={CASH_DRAWER_OPEN_TITLE}
+      maxWidth="520px"
+      icon={<Vault size={17} />}
+      iconTone="primary"
+      headerExtra={isDual && hasRate ? (
+        <span className="modal-header-pill cf-header-pill">
+          Tasa: {formatSecondary(exchangeRate)} / {primaryCurrencyLabel}
+        </span>
+      ) : null}
+      footer={(
+        <>
+          <button type="button" className="cf-btn cf-btn--secondary" onClick={onClose} disabled={loading}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="cash-drawer-open-form"
+            className="cf-btn cf-btn--primary"
+            disabled={loading || !hasRate}
+            data-testid="cash-drawer-open-submit"
+          >
+            {loading && <Loader2 size={15} className="animate-spin" />}
+            Abrir caja
+          </button>
+        </>
+      )}
+    >
+      <form id="cash-drawer-open-form" onSubmit={handleSubmit} className="cf-form">
         {error && (
-          <div className="alert alert-danger mb-3 flex-align-center gap-2">
-            <AlertCircle size={18} />
+          <div className="cf-error" role="alert">
+            <AlertCircle size={16} />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="alert alert-info mb-3 flex-align-center gap-2 text-sm">
-          <Landmark size={18} className="flex-shrink-0" />
+        <div className="cf-info-strip">
+          <Info size={14} aria-hidden="true" />
           <span>
             {isDual
-              ? `Declare el fondo físico de la gaveta ${localCurrencyLabel} y de la gaveta ${usdCurrencyLabel}. El fondo ${usdCurrencyLabel} queda segregado y se transfiere automáticamente al siguiente turno.`
-              : 'Declare el fondo físico de la gaveta local. El fondo se transfiere automáticamente al siguiente turno.'}
+              ? `Declare el fondo físico de cada gaveta (${localCurrencyLabel} y ${usdCurrencyLabel}). El fondo ${usdCurrencyLabel} queda segregado y se transfiere automáticamente al siguiente turno.`
+              : `Declare el fondo físico de la gaveta ${localCurrencyLabel}. El fondo se transfiere automáticamente al siguiente turno.`}
           </span>
         </div>
 
         {hasPhysicalMethods ? (
-          <div className="grid grid-1 gap-3 mb-3">
+          <div className="cf-grid-1">
             {physicalMethods.map((method, index) => (
-              <div className="form-group" key={method.id}>
-                <label className="form-label font-medium" htmlFor={`cash-drawer-open-method-${method.id}`}>
+              <div className="cf-field" key={method.id}>
+                <label className="cf-label" htmlFor={`cash-drawer-open-method-${method.id}`}>
                   Fondo inicial {methodLabel(method)} — {method.name} *
                 </label>
-                <AtmAmountInput
-                  id={`cash-drawer-open-method-${method.id}`}
-                  value={methodAmounts[method.id] ?? 0}
-                  onChange={(numeric) => setMethodAmounts((current) => ({ ...current, [method.id]: numeric }))}
-                  prefix={symbolFor(methodCurrencyCode(method)) || methodLabel(method)}
-                  disabled={loading}
-                  autoFocus={index === 0}
-                />
+                <div className="cf-currency-field cf-currency-field--split">
+                  <AtmAmountInput
+                    id={`cash-drawer-open-method-${method.id}`}
+                    value={methodAmounts[method.id] ?? 0}
+                    onChange={(numeric) => setMethodAmounts((current) => ({ ...current, [method.id]: numeric }))}
+                    currency={methodCurrencyCode(method)}
+                    prefix={symbolFor(methodCurrencyCode(method)) || methodLabel(method)}
+                    placeholder="0,00"
+                    disabled={loading}
+                    data-autofocus={index === 0 ? '' : undefined}
+                  />
+                </div>
               </div>
             ))}
           </div>
         ) : (
-          <div className={`grid ${isDual ? 'grid-2' : 'grid-1'} gap-3 mb-3`}>
-            <div className="form-group">
-              <label className="form-label font-medium" htmlFor="cash-drawer-open-local">
+          <div className={isDual ? 'cf-grid-2' : undefined}>
+            <div className="cf-field">
+              <label className="cf-label" htmlFor="cash-drawer-open-local">
                 Fondo inicial {localCurrencyLabel} *
               </label>
-              <AtmAmountInput
-                id="cash-drawer-open-local"
-                value={localAmount}
-                onChange={(numeric) => setLocalAmount(numeric)}
-                prefix={localCurrencySymbol}
-                disabled={loading}
-                autoFocus
-              />
+              <div className="cf-currency-field cf-currency-field--split">
+                <AtmAmountInput
+                  id="cash-drawer-open-local"
+                  value={localAmount}
+                  onChange={(numeric) => setLocalAmount(numeric)}
+                  currency={localCurrencyCode}
+                  prefix={localCurrencySymbol}
+                  placeholder="0,00"
+                  disabled={loading}
+                  data-autofocus=""
+                />
+              </div>
             </div>
 
             {isDual && (
-              <div className="form-group">
-                <label className="form-label font-medium" htmlFor="cash-drawer-open-usd">
-                  Fondo inicial {usdCurrencyLabel}
+              <div className="cf-field">
+                <label className="cf-label" htmlFor="cash-drawer-open-usd">
+                  Fondo inicial {usdCurrencyLabel} *
                 </label>
-                <AtmAmountInput
-                  id="cash-drawer-open-usd"
-                  value={usdAmount}
-                  onChange={(numeric) => setUsdAmount(numeric)}
-                  prefix={usdCurrencySymbol}
-                  disabled={loading}
-                />
+                <div className="cf-currency-field cf-currency-field--split">
+                  <AtmAmountInput
+                    id="cash-drawer-open-usd"
+                    value={usdAmount}
+                    onChange={(numeric) => setUsdAmount(numeric)}
+                    currency="USD"
+                    prefix={usdCurrencySymbol}
+                    placeholder="0,00"
+                    disabled={loading}
+                  />
+                </div>
               </div>
             )}
           </div>
         )}
 
         {isDual && (
-          <p className="text-xs text-muted mb-3">
-            Tasa aplicada: {hasRate ? `${formatSecondary(exchangeRate)} / ${primaryCurrencyLabel}` : 'sin tasa configurada'}.
-            {hasRate && ` Equivalente ${primaryCurrencyLabel} del fondo local: ${formatPrimary(displayedLocalAmount / Number(exchangeRate))}.`}
-          </p>
+          <div className="cf-summary" data-testid="cash-drawer-open-equivalence">
+            <span>Equivalente {usdCurrencyLabel} del fondo local</span>
+            <span className="cf-summary-value">
+              {hasRate ? formatPrimary(displayedLocalAmount / Number(exchangeRate)) : '—'}
+            </span>
+          </div>
         )}
-
-        <div className="flex-align-center justify-content-end gap-2">
-          <button type="button" className="btn btn-outline" onClick={onClose} disabled={loading}>
-            Cancelar
-          </button>
-          <button type="submit" className="btn btn-primary flex-align-center gap-2" disabled={loading || !hasRate}>
-            {loading ? <Loader2 size={16} className="animate-spin" /> : <Landmark size={16} />}
-            Abrir Caja
-          </button>
-        </div>
       </form>
     </Modal>
   );

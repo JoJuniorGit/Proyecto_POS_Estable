@@ -18,11 +18,13 @@ public class StampValidationHubFilter : IHubFilter
     public const string InvalidStampMessage = "La sesión ha sido revocada o las credenciales del usuario cambiaron. Inicie sesión nuevamente.";
 
     private readonly ISecurityStampValidator _validator;
+    private readonly IUserRevocationTracker? _revocationTracker;
 
-    public StampValidationHubFilter(ISecurityStampValidator validator)
+    public StampValidationHubFilter(ISecurityStampValidator validator, IUserRevocationTracker? revocationTracker = null)
     {
         ArgumentNullException.ThrowIfNull(validator);
         _validator = validator;
+        _revocationTracker = revocationTracker;
     }
 
     public async Task OnConnectedAsync(HubLifetimeContext context, Func<HubLifetimeContext, Task> next)
@@ -60,6 +62,14 @@ public class StampValidationHubFilter : IHubFilter
         {
             Reject(context, userId, MissingStampMessage);
             throw new HubException(MissingStampMessage);
+        }
+
+        // Audit Round 4 (#3): snapshot the revocation epoch BEFORE DB stamp validation so the
+        // hub's OnConnectedAsync can detect a revocation landing between validation and the
+        // tracker/group joins. Null tracker (legacy constructions) behaves exactly as before.
+        if (_revocationTracker is not null)
+        {
+            context.Items[UserRevocationTracker.EpochItemKey] = _revocationTracker.GetEpoch(userId);
         }
 
         if (!await _validator.ValidateStampAsync(

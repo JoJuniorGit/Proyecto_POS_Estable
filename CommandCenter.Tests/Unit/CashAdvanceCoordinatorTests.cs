@@ -5,7 +5,7 @@ using Core.Entities;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -43,7 +43,7 @@ public class CashAdvanceCoordinatorTests
         cashDrawerMock.Setup(c => c.GetOrCreateActiveSessionAsync(It.IsAny<decimal>()))
             .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open });
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var settings = settingsService ?? new Mock<ISystemSettingsService>().Object;
 
         var salesService = new SalesService(
@@ -200,7 +200,7 @@ public class CashAdvanceCoordinatorTests
         cashDrawerMock.Setup(c => c.GetOrCreateActiveSessionAsync(It.IsAny<decimal>()))
             .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open });
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var salesService = new SalesService(context, inventoryMock.Object, mediatorMock.Object, cashDrawerMock.Object, settingsMock.Object);
         var drawerService = new CashDrawerService(context);
         var coordinator = new CashAdvanceCoordinator(context, salesService, drawerService, settingsMock.Object);

@@ -7,7 +7,6 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Events;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -48,7 +47,7 @@ public class SaleFlowIntegrationTests
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(102)).ReturnsAsync(productInfo2);
         inventoryServiceMock.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>())).ReturnsAsync(new List<SaleProductInfoDto> { productInfo1, productInfo2 });
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerService = new CashDrawerService(salesContext);
         var settingsMock = new Mock<ISystemSettingsService>();
 
@@ -85,8 +84,8 @@ public class SaleFlowIntegrationTests
         Assert.Equal(5.40m, completedSale.TotalUSD);
         Assert.Equal(2, completedSale.Payments.Count);
 
-        // 7. Assert MediatR Event was published once
-        mediatorMock.Verify(m => m.Publish(It.Is<SaleMadeEvent>(e => e.SaleId == saleDto.Id && e.Items.Count() == 2), default), Times.Once);
+        // 7. Assert SaleMadeEvent was dispatched once
+        mediatorMock.Verify(m => m.DispatchAsync(It.Is<SaleMadeEvent>(e => e.SaleId == saleDto.Id && e.Items.Count() == 2), default), Times.Once);
 
         // 8. Assert Cash Drawer physical balance updated
         // 2000 initial + 150 USD_Cash (converted) + 120 BsS_Cash = 2270 BsS

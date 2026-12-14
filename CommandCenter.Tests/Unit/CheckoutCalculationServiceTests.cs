@@ -43,6 +43,18 @@ public class CheckoutCalculationServiceTests
             .ReturnsAsync((int _, decimal clientRate, CancellationToken _) => clientRate);
     }
 
+    private static void SetupPaymentMethodTenderInfos(Mock<ISalesService> mock, params PaymentMethodTenderInfo[] tenderInfos)
+    {
+        mock.Setup(s => s.GetPaymentMethodTenderInfosAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(tenderInfos);
+    }
+
+    private static void SetupPaymentMethodCatalogPresence(Mock<ISalesService> mock, bool hasAnyPaymentMethod)
+    {
+        mock.Setup(s => s.HasAnyPaymentMethodAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(hasAnyPaymentMethod);
+    }
+
     [Fact]
     public async Task CalculatePreviewAsync_WithMixedUsdAndLocalPayments_ConvertsAndComputesChange()
     {
@@ -109,7 +121,8 @@ public class CheckoutCalculationServiceTests
     [Fact]
     public async Task CalculatePreviewAsync_WithMixedPaymentsIncludingFractionalBsS_ComputesFiscalRoundingAdjustment()
     {
-        // Arrange: pagos 50 + 50 USD con Bs.S 2500.00 + 2500.50 → residual físico 0.50 (redondeo fiscal)
+        // Arrange: pagos 50 + 50 USD con Bs.S 2500.00 + 2500.50 → residual físico 0.50
+        // (redondeo fiscal). El pago nuevo conserva su pierna local física (22A-S1).
         var mock = CreateSalesServiceMock(saleId: 42, totalUsd: 100m);
         SetupRatePassthrough(mock, 42);
         var service = new CheckoutCalculationService(mock.Object);
@@ -674,5 +687,202 @@ public class CheckoutCalculationServiceTests
         Assert.Equal(0.70m, preview.ChangeDueUSD);
         Assert.Equal(7.00m, preview.RoundingAdjustment);
         Assert.True(preview.IsFullyPaid);
+    }
+
+    // Audit #1: preview enforces the same tender segregation as CompleteSaleCoreAsync
+    // (ArgumentException -> HTTP 400, exact completion messages).
+    [Fact]
+    public async Task CalculatePreviewAsync_WithCardOverpayOnSaleTotal_ThrowsArgumentExceptionWithExactMessage()
+    {
+        var mock = CreateSalesServiceMock(saleId: 80, totalUsd: 100m);
+        SetupPaymentMethodTenderInfos(mock, new PaymentMethodTenderInfo(3, IsCash: false, RequiresReference: true, Currency: "VES"));
+        var service = new CheckoutCalculationService(mock.Object);
+
+        var request = new CheckoutPreviewRequest
+        {
+            ExchangeRate = 50m,
+            Payments = new List<SalePaymentDto>
+            {
+                new SalePaymentDto { PaymentMethodId = 3, Amount = 120m }
+            }
+        };
+        SetupRatePassthrough(mock, 80);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(
+            () => service.CalculatePreviewAsync(80, request));
+
+        Assert.Equal("Los pagos electrónicos y/o Saldo a Favor no pueden exceder el total por pagar de la venta ni generar vuelto en efectivo.", ex.Message);
+    }
+
+    [Fact]
+    public async Task CalculatePreviewAsync_WithWalletOverpayOnSaleTotal_ThrowsArgumentExceptionWithExactMessage()
+    {
+        var mock = CreateSalesServiceMock(saleId: 81, totalUsd: 100m);
+        SetupPaymentMethodTenderInfos(mock);
+        var service = new CheckoutCalculationService(mock.Object);
+
+        var request = new CheckoutPreviewRequest
+        {
+            ExchangeRate = 50m,
+            Payments = new List<SalePaymentDto>
+            {
+                new SalePaymentDto { PaymentMethodId = 0, Amount = 120m, CustomerCreditCurrency = "VES" }
+            }
+        };
+        SetupRatePassthrough(mock, 81);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(
+            () => service.CalculatePreviewAsync(81, request));
+
+        Assert.Equal("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.", ex.Message);
+    }
+
+    [Fact]
+    public async Task CalculatePreviewAsync_WithCashOverpayOnSaleTotal_ReturnsChangeDue()
+    {
+        var mock = CreateSalesServiceMock(saleId: 82, totalUsd: 100m);
+        SetupPaymentMethodTenderInfos(mock, new PaymentMethodTenderInfo(1, IsCash: true, RequiresReference: false, Currency: "USD"));
+        var service = new CheckoutCalculationService(mock.Object);
+
+        var request = new CheckoutPreviewRequest
+        {
+            ExchangeRate = 50m,
+            Payments = new List<SalePaymentDto>
+            {
+                new SalePaymentDto { PaymentMethodId = 1, Amount = 120m }
+            }
+        };
+        SetupRatePassthrough(mock, 82);
+
+        var preview = await service.CalculatePreviewAsync(82, request);
+
+        Assert.Equal(120m, preview.TotalPaidUSD);
+        Assert.Equal(6000m, preview.TotalPaidBsS);
+        Assert.Equal(20m, preview.ChangeDueUSD);
+        Assert.Equal(1000m, preview.ChangeDueBsS);
+        Assert.True(preview.IsFullyPaid);
+    }
+
+    // Audit Round 2 (#1): an unknown tender counts as cash ONLY when the whole catalog is
+    // empty (legacy compositions). With a populated catalog, a bogus or missing id must
+    // mirror completion's non-cash segregation instead of silently yielding change due.
+    [Fact]
+    public async Task CalculatePreviewAsync_WithUnknownPaymentMethodAndCatalogPresent_ThrowsNonCashMessage()
+    {
+        var mock = CreateSalesServiceMock(saleId: 83, totalUsd: 100m);
+        // The real by-id catalog query returns no row for a bogus id, catalog or not.
+        SetupPaymentMethodTenderInfos(mock);
+        SetupPaymentMethodCatalogPresence(mock, hasAnyPaymentMethod: true);
+        SetupRatePassthrough(mock, 83);
+        var service = new CheckoutCalculationService(mock.Object);
+
+        var request = new CheckoutPreviewRequest
+        {
+            ExchangeRate = 50m,
+            Payments = new List<SalePaymentDto>
+            {
+                new SalePaymentDto { PaymentMethodId = 9999, Amount = 120m }
+            }
+        };
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(
+            () => service.CalculatePreviewAsync(83, request));
+
+        Assert.Equal("Los pagos electrónicos y/o Saldo a Favor no pueden exceder el total por pagar de la venta ni generar vuelto en efectivo.", ex.Message);
+    }
+
+    [Fact]
+    public async Task CalculatePreviewAsync_WithMissingPaymentMethodIdAndCatalogPresent_ThrowsNonCashMessage()
+    {
+        var mock = CreateSalesServiceMock(saleId: 85, totalUsd: 100m);
+        SetupPaymentMethodTenderInfos(mock);
+        SetupPaymentMethodCatalogPresence(mock, hasAnyPaymentMethod: true);
+        SetupRatePassthrough(mock, 85);
+        var service = new CheckoutCalculationService(mock.Object);
+
+        var request = new CheckoutPreviewRequest
+        {
+            ExchangeRate = 50m,
+            Payments = new List<SalePaymentDto>
+            {
+                // PaymentMethodId 0 without a wallet currency is a missing tender, not cash.
+                new SalePaymentDto { PaymentMethodId = 0, Amount = 120m }
+            }
+        };
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(
+            () => service.CalculatePreviewAsync(85, request));
+
+        Assert.Equal("Los pagos electrónicos y/o Saldo a Favor no pueden exceder el total por pagar de la venta ni generar vuelto en efectivo.", ex.Message);
+    }
+
+    [Fact]
+    public async Task CalculatePreviewAsync_WithUnknownPaymentMethodAndEmptyCatalog_ReturnsChangeDue()
+    {
+        var mock = CreateSalesServiceMock(saleId: 86, totalUsd: 100m);
+        SetupPaymentMethodTenderInfos(mock);
+        SetupPaymentMethodCatalogPresence(mock, hasAnyPaymentMethod: false);
+        SetupRatePassthrough(mock, 86);
+        var service = new CheckoutCalculationService(mock.Object);
+
+        var request = new CheckoutPreviewRequest
+        {
+            ExchangeRate = 50m,
+            Payments = new List<SalePaymentDto>
+            {
+                new SalePaymentDto { PaymentMethodId = 9999, Amount = 120m }
+            }
+        };
+
+        var preview = await service.CalculatePreviewAsync(86, request);
+
+        Assert.Equal(120m, preview.TotalPaidUSD);
+        Assert.Equal(6000m, preview.TotalPaidBsS);
+        Assert.Equal(20m, preview.ChangeDueUSD);
+        Assert.Equal(1000m, preview.ChangeDueBsS);
+        Assert.True(preview.IsFullyPaid);
+    }
+
+    // Audit Round 2 (#1): a persisted payment backed by a merchandise return is wallet-like
+    // for segregation (completion checks SalesReturnId), even though it carries no payment
+    // method row and no customer-credit movement.
+    [Fact]
+    public async Task CalculatePreviewAsync_WithPersistedReturnBackedOverpay_ThrowsWalletMessage()
+    {
+        var mock = new Mock<ISalesService>();
+        mock.Setup(s => s.GetSaleAsync(84, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SaleDto
+            {
+                Id = 84,
+                TotalUSD = 100m,
+                AppliedRate = 50m,
+                Items = new List<SaleItemDto>(),
+                Payments = new List<SalePaymentDto>
+                {
+                    new SalePaymentDto
+                    {
+                        PaymentMethodId = 0,
+                        Amount = 120m,
+                        AmountBsS = 6000m,
+                        ExchangeRate = 50m,
+                        SalesReturnId = 77
+                    }
+                }
+            });
+        SetupPaymentMethodTenderInfos(mock);
+        SetupPaymentMethodCatalogPresence(mock, hasAnyPaymentMethod: true);
+        SetupRatePassthrough(mock, 84);
+        var service = new CheckoutCalculationService(mock.Object);
+
+        var request = new CheckoutPreviewRequest
+        {
+            ExchangeRate = 50m,
+            Payments = new List<SalePaymentDto>()
+        };
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(
+            () => service.CalculatePreviewAsync(84, request));
+
+        Assert.Equal("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.", ex.Message);
     }
 }

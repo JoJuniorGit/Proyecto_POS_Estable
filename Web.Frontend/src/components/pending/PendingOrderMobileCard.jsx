@@ -1,5 +1,6 @@
 import { Eye, User } from 'lucide-react';
-import { effectiveTotalUsd } from '../../utils/formatters';
+import { effectiveTotalUsd, formatDate, formatTime } from '../../utils/formatters';
+import { bsToUsd, roundUsd, usdToBs } from '../../utils/money';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import PendingOrderLockBadge from './PendingOrderLockBadge';
@@ -14,15 +15,15 @@ export default function PendingOrderMobileCard({ sale, lockInfo, exchangeRate, o
   const totalPaidUsd = sale.totalPaidUSD || 0;
   const remainingUsd = sale.remainingBalanceUSD || 0;
   const totalPaidBsS = (sale.payments || []).reduce(
-    (acc, p) => acc + (p.amountBsS > 0 ? p.amountBsS : (p.amount || 0) * (p.exchangeRate || exchangeRate)),
+    (acc, p) => acc + (p.amountBsS > 0 ? p.amountBsS : usdToBs(p.amount, p.exchangeRate || exchangeRate)),
     0
   );
   const remainingBsS = Math.max(
     0,
-    (sale.totalBsS !== undefined && sale.totalBsS > 0 ? sale.totalBsS : remainingUsd * exchangeRate) - totalPaidBsS
+    (sale.totalBsS !== undefined && sale.totalBsS > 0 ? sale.totalBsS : usdToBs(remainingUsd, exchangeRate)) - totalPaidBsS
   );
   const effectiveRemainingUsd = exchangeRate > 0
-    ? Math.round((remainingBsS / exchangeRate) * 100) / 100
+    ? roundUsd(bsToUsd(remainingBsS, exchangeRate))
     : remainingUsd;
   const customerName = sale.customerName || sale.customer?.name || 'Consumidor Final';
   const customerCedula = sale.customerCedula || sale.customer?.cedulaOrRif || 'V-00000000';
@@ -33,7 +34,7 @@ export default function PendingOrderMobileCard({ sale, lockInfo, exchangeRate, o
         <div>
           <div className="ppo-mobile-order-id">Pedido #{sale.id}</div>
           <div className="ent-cell-meta ppo-mobile-date">
-            {new Date(sale.date).toLocaleDateString()} {new Date(sale.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {formatDate(sale.date)} · {formatTime(sale.date)}
           </div>
           <PendingOrderLockBadge lockInfo={lockInfo} />
         </div>

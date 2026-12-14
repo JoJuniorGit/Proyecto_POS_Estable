@@ -24,7 +24,7 @@
             <TextBlock Text="Nuevo Método de Pago"
                        Style="{DynamicResource MaterialDesignHeadline6TextBlock}"
                        FontWeight="Bold"/>
-            <TextBlock Text="Definí el nombre y, si corresponde, la comisión que cobra el medio. La comisión es un costo del negocio y no se suma al cliente."
+            <TextBlock Text="Defina el nombre y, si corresponde, la comisión que cobra el medio. La comisión es un costo del negocio y no se suma al cliente."
                        TextWrapping="Wrap"
                        Margin="0,6,0,0"
                        Foreground="{DynamicResource NavTextMutedBrush}"/>
@@ -44,6 +44,10 @@
                           Unchecked="Cash_Changed"/>
                 <CheckBox x:Name="RequiresReferenceCheckBox"
                           Content="Requiere referencia"
+                          Margin="0,0,0,8"/>
+                <CheckBox x:Name="AllowsRefundPayoutCheckBox"
+                          Content="Permitir para devoluciones de dinero"
+                          AutomationProperties.AutomationId="PaymentMethod_AllowsRefundPayoutCheckBox"
                           Margin="0,0,0,16"/>
 
                 <Separator Margin="0,0,0,14"/>
@@ -51,10 +55,10 @@
                 <TextBlock Text="Comisión del método (opcional)"
                            FontWeight="Bold"
                            Margin="0,0,0,6"/>
-                <TextBlock Text="El mantenimiento de cuenta y los gastos mensuales del POS no se ingresan acá: se registran como gasto operativo del período."
+                <TextBlock Text="El mantenimiento de cuenta y los gastos mensuales del POS no se ingresan aquí: se registran como gasto operativo del período."
                            TextWrapping="Wrap"
-                           FontSize="11"
-                           Opacity="0.7"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource NavTextMutedBrush}"
                            Margin="0,0,0,12"/>
 
                 <ComboBox x:Name="FeeTypeComboBox"
@@ -68,11 +72,11 @@
                     <ComboBoxItem Content="Porcentaje + fijo" Tag="2"/>
                 </ComboBox>
 
-                <TextBox x:Name="PercentageTextBox"
+                <TextBox x:Name="PercentageTextBox" TextAlignment="Right"
                          materialDesign:HintAssist.Hint="Porcentaje (%)"
                          Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                          Margin="0,0,0,12"/>
-                <TextBox x:Name="FixedAmountTextBox"
+                <TextBox x:Name="FixedAmountTextBox" TextAlignment="Right"
                          materialDesign:HintAssist.Hint="Monto fijo por transacción"
                          Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                          Margin="0,0,0,12"/>
@@ -85,19 +89,19 @@
 
                 <TextBlock x:Name="ErrorText"
                            Text=""
-                           Foreground="#EE5353"
+                           Foreground="#B91C1C"
                            TextWrapping="Wrap"
                            Visibility="Collapsed"/>
             </StackPanel>
         </ScrollViewer>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Content="CANCELAR"
+            <Button Content="Cancelar"
                     Click="Cancel_Click"
                     Style="{DynamicResource MaterialDesignFlatButton}"
                     IsCancel="True"
                     Margin="0,0,12,0"/>
-            <Button Content="CREAR MÉTODO"
+            <Button Content="Crear método"
                     Click="Save_Click"
                     Style="{DynamicResource MaterialDesignRaisedButton}"
                     IsDefault="True"/>

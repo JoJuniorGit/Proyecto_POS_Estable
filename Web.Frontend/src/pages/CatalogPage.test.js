@@ -3,14 +3,24 @@
 // aritmética nueva: los precios se formatean con formatPrimary/formatSecondary.
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
 import CatalogPage, {
   buildCatalogCurrencyOptions,
+  buildProductsQuery,
   resolveCatalogCurrencySelection,
+  resolveCatalogSearchUpdate,
+  resolveStockTone,
 } from './CatalogPage.jsx';
 import { AuthProvider } from '../context/AuthContext';
 import { ExchangeRateProvider } from '../context/ExchangeRateContext';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const catalogSource = fs.readFileSync(path.resolve(__dirname, 'CatalogPage.jsx'), 'utf-8');
+const normalizedCatalogSource = catalogSource.replace(/\s+/g, ' ');
 
 const storage = new Map();
 const localStorageMock = {
@@ -99,11 +109,12 @@ describe('8.211-T4b2b2b — catalog currency filter', () => {
     assert.doesNotMatch(html, /Bs\.S/);
   });
 
-  it('3. renders only the primary option in Single COP', () => {
+  it('3. hides the currency selector in Single COP', () => {
     useProfile(SINGLE_COP);
     const html = renderCatalog();
 
-    assert.match(html, /<option value="COP" selected="">COP<\/option>/);
+    // S5: en Single no existe selector de moneda (sólo se muestra en Dual).
+    assert.doesNotMatch(html, /Moneda:/);
     assert.doesNotMatch(html, /value="USD"/);
     assert.doesNotMatch(html, /Bs\.S/);
   });
@@ -114,5 +125,72 @@ describe('8.211-T4b2b2b — catalog currency filter', () => {
 
     assert.match(html, /<option value="USD">USD<\/option>/);
     assert.match(html, /<option value="VES" selected="">Bs\.S<\/option>/);
+  });
+});
+
+describe('CatalogPage — search resets pagination to page 1', () => {
+  it('1. returns null on initial mount or when the search term did not change', () => {
+    assert.strictEqual(resolveCatalogSearchUpdate('', ''), null);
+    assert.strictEqual(resolveCatalogSearchUpdate('harina', 'harina'), null);
+    assert.strictEqual(resolveCatalogSearchUpdate(undefined, ''), null);
+  });
+
+  it('2. resets page to 1 when searching while on page > 1 or clearing an active search', () => {
+    let currentPage = 3;
+    const appliedSearch = '';
+
+    const nextFromPage3 = resolveCatalogSearchUpdate('harina', appliedSearch);
+    assert.deepStrictEqual(nextFromPage3, { debouncedSearch: 'harina', page: 1 });
+
+    currentPage = nextFromPage3.page;
+    assert.strictEqual(currentPage, 1);
+    assert.strictEqual(
+      buildProductsQuery({
+        page: currentPage,
+        pageSize: 25,
+        filter: nextFromPage3.debouncedSearch,
+        sortBy: 'name',
+        isDescending: false,
+        categoryId: '',
+      }),
+      '/api/products?page=1&pageSize=25&filter=harina&sortBy=name&isDescending=false'
+    );
+
+    const clearedFromPage2 = resolveCatalogSearchUpdate('', 'harina');
+    assert.deepStrictEqual(clearedFromPage2, { debouncedSearch: '', page: 1 });
+  });
+
+  it('3. applies debounced search together with setCurrentPage(1) without extra mount resets', () => {
+    assert.ok(
+      normalizedCatalogSource.includes(
+        'const next = resolveCatalogSearchUpdate(search, debouncedSearchRef.current); if (!next) return undefined;'
+      ),
+      'initial mount or unchanged search must short-circuit without resetting pagination'
+    );
+    assert.ok(
+      normalizedCatalogSource.includes(
+        'setDebouncedSearch(next.debouncedSearch); setCurrentPage(next.page);'
+      ),
+      'search debounce must batch debouncedSearch and page=1 together'
+    );
+    assert.ok(
+      normalizedCatalogSource.includes(
+        'clearTimeout(searchTimerRef.current); searchTimerRef.current = null; } setDebouncedSearch(search); setCurrentPage(1);'
+      ),
+      'form submit must cancel any pending timer and immediately apply search at page 1'
+    );
+  });
+});
+
+describe('CatalogPage — stock tone (S6)', () => {
+  it('resolves ok/low/out with the product threshold and the 5-unit fallback', () => {
+    assert.strictEqual(resolveStockTone(0, 5), 'out');
+    assert.strictEqual(resolveStockTone(-3, 5), 'out');
+    assert.strictEqual(resolveStockTone(1, 5), 'low');
+    assert.strictEqual(resolveStockTone(5, 5), 'low');
+    assert.strictEqual(resolveStockTone(6, 5), 'ok');
+    assert.strictEqual(resolveStockTone(4), 'low', 'sin umbral usa el fallback 5');
+    assert.strictEqual(resolveStockTone(5, 0), 'low', 'umbral <= 0 usa el fallback 5');
+    assert.strictEqual(resolveStockTone(10, undefined), 'ok');
   });
 });

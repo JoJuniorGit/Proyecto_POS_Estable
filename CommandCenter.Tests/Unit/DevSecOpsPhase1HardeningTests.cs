@@ -125,9 +125,10 @@ public class DevSecOpsPhase1HardeningTests
     }
 
     [Theory]
-    [InlineData(typeof(SalesController))]
     [InlineData(typeof(ProductsController))]
-    [InlineData(typeof(SettingsController))]
+    [InlineData(typeof(SettingsExchangeRateController))]
+    [InlineData(typeof(SettingsPricingController))]
+    [InlineData(typeof(SettingsMonetaryController))]
     [InlineData(typeof(PaymentMethodsController))]
     [InlineData(typeof(ExchangeRateController))]
     [InlineData(typeof(UsersController))]
@@ -142,6 +143,63 @@ public class DevSecOpsPhase1HardeningTests
     {
         var attr = controllerType.GetCustomAttribute<RequireSecurityStampValidationAttribute>();
         Assert.NotNull(attr);
+    }
+
+    [Fact]
+    public void SalesController_DoesNotForceImmediateValidationOnReadActions()
+    {
+        // Lote 21 (S9): the middleware already forces immediate validation for POST/PUT/PATCH/DELETE.
+        Assert.Null(typeof(SalesController).GetCustomAttribute<RequireSecurityStampValidationAttribute>());
+
+        var readActions = typeof(SalesController)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(method => method.GetCustomAttributes(typeof(HttpGetAttribute), inherit: false).Any());
+
+        Assert.All(
+            readActions,
+            method => Assert.Null(method.GetCustomAttribute<RequireSecurityStampValidationAttribute>()));
+    }
+
+    [Theory]
+    [InlineData("GET", false)]
+    [InlineData("POST", true)]
+    [InlineData("PUT", true)]
+    [InlineData("DELETE", true)]
+    [InlineData("PATCH", true)]
+    public async Task SalesController_SecurityStampValidation_UsesCacheOnReadsAndForcesImmediateOnMutations(
+        string httpMethod,
+        bool forceImmediate)
+    {
+        var validator = new Mock<ISecurityStampValidator>();
+        validator.Setup(v => v.ValidateStampAsync(42, "stamp-123", forceImmediate, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = httpMethod;
+        context.Request.Path = "/api/sales";
+        context.SetEndpoint(new Endpoint(
+            _ => Task.CompletedTask,
+            EndpointMetadataCollection.Empty,
+            "SalesController"));
+        context.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "42"),
+            new Claim("security_stamp", "stamp-123")
+        }, "mock"));
+
+        bool nextCalled = false;
+        var middleware = new SecurityStampValidationMiddleware(_ =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(context, validator.Object);
+
+        Assert.True(nextCalled);
+        validator.Verify(
+            v => v.ValidateStampAsync(42, "stamp-123", forceImmediate, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Theory]
@@ -272,31 +330,6 @@ public class DevSecOpsPhase1HardeningTests
 
         Assert.NotNull(result);
         Assert.Equal("body-key-test-01", controller.Request.Headers["Idempotency-Key"].ToString());
-    }
-
-    [Fact]
-    public async Task RegisterCreditReturnAsync_PromotesBodyIdempotencyKeyToHeader()
-    {
-        var salesService = new Mock<ISalesService>();
-        salesService
-            .Setup(s => s.GetSaleAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SaleDto { Id = 10, Status = "Completed", CashierId = 42 });
-        salesService
-            .Setup(s => s.RegisterCreditReturnAsync(It.IsAny<int>(), It.IsAny<CreditReturnRequest>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CreditReturnResultDto { ReturnId = 202 });
-
-        var controller = CreateController(salesService.Object, "Manager");
-        var request = new CreditReturnRequest
-        {
-            IdempotencyKey = "ret-key-test-02",
-            Reason = "Devolución de prueba",
-            Items = new List<CreditReturnItemRequest> { new() { SaleItemId = 1, Quantity = 1m } }
-        };
-
-        var result = await controller.RegisterCreditReturnAsync(10, request, CancellationToken.None);
-
-        Assert.NotNull(result);
-        Assert.Equal("ret-key-test-02", controller.Request.Headers["Idempotency-Key"].ToString());
     }
 
     [Fact]

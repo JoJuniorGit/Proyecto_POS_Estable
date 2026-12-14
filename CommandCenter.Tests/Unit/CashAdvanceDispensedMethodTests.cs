@@ -7,7 +7,7 @@ using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -50,17 +50,18 @@ public class CashAdvanceDispensedMethodTests
     private static (CashAdvanceCoordinator Coordinator, CashDrawerService Drawer) CreateCoordinator(
         SalesDbContext context,
         IMonetaryProfileService profile,
-        ISystemSettingsService settings)
+        ISystemSettingsService settings,
+        decimal rate = 40m)
     {
         var inventory = new Mock<IInventoryService>();
-        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(rate);
         inventory.Setup(i => i.GetCashAdvanceProductAsync())
             .ReturnsAsync(new SaleProductInfoDto { Id = 1, Name = "Adelanto de Efectivo", IsCashAdvance = true });
         var drawer = new CashDrawerService(context, profile);
         var sales = new SalesService(
             context,
             inventory.Object,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             drawer,
             settings,
             monetaryProfileService: profile);
@@ -147,14 +148,24 @@ public class CashAdvanceDispensedMethodTests
             dispensedCashPaymentMethodId: 1, dispensedAmount: 100m, receivedPaymentMethodId: 4);
 
         Assert.Equal("USD", result.DispensedCurrencyCode);
-        Assert.Equal(100m, result.ExpenseTransaction.AmountLocal);
+        // S6: the USD dispensed amount is persisted in the local column at the applicable rate.
+        Assert.Equal(4000m, result.ExpenseTransaction.AmountLocal);
         Assert.Equal("VES", result.ReceivedCurrencyCode);
         Assert.Equal(4000m, result.ReceivedAmount);
         Assert.Equal(200m, result.ReceivedCommissionAmount);
         Assert.Equal(4200m, result.ReceivedTotalAmount);
+        Assert.Equal(4000m, result.RequestedAmountLocal);
+        Assert.Equal(200m, result.CommissionAmountLocal);
+        Assert.Equal(4200m, result.TotalChargedLocal);
         Assert.Equal(4, result.IncomeTransaction.PaymentMethodId);
         Assert.Equal("VES", result.IncomeTransaction.CurrencyCode);
         Assert.Equal(0m, (await drawer.GetPhysicalMethodBalancesAsync(session.Id)).Single(b => b.PaymentMethodId == 1).CurrentBalance);
+
+        var sale = await context.Sales.AsNoTracking().SingleAsync(candidate => candidate.Id == result.RelatedSaleId!.Value);
+        Assert.Equal(105m, sale.TotalUSD);
+        Assert.Equal(4200m, sale.TotalBsS);
+        Assert.Equal(200m, sale.CommissionAmountLocal);
+        Assert.Equal(5m, sale.CommissionAmountUSD);
     }
 
     [Fact]
@@ -192,10 +203,20 @@ public class CashAdvanceDispensedMethodTests
 
         // Paso 14 (S2): la comision recibida en USD ya esta denominada en USD; no debe
         // dividirse otra vez por la tasa. Ambas salidas de caja del avance quedan ligadas a la venta.
+        // Lote 14A (S6): the sale's local commission/total columns must hold the Bs.S equivalent
+        // ($5 and $105 at rate 40 => 200 and 4200), never the raw USD amounts.
         var sale = await context.Sales.SingleAsync(candidate => candidate.Id == result.RelatedSaleId!.Value);
         Assert.Equal(SaleType.CashAdvance, sale.SaleType);
-        Assert.Equal(5m, sale.CommissionAmountLocal);
+        Assert.Equal(200m, sale.CommissionAmountLocal);
         Assert.Equal(5m, sale.CommissionAmountUSD);
+        Assert.Equal(105m, sale.TotalUSD);
+        Assert.Equal(4200m, sale.TotalBsS);
+        Assert.Equal(4000m, result.RequestedAmountLocal);
+        Assert.Equal(200m, result.CommissionAmountLocal);
+        Assert.Equal(4200m, result.TotalChargedLocal);
+        Assert.Equal(4000m, result.ExpenseTransaction.AmountLocal);
+        Assert.Equal(200m, result.IncomeTransaction.AmountLocal);
+        Assert.Equal("USD", result.IncomeTransaction.CurrencyCode);
 
         var advanceTransactions = await context.CashTransactions
             .Where(transaction => transaction.Source == CashTransactionSource.CashAdvance)
@@ -236,5 +257,30 @@ public class CashAdvanceDispensedMethodTests
                 dispensedAmount: 100m, receivedPaymentMethodId: 4));
 
         Assert.Contains("más de un método físico", exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task UsdDispensedToLocalReceiver_CommissionHalfCent_RoundsAwayFromZeroAtTwoDecimals()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+        var profile = DualUsdVesProfile();
+        var settings = Settings(5m);
+        const decimal rate = 40.125m;
+        var (coordinator, drawer) = CreateCoordinator(context, profile.Object, settings.Object, rate);
+        var session = await drawer.OpenSessionAsync(1000m, rate, openingBalanceUsd: 100m);
+
+        var result = await coordinator.ProcessAsync(
+            session.Id, 100m, 4, "Pago Movil", isTransfer: true, exchangeRate: rate,
+            dispensedCashPaymentMethodId: 1, dispensedAmount: 100m, receivedPaymentMethodId: 4);
+
+        // S6: 5% of $100 = $5 -> 200.625 Bs.S; decimal(18,2) columns store 200.63 (AwayFromZero).
+        Assert.Equal(200.63m, result.CommissionAmountLocal);
+        Assert.Equal(4213.13m, result.TotalChargedLocal);
+        Assert.Equal(4012.50m, result.ExpenseTransaction.AmountLocal);
+
+        var sale = await context.Sales.AsNoTracking().SingleAsync(candidate => candidate.Id == result.RelatedSaleId!.Value);
+        Assert.Equal(200.63m, sale.CommissionAmountLocal);
+        Assert.Equal(4213.13m, sale.TotalBsS);
     }
 }

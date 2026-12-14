@@ -29,4 +29,15 @@ describe('ConfirmModal accessible name wiring', () => {
     );
     assert.strictEqual(html, '');
   });
+
+  it('3. Applies unified variant classes without inline background overrides', () => {
+    for (const variant of ['danger', 'warning', 'primary']) {
+      const html = renderToString(
+        <ConfirmModal isOpen variant={variant} onClose={() => {}} onConfirm={() => {}} />
+      );
+      assert.ok(html.includes(`cfm-btn-confirm--${variant}`), `missing confirm class for ${variant}`);
+      assert.ok(html.includes(`cfm-icon-circle--${variant}`), `missing icon class for ${variant}`);
+      assert.ok(!html.includes('background-color:'), `unexpected inline background-color for ${variant}`);
+    }
+  });
 });

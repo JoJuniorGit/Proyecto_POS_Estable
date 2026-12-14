@@ -53,9 +53,11 @@ export default function PettyCashCancelModal({
   }, [isOpen]);
 
   const voucherCode = getPettyCashVoucherCode(expense || {});
-  const expenseSummary = expense
-    ? `${getPettyCashCategoryLabel(expense.category)} · ${formatSecondary(expense.amountBsS)}${isDual ? ` / ${formatPrimary(expense.amountUsd)}` : ''}`
-    : '';
+  const categoryLabel = expense ? getPettyCashCategoryLabel(expense.category) : '—';
+  const amountSummary = expense
+    ? `${formatSecondary(expense.amountBsS)}${isDual ? ` · ${formatPrimary(expense.amountUsd)}` : ''}`
+    : '—';
+  const reasonReady = reason.trim().length >= 5;
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -98,33 +100,68 @@ export default function PettyCashCancelModal({
     }
   }
 
+  const footer = (
+    <div className="pcm-footer-content">
+      <span className="regmod-help">Los campos con * son obligatorios.</span>
+      <div className="pcm-footer-actions">
+        <button
+          type="button"
+          className="regmod-btn regmod-btn--secondary"
+          onClick={onClose}
+          disabled={loading}
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          form="petty-cash-cancel-form"
+          className="regmod-btn regmod-btn--danger"
+          disabled={loading || !reasonReady}
+        >
+          {loading && <Loader2 size={16} className="animate-spin" />}
+          Confirmar anulación
+        </button>
+      </div>
+    </div>
+  );
+
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Anular Gasto de Caja Chica" maxWidth="520px">
-      <form onSubmit={handleSubmit}>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Anular gasto de caja chica"
+      maxWidth="520px"
+      className="pcm-modal pcm-modal--danger"
+      icon={<CircleX size={17} />}
+      iconTone="danger"
+      headerExtra={<span className="modal-header-pill">{voucherCode}</span>}
+      footer={footer}
+    >
+      <form id="petty-cash-cancel-form" onSubmit={handleSubmit} className="pcm-form">
         {error && (
-          <div className="alert alert-danger mb-3 flex-align-center gap-2">
-            <AlertCircle size={18} />
+          <div className="regmod-alert regmod-alert--danger" role="alert">
+            <AlertCircle size={16} />
             <span>{error}</span>
           </div>
         )}
 
         {authorizationMessage && (
-          <div className="alert alert-warning mb-3 flex-align-center gap-2">
-            <ShieldAlert size={18} className="flex-shrink-0" />
+          <div className="regmod-alert regmod-alert--warning" role="alert">
+            <ShieldAlert size={16} />
             <span>{authorizationMessage}</span>
           </div>
         )}
 
-        <div className="pcm-close-summary p-3 mb-3">
-          <span className="pcm-close-summary-line font-mono">{voucherCode}</span>
-          <span className="pcm-close-summary-line">{expense?.concept || '—'}</span>
-          <span className="pcm-close-hint">{expense?.beneficiary || '—'}</span>
-          <span className="pcm-close-hint">{expenseSummary}</span>
+        <div className="pcm-cancel-card">
+          <span className="pcm-cancel-concept">{expense?.concept || '—'}</span>
+          <span className="pcm-cancel-meta">{expense?.beneficiary || '—'}</span>
+          <span className="pcm-cancel-meta">{categoryLabel}</span>
+          <span className="pcm-cancel-amounts">{amountSummary}</span>
         </div>
 
         {requiresSupervisor && (
-          <div className="alert alert-warning flex-align-center gap-2 text-sm">
-            <ShieldAlert size={18} className="flex-shrink-0" />
+          <div className="regmod-alert regmod-alert--warning">
+            <ShieldAlert size={16} />
             <span>
               La anulación de un gasto de caja chica requiere autorización de un Administrador o
               Supervisor. Al confirmar se abrirá la espera de autorización y la anulación se
@@ -133,37 +170,30 @@ export default function PettyCashCancelModal({
           </div>
         )}
 
-        <div className="form-group mb-3">
-          <label className="form-label font-medium" htmlFor="petty-cash-cancel-reason">
-            Motivo de la anulación *
-          </label>
+        <div className="pcm-field">
+          <div className="pcm-label-row">
+            <label className="regmod-field-label" htmlFor="petty-cash-cancel-reason">
+              Motivo de la anulación *
+            </label>
+            <span className="pcm-counter">{reason.length} / 500</span>
+          </div>
           <textarea
             id="petty-cash-cancel-reason"
-            className="form-control"
+            className="pcm-textarea"
             rows={3}
             maxLength={500}
             placeholder="Ej. Comprobante duplicado; el gasto se registró dos veces."
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             disabled={loading}
+            data-autofocus
           />
-          <small className="text-muted text-xs mt-1 block">{reason.length}/500 caracteres</small>
         </div>
 
-        <p className="text-muted text-xs mb-3">
+        <p className="pcm-note-strip">
           La anulación conserva el registro histórico y genera una reversa compensatoria con los
           montos y la tasa originales (efecto neto 0 en la gaveta).
         </p>
-
-        <div className="modal-actions flex-center gap-3 pt-2 regmod-actions">
-          <button type="button" className="btn btn-outline flex-center regmod-btn-130" onClick={onClose} disabled={loading}>
-            Cancelar
-          </button>
-          <button type="submit" className="btn btn-danger flex-center gap-2 font-bold regmod-btn-180" disabled={loading}>
-            {loading ? <Loader2 size={16} className="animate-spin" /> : <CircleX size={16} />}
-            CONFIRMAR ANULACIÓN
-          </button>
-        </div>
       </form>
     </Modal>
   );

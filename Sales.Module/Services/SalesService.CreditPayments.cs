@@ -150,9 +150,11 @@ public partial class SalesService
                     resolvedTenders[^1] = last with { AmountUsd = Math.Max(0m, Math.Round(last.AmountUsd - dust, 4, MidpointRounding.AwayFromZero)) };
                 }
 
-                bool anyCashDrawerWrite = resolvedTenders.Any(t => t.PaymentMethod != null && t.PaymentMethod.IsCash && t.AmountUsd > 0m);
+                // 22A-S2: todo abono (efectivo, electrónico o Saldo a Favor) se serializa con el
+                // cierre antes de asignar ReceivedAtUtc; la gaveta solo recibe los tenders cash.
+                bool hasPaymentWrite = resolvedTenders.Any(t => t.AmountUsd > 0m);
                 CashDrawerSessionResponseDto? activeSession = null;
-                if (anyCashDrawerWrite)
+                if (hasPaymentWrite)
                 {
                     activeSession = await _cashDrawerService.GetOrCreateActiveSessionAsync(paymentRate, cancellationToken);
                     await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
@@ -235,9 +237,8 @@ public partial class SalesService
                         continue;
                     }
 
-                    decimal effectiveBsS = tender.ExplicitLocalAmount.HasValue && remainingUsd == 0m
-                        ? tender.ExplicitLocalAmount.Value
-                        : allocatedBsS;
+                    // La pierna local explícita es la fuente de verdad: nunca se reemplaza por usd*tasa.
+                    decimal effectiveBsS = tender.ExplicitLocalAmount ?? allocatedBsS;
 
                     CashTransaction? cashTransaction = null;
                     IReadOnlyList<int> movementIds = Array.Empty<int>();
@@ -509,20 +510,32 @@ public partial class SalesService
                     }
                 }
 
+                var cashPaymentsToReverse = targetPayments
+                    .Where(p => p.CashTransactionId.HasValue && p.CashTransaction != null && p.CashTransaction.IsPhysicalCash)
+                    .ToList();
+
+                // 22A-S2: si hay una sesión abierta se serializa con el cierre antes de fijar
+                // VoidedAtUtc. Sin sesión abierta el baseline permite la anulación sin crear ni
+                // bloquear una sesión; solo se omite el asiento/reversión física.
+                var openSession = await _cashDrawerService.GetActiveSessionHeaderAsync(cancellationToken);
+                if (openSession != null)
+                {
+                    await _cashDrawerService.LockOpenSessionForWriteAsync(openSession.Id, cancellationToken);
+                }
+
+                // 22A-S2 baseline: una anulación en efectivo necesita la gaveta abierta para
+                // asentar el reembolso físico. Sin sesión se rechaza ANTES de mutar el abono.
+                if (cashPaymentsToReverse.Count > 0 && openSession == null)
+                {
+                    throw new InvalidOperationException("Debe haber una sesión de caja abierta para anular un abono en efectivo.");
+                }
+
                 var nowUtc = DateTime.UtcNow;
                 var venezuelaToday = TimeZoneHelper.GetVenezuelaDate(nowUtc);
                 var customer = targetPayments[0].Customer!;
 
-                var cashPaymentsToReverse = targetPayments
-                    .Where(p => p.CashTransactionId.HasValue && p.CashTransaction != null && p.CashTransaction.IsPhysicalCash)
-                    .ToList();
-                CashDrawerSessionResponseDto? openSession = null;
-                if (cashPaymentsToReverse.Count > 0)
+                if (cashPaymentsToReverse.Count > 0 && openSession != null)
                 {
-                    openSession = await _cashDrawerService.GetActiveSessionAsync(cancellationToken)
-                        ?? throw new InvalidOperationException("Debe haber una sesión de caja abierta para anular un abono en efectivo.");
-                    await _cashDrawerService.LockOpenSessionForWriteAsync(openSession.Id, cancellationToken);
-
                     var monetaryProfile = await ResolveMonetaryProfileSnapshotAsync(cancellationToken);
                     string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);
 
@@ -694,9 +707,9 @@ public partial class SalesService
             return request.Payments;
         }
 
-        if (request.AmountUSD <= 0m && string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
+        if (request.AmountUSD <= 0m && request.AmountLocal <= 0m && string.IsNullOrWhiteSpace(request.CustomerCreditCurrency))
         {
-            throw new ArgumentException("El monto del abono debe ser mayor a cero (USD).");
+            throw new ArgumentException("El monto del abono debe ser mayor a cero.");
         }
 
         return new List<CreditPaymentMethodLineRequest>
@@ -706,6 +719,7 @@ public partial class SalesService
                 PaymentMethodId = string.IsNullOrWhiteSpace(request.CustomerCreditCurrency) ? request.PaymentMethodId : null,
                 CustomerCreditCurrency = request.CustomerCreditCurrency,
                 AmountUSD = request.AmountUSD,
+                AmountLocal = request.AmountLocal,
                 ReferenceNumber = request.ReferenceNumber
             }
         };
@@ -830,13 +844,8 @@ public partial class SalesService
                     throw new ArgumentException("El monto del abono debe ser mayor a cero (USD).");
                 }
 
-                bool isLocalCashMethod = paymentMethod.IsCash
-                    && string.Equals(
-                        ResolvePaymentMethodCurrency(paymentMethod),
-                        ResolveLocalDrawerCurrency(monetaryProfile),
-                        StringComparison.Ordinal);
                 decimal effectiveLocalCashAmount = explicitLocal ?? PricingCalculator.ToBsS(lineUsd, paymentRate);
-                if (isLocalCashMethod && !AllowsFractionalLocalCash(monetaryProfile) && effectiveLocalCashAmount % 1 != 0)
+                if (IsLocalCashMethod(paymentMethod, monetaryProfile) && !AllowsFractionalLocalCash(monetaryProfile) && effectiveLocalCashAmount % 1 != 0)
                 {
                     throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
                 }

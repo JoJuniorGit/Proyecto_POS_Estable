@@ -131,14 +131,14 @@ public partial class CheckoutViewModel
     public bool CanApplyCreditUsd =>
         HasRegisteredCustomer
         && AvailableCreditPocketUsd > 0m
-        && CurrentExchangeRate > 0m
+        && ResolvePreviewRate() > 0m
         && (RemainingBalanceUsd > 0m || RemainingBalanceLocal > 0m);
 
     public bool CanApplyCreditLocal =>
         HasRegisteredCustomer
         && IsDualCreditMode
         && AvailableCreditPocketLocal > 0m
-        && CurrentExchangeRate > 0m
+        && ResolvePreviewRate() > 0m
         && (RemainingBalanceLocal > 0m || RemainingBalanceUsd > 0m);
 
     private void TriggerCreditBalancesFetch()
@@ -212,9 +212,10 @@ public partial class CheckoutViewModel
     {
         if (!CanApplyCreditUsd) return;
 
+        decimal rate = ResolvePreviewRate();
         decimal parsedCustom = ParseAmount(CreditUsdInputText);
         decimal targetUsd = RemainingBalanceLocal > 0m
-            ? PricingHelper.ToUSD(RemainingBalanceLocal, CurrentExchangeRate)
+            ? PricingHelper.ToUSD(RemainingBalanceLocal, rate)
             : RemainingBalanceUsd;
 
         decimal defaultUsd = Math.Min(AvailableCreditPocketUsd, Math.Round(targetUsd, 2, MidpointRounding.AwayFromZero));
@@ -228,20 +229,20 @@ public partial class CheckoutViewModel
         }
 
         decimal applyBsS = Math.Min(RemainingBalanceLocal > 0m ? RemainingBalanceLocal : decimal.MaxValue,
-            PricingHelper.RoundToDigital(applyUsd * CurrentExchangeRate));
+            PricingHelper.RoundToDigital(applyUsd * rate));
         if (applyBsS <= 0m)
         {
-            applyBsS = PricingHelper.RoundToDigital(applyUsd * CurrentExchangeRate);
+            applyBsS = PricingHelper.RoundToDigital(applyUsd * rate);
         }
 
-        if (applyUsd > RemainingBalanceUsd + 0.05m && applyBsS > RemainingBalanceLocal + 0.05m * CurrentExchangeRate)
+        if (applyUsd > RemainingBalanceUsd + 0.05m && applyBsS > RemainingBalanceLocal + 0.05m * rate)
         {
             ShowWarning("Monto Excedido", "El saldo a aplicar supera el monto pendiente de la venta.");
             return;
         }
 
-        var dto = new SalePaymentDto(0, applyUsd, applyBsS, null, "USD");
-        Payments.Add(new CheckoutPaymentItem(dto, "Saldo a Favor ($)", applyBsS, isCash: false));
+        var dto = new SalePaymentDto(0, applyUsd, 0m, null, "USD");
+        Payments.Add(new CheckoutPaymentItem(dto, "Saldo a Favor ($)", applyBsS, isCash: false, applyUsd));
         CreditUsdInputText = string.Empty;
         RecalculateBalances();
     }
@@ -262,15 +263,16 @@ public partial class CheckoutViewModel
             return;
         }
 
-        decimal applyUsd = PricingHelper.ToUSD(applyBsS, CurrentExchangeRate);
-        if (applyUsd > RemainingBalanceUsd + 0.05m && applyBsS > RemainingBalanceLocal + 0.05m * CurrentExchangeRate)
+        decimal rate = ResolvePreviewRate();
+        decimal applyUsd = PricingHelper.ToUSD(applyBsS, rate);
+        if (applyUsd > RemainingBalanceUsd + 0.05m && applyBsS > RemainingBalanceLocal + 0.05m * rate)
         {
             ShowWarning("Monto Excedido", "El saldo a aplicar supera el monto pendiente de la venta.");
             return;
         }
 
-        var dto = new SalePaymentDto(0, applyUsd, applyBsS, null, "VES");
-        Payments.Add(new CheckoutPaymentItem(dto, "Saldo a Favor (Bs.S)", applyBsS, isCash: false));
+        var dto = new SalePaymentDto(0, 0m, applyBsS, null, "VES");
+        Payments.Add(new CheckoutPaymentItem(dto, "Saldo a Favor (Bs.S)", applyBsS, isCash: false, applyUsd));
         CreditLocalInputText = string.Empty;
         RecalculateBalances();
     }

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -17,6 +18,7 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
     private readonly IPaymentService _paymentService;
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
+    private readonly IdempotentAttemptKey _refundAttempt = new();
     private List<PaymentMethodDto> _cashMethods = new();
 
     public event EventHandler<bool>? RequestClose;
@@ -37,20 +39,31 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
 
         if (detail.IsDual)
         {
-            CurrencyOptions.Add(new AdvanceCurrencyChoice("VES", $"{detail.LocalCurrencySymbol} (Bs.S)"));
-            CurrencyOptions.Add(new AdvanceCurrencyChoice("USD", $"{detail.PrimaryCurrencySymbol} (Divisas USD)"));
+            CurrencyOptions.Add(new AdvanceCurrencyChoice(
+                detail.LocalCurrencyCode,
+                $"Bolsillo Local ({detail.LocalCurrencySymbol})",
+                IsPrimaryPocket: false));
+            CurrencyOptions.Add(new AdvanceCurrencyChoice(
+                detail.PrimaryCurrencyCode,
+                $"Bolsillo USD ({detail.PrimaryCurrencySymbol})",
+                IsPrimaryPocket: true));
         }
         else
         {
-            CurrencyOptions.Add(new AdvanceCurrencyChoice(detail.PrimaryCurrencyCode, detail.PrimaryCurrencySymbol));
+            // En single, BalanceUsd solo lleva el bolsillo USD; una moneda única distinta (p. ej. COP)
+            // se persiste en BalanceLocal.
+            bool isUsdPocket = string.Equals(detail.PrimaryCurrencyCode, "USD", StringComparison.OrdinalIgnoreCase);
+            string label = string.Equals(detail.PrimaryCurrencyCode, detail.PrimaryCurrencySymbol, StringComparison.OrdinalIgnoreCase)
+                ? detail.PrimaryCurrencyCode
+                : $"{detail.PrimaryCurrencyCode} ({detail.PrimaryCurrencySymbol})";
+            CurrencyOptions.Add(new AdvanceCurrencyChoice(detail.PrimaryCurrencyCode, label, isUsdPocket));
         }
 
-        string preferred = string.Equals(initialCurrency, "USD", StringComparison.OrdinalIgnoreCase) && detail.IsDual
-            ? "USD"
-            : CurrencyOptions[0].Code;
+        var preferred = CurrencyOptions.FirstOrDefault(c =>
+            !string.IsNullOrWhiteSpace(initialCurrency)
+            && string.Equals(c.Code, initialCurrency.Trim(), StringComparison.OrdinalIgnoreCase));
 
-        SelectedCurrency = CurrencyOptions.FirstOrDefault(c => string.Equals(c.Code, preferred, StringComparison.OrdinalIgnoreCase))
-            ?? CurrencyOptions[0];
+        SelectedCurrency = preferred ?? CurrencyOptions[0];
     }
 
     public CustomerCreditDetailDto Detail { get; }
@@ -70,23 +83,75 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
     public bool IsAdminUser => _userSession?.IsAdmin == true;
     public decimal ParsedAmount => ParseAmount(AmountText);
 
-    public decimal AvailablePocketBalance
+    public decimal AvailablePocketBalance => SelectedCurrency?.IsPrimaryPocket == true
+        ? Detail.BalanceUsd
+        : Detail.BalanceLocal;
+
+    public string CurrencySymbol => SelectedCurrency?.IsPrimaryPocket == true
+        ? Detail.PrimaryCurrencySymbol
+        : Detail.LocalCurrencySymbol;
+
+    public string AvailablePocketDisplay => $"{CurrencySymbol} {CurrencyDisplay.Number(AvailablePocketBalance)}";
+
+    public decimal RemainingPocketBalance => AvailablePocketBalance - ParsedAmount;
+
+    public string AmountPillState =>
+        ParsedAmount == 0m ? "Neutral"
+        : ParsedAmount > AvailablePocketBalance + 0.001m ? "Exceeds"
+        : "Valid";
+
+    public string AmountPillDisplay => ParsedAmount == 0m
+        ? "− 0,00 →"
+        : $"− {CurrencySymbol} {CurrencyDisplay.Number(ParsedAmount)} →";
+
+    public string RemainingPocketDisplay => $"{CurrencySymbol} {CurrencyDisplay.Number(RemainingPocketBalance)}";
+
+    public string RemainingPocketState => RemainingPocketBalance < -0.001m ? "Exceeds" : "Valid";
+
+    public string ReasonLengthHint
     {
         get
         {
-            if (SelectedCurrency == null) return 0m;
-            return string.Equals(SelectedCurrency.Code, "USD", StringComparison.OrdinalIgnoreCase)
-                ? Detail.BalanceUsd
-                : Detail.BalanceLocal;
+            int length = Reason.Trim().Length;
+            return length >= 5 ? $"✓ {length} caracteres" : $"{length} / 5 mín.";
         }
     }
 
-    public string CurrencySymbol => SelectedCurrency != null
-        && string.Equals(SelectedCurrency.Code, "USD", StringComparison.OrdinalIgnoreCase)
-            ? Detail.PrimaryCurrencySymbol
-            : Detail.LocalCurrencySymbol;
+    public string ReasonHintState
+    {
+        get
+        {
+            int length = Reason.Trim().Length;
+            return length == 0 ? "Empty" : length < 5 ? "BelowMinimum" : "Valid";
+        }
+    }
 
-    public string AvailablePocketDisplay => $"{CurrencySymbol} {AvailablePocketBalance:N2}";
+    public string FooterStatusState =>
+        !string.IsNullOrWhiteSpace(ErrorMessage) || ParsedAmount > AvailablePocketBalance + 0.001m
+            ? "Error"
+            : CanConfirm ? "Ready" : "Guide";
+
+    public string FooterStatusText
+    {
+        get
+        {
+            if (FooterStatusState == "Error")
+            {
+                return !string.IsNullOrWhiteSpace(ErrorMessage)
+                    ? ErrorMessage!
+                    : ValidationMessage ?? string.Empty;
+            }
+
+            if (FooterStatusState == "Ready")
+            {
+                return "Listo para confirmar egreso";
+            }
+
+            return ParsedAmount <= 0m
+                ? "Ingrese un monto mayor a cero y el motivo."
+                : ValidationMessage ?? string.Empty;
+        }
+    }
 
     public string AuthorizationNotice => IsAdminUser
         ? "Como Administrador autenticado, la devolución se aprobará de inmediato al confirmar."
@@ -143,11 +208,17 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
     partial void OnReasonChanged(string value) => NotifyDerived();
     partial void OnIsSubmittingChanged(bool value) => NotifyDerived();
 
+    partial void OnErrorMessageChanged(string? value)
+    {
+        OnPropertyChanged(nameof(FooterStatusState));
+        OnPropertyChanged(nameof(FooterStatusText));
+    }
+
     [RelayCommand]
     private void FillFullPocketBalance()
     {
         AmountText = AvailablePocketBalance > 0m
-            ? AvailablePocketBalance.ToString("N2", CultureInfo.InvariantCulture)
+            ? CurrencyDisplay.Number(AvailablePocketBalance)
             : string.Empty;
     }
 
@@ -164,18 +235,29 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
 
         IsSubmitting = true;
         ErrorMessage = null;
+        var amount = Math.Round(ParsedAmount, 2, MidpointRounding.AwayFromZero);
+        var reason = Reason.Trim();
+        var signature = IdempotentAttemptSignature.Build(new
+        {
+            Detail.CustomerId,
+            Currency = SelectedCurrency!.Code,
+            Amount = amount,
+            DispensedCashPaymentMethodId = SelectedCashMethod!.Id,
+            Reason = reason
+        });
         var request = new RefundCustomerAdvanceRequest
         {
             Currency = SelectedCurrency!.Code,
-            Amount = Math.Round(ParsedAmount, 2, MidpointRounding.AwayFromZero),
+            Amount = amount,
             DispensedCashPaymentMethodId = SelectedCashMethod!.Id,
-            Reason = Reason.Trim(),
-            IdempotencyKey = Guid.NewGuid().ToString("N")
+            Reason = reason,
+            IdempotencyKey = _refundAttempt.GetOrCreate(signature)
         };
 
         try
         {
             Result = await _customerCreditService.RefundAdvanceCashAsync(Detail.CustomerId, request);
+            _refundAttempt.Reset();
             RequestClose?.Invoke(this, true);
         }
         catch (CustomerAdvanceRefundAuthorizationException authEx)
@@ -184,6 +266,7 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            _refundAttempt.ResetIfConfirmedRejection(ex);
             ErrorMessage = ex.Message;
         }
         finally
@@ -219,12 +302,14 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            _refundAttempt.ResetIfConfirmedRejection(ex);
             ErrorMessage = $"No se pudo solicitar autorización de Administrador: {ex.Message}";
             return;
         }
 
         if (waitResult?.Outcome == AuthorizationWaitOutcome.Granted && authorizedResult != null)
         {
+            _refundAttempt.Reset();
             Result = authorizedResult;
             RequestClose?.Invoke(this, true);
             return;
@@ -245,20 +330,20 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
     [RelayCommand]
     private void Cancel()
     {
+        _refundAttempt.Reset();
         Result = null;
         RequestClose?.Invoke(this, false);
     }
 
     private void RebuildCashMethods()
     {
-        string targetIso = SelectedCurrency?.Code ?? "VES";
+        string targetIso = NormalizePocketCode(SelectedCurrency?.Code) ?? "VES";
         var previousId = SelectedCashMethod?.Id;
 
         FilteredCashMethods.Clear();
         foreach (var m in _cashMethods)
         {
-            string raw = (m.Currency ?? string.Empty).Trim().ToUpperInvariant();
-            string norm = raw is "BS.S" or "BSS" ? "VES" : raw;
+            string norm = NormalizePocketCode(m.Currency) ?? string.Empty;
             if (string.Equals(norm, targetIso, StringComparison.OrdinalIgnoreCase))
             {
                 FilteredCashMethods.Add(m);
@@ -275,18 +360,33 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
         OnPropertyChanged(nameof(AvailablePocketBalance));
         OnPropertyChanged(nameof(CurrencySymbol));
         OnPropertyChanged(nameof(AvailablePocketDisplay));
+        OnPropertyChanged(nameof(RemainingPocketBalance));
+        OnPropertyChanged(nameof(AmountPillState));
+        OnPropertyChanged(nameof(AmountPillDisplay));
+        OnPropertyChanged(nameof(RemainingPocketDisplay));
+        OnPropertyChanged(nameof(RemainingPocketState));
+        OnPropertyChanged(nameof(ReasonLengthHint));
+        OnPropertyChanged(nameof(ReasonHintState));
+        OnPropertyChanged(nameof(FooterStatusState));
+        OnPropertyChanged(nameof(FooterStatusText));
         OnPropertyChanged(nameof(ValidationMessage));
         OnPropertyChanged(nameof(CanConfirm));
         ConfirmCommand.NotifyCanExecuteChanged();
     }
 
-    private static decimal ParseAmount(string? text)
+    private static string? NormalizePocketCode(string? code)
     {
-        if (string.IsNullOrWhiteSpace(text)) return 0m;
-        string clean = text.Trim();
-        if (clean.Contains(',') && !clean.Contains('.')) clean = clean.Replace(',', '.');
-        return decimal.TryParse(clean, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : 0m;
+        string raw = (code ?? string.Empty).Trim().ToUpperInvariant();
+        if (raw is "BS.S" or "BSS") return "VES";
+        return raw.Length == 0 ? null : raw;
     }
+
+    private static decimal ParseAmount(string? text) => DesktopMoneyParser.ParseOrZero(text);
 }
 
-public sealed record AdvanceCurrencyChoice(string Code, string Label);
+public sealed record AdvanceCurrencyChoice(string Code, string Label, bool IsPrimaryPocket = false)
+{
+    // El template Enterprise del ComboBox muestra SelectionBoxItem con ToString() cuando
+    // DisplayMemberPath no llega a la caja de selección: nunca exponer la representación cruda.
+    public override string ToString() => Label;
+}

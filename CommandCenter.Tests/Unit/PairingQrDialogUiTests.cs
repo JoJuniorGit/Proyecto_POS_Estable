@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using CommandCenter.Tests.Fixtures;
 using Desktop.Client.Helpers;
 using Desktop.Client.ViewModels;
 using Desktop.Client.Views;
@@ -17,6 +18,7 @@ namespace CommandCenter.Tests.Unit;
 /// Enterprise UI contract for the mobile pairing dialog: three bands, a non-clipped
 /// enterprise ComboBox, a crisp QR frame and a fixed security footer.
 /// </summary>
+[Collection(WpfUiSerialCollection.Name)]
 public sealed class PairingQrDialogUiTests
 {
     [Fact]
@@ -55,6 +57,24 @@ public sealed class PairingQrDialogUiTests
     }
 
     [Fact]
+    public void GalleryCapture_InitializesNetworkBeforeSelectingTheAdapter()
+    {
+        var source = File.ReadAllText(Path.Combine(ResolveRepositoryRoot(), "tools", "WpfModalGallery", "Gallery.cs"));
+        var start = source.IndexOf("WindowCapture(\"vinculacion-qr\"", StringComparison.Ordinal);
+        var end = source.IndexOf("WindowCapture(\"entrega-parcial\"", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start, "No se encontró el bloque de captura de vinculación QR.");
+
+        var block = source[start..end];
+        var initialize = block.IndexOf("Wait(vm.InitializeAsync(), 1500);", StringComparison.Ordinal);
+        var dialog = block.IndexOf("new PairingQrDialog(vm)", StringComparison.Ordinal);
+        var selection = block.IndexOf("vm.SelectedInterface = vm.AvailableInterfaces[0];", StringComparison.Ordinal);
+
+        Assert.True(initialize >= 0, "La captura debe esperar la inicialización de red.");
+        Assert.True(dialog > initialize, "El diálogo debe crearse después de InitializeAsync para suscribirse a los cambios.");
+        Assert.True(selection > dialog, "El adaptador debe seleccionarse después de crear el diálogo para que el QR use la IP final.");
+    }
+
+    [Fact]
     public void QrAndManualData_UseTheCrispEnterprisePresentation()
     {
         var source = File.ReadAllText(ResolveFile("PairingQrDialog.xaml"));
@@ -73,7 +93,7 @@ public sealed class PairingQrDialogUiTests
         Assert.Contains("BorderThickness\" Value=\"1.2\"", source, StringComparison.Ordinal);
         Assert.Contains("FocusVisualStyle\" Value=\"{x:Null}\"", source, StringComparison.Ordinal);
         Assert.Contains("PairingFooterCloseButtonStyle", source, StringComparison.Ordinal);
-        Assert.Contains("Asegúrate de que el celular o tablet esté conectado a la misma red Wi-Fi que esta caja.", source, StringComparison.Ordinal);
+        Assert.Contains("Asegúrese de que el celular o tablet esté conectado a la misma red Wi-Fi que esta caja.", source, StringComparison.Ordinal);
         Assert.Contains("HttpsStatusText", source, StringComparison.Ordinal);
         Assert.Contains("IsCancel=\"True\"", source, StringComparison.Ordinal);
 
@@ -83,6 +103,7 @@ public sealed class PairingQrDialogUiTests
     }
 
     [Theory]
+    [Trait("Lane", "WpfUi")]
     [InlineData(96)]
     [InlineData(120)]
     public void Dialog_RendersAtTargetDpiWithoutClippingTheAdapterSelector(int dpi)
@@ -105,64 +126,75 @@ public sealed class PairingQrDialogUiTests
                 viewModel.SelectedInterface = viewModel.AvailableInterfaces[0];
 
                 var dialog = new PairingQrDialog(viewModel);
-                var shell = (Border)dialog.FindName("RootShell");
-                var combo = (ComboBox)dialog.FindName("AdapterComboBox");
-                var qrImage = (Image)dialog.FindName("QrImageControl");
-
-                Assert.NotNull(shell);
-                Assert.NotNull(combo);
-
-                // Render the shell offscreen so the test never opens a window.
-                dialog.Content = null;
-                shell.DataContext = viewModel;
-                if (qrImage is not null)
+                try
                 {
-                    qrImage.Source = QrCodeHelper.GenerateQrBitmap("https://192.168.1.36:5001/?paired=true&pair=TEST", 220, 220);
-                }
+                    var shell = (Border)dialog.FindName("RootShell");
+                    var combo = (ComboBox)dialog.FindName("AdapterComboBox");
+                    var qrImage = (Image)dialog.FindName("QrImageControl");
 
-                shell.Measure(new Size(820, double.PositiveInfinity));
-                shell.Arrange(new Rect(0, 0, shell.DesiredSize.Width, shell.DesiredSize.Height));
-                shell.UpdateLayout();
+                    Assert.NotNull(shell);
+                    Assert.NotNull(combo);
 
-                // Wrap the shell so the capture includes the ambient shadow margin.
-                var captureHost = new Grid
-                {
-                    Width = shell.DesiredSize.Width,
-                    Height = shell.DesiredSize.Height,
-                    Background = Brushes.Transparent
-                };
-                shell.Margin = new Thickness(14);
-                captureHost.Children.Add(shell);
-                captureHost.Measure(new Size(captureHost.Width, captureHost.Height));
-                captureHost.Arrange(new Rect(0, 0, captureHost.Width, captureHost.Height));
-                captureHost.UpdateLayout();
+                    // Render the shell offscreen so the test never opens a window.
+                    dialog.Content = null;
+                    shell.DataContext = viewModel;
+                    if (qrImage is not null)
+                    {
+                        qrImage.Source = QrCodeHelper.GenerateQrBitmap("https://192.168.1.36:5001/?paired=true&pair=TEST", 220, 220);
+                    }
 
-                Assert.Equal(40d, combo.ActualHeight, 1);
-                Assert.Equal(VerticalAlignment.Center, combo.VerticalContentAlignment);
-                Assert.Equal(new Thickness(12, 0, 12, 0), combo.Padding);
-                Assert.True(combo.ActualWidth > 240);
-                Assert.Contains("Wi-Fi: 192.168.1.36", combo.ToolTip?.ToString());
+                    shell.Measure(new Size(820, double.PositiveInfinity));
+                    shell.Arrange(new Rect(0, 0, shell.DesiredSize.Width, shell.DesiredSize.Height));
+                    shell.UpdateLayout();
 
-                combo.ApplyTemplate();
-                var presenter = FindVisualChild<ContentPresenter>(combo);
-                Assert.NotNull(presenter);
-                Assert.True(presenter!.ActualHeight <= combo.ActualHeight);
-
-                if (Environment.GetEnvironmentVariable("PAIRING_QR_CAPTURE") == "1")
-                {
-                    var artifacts = Path.Combine(ResolveRepositoryRoot(), "artifacts");
-                    Directory.CreateDirectory(artifacts);
-                    Capture(captureHost, dpi, Path.Combine(artifacts, $"pairing-qr-{dpi}.png"));
-
-                    viewModel.IsIpCopied = true;
-                    viewModel.IsUrlCopied = true;
+                    // Wrap the shell so the capture includes the ambient shadow margin.
+                    var captureHost = new Grid
+                    {
+                        Width = shell.DesiredSize.Width,
+                        Height = shell.DesiredSize.Height,
+                        Background = Brushes.Transparent
+                    };
+                    shell.Margin = new Thickness(14);
+                    captureHost.Children.Add(shell);
+                    captureHost.Measure(new Size(captureHost.Width, captureHost.Height));
+                    captureHost.Arrange(new Rect(0, 0, captureHost.Width, captureHost.Height));
                     captureHost.UpdateLayout();
-                    Capture(captureHost, dpi, Path.Combine(artifacts, $"pairing-qr-copied-{dpi}.png"));
+
+                    Assert.Equal(40d, combo.ActualHeight, 1);
+                    Assert.Equal(VerticalAlignment.Center, combo.VerticalContentAlignment);
+                    Assert.Equal(new Thickness(12, 0, 12, 0), combo.Padding);
+                    Assert.True(combo.ActualWidth > 240);
+                    Assert.Contains("Wi-Fi: 192.168.1.36", combo.ToolTip?.ToString());
+
+                    combo.ApplyTemplate();
+                    var presenter = FindVisualChild<ContentPresenter>(combo);
+                    Assert.NotNull(presenter);
+                    Assert.True(presenter!.ActualHeight <= combo.ActualHeight);
+
+                    if (Environment.GetEnvironmentVariable("PAIRING_QR_CAPTURE") == "1")
+                    {
+                        var artifacts = Path.Combine(ResolveRepositoryRoot(), "artifacts");
+                        Directory.CreateDirectory(artifacts);
+                        Capture(captureHost, dpi, Path.Combine(artifacts, $"pairing-qr-{dpi}.png"));
+
+                        viewModel.IsIpCopied = true;
+                        viewModel.IsUrlCopied = true;
+                        captureHost.UpdateLayout();
+                        Capture(captureHost, dpi, Path.Combine(artifacts, $"pairing-qr-copied-{dpi}.png"));
+                    }
+                }
+                finally
+                {
+                    dialog.Close();
                 }
             }
             catch (Exception ex)
             {
                 failure = ex;
+            }
+            finally
+            {
+                WpfStaHelper.ShutdownDetachedDispatcher();
             }
         });
 

@@ -539,7 +539,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         try
         {
             int serverPage = CurrentPage > 0 ? CurrentPage : 1;
-            var (_items, _total) = await _salesService.GetSalesHistoryAsync(serverPage, PageSize, StartDate, EndDate, SearchText, _token);
+            var (_items, _total) = await _salesService.GetSalesHistoryAsync(serverPage, PageSize, StartDate, EndDate, SearchText, SaleConditionValue, _token);
 
             if (_token.IsCancellationRequested) return;
 
@@ -550,7 +550,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
             {
                 serverPage++;
                 skipGuard++;
-                buffer = (await _salesService.GetSalesHistoryAsync(serverPage, PageSize, StartDate, EndDate, SearchText, _token)).Item1;
+                buffer = (await _salesService.GetSalesHistoryAsync(serverPage, PageSize, StartDate, EndDate, SearchText, SaleConditionValue, _token)).Item1;
                 if (_token.IsCancellationRequested) return;
             }
 

@@ -1,10 +1,6 @@
 /* T5 (Paso 13 / 8.188): panel de caja chica del turno. Prefijo pc- para aislar del
    resto de la página de caja y mantener los design tokens oficiales. */
 
-.pc-panel {
-  border-top: 3px solid var(--warning, #B45309);
-}
-
 .pc-panel-header {
   display: flex;
   align-items: flex-start;
@@ -22,11 +18,12 @@
 }
 
 .pc-title {
-  color: #B45309;
+  color: var(--text-primary, #0F172A);
 }
 
 .pc-title-icon {
   flex-shrink: 0;
+  color: var(--text-muted, #64748B);
 }
 
 .pc-summary {
@@ -41,10 +38,18 @@
 }
 
 .pc-action-register {
-  color: #B45309;
-  border-color: #B45309;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid #7C3AED;
+  background: #7C3AED;
+  color: #FFFFFF;
   font-size: 12px;
   font-weight: 700;
+}
+
+.pc-action-register:hover:not(:disabled) {
+  border-color: #6D28D9;
+  background: #6D28D9;
 }
 
 .pc-icon-btn {
@@ -64,13 +69,14 @@
 .pc-balances {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 12px;
   flex-wrap: wrap;
-  padding: 8px 10px;
+  padding: 8px 0;
   margin-bottom: 10px;
-  background-color: var(--bg-hover, #F1F5F9);
-  border: 1px solid var(--border, #CBD5E1);
-  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  border-top: 1px solid var(--border, #E2E8F0);
+  border-bottom: 1px solid var(--border, #E2E8F0);
+  border-radius: 0;
 }
 
 .pc-balance-item {
@@ -82,12 +88,44 @@
 .pc-balance-value {
   font-size: 13px;
   font-weight: 700;
-  color: #0F766E;
+  color: var(--text-primary, #0F172A);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pc-balance-sep {
+  color: var(--text-muted, #94A3B8);
 }
 
 .pc-table-wrapper {
   width: 100%;
   overflow-x: auto;
+  border: 1px solid var(--border, #CBD5E1);
+  border-radius: var(--radius-sm, 6px);
+}
+
+/* Alto mínimo de la tabla: la tarjeta no salta con pocos gastos o sin ninguno. */
+.pc-table-region {
+  display: flex;
+  flex-direction: column;
+  min-height: 300px;
+}
+
+.pc-table-region > .pc-table-wrapper {
+  flex: 1;
+}
+
+.pc-table-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+/* Pie estándar integrado al panel (mismo lenguaje que Catálogo/Historial). */
+.pc-panel .ent-pagination {
+  margin-top: 10px;
   border: 1px solid var(--border, #CBD5E1);
   border-radius: var(--radius-sm, 6px);
 }
@@ -129,8 +167,12 @@
 }
 
 .pc-td-voucher {
-  color: #B45309;
+  color: #475569;
   white-space: nowrap;
+}
+
+:root[data-theme="dark"] .pc-td-voucher {
+  color: #CBD5E1;
 }
 
 .pc-td-concept {
@@ -156,16 +198,57 @@
   color: var(--danger, #DC2626);
 }
 
-.pc-status-active {
-  color: var(--success, #16A34A);
+:root .pc-money {
+  color: #0F172A;
+  font-family: inherit;
+  font-size: 13px;
   font-weight: 700;
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
 
-.pc-status-cancelled {
-  color: var(--danger, #DC2626);
+:root .pc-money-secondary {
+  color: #334155;
+  font-weight: 500;
+}
+
+:root[data-theme="dark"] .pc-money {
+  color: #E2E8F0;
+}
+
+:root[data-theme="dark"] .pc-money-secondary {
+  color: #CBD5E1;
+  font-weight: 500;
+}
+
+:root .pc-status-pill {
+  font-size: 11.5px;
   font-weight: 700;
-  font-size: 12px;
+}
+
+:root .pc-status-pill--active {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+  color: #047857;
+}
+
+:root .pc-status-pill--cancelled {
+  background: #FEF2F2;
+  border-color: #FECACA;
+  color: #B91C1C;
+}
+
+:root[data-theme="dark"] .pc-status-pill--active {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #34D399;
+}
+
+:root[data-theme="dark"] .pc-status-pill--cancelled {
+  background: rgba(248, 113, 113, 0.15);
+  border-color: rgba(248, 113, 113, 0.3);
+  color: #F87171;
 }
 
 .pc-row-cancelled td {
@@ -179,17 +262,20 @@
   justify-content: center;
 }
 
-/* Caja Chica dedicada: subsección dentro de Caja. Mantiene el acento ámbar del módulo y usa
-   los mismos tokens de superficie/borde que el resto de la página. */
-.pc-panel-dedicated {
-  border-top-width: 4px;
-}
-
+/* Superficie única de KPIs: las celdas se separan por el gap de 1px sobre el color de borde. */
 .pc-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 1px;
   margin-bottom: 12px;
+  background: #E2E8F0;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.pc-kpis--single {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .pc-kpi {
@@ -198,10 +284,16 @@
   gap: 2px;
   min-width: 0;
   padding: 12px 14px;
-  background: var(--bg-surface, #FFFFFF);
-  border: 1px solid var(--border, #E2E8F0);
-  border-radius: var(--radius-md, 10px);
-  box-shadow: var(--shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
+  background: #FFFFFF;
+}
+
+:root[data-theme="dark"] .pc-kpis {
+  background: #2A354B;
+  border-color: #2A354B;
+}
+
+:root[data-theme="dark"] .pc-kpi {
+  background: #151C2C;
 }
 
 .pc-kpi-label {
@@ -217,13 +309,14 @@
   font-size: 22px;
   font-weight: 800;
   line-height: 1.15;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .pc-kpi-money {
-  color: #B45309;
+  color: var(--text-primary, #0F172A);
   font-variant-numeric: tabular-nums;
 }
 
@@ -231,10 +324,6 @@
   color: var(--text-muted, #64748B);
   font-size: 10px;
   font-weight: 500;
-}
-
-.pc-kpi-muted {
-  background: var(--bg-hover, #F8FAFC);
 }
 
 .pc-kpi-muted .pc-kpi-value {
@@ -286,19 +375,35 @@
 }
 
 .pc-filter-chip:hover {
-  border-color: #B45309;
-  color: #B45309;
+  border-color: #7C3AED;
+  color: #7C3AED;
 }
 
 .pc-filter-chip.is-active {
-  border-color: #B45309;
-  background: #FEF3C7;
-  color: #92400E;
+  border-color: #DDD6FE;
+  background: #F5F3FF;
+  color: #6D28D9;
 }
 
 .pc-filter-chip.is-active span {
-  background: #FDE68A;
-  color: #92400E;
+  background: #EDE9FE;
+  color: #6D28D9;
+}
+
+:root[data-theme="dark"] .pc-filter-chip:hover {
+  border-color: #A78BFA;
+  color: #A78BFA;
+}
+
+:root[data-theme="dark"] .pc-filter-chip.is-active {
+  border-color: rgba(167, 139, 250, 0.4);
+  background: rgba(167, 139, 250, 0.15);
+  color: #A78BFA;
+}
+
+:root[data-theme="dark"] .pc-filter-chip.is-active span {
+  background: rgba(167, 139, 250, 0.2);
+  color: #A78BFA;
 }
 
 .pc-search {

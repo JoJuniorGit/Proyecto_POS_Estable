@@ -1,3 +1,4 @@
+using Core.Events;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -30,7 +31,7 @@ public class SaleItemCostSnapshotTests
         var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryMock = new Mock<IInventoryService>();
         inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(842.21m);
-        var mediatorMock = new Mock<MediatR.IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var settingsMock = new Mock<Core.Interfaces.ISystemSettingsService>();
 
@@ -69,7 +70,7 @@ public class SaleItemCostSnapshotTests
         var context = TestDatabaseFactory.CreateSalesDbContext();
         var inventoryMock = new Mock<IInventoryService>();
         inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(842.21m);
-        var mediatorMock = new Mock<MediatR.IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var settingsMock = new Mock<Core.Interfaces.ISystemSettingsService>();
 
@@ -145,7 +146,7 @@ public class SaleItemCostSnapshotTests
         return new SalesService(
             context,
             inventory,
-            new Mock<MediatR.IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             cashDrawerMock.Object,
             new Mock<ISystemSettingsService>().Object,
             monetaryProfileService: monetaryProfileService,

@@ -1,16 +1,18 @@
 import { useRef, useState } from 'react';
 import Modal from '../ui/Modal';
-import { ArrowUpRight, Loader2, AlertCircle } from 'lucide-react';
+import { ArrowUpRight, Loader2, AlertCircle, AlertTriangle } from 'lucide-react';
 import { api } from '../../services/api';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { createCheckoutKeyHolder } from '../../utils/idempotency';
-import { resolveLocalCurrencyProfile } from './registerFormLogic';
+import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
+import { isCashTransactionDraftValid, resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
 import './RegisterModals.css';
+import './CashFlowModals.css';
 
 export default function CashOutModal({ isOpen, onClose, sessionId, availableCashBsS, exchangeRate, user, onSuccess }) {
   const { profile, mode, secondaryCurrencyCode, formatSecondary } = useMonetaryProfile();
-  const { label: localCurrencyLabel } = resolveLocalCurrencyProfile(profile);
+  const { label: localCurrencyLabel, symbol: localCurrencySymbol } = resolveLocalCurrencyProfile(profile);
   const { requiresIntegerCash } = resolveCashAmountRules({ mode, secondaryCurrencyCode });
   const [amountBsS, setAmountBsS] = useState('');
   const [reason, setReason] = useState('');
@@ -22,6 +24,9 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
   if (!cashKeyHolderRef.current) {
     cashKeyHolderRef.current = createCheckoutKeyHolder();
   }
+  const isSingleMode = mode === MONETARY_MODE_SINGLE;
+  const effectiveExchangeRate = isSingleMode ? 1 : Number(exchangeRate);
+  const hasRate = effectiveExchangeRate > 0;
 
   const handleClose = () => {
     cashKeyHolderRef.current.reset();
@@ -44,6 +49,11 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
 
     if (!sessionId) {
       setError('No se detectó una sesión de caja activa. Por favor actualice la página.');
+      return;
+    }
+
+    if (!hasRate) {
+      setError('No hay una tasa de cambio vigente. Sincronice o configure la tasa antes de continuar.');
       return;
     }
 
@@ -75,7 +85,7 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
         type: 1, // Expense
         source: 6, // CashOut
         description: formattedDescription,
-        exchangeRate: exchangeRate || 1
+        exchangeRate: effectiveExchangeRate
       }, {
         headers: {
           'Idempotency-Key': cashKeyHolderRef.current.getOrCreateKey(),
@@ -93,70 +103,102 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
   };
 
   const charCount = reason.length;
+  const auditUserName = user?.name || user?.fullName || 'Admin';
+  const auditReason = (reason.trim() || 'Retiro de Caja').slice(0, 40);
+  const canSubmit = isCashTransactionDraftValid({ amountText: amountBsS, reason, requiresIntegerCash }) && hasRate;
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="CASH OUT (Retirar Efectivo de Caja)" maxWidth="480px">
-      <form onSubmit={handleSubmit} className="cash-out-form">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      title="Retiro de efectivo de caja"
+      maxWidth="480px"
+      icon={<ArrowUpRight size={17} />}
+      iconTone="danger"
+      headerExtra={<span className="modal-header-pill cf-header-pill">Cash Out</span>}
+      footer={(
+        <>
+          <button type="button" className="cf-btn cf-btn--secondary" onClick={handleClose} disabled={loading}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="cash-out-form"
+            className="cf-btn cf-btn--expense"
+            disabled={loading || !canSubmit}
+            data-testid="cash-out-submit"
+          >
+            {loading && <Loader2 size={15} className="animate-spin" />}
+            Confirmar retiro
+          </button>
+        </>
+      )}
+    >
+      <form id="cash-out-form" onSubmit={handleSubmit} className="cf-form">
+        {isOpen && !hasRate && (
+          <div className="regmod-alert regmod-alert--warning" role="alert" data-testid="cash-out-missing-rate">
+            <AlertTriangle size={16} />
+            <span>No hay una tasa de cambio vigente cargada. Sincronice o configure la tasa antes de registrar un retiro.</span>
+          </div>
+        )}
+
         {error && (
-          <div className="alert alert-danger mb-3 flex-align-center gap-2">
-            <AlertCircle size={18} />
+          <div className="cf-error" role="alert">
+            <AlertCircle size={16} />
             <span>{error}</span>
           </div>
         )}
 
-        <div className="form-group mb-3">
-          <label className="form-label font-medium">
-            1. Monto a Retirar ({localCurrencyLabel}{requiresIntegerCash ? ' - Solo Enteros' : ''}) *
+        <div className="cf-field">
+          <label className="cf-label" htmlFor="cash-out-amount">
+            Monto a retirar *
           </label>
-          <input
-            type="number"
-            step={requiresIntegerCash ? '1' : '0.01'}
-            inputMode={requiresIntegerCash ? 'numeric' : 'decimal'}
-            min={requiresIntegerCash ? '1' : '0.01'}
-            className="form-control form-control-lg font-bold"
-            placeholder="0"
-            value={amountBsS}
-            onChange={(e) => setAmountBsS(e.target.value)}
-            onKeyDown={handleKeyDown}
-            required
-            autoFocus
-          />
-          <small className="text-muted text-xs mt-1 block">
+          <div className="cf-amount-wrap">
+            <span className="cf-amount-prefix" aria-hidden="true">{localCurrencySymbol}</span>
+            <input
+              id="cash-out-amount"
+              type="number"
+              step={requiresIntegerCash ? '1' : '0.01'}
+              inputMode={requiresIntegerCash ? 'numeric' : 'decimal'}
+              min={requiresIntegerCash ? '1' : '0.01'}
+              className="cf-amount-input"
+              placeholder="0"
+              value={amountBsS}
+              onChange={(e) => setAmountBsS(e.target.value)}
+              onKeyDown={handleKeyDown}
+              required
+              data-autofocus=""
+            />
+          </div>
+          <p className="cf-hint">
             {requiresIntegerCash
-              ? 'Solo números enteros sin decimales (ej. 10, 50, 100).'
-              : 'Puede incluir centavos cuando la moneda local los admite (ej. 10,50).'}
-          </small>
+              ? 'Solo números enteros sin decimales (ej. 10, 50, 100)'
+              : 'Puede incluir centavos cuando la moneda local los admite (ej. 10,50)'}
+          </p>
         </div>
 
-        <div className="form-group mb-4">
-          <div className="flex-between mb-1">
-            <label className="form-label font-medium mb-0">2. Concepto / Descripción *</label>
-            <span className={`text-xs ${charCount >= 40 ? 'color-danger font-bold' : 'text-muted'}`}>
-              {charCount}/40 caracteres
+        <div className="cf-field">
+          <div className="cf-label-row">
+            <label className="cf-label" htmlFor="cash-out-reason">
+              Concepto / Descripción *
+            </label>
+            <span className={`cf-counter${charCount >= 40 ? ' cf-counter--limit' : ''}`}>
+              {charCount} / 40
             </span>
           </div>
           <input
+            id="cash-out-reason"
             type="text"
-            className="form-control"
+            className="cf-text-input"
             placeholder="Ej. Pago de flete minorista"
             maxLength={40}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             required
           />
-          <small className="text-muted text-xs mt-1 block">
-            Se registrará como: "{ (reason.trim() || 'Retiro de Caja').slice(0, 40) } - { user?.name || 'Admin' }"
-          </small>
-        </div>
-
-        <div className="modal-actions flex-center gap-3 pt-2 regmod-actions">
-          <button type="button" className="btn btn-outline flex-center regmod-btn-130" onClick={handleClose} disabled={loading}>
-            Cancelar
-          </button>
-          <button type="submit" className="btn btn-danger flex-center gap-2 font-bold regmod-btn-180" disabled={loading}>
-            {loading ? <Loader2 size={16} className="animate-spin" /> : <ArrowUpRight size={16} />}
-            Confirmar CASH OUT
-          </button>
+          <div className="cf-audit-strip" data-testid="cash-out-audit">
+            Se registrará como: "{auditReason} - {auditUserName}"
+          </div>
         </div>
       </form>
     </Modal>

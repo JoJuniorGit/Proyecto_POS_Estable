@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { User, Search, UserPlus, X, ChevronDown, ChevronUp, Loader2, Check } from 'lucide-react';
 import { getCustomers, createCustomer } from '../../services/customerApi';
 import useDebounce from '../../hooks/useDebounce';
+import { isDefaultCustomer } from '../../utils/customer';
 import './CustomerSelectorCard.css';
 
 const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
@@ -10,7 +11,8 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
   forceExpand = false,
   onSelectCustomer,
   disabled = false,
-  readOnly = false
+  readOnly = false,
+  compact = false
 }, ref) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [query, setQuery] = useState('');
@@ -30,12 +32,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
   const containerRef = useRef(null);
   const blurTimeoutRef = useRef(null);
 
-  const custName = (currentCustomer?.name || currentCustomer?.customerName || '').toLowerCase();
-  const isDefaultCust = !currentCustomer?.id || 
-    currentCustomer?.isDefault || 
-    currentCustomer?.cedulaOrRif === 'V-00000000' ||
-    custName.includes('consumidor final') || 
-    custName.includes('general');
+  const isDefaultCust = isDefaultCustomer(currentCustomer);
 
   // Cancelar y guardar/plegar automáticamente la lista de clientes
   const handleCancelAndCollapse = () => {
@@ -50,7 +47,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
     setLoadingCustomers(true);
     try {
       const data = await getCustomers(q);
-      setCustomers((data || []).filter(c => !c.isDefault && c.cedulaOrRif !== 'V-00000000'));
+      setCustomers((data || []).filter((c) => !isDefaultCustomer(c)));
     } catch (err) {
       console.error('[CustomerSelectorCard] Error al buscar clientes:', err);
     } finally {
@@ -220,16 +217,40 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
 
   const isWarningHighlight = isPendingPickup && isDefaultCust;
 
+  const chipName = isDefaultCust
+    ? 'Consumidor Final'
+    : (currentCustomer?.name || currentCustomer?.customerName || '');
+  const chipCedula = isDefaultCust
+    ? 'V-00000000'
+    : (currentCustomer?.cedulaOrRif || currentCustomer?.customerCedula || '');
+  const chipText = chipCedula ? `${chipName} · ${chipCedula}` : chipName;
+
   return (
     <div
       ref={containerRef}
-      className="csc-card"
-      style={{
+      className={`csc-card${compact ? ' csc-card--compact' : ''}`}
+      style={compact ? undefined : {
         border: isWarningHighlight ? '1px solid var(--warning)' : '1px solid var(--border)',
         backgroundColor: isWarningHighlight ? 'var(--warning-light)' : 'var(--bg-surface)'
       }}
     >
-      {/* Ficha Resumida Superior */}
+      {compact ? (
+        <div className={`csc-chip${isWarningHighlight ? ' csc-chip--warn' : ''}`}>
+          <User size={14} className="flex-shrink-0" aria-hidden="true" />
+          <span className="csc-chip-text" title={chipText}>{chipText}</span>
+          {!readOnly && (
+            <button
+              type="button"
+              disabled={disabled || saving}
+              onClick={handleToggleExpand}
+              className="csc-chip-btn"
+              aria-expanded={isExpanded}
+            >
+              {saving ? <Loader2 className="animate-spin" size={12} /> : isExpanded ? 'Cerrar' : (isDefaultCust ? 'Asignar' : 'Cambiar')}
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="flex-align-center justify-between gap-2">
         <div className="flex-align-center gap-2 csc-fill">
           <div
@@ -283,9 +304,10 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
           </button>
         )}
       </div>
+      )}
 
       {/* Alerta si es necesario asignar cliente para Mercancía en Custodia */}
-      {isWarningHighlight && !isExpanded && (
+      {!compact && isWarningHighlight && !isExpanded && (
         <div className="text-xs mt-2 font-medium text-warning d-flex flex-align-center gap-1">
           ⚠️ Mercancía en custodia requiere asignar un cliente identificado.
         </div>
@@ -293,7 +315,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
 
       {/* Buscador Colapsable */}
       {isExpanded && (
-        <div className="mt-3 pt-3 border-top csc-relative">
+        <div className={compact ? 'csc-popover' : 'mt-3 pt-3 border-top csc-relative'}>
           {error && (
             <div className="alert alert-danger mb-2 py-1 px-2 text-xs csc-radius-6">
               {error}

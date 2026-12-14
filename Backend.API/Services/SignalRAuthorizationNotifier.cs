@@ -19,19 +19,40 @@ public class SignalRAuthorizationNotifier : IAuthorizationNotifier
     public const string ExpiredEvent = "AuthorizationExpired";
 
     private readonly IHubContext<AuthorizationHub> _hubContext;
+    private readonly Core.Interfaces.IManualPricePolicy? _manualPricePolicy;
 
-    public SignalRAuthorizationNotifier(IHubContext<AuthorizationHub> hubContext)
+    public SignalRAuthorizationNotifier(
+        IHubContext<AuthorizationHub> hubContext,
+        Core.Interfaces.IManualPricePolicy? manualPricePolicy = null)
     {
         ArgumentNullException.ThrowIfNull(hubContext);
         _hubContext = hubContext;
+        _manualPricePolicy = manualPricePolicy;
     }
 
     public async Task NotifyRequestCreatedAsync(AuthorizationRequestDto request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        await _hubContext.Clients.Group(AuthorizationHub.ElevatedGroup)
+        var targetGroup = await ResolveApproverGroupAsync(request.ActionType, cancellationToken);
+        await _hubContext.Clients.Group(targetGroup)
             .SendAsync(RequestedEvent, BuildRequestedPayload(request), cancellationToken);
+    }
+
+    private async Task<string> ResolveApproverGroupAsync(AuthorizationActionType actionType, CancellationToken cancellationToken)
+    {
+        if (actionType == AuthorizationActionType.CustomerAdvanceRefund)
+        {
+            return AuthorizationHub.AdminGroup;
+        }
+
+        if (actionType == AuthorizationActionType.ManualPriceOverride && _manualPricePolicy is not null)
+        {
+            var managerAllowed = await _manualPricePolicy.IsRoleAllowedToApproveAsync(UserRole.Manager, cancellationToken);
+            return managerAllowed ? AuthorizationHub.ElevatedGroup : AuthorizationHub.AdminGroup;
+        }
+
+        return AuthorizationHub.ElevatedGroup;
     }
 
     /// <summary>

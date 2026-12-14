@@ -4,6 +4,7 @@ import { Search, Filter, Loader2, RefreshCw, CheckCircle, Clock, RotateCcw, XCir
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { formatNumberEs, formatDate, formatTime, effectiveTotalUsd } from '../utils/formatters';
+import { bsToUsd, usdToBs } from '../utils/money';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { filterHistorySales, accumulateCashierNames, areSecondaryFiltersActive, applySecondaryFilterDrafts, filterCashierSuggestions } from '../utils/historyFilters';
@@ -107,7 +108,7 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
       methodName: payment.methodName || 'Método de pago',
       reference: payment.reference || null,
       amountLocal,
-      amountPrimary: rate > 0 ? amountLocal / rate : 0,
+      amountPrimary: bsToUsd(amountLocal, rate),
       date: detail?.date || sale?.date,
     };
   });
@@ -119,12 +120,23 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
     ? (isFullyReturned ? 'Devuelta 100%' : `Dev. parcial (${salesReturnsCount})`)
     : null;
 
+  // Condición de crédito aditiva: la marca sobrevive al pago de la deuda y el saldo se
+  // presenta congelado a la tasa histórica de la obligación.
+  const isCredit = Boolean(source.isCredit);
+  const creditStatusLabel = isCredit ? (source.creditStatus || 'Pendiente') : null;
+  const creditBalanceLocal = Number(source.creditBalanceBsS) || 0;
+  const creditBalancePrimary = Number(source.creditBalanceUSD) || 0;
+
   return {
     title: `Factura N° ${invoice}`,
     subtitle: date ? `Emitida: ${formatDate(date)} · ${formatTime(date)}` : null,
     statusLabel: status.label,
     statusTone: status.tone,
     returnBadgeLabel,
+    creditBadgeLabel: isCredit ? 'Crédito' : null,
+    creditStatusLabel,
+    creditBalanceLocal,
+    creditBalancePrimary,
     customerName: detail?.customerName || sale?.customerName || 'Consumidor Final',
     customerDocument: detail?.customerCedula || sale?.customerCedula || null,
     operatorLabel: 'Cajero',
@@ -172,6 +184,7 @@ function HistoryPageContent() {
   const [endDate, setEndDate] = useState(todayIso);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [saleCondition, setSaleCondition] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
 
@@ -182,11 +195,9 @@ function HistoryPageContent() {
   const [error, setError] = useState(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [cashierFilter, setCashierFilter] = useState('');
-  const [hideTestSales, setHideTestSales] = useState(false);
   const [cashierOptions, setCashierOptions] = useState([]);
   const [isSecondaryFilterOpen, setIsSecondaryFilterOpen] = useState(false);
   const [draftCashierFilter, setDraftCashierFilter] = useState('');
-  const [draftHideTestSales, setDraftHideTestSales] = useState(false);
   const [cashierDropdownOpen, setCashierDropdownOpen] = useState(false);
   const [cashierActiveIndex, setCashierActiveIndex] = useState(-1);
   const flyoutRef = useRef(null);
@@ -209,7 +220,7 @@ function HistoryPageContent() {
     setLoading(true);
     setError(null);
 
-    getSalesHistory(currentPage, PAGE_SIZE, startDate, endDate, debouncedSearch, controller.signal)
+    getSalesHistory(currentPage, PAGE_SIZE, startDate, endDate, debouncedSearch, controller.signal, saleCondition)
       .then((data) => {
         const items = data?.items || data?.Items || (Array.isArray(data) ? data : []);
         const total = data?.totalCount ?? data?.TotalCount ?? items.length;
@@ -228,7 +239,7 @@ function HistoryPageContent() {
       });
 
     return () => controller.abort();
-  }, [currentPage, startDate, endDate, debouncedSearch, reloadToken]);
+  }, [currentPage, startDate, endDate, debouncedSearch, saleCondition, reloadToken]);
 
   useEffect(() => {
     if (!isSecondaryFilterOpen) return;
@@ -254,6 +265,11 @@ function HistoryPageContent() {
     setCurrentPage(1);
   };
 
+  const handleSaleConditionChange = (event) => {
+    setSaleCondition(event.target.value);
+    setCurrentPage(1);
+  };
+
   // Equivalente a ClearFiltersCommand de la WPF: limpia búsqueda, filtros secundarios y
   // vuelve al día en curso antes de recargar (la recarga se fuerza con reloadToken).
   const handleClearFilters = () => {
@@ -261,10 +277,9 @@ function HistoryPageContent() {
     setDebouncedSearch('');
     setStartDate(todayIso());
     setEndDate(todayIso());
+    setSaleCondition('all');
     setCashierFilter('');
-    setHideTestSales(false);
     setDraftCashierFilter('');
-    setDraftHideTestSales(false);
     setIsSecondaryFilterOpen(false);
     setCashierDropdownOpen(false);
     setCashierActiveIndex(-1);
@@ -278,7 +293,6 @@ function HistoryPageContent() {
       return;
     }
     setDraftCashierFilter(cashierFilter);
-    setDraftHideTestSales(hideTestSales);
     setIsSecondaryFilterOpen(true);
   };
 
@@ -322,17 +336,15 @@ function HistoryPageContent() {
 
   const applySecondaryFilters = () => {
     const next = applySecondaryFilterDrafts(
-      { cashierFilter, hideTestSales },
-      { cashierFilter: draftCashierFilter, hideTestSales: draftHideTestSales }
+      { cashierFilter },
+      { cashierFilter: draftCashierFilter }
     );
     setCashierFilter(next.cashierFilter);
-    setHideTestSales(next.hideTestSales);
     setIsSecondaryFilterOpen(false);
   };
 
   const clearSecondaryFilterDrafts = () => {
     setDraftCashierFilter('');
-    setDraftHideTestSales(false);
   };
 
 const handlePageChange = (newPage) => {
@@ -368,8 +380,8 @@ const handlePageChange = (newPage) => {
   };
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-  const hasActiveSecondaryFilters = areSecondaryFiltersActive({ cashierFilter, hideTestSales });
-  const { visibleSales, hiddenCount } = filterHistorySales(sales, { cashierFilter, hideTestSales });
+  const hasActiveSecondaryFilters = areSecondaryFiltersActive({ cashierFilter });
+  const { visibleSales, hiddenCount } = filterHistorySales(sales, { cashierFilter });
 
   // WPF SalesHistoryViewModel.TotalBsSForThePeriod/TotalUsdForThePeriod: la suma cubre las
   // ventas visibles de la página, no el universo paginado completo (el contrato solo pagina).
@@ -469,7 +481,7 @@ const handlePageChange = (newPage) => {
           </div>
 
           <div className="hist-field hist-field-date">
-            <label className="ent-field-label" htmlFor="hist-start-date">Fecha Inicio</label>
+            <label className="ent-field-label" htmlFor="hist-start-date">Fecha inicio</label>
             <input
               id="hist-start-date"
               type="date"
@@ -480,7 +492,7 @@ const handlePageChange = (newPage) => {
           </div>
 
           <div className="hist-field hist-field-date">
-            <label className="ent-field-label" htmlFor="hist-end-date">Fecha Fin</label>
+            <label className="ent-field-label" htmlFor="hist-end-date">Fecha fin</label>
             <input
               id="hist-end-date"
               type="date"
@@ -488,6 +500,20 @@ const handlePageChange = (newPage) => {
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
             />
+          </div>
+
+          <div className="hist-field hist-field-condition">
+            <label className="ent-field-label" htmlFor="hist-sale-condition">Condición</label>
+            <select
+              id="hist-sale-condition"
+              className="ent-select hist-condition-select"
+              value={saleCondition}
+              onChange={handleSaleConditionChange}
+            >
+              <option value="all">Todas</option>
+              <option value="cash">Contado</option>
+              <option value="credit">Crédito</option>
+            </select>
           </div>
 
           <div className="hist-toolbar-actions">
@@ -501,7 +527,7 @@ const handlePageChange = (newPage) => {
               className={`ent-btn ent-btn-secondary history-funnel-btn${hasActiveSecondaryFilters ? ' is-active' : ''}`}
               aria-expanded={isSecondaryFilterOpen}
               aria-controls="history-secondary-filters"
-              aria-label="Filtros secundarios: cajero y ocultar transacciones de prueba"
+              aria-label="Filtros secundarios: cajero"
               onClick={toggleSecondaryFilters}
             >
               <Filter size={16} aria-hidden="true" />
@@ -566,17 +592,6 @@ const handlePageChange = (newPage) => {
             </div>
           </div>
 
-          <div className="history-toggle-col">
-            <label className="history-toggle-label">
-              <input
-                type="checkbox"
-                checked={draftHideTestSales}
-                onChange={(e) => setDraftHideTestSales(e.target.checked)}
-              />
-              Ocultar transacciones de prueba (BOT_STRESS_TEST)
-            </label>
-          </div>
-
           <div className="history-flyout-actions">
             <span className="history-hidden-count">
               {hiddenCount > 0
@@ -609,7 +624,7 @@ const handlePageChange = (newPage) => {
               <ReceiptText size={24} />
             </span>
             <p className="ent-empty-title">Sin ventas registradas en este período</p>
-            <p className="ent-empty-subtitle">Prueba con otro rango de fechas o limpia los filtros aplicados.</p>
+            <p className="ent-empty-subtitle">Pruebe con otro rango de fechas o limpie los filtros aplicados.</p>
             <div className="ent-empty-actions">
               <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={handleClearFilters}>
                 Limpiar filtros
@@ -622,7 +637,7 @@ const handlePageChange = (newPage) => {
               <Filter size={24} />
             </span>
             <p className="ent-empty-title">Ninguna venta coincide con el filtro aplicado</p>
-            <p className="ent-empty-subtitle">Ajusta el cajero o desactiva la ocultación de transacciones de prueba.</p>
+            <p className="ent-empty-subtitle">Ajuste el cajero o limpie los filtros aplicados.</p>
             <div className="ent-empty-actions">
               <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={handleClearFilters}>
                 Limpiar filtros
@@ -638,7 +653,7 @@ const handlePageChange = (newPage) => {
                 const dateOnlyStr = sale.date ? new Date(sale.date).toLocaleDateString('es-VE') : '-';
                 const totalBsS = sale.totalBsS > 0
                   ? sale.totalBsS
-                  : (sale.totalUSD || 0) * (sale.appliedRate || exchangeRate);
+                  : usdToBs(sale.totalUSD, sale.appliedRate || exchangeRate);
                 const customerName = sale.customerName || 'Consumidor Final';
                 const cashierName = sale.cashierName || 'Usuario Desconocido';
                 const invoiceNum = sale.invoiceNumber ? sale.invoiceNumber.toString().padStart(6, '0') : sale.id;
@@ -686,6 +701,11 @@ const handlePageChange = (newPage) => {
                         {Number(sale.salesReturnsCount) > 0 && (
                           <span className="ent-pill is-info hist-status-pill" style={{ marginLeft: '6px' }}>
                             {sale.isFullyReturned ? 'Devuelta' : `Dev. (${sale.salesReturnsCount})`}
+                          </span>
+                        )}
+                        {Boolean(sale.isCredit) && (
+                          <span className="ent-pill hist-credit-pill hist-status-pill" style={{ marginLeft: '6px' }}>
+                            Crédito
                           </span>
                         )}
                       </div>
@@ -755,7 +775,7 @@ const handlePageChange = (newPage) => {
                     <th>Cajero</th>
                     <th className="is-right">{`Total ${localCurrencyLabel}`}</th>
                     <th className="is-center">Estado</th>
-                    <th className="is-right">Acciones</th>
+                    <th className="is-right" />
                   </tr>
                 </thead>
                 <tbody>
@@ -766,7 +786,7 @@ const handlePageChange = (newPage) => {
 
                     const totalBsS = sale.totalBsS > 0
                       ? sale.totalBsS
-                      : (sale.totalUSD || 0) * (sale.appliedRate || exchangeRate);
+                      : usdToBs(sale.totalUSD, sale.appliedRate || exchangeRate);
 
                     const customerName = sale.customerName || 'Consumidor Final';
 
@@ -835,6 +855,13 @@ const handlePageChange = (newPage) => {
                                 </span>
                               </div>
                             )}
+                            {Boolean(sale.isCredit) && (
+                              <div style={{ marginTop: '4px' }}>
+                                <span className="ent-pill hist-credit-pill hist-status-pill">
+                                  Crédito
+                                </span>
+                              </div>
+                            )}
                           </td>
 
                           <td className="is-right">
@@ -867,31 +894,30 @@ const handlePageChange = (newPage) => {
           total monetario del período. Se muestra el conteo del servidor como "Total del
           período" y NO se suma la página visible, que produciría un total engañoso.
         */}
-        {totalCount > 0 && (
-          <EnterprisePagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalCount={totalCount}
-            pageSize={PAGE_SIZE}
-            onPageChange={handlePageChange}
-            loading={loading}
-            itemLabel="ventas"
-            leading={(
-              <span
-                className="hist-period-total"
-                title="Suma de las ventas visibles en la página actual"
-              >
-                Total del período: <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
-                {isDual && (
-                  <>
-                    {' · '}
-                    <strong>{formatPrimary(visiblePeriodTotals.primary)}</strong>
-                  </>
-                )}
-              </span>
-            )}
-          />
-        )}
+        <EnterprisePagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalCount={totalCount}
+          pageSize={PAGE_SIZE}
+          onPageChange={handlePageChange}
+          loading={loading}
+          itemLabel="ventas"
+          itemLabelSingular="venta"
+          leading={totalCount > 0 ? (
+            <span
+              className="hist-period-total"
+              title="Suma de las ventas visibles en la página actual"
+            >
+              Total del período: <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
+              {isDual && (
+                <>
+                  {' · '}
+                  <strong>{formatPrimary(visiblePeriodTotals.primary)}</strong>
+                </>
+              )}
+            </span>
+          ) : null}
+        />
       </section>
       )}
 

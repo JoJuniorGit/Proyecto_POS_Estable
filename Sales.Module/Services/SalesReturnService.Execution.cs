@@ -78,6 +78,8 @@ public partial class SalesReturnService
                 await _inventoryService.EnrollInTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
             }
 
+            bool committed = false;
+
             try
             {
                 if (!string.IsNullOrEmpty(idempotencyKey))
@@ -104,8 +106,13 @@ public partial class SalesReturnService
                         if (transaction != null)
                         {
                             await transaction.CommitAsync(cancellationToken);
-                            await _inventoryService.DetachFromTransactionAsync(cancellationToken);
+                            committed = true;
+                            await DetachInventorySafelyAsync();
                         }
+
+                        var replayCashRefund = existingReturn.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+                            ? await LoadCashRefundInfoAsync(existingReturn.OriginalOrderId, existingReturn.ReturnNumber, cancellationToken)
+                            : null;
 
                         return BuildResultDto(
                             existingReturn,
@@ -114,7 +121,8 @@ public partial class SalesReturnService
                             existingReturn.CreditLot,
                             existingReturn.Receivable,
                             newPocketBalance: null,
-                            isReplay: true);
+                            isReplay: true,
+                            replayCashRefund);
                     }
                 }
 
@@ -155,8 +163,13 @@ public partial class SalesReturnService
                             if (transaction != null)
                             {
                                 await transaction.CommitAsync(cancellationToken);
-                                await _inventoryService.DetachFromTransactionAsync(cancellationToken);
+                                committed = true;
+                                await DetachInventorySafelyAsync();
                             }
+
+                            var lockedReplayCashRefund = lockedExistingReturn.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+                                ? await LoadCashRefundInfoAsync(lockedExistingReturn.OriginalOrderId, lockedExistingReturn.ReturnNumber, cancellationToken)
+                                : null;
 
                             return BuildResultDto(
                                 lockedExistingReturn,
@@ -165,7 +178,8 @@ public partial class SalesReturnService
                                 lockedExistingReturn.CreditLot,
                                 lockedExistingReturn.Receivable,
                                 newPocketBalance: null,
-                                isReplay: true);
+                                isReplay: true,
+                                lockedReplayCashRefund);
                         }
                     }
 
@@ -302,7 +316,8 @@ public partial class SalesReturnService
                 }
 
                 // Cargar histórico acumulado de devoluciones previas.
-                var (deliveredReturned, _) = await LoadCumulativeReturnedQuantitiesAsync(saleId, cancellationToken);
+                decimal effectiveRate = sale.AppliedRate > 0m ? sale.AppliedRate : 1m;
+                var cumulativeReturns = await LoadCumulativeReturnedQuantitiesAsync(saleId, effectiveRate, cancellationToken);
 
                 // Excluir productos de servicio de adelanto de efectivo si existiera alguno.
                 var saleProductIds = sale.Items.Select(i => i.ProductId).Distinct().ToList();
@@ -313,13 +328,35 @@ public partial class SalesReturnService
                 foreach (var reqLine in request.Items)
                 {
                     var si = sale.Items.FirstOrDefault(i => i.Id == reqLine.OriginalOrderItemId);
-                    if (si != null && saleProducts.TryGetValue(si.ProductId, out var sp) && sp.IsCashAdvance)
+                    if (si != null && saleProducts.TryGetValue(si.ProductId, out var sp))
                     {
-                        throw new ArgumentException($"El servicio '{si.ProductName}' no admite devolución de mercancía.");
+                        if (sp.IsCashAdvance)
+                        {
+                            throw new ArgumentException($"El servicio '{si.ProductName}' no admite devolución de mercancía.");
+                        }
+
+                        // S2: validar la cantidad cruda antes del redondeo de ComputeReturnImpact,
+                        // para que valores como 0.99995 no pasen como 1 en productos por unidad.
+                        if (!sp.IsFractional)
+                        {
+                            string productName = string.IsNullOrWhiteSpace(sp.Name) ? si.ProductName : sp.Name;
+                            ValidateUnitProductQuantities(reqLine, productName);
+                        }
                     }
                 }
 
-                var impact = ComputeReturnImpact(sale, receivable, deliveredReturned, request.Items);
+                var impact = ComputeReturnImpact(sale, receivable, cumulativeReturns, request.Items);
+
+                // Money Refund Wave 1 gate: evaluated on the locked OpenDebtBeforeUsd, after
+                // FOR UPDATE and claim validation, before any plan creation. Resolution 3 is
+                // refused outright (400) with pending debt; it never silently downgrades.
+                if ((request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+                        || effectiveResolution == (int)SalesReturnResolutionType.CxCDebtReductionWithCashRefund)
+                    && impact.OpenDebtBeforeUsd > BalanceToleranceUsd)
+                {
+                    throw new ArgumentException(
+                        "Las ventas a crédito con deuda pendiente solo permiten rebaja de deuda; no admiten devolución de dinero.");
+                }
 
                 if ((request.ReasonCategory == SalesReturnReasonCategory.Other || impact.TotalDamagedUnits > 0m)
                     && string.IsNullOrWhiteSpace(normalizedNotes))
@@ -327,9 +364,11 @@ public partial class SalesReturnService
                     throw new ArgumentException("Debe ingresar una observación cuando el motivo es 'Otro' o reporta mercancía dañada/merma.");
                 }
 
-                SalesReturnResolutionType resolvedResolution = impact.AvailableCreditBsS <= 0m
-                    ? SalesReturnResolutionType.CxCDebtReductionOnly
-                    : request.ResolutionType;
+                SalesReturnResolutionType resolvedResolution = request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+                    ? SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+                    : impact.AvailableCreditBsS <= 0m
+                        ? SalesReturnResolutionType.CxCDebtReductionOnly
+                        : request.ResolutionType;
 
                 if (impact.AvailableCreditBsS > 0m && resolvedResolution == SalesReturnResolutionType.CxCDebtReductionOnly)
                 {
@@ -344,6 +383,32 @@ public partial class SalesReturnService
                 {
                     throw new InvalidOperationException(
                         "La resolución autorizada cambió porque la deuda de la factura fue modificada por otra operación. Genere una nueva autorización.");
+                }
+
+                // Step 2 Wave 1 (S2): physical cash out requires an elevated actor — the controller
+                // sets authorizedByUserId for Admin/Manager or consumes a supervisor token in-tx
+                // (which stamps it here); no stamp means a Cashier acted without authorization.
+                CashRefundPlan? cashRefundPlan = null;
+                RefundPayoutSelection? refundPayoutSelection = null;
+                if (resolvedResolution == SalesReturnResolutionType.CxCDebtReductionWithCashRefund)
+                {
+                    if (!authorizedByUserId.HasValue)
+                    {
+                        throw new UnauthorizedAccessException(
+                            "El reembolso en efectivo de la devolución requiere autorización de un Administrador o Supervisor.");
+                    }
+
+                    if (request.RefundPayoutMethodId.HasValue)
+                    {
+                        refundPayoutSelection = await ResolveRefundPayoutSelectionAsync(
+                            request.RefundPayoutMethodId.Value,
+                            request.RefundReferenceNumber,
+                            cancellationToken);
+                    }
+
+                    cashRefundPlan = await ResolveCashRefundPlanAsync(sale, receivable, impact.ExcessUsd, cancellationToken)
+                        ?? throw new ArgumentException(
+                            "No existe un excedente efectivamente pagado elegible para reembolsar en efectivo.");
                 }
 
                 if (resolvedResolution == SalesReturnResolutionType.MerchandiseExchange
@@ -456,12 +521,16 @@ public partial class SalesReturnService
                             .Where(c => c.Id == receivable.CustomerId)
                             .Select(c => c.CreditGraceDays)
                             .FirstOrDefaultAsync(cancellationToken);
-                    var venezuelaToday = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(nowUtc);
+                    // Wave2 S3: la gracia CxC se evalúa en la zona de la tienda, no en la de Venezuela.
+                    var storeTimeZone = _timeZoneProvider != null
+                        ? await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken)
+                        : Core.Helpers.TimeZoneHelper.GetVenezuelaTimeZone();
+                    var storeToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc), storeTimeZone));
 
                     receivable.BalanceUSD = impact.OpenDebtAfterUsd;
                     receivable.Status = impact.OpenDebtAfterUsd <= 0m
                         ? (hasNonVoidedPayments ? ReceivableStatus.Pagada : ReceivableStatus.Anulada)
-                        : CreditService.IsOverdueBeyondGrace(receivable.DueDateUtc, graceDays, venezuelaToday)
+                        : CreditService.IsOverdueBeyondGrace(receivable.DueDateUtc, graceDays, storeToday, storeTimeZone)
                             ? ReceivableStatus.Vencida
                             : (hasNonVoidedPayments || receivable.BalanceUSD < receivable.OriginalUSD
                                 ? ReceivableStatus.Parcial
@@ -530,6 +599,7 @@ public partial class SalesReturnService
                 CustomerCreditLot? createdLot = null;
                 Sale? exchangeOrder = null;
                 decimal? newPocketBalance = null;
+                CashTransaction? cashRefundTransaction = null;
 
                 if (resolvedResolution == SalesReturnResolutionType.StoreCredit && impact.AvailableCreditBsS > 0m)
                 {
@@ -599,6 +669,25 @@ public partial class SalesReturnService
                         notifyWallet = true;
                     }
                 }
+                else if (resolvedResolution == SalesReturnResolutionType.CxCDebtReductionWithCashRefund && cashRefundPlan != null)
+                {
+                    // Debt reduction already applied above; settle the payout in this same
+                    // transaction (persisted by the SaveChanges below, rolled back on failure).
+                    // Both channels anchor the return to the open shift under the drawer lock.
+                    var payoutOutcome = await CreateRefundPayoutAsync(
+                        sale, salesReturn, cashRefundPlan, refundPayoutSelection, cancellationToken);
+                    cashRefundTransaction = payoutOutcome.Transaction;
+                    salesReturn.CashShiftId = payoutOutcome.SessionId;
+                    salesReturn.RefundPayoutMethodId = payoutOutcome.Selection.MethodId;
+                    salesReturn.RefundCashTransaction = payoutOutcome.Transaction;
+                    salesReturn.RefundPayoutMethodName = payoutOutcome.Selection.MethodName;
+                    salesReturn.RefundCurrencyCode = payoutOutcome.Selection.CurrencyCode;
+                    salesReturn.RefundReferenceNumber = payoutOutcome.Selection.ReferenceNumber;
+                    salesReturn.RefundedUsd = cashRefundPlan.RefundUsd;
+                    salesReturn.RefundedLocal = cashRefundPlan.RefundBsS;
+                    salesReturn.RefundRate = cashRefundPlan.Rate;
+                    salesReturn.RefundIsPhysicalCash = payoutOutcome.Selection.IsPhysicalCash;
+                }
 
                 await _context.SaveChangesAsync(cancellationToken);
 
@@ -608,7 +697,19 @@ public partial class SalesReturnService
                     await _context.Entry(salesReturn).Reference(r => r.AuthorizedByUser).LoadAsync(cancellationToken);
                 }
 
-                var resultDto = BuildResultDto(salesReturn, sale, exchangeOrder, createdLot, receivable, newPocketBalance, isReplay: false);
+                var cashRefundInfo = cashRefundTransaction == null
+                    ? null
+                    : new CashRefundInfo(
+                        cashRefundTransaction.AmountUsd,
+                        cashRefundTransaction.AmountLocal,
+                        cashRefundTransaction.ExchangeRate,
+                        cashRefundTransaction.Id,
+                        cashRefundTransaction.IsPhysicalCash,
+                        cashRefundTransaction.PaymentMethodId,
+                        cashRefundTransaction.CurrencyCode,
+                        cashRefundTransaction.ReferenceNumber);
+
+                var resultDto = BuildResultDto(salesReturn, sale, exchangeOrder, createdLot, receivable, newPocketBalance, isReplay: false, cashRefundInfo);
 
                 // Lote 11 (S1): el registro de idempotencia entra en la misma transaccion que la
                 // devolucion/kardex; el rollback de cualquier validacion no deja un exito parcial.
@@ -626,17 +727,29 @@ public partial class SalesReturnService
                 if (transaction != null)
                 {
                     await transaction.CommitAsync(cancellationToken);
-                    await _inventoryService.DetachFromTransactionAsync(cancellationToken);
+                    committed = true;
+                    await DetachInventorySafelyAsync();
+                }
+
+                if (cashRefundTransaction != null && cashRefundTransaction.IsPhysicalCash)
+                {
+                    Core.Logging.AppLogger.LogSecurityAudit(
+                        $"[SALES_RETURN_CASH_REFUND] ReturnId={salesReturn.Id}, ReturnNumber={salesReturn.ReturnNumber}, SaleId={sale.Id}, ActorUserId={actorUserId}, CashTransactionId={cashRefundTransaction.Id}, RefundedUsd={cashRefundTransaction.AmountUsd}, RefundedLocal={cashRefundTransaction.AmountLocal}, Currency={cashRefundTransaction.CurrencyCode}");
+                }
+                else if (cashRefundTransaction != null)
+                {
+                    Core.Logging.AppLogger.LogSecurityAudit(
+                        $"[SALES_RETURN_ELECTRONIC_REFUND] ReturnId={salesReturn.Id}, ReturnNumber={salesReturn.ReturnNumber}, SaleId={sale.Id}, ActorUserId={actorUserId}, CashTransactionId={cashRefundTransaction.Id}, RefundedUsd={cashRefundTransaction.AmountUsd}, RefundedLocal={cashRefundTransaction.AmountLocal}, Currency={cashRefundTransaction.CurrencyCode}, PaymentMethodId={cashRefundTransaction.PaymentMethodId}, ReferenceNumber={cashRefundTransaction.ReferenceNumber}");
                 }
 
                 return resultDto;
             }
             catch
             {
-                if (transaction != null)
+                if (!committed && transaction != null)
                 {
                     await transaction.RollbackAsync(CancellationToken.None);
-                    await _inventoryService.DetachFromTransactionAsync(CancellationToken.None);
+                    await DetachInventorySafelyAsync();
                 }
                 throw;
             }
@@ -644,6 +757,31 @@ public partial class SalesReturnService
 
         await NotifyAllRelevantChannelsAsync(notifyPickups, notifyReceivables, notifyWallet, createdCashShiftId, cancellationToken);
         return result;
+    }
+
+    // Post-commit detach must never fail a persisted return: CancellationToken.None because the
+    // caller's token may already be cancelled, and a detach failure only leaks enrolment state.
+    private async Task DetachInventorySafelyAsync()
+    {
+        try
+        {
+            await _inventoryService.DetachFromTransactionAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "[SalesReturnService] Detach de inventario post-commit falló; la devolución ya quedó persistida.");
+        }
+    }
+
+    private static void ValidateUnitProductQuantities(SalesReturnLineRequest line, string productName)
+    {
+        bool hasFraction = (line.GoodConditionQty != 0m && line.GoodConditionQty % 1m != 0m)
+            || (line.DamagedMermaQty != 0m && line.DamagedMermaQty % 1m != 0m)
+            || (line.CustodyReleasedQty != 0m && line.CustodyReleasedQty % 1m != 0m);
+        if (hasFraction)
+        {
+            throw new ArgumentException($"La cantidad de '{productName}' debe ser un número entero porque se vende por unidad.");
+        }
     }
 
     private async Task<ClaimExecutionContext> ResolveScopedClaimContextAsync(

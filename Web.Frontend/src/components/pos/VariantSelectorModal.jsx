@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, Loader2, Package, Check, AlertCircle, Link2 } from 'lucide-react';
+import { X, Loader2, Package, ArrowRight, AlertCircle, Link2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { resolveBsSPrice, resolveEffectiveBsS } from '../../utils/formatters';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
@@ -54,9 +54,64 @@ export function resolveVariantDisplayBsS(variant, basePriceUSD, exchangeRate) {
   );
 }
 
-export default function VariantSelectorModal({ isOpen, onClose, parentProduct, onSelectVariant, exchangeRate }) {
+export function VariantGrid({ variants, parentProduct, exchangeRate, onSelect }) {
   const { mode, formatPrimary, formatSecondary } = useMonetaryProfile();
   const isDual = mode === 'Dual';
+  const basePriceUSD = parentProduct.priceRetailUSD || parentProduct.priceUSD || 0;
+
+  return (
+    <div className="vs-grid">
+      {variants.map((v) => {
+        const displayName = formatVariantTitle(v.name, parentProduct.name);
+        const stock = v.availableQuantity ?? v.stockQuantity;
+        const isOutOfStock = stock <= 0;
+        const stockTone = isOutOfStock ? 'out' : stock <= 5 ? 'low' : '';
+        // 8.186-T2 (S1/S3): el servidor proyecta el Bs.S efectivo; el canónico queda
+        // solo como fallback documentado dentro del resolvedor.
+        const displayBsS = resolveVariantDisplayBsS(v, basePriceUSD, exchangeRate);
+
+        return (
+          <button
+            key={v.id}
+            className="vs-card"
+            onClick={() => onSelect(v)}
+            disabled={isOutOfStock}
+            type="button"
+          >
+            <div className="vs-card-top">
+              <div className="vs-card-id">
+                <span className="vs-name" title={v.name}>{displayName}</span>
+                <span className="vs-sku">SKU: {v.sku || '-'}</span>
+              </div>
+              <div className="vs-price">
+                <span className="vs-price-main">
+                  {displayBsS > 0 ? formatSecondary(displayBsS) : ''}
+                </span>
+                {isDual && (
+                  <span className="vs-price-ref">Ref: {formatPrimary(v.priceRetailUSD || basePriceUSD)}</span>
+                )}
+              </div>
+            </div>
+            <div className="vs-card-bottom">
+              <span
+                className={`vs-stock ${stockTone}`}
+                title={v.isStockShared ? 'Inventario compartido' : undefined}
+              >
+                {v.isStockShared && <Link2 size={12} />}
+                {isOutOfStock ? 'Agotado' : `${stock} disponibles`}
+              </span>
+              {!isOutOfStock && (
+                <span className="vs-cta">Seleccionar <ArrowRight size={14} aria-hidden="true" /></span>
+              )}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function VariantSelectorModal({ isOpen, onClose, parentProduct, onSelectVariant, exchangeRate }) {
   const [variants, setVariants] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -96,9 +151,14 @@ export default function VariantSelectorModal({ isOpen, onClose, parentProduct, o
     };
   }, [isOpen, parentProduct]);
 
-  if (!isOpen || !parentProduct) return null;
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
-  const basePriceUSD = parentProduct.priceRetailUSD || parentProduct.priceUSD || 0;
+  if (!isOpen || !parentProduct) return null;
 
   const handleSelect = (variant) => {
     onSelectVariant(variant);
@@ -107,98 +167,53 @@ export default function VariantSelectorModal({ isOpen, onClose, parentProduct, o
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content variant-selector-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header variant-modal-header vs-relative d-flex justify-center align-center text-center">
-          <div className="variant-modal-title-box d-flex justify-center w-full vs-title-box">
-            <div className="variant-modal-title-row d-flex align-center justify-center gap-2">
-              <div className="variant-header-icon-wrap">
-                <Package size={20} className="variant-header-icon" />
-              </div>
-              <h3 className="vs-modal-title text-center">{parentProduct.name}</h3>
-            </div>
+      <div
+        className="vs-modal variant-selector-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="vs-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="vs-header">
+          <span className="vs-badge" aria-hidden="true"><Package size={18} /></span>
+          <div className="vs-heading">
+            <h3 id="vs-modal-title" className="vs-title">{parentProduct.name}</h3>
+            <p className="vs-subtitle">Seleccione la variante para agregar a la venta</p>
           </div>
-          <button className="btn-close vs-btn-close" onClick={onClose} aria-label="Cerrar modal">
-            <X size={20} />
+          <button type="button" className="vs-close" onClick={onClose} aria-label="Cerrar modal">
+            <X size={18} />
           </button>
         </div>
 
-        <div className="modal-body variant-selector-body">
-          <p className="variant-modal-subtitle text-center">
-            Selecciona el sabor o presentación deseada para agregar a la venta:
-          </p>
-
+        <div className="vs-body">
           {loading && (
-            <div className="flex-center flex-column vs-loading">
-              <Loader2 className="animate-spin color-primary" size={32} />
-              <span className="text-muted">Cargando sabores y presentaciones...</span>
+            <div className="vs-state">
+              <Loader2 className="animate-spin" size={32} />
+              <span>Cargando sabores y presentaciones...</span>
             </div>
           )}
 
           {error && (
-            <div className="alert-error flex-center-gap p-3 mb-3 vs-alert-error">
+            <div className="vs-state vs-error" role="alert">
               <AlertCircle size={20} />
               <span>{error}</span>
             </div>
           )}
 
           {!loading && !error && variants.length === 0 && (
-            <div className="empty-state text-center vs-empty">
-              <p className="text-muted">Este producto no tiene presentaciones activas registradas.</p>
+            <div className="vs-state">
+              <p>Este producto no tiene presentaciones activas registradas.</p>
             </div>
           )}
 
           {!loading && variants.length > 0 && (
-            <div className="variant-grid">
-              {variants.map((v) => {
-                const displayName = formatVariantTitle(v.name, parentProduct.name);
-                const isOutOfStock = (v.availableQuantity ?? v.stockQuantity) <= 0;
-                // 8.186-T2 (S1/S3): el servidor proyecta el Bs.S efectivo; el canónico queda
-                // solo como fallback documentado dentro del resolvedor.
-                const displayBsS = resolveVariantDisplayBsS(v, basePriceUSD, exchangeRate);
-
-                return (
-                  <button
-                    key={v.id}
-                    className={`variant-card ${isOutOfStock ? 'disabled' : ''}`}
-                    onClick={() => handleSelect(v)}
-                    disabled={isOutOfStock}
-                    type="button"
-                  >
-                    <div className="variant-card-header">
-                      <span className="variant-name" title={v.name}>{displayName}</span>
-                      <div className="variant-card-meta">
-                        <span className="variant-sku">SKU: {v.sku || '-'}</span>
-                      </div>
-                      <div className="variant-card-price d-flex flex-column align-end vs-card-price">
-                        <span className="font-bold vs-price-bs text-base">
-                          {displayBsS > 0 ? formatSecondary(displayBsS) : ''}
-                        </span>
-                        <span className="text-xs text-muted">
-                          {isDual && <>Ref: {formatPrimary(v.priceRetailUSD || basePriceUSD)}</>}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="variant-card-footer">
-                      <span 
-                        className={`variant-stock-badge ${isOutOfStock ? 'out' : ''}`}
-                        title={v.isStockShared ? 'Inventario compartido' : undefined}
-                      >
-                        {v.isStockShared && <Link2 size={12} className="variant-stock-icon" />}
-                        {isOutOfStock ? 'Agotado' : `${v.availableQuantity ?? v.stockQuantity} disponibles`}
-                      </span>
-                      <span className="variant-select-cta">
-                        <Check size={16} /> Seleccionar
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            <VariantGrid variants={variants} parentProduct={parentProduct} exchangeRate={exchangeRate} onSelect={handleSelect} />
           )}
         </div>
 
-        <div className="modal-footer variant-modal-footer">
-          <button type="button" className="variant-btn-cancel" onClick={onClose}>
+        <div className="vs-footer">
+          <span className="vs-hint">Esc para cancelar</span>
+          <button type="button" className="vs-btn-cancel" onClick={onClose}>
             Cancelar
           </button>
         </div>

@@ -488,7 +488,7 @@
                                                         <TextBlock Text="{Binding PendingQuantityDisplay}"
                                                                    FontSize="12"
                                                                    FontWeight="SemiBold"
-                                                                   Foreground="#B45309"
+                                                                   Foreground="#92400E"
                                                                    Typography.NumeralAlignment="Tabular"/>
                                                     </Border>
 

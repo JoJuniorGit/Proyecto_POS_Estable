@@ -59,6 +59,15 @@ const CUSTOMER_ADVANCE_REFUND_FIELDS = Object.freeze([
   'terminal',
 ]);
 
+const CREDIT_OVER_LIMIT_FIELDS = Object.freeze([
+  'saleId',
+  'customerId',
+  'customerName',
+  'financedUSD',
+  'availableCreditUSD',
+  'terminal',
+]);
+
 const SALES_RETURN_FIELDS = Object.freeze([
   'saleId',
   'returnResolutionType',
@@ -72,6 +81,14 @@ const SALES_RETURN_FIELDS = Object.freeze([
 ]);
 
 export function buildAuthorizationRequestPayload(context = {}) {
+  if (Number(context?.actionType) === AUTHORIZATION_ACTION_TYPES.CreditOverLimit) {
+    const payload = { actionType: AUTHORIZATION_ACTION_TYPES.CreditOverLimit };
+    for (const field of CREDIT_OVER_LIMIT_FIELDS) {
+      payload[field] = context[field] ?? null;
+    }
+    return payload;
+  }
+
   if (Number(context?.actionType) === AUTHORIZATION_ACTION_TYPES.PettyCashExpense) {
     const payload = { actionType: AUTHORIZATION_ACTION_TYPES.PettyCashExpense };
     for (const field of PETTY_CASH_REQUEST_CONTRACT_FIELDS) {
@@ -95,6 +112,13 @@ export function buildAuthorizationRequestPayload(context = {}) {
     const payload = { actionType: AUTHORIZATION_ACTION_TYPES.SalesReturn };
     for (const field of SALES_RETURN_FIELDS) {
       payload[field] = context[field] ?? null;
+    }
+    // Money Refund (S6): payout fields join the request only when a payout method was
+    // selected, mirroring the backend contract and keeping non-refund payloads identical.
+    if (context?.refundPayoutMethodId != null) {
+      payload.refundPayoutMethodId = context.refundPayoutMethodId;
+      payload.refundCurrencyCode = context.refundCurrencyCode ?? null;
+      payload.refundReferenceNumber = context.refundReferenceNumber ?? null;
     }
     return payload;
   }
@@ -195,13 +219,15 @@ export function createAuthorizationHubClient({
   }
 
   async function disconnect() {
-    if (!connection) return;
+    // Liberar el slot antes del stop: un login inmediato debe construir un socket nuevo con la
+    // cookie vigente en lugar de reutilizar la conexion que aun se esta deteniendo.
+    const conn = connection;
+    connection = null;
+    if (!conn) return;
     try {
-      await connection.stop();
+      await conn.stop();
     } catch {
       // Ignorar errores al desconectar
-    } finally {
-      connection = null;
     }
   }
 

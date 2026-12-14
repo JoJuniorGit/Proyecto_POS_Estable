@@ -231,7 +231,7 @@ describe('ProfitabilityPage — role gating', () => {
 
   it('3. exposes the period, filter and export controls', () => {
     const html = renderPage('Admin');
-    assert.match(html, /Rentabilidad/);
+    assert.match(html, /Vista de rentabilidad/);
     assert.match(html, /Hoy/);
     assert.match(html, /Ayer/);
     assert.match(html, /Semana/);
@@ -242,7 +242,7 @@ describe('ProfitabilityPage — role gating', () => {
     assert.match(html, /Cajero/);
     assert.match(html, /Tipo de venta/);
     assert.match(html, /Exportar CSV/);
-    assert.match(html, /Exportar XLSX/);
+    assert.match(html, /Exportar Excel/);
     assert.match(html, /Exportar PDF/);
   });
 });
@@ -280,7 +280,7 @@ describe('ProfitabilityDashboard — KPIs, toggle and coverage', () => {
     assert.match(html, /92,50 %/);
     assert.match(html, /Ingreso sin costo:/);
     assert.match(html, /4 líneas/);
-    assert.match(html, /Cobros sin fee:/);
+    assert.match(html, /Cobros sin comisión:/);
     assert.match(html, /2 pagos/);
     assert.match(html, /no se prorratean artificialmente por artículo/);
   });

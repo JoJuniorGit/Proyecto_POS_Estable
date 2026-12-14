@@ -2,6 +2,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Services;
+using Core.Common;
+using Core.DTOs;
+using Core.Interfaces;
 using Inventory.Module.Data;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -68,6 +71,25 @@ public class BcvExchangeRateJob : BackgroundService
         try
         {
             using var scope = _scopeFactory.CreateScope();
+
+            // S4: BCV scraping only applies to a Dual USD/VES store; any other profile skips the
+            // scrape entirely (manual pairs such as USD/COP live in CurrencyRateService).
+            var monetaryProfileService = scope.ServiceProvider.GetService<IMonetaryProfileService>();
+            if (monetaryProfileService != null)
+            {
+                var profile = await monetaryProfileService.GetAsync(cancellationToken);
+                bool isDualUsdVes = profile.Mode == MonetaryMode.Dual
+                    && string.Equals(CurrencyCodeNormalizer.NormalizeToIso(profile.PrimaryCurrencyCode), "USD", StringComparison.Ordinal)
+                    && string.Equals(CurrencyCodeNormalizer.NormalizeToIso(profile.SecondaryCurrencyCode), "VES", StringComparison.Ordinal);
+                if (!isDualUsdVes)
+                {
+                    _logger.LogInformation(
+                        "[BCV Job] Sincronización omitida: el perfil monetario activo ({Mode} {Primary}/{Secondary}) no es Dual USD/VES.",
+                        profile.Mode, profile.PrimaryCurrencyCode, profile.SecondaryCurrencyCode);
+                    return;
+                }
+            }
+
             var scraperService = scope.ServiceProvider.GetRequiredService<BcvScraperService>();
             var rateWriteService = scope.ServiceProvider.GetRequiredService<IExchangeRateWriteService>();
             var dbContext = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();

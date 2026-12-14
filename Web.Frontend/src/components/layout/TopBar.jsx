@@ -12,6 +12,7 @@ export default function TopBar({
   actions = null,
   exchangeRate,
   isRateOutdated,
+  sidebarOpen = false,
   onMenuClick,
 }) {
   // 8.211-T4b2b1 (S9): la tasa del día es USD -> moneda local. En Dual se rotula con la
@@ -29,8 +30,16 @@ export default function TopBar({
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <button type="button" className="menu-btn" onClick={onMenuClick} aria-label="Abrir menú">
-          <Menu size={20} />
+        <button
+          type="button"
+          className="menu-btn"
+          onClick={onMenuClick}
+          aria-label={sidebarOpen ? 'Ocultar menú' : 'Mostrar menú'}
+          aria-expanded={sidebarOpen}
+          title={sidebarOpen ? 'Ocultar menú' : 'Mostrar menú'}
+          data-testid="shell-menu-toggle"
+        >
+          <Menu size={18} aria-hidden="true" />
         </button>
 
         {Icon && (
@@ -78,7 +87,7 @@ export default function TopBar({
             className={`topbar-rate ${isRateOutdated ? 'rate-outdated' : ''}`}
             title={rateTitle || undefined}
           >
-            {formatNumberEs(exchangeRate)} {secondaryCurrencySymbol}
+            {secondaryCurrencySymbol} {formatNumberEs(exchangeRate)} / {primaryCode}
             {isRateOutdated && (
               <span className="rate-outdated-icon" title="Tasa desactualizada (>24h)">
                 <AlertTriangle size={13} />

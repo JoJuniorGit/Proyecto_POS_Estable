@@ -8,7 +8,6 @@ using Core.Services;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.Caching.Memory;
 using Sales.Module.Data;
 using Sales.Module.Interfaces;
 using Sales.Module.Services;
@@ -38,29 +37,56 @@ public static class ControllerFactory
 
     public static ExchangeRateController CreateExchangeRateController(
         InventoryDbContext context,
-        ICurrentUserService currentUserService,
-        IMemoryCache? cache = null)
+        ICurrentUserService currentUserService)
         => new(
             new ExchangeRateHistoryService(context),
             null!,
             new TimeZoneProvider(new SystemSettingsService(context)),
-            currentUserService,
-            cache);
+            currentUserService);
 
-    public static SettingsController CreateSettingsController(
+    public static SettingsExchangeRateController CreateSettingsExchangeRateController(
+        InventoryDbContext context,
+        ICurrentUserService currentUserService,
+        ISystemSettingsService settingsService,
+        IHubContext<ExchangeRateHub>? hubContext = null)
+        => new(
+            settingsService,
+            currentUserService,
+            new ExchangeRateHistoryService(context),
+            new ExchangeRateWriteService(context, new InventoryService(context), hubContext: hubContext),
+            new TimeZoneProvider(settingsService));
+
+    // S3 (#11): compatibility alias for callers outside the Wave-3 edit surfaces that only use
+    // the exchange-rate/timezone endpoints via the old SettingsController factory name.
+    public static SettingsExchangeRateController CreateSettingsController(
         InventoryDbContext context,
         ICurrentUserService currentUserService,
         ISystemSettingsService settingsService,
         IHubContext<ExchangeRateHub>? hubContext = null,
         IMonetaryTransitionGuard? transitionGuard = null,
         IMonetaryPaymentMethodSeeder? paymentMethodSeeder = null)
+        => CreateSettingsExchangeRateController(context, currentUserService, settingsService, hubContext);
+
+    public static SettingsPricingController CreateSettingsPricingController(
+        ICurrentUserService currentUserService,
+        ISystemSettingsService settingsService,
+        IHubContext<ExchangeRateHub>? hubContext = null,
+        IManualPricePolicy? manualPricePolicy = null)
         => new(
             settingsService,
             currentUserService,
-            new ExchangeRateHistoryService(context),
-            new ExchangeRateWriteService(context, new InventoryService(context), hubContext: hubContext),
-            new TimeZoneProvider(settingsService),
             hubContext,
+            manualPricePolicy);
+
+    public static SettingsMonetaryController CreateSettingsMonetaryController(
+        InventoryDbContext context,
+        ICurrentUserService currentUserService,
+        ISystemSettingsService settingsService,
+        IMonetaryTransitionGuard? transitionGuard = null,
+        IMonetaryPaymentMethodSeeder? paymentMethodSeeder = null)
+        => new(
+            settingsService,
+            currentUserService,
             monetaryProfileService: new MonetaryProfileService(settingsService),
             currencyRateService: new CurrencyRateService(context),
             monetaryTransitionGuard: transitionGuard ?? EmptyInstallTransitionGuard.Instance,

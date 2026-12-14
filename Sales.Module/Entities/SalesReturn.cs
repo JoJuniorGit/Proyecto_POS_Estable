@@ -74,6 +74,35 @@ public class SalesReturn
     public int? CashShiftId { get; set; }
     public CashDrawerSession? CashShift { get; set; }
 
+    // Money Refund Wave 1: payout snapshot for resolution 3 (physical cash or electronic
+    // transfer). Null/zero on non-refund resolutions and on pre-Wave-1 rows the migration
+    // could not match to a drawer movement.
+    public int? RefundPayoutMethodId { get; set; }
+    public PaymentMethod? RefundPayoutMethod { get; set; }
+
+    [MaxLength(80)]
+    public string? RefundPayoutMethodName { get; set; }
+
+    [MaxLength(10)]
+    public string? RefundCurrencyCode { get; set; }
+
+    [MaxLength(100)]
+    public string? RefundReferenceNumber { get; set; }
+
+    [Column(TypeName = "decimal(18,4)")]
+    public decimal RefundedUsd { get; set; }
+
+    [Column(TypeName = "decimal(18,2)")]
+    public decimal RefundedLocal { get; set; }
+
+    [Column(TypeName = "decimal(18,4)")]
+    public decimal? RefundRate { get; set; }
+
+    public bool? RefundIsPhysicalCash { get; set; }
+
+    public int? RefundCashTransactionId { get; set; }
+    public CashTransaction? RefundCashTransaction { get; set; }
+
     [MaxLength(100)]
     public string? IdempotencyKey { get; set; }
 

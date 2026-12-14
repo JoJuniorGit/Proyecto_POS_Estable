@@ -11,6 +11,12 @@ namespace Desktop.Client.ViewModels;
 
 public partial class LoginViewModel : ObservableObject, IDisposable
 {
+    private const string GenericLoginFailureMessage =
+        "No se pudo iniciar sesión. Verifique la conexión con el servidor e intente nuevamente.";
+
+    private const string LoginTimeoutMessage =
+        "No se pudo iniciar sesión: la conexión con el servidor agotó el tiempo de espera. Verifique la conexión e intente nuevamente.";
+
     private readonly IUserService _userService;
     private readonly IDialogService _dialogService;
     private readonly UserSession _userSession;
@@ -33,14 +39,28 @@ public partial class LoginViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _serverStatusText = "Conectando...";
 
+    // Desconocido no es lo mismo que conectado: hasta que el probe reporte, el
+    // indicador no debe mostrarse verde.
     [ObservableProperty]
-    private bool _isServerConnected = true;
+    private bool _isServerConnected;
 
     [ObservableProperty]
     private bool _isScanningServer;
 
     [ObservableProperty]
+    private ConnectionStatus _connectionStatus = ConnectionStatus.Connecting;
+
+    [ObservableProperty]
     private string _serverAddressText = "localhost:5001";
+
+    [ObservableProperty]
+    private bool _isKeypadVisible;
+
+    [RelayCommand]
+    private void ToggleKeypad()
+    {
+        IsKeypadVisible = !IsKeypadVisible;
+    }
 
     [RelayCommand]
     private void TogglePasswordVisibility()
@@ -136,6 +156,7 @@ public partial class LoginViewModel : ObservableObject, IDisposable
         {
             IsServerConnected = _connectionManager.Status == ConnectionStatus.Connected;
             IsScanningServer = _connectionManager.Status == ConnectionStatus.Scanning;
+            ConnectionStatus = _connectionManager.Status;
 
             var addr = _connectionManager.CurrentServerAddress;
             if (Uri.TryCreate(addr, UriKind.Absolute, out var uri))
@@ -258,9 +279,14 @@ public partial class LoginViewModel : ObservableObject, IDisposable
                 ErrorMessage = "Usuario o contraseña incorrectos.";
             }
         }
+        catch (OperationCanceledException)
+        {
+            // HttpClient lanza TaskCanceledException (derivada) cuando la conexión agota el timeout.
+            ErrorMessage = LoginTimeoutMessage;
+        }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            ErrorMessage = string.IsNullOrWhiteSpace(ex.Message) ? GenericLoginFailureMessage : ex.Message;
         }
         finally
         {
@@ -305,7 +331,9 @@ public partial class LoginViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            ErrorMessage = "No se pudo cambiar la contraseña: " + ex.Message;
+            ErrorMessage = string.IsNullOrWhiteSpace(ex.Message)
+                ? GenericLoginFailureMessage
+                : "No se pudo cambiar la contraseña: " + ex.Message;
         }
     }
 

@@ -60,6 +60,14 @@ public sealed class OrderDetailDrawerModel
     public string? ReturnBadgeLabel { get; init; }
     public bool HasReturnBadge => !string.IsNullOrWhiteSpace(ReturnBadgeLabel);
 
+    /// <summary>Marca de condición de venta a crédito (sobrevive al pago de la deuda).</summary>
+    public string? CreditBadgeLabel { get; init; }
+    public bool HasCreditBadge => !string.IsNullOrWhiteSpace(CreditBadgeLabel);
+
+    /// <summary>Estado resumido de la obligación con saldo congelado (Single/Dual).</summary>
+    public string? CreditSummaryLabel { get; init; }
+    public bool HasCreditSummary => !string.IsNullOrWhiteSpace(CreditSummaryLabel);
+
     public string CustomerName { get; init; } = "Consumidor Final";
     public string? CustomerDocument { get; init; }
     public string? CustomerPhone { get; init; }
@@ -94,6 +102,20 @@ public sealed class OrderDetailDrawerModel
     public bool HasPayments => Payments.Count > 0;
     public bool HasNotes => !string.IsNullOrWhiteSpace(Notes);
     public bool HasSummary => !string.IsNullOrWhiteSpace(SummaryLabel);
+    public string ItemsCountLabel => Items.Count == 1 ? "1 ítem" : $"{Items.Count} ítems";
+
+    /// <summary>Resumen y tasa en una sola línea discreta del pie (sin filas extra).</summary>
+    public string SummaryMetadataLabel => HasSummary ? $"{SummaryLabel}: {SummaryValue}" : string.Empty;
+
+    public string RateMetadataLabel => IsDualCurrency && ShowRateRow && !string.IsNullOrWhiteSpace(RateFormatted)
+        ? $"{RateLabel}: {RateFormatted}"
+        : string.Empty;
+
+    public string FooterMetadataLabel => string.Join(
+        " · ",
+        new[] { SummaryMetadataLabel, RateMetadataLabel }.Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    public bool HasFooterMetadata => !string.IsNullOrWhiteSpace(FooterMetadataLabel);
 }
 
 /// <summary>
@@ -136,6 +158,8 @@ public static class OrderDetailProjection
             StatusLabel = statusLabel,
             StatusTone = statusTone,
             ReturnBadgeLabel = sale.ReturnStatusBadgeText,
+            CreditBadgeLabel = sale.IsCredit ? "Crédito" : null,
+            CreditSummaryLabel = BuildCreditSummary(sale),
             CustomerName = FirstNonEmpty(sale.CustomerName, "Consumidor Final"),
             CustomerDocument = sale.CustomerCedula,
             OperatorLabel = "Cajero",
@@ -284,6 +308,28 @@ public static class OrderDetailProjection
         => invoiceNumber.HasValue
             ? invoiceNumber.Value.ToString("D6", CultureInfo.InvariantCulture)
             : "—";
+
+    /// <summary>
+    /// Estado de la obligación CxC con saldo congelado a la tasa histórica. En Single se presenta
+    /// la moneda primaria; en Dual, el Bs.S local de la obligación (misma convención del modal).
+    /// </summary>
+    private static string? BuildCreditSummary(SaleHistoryDto sale)
+    {
+        if (!sale.IsCredit) return null;
+
+        string status = string.IsNullOrWhiteSpace(sale.CreditStatus) ? "Pendiente" : sale.CreditStatus;
+
+        if (sale.CreditBalanceUSD <= 0m && sale.CreditBalanceBsS <= 0m)
+        {
+            return status;
+        }
+
+        string balance = CurrencyDisplay.IsSingle
+            ? CurrencyDisplay.FormatPrimary(sale.CreditBalanceUSD)
+            : CurrencyDisplay.FormatSecondary(sale.CreditBalanceBsS);
+
+        return $"{status} · Saldo {balance}";
+    }
 
     private static string FormatRate(decimal rate)
     {

@@ -56,6 +56,20 @@ public class SaleItem
     [NotMapped]
     public bool IsWholesaleApplied { get; set; }
 
+    // Referencias de catálogo hidratadas por PopulateItemsMetadataAsync/RecalculateTotalAsync;
+    // no se persisten: son proyección para los editores de pedido.
+    [NotMapped]
+    public decimal RetailUnitPrice { get; set; }
+
+    [NotMapped]
+    public decimal WholesaleUnitPrice { get; set; }
+
+    [NotMapped]
+    public decimal MinWholesaleQuantity { get; set; }
+
+    [NotMapped]
+    public bool HasWholesaleCatalog { get; set; }
+
     public bool IsCustomPrice { get; set; } = false;
 
     [NotMapped]

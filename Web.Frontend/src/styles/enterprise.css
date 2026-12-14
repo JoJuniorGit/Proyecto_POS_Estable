@@ -671,6 +671,25 @@
   background: var(--ent-accent-pressed);
 }
 
+/* Dark theme: CTA sólido #7C3AED con texto blanco (5.7:1), sin lila pastel. */
+[data-theme="dark"] .ent-btn-primary {
+  background: #7C3AED;
+  color: #FFFFFF;
+}
+
+[data-theme="dark"] .ent-btn-primary:hover:not(:disabled) {
+  background: #6D28D9;
+}
+
+[data-theme="dark"] .ent-btn-primary:active:not(:disabled) {
+  background: #5B21B6;
+}
+
+[data-theme="dark"] .ent-tab.is-active {
+  background: #7C3AED;
+  color: #FFFFFF;
+}
+
 .ent-btn-primary:disabled {
   background: var(--ent-border-soft);
   color: var(--ent-text-faint);

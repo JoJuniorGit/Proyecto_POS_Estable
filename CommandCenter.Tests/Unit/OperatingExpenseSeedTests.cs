@@ -158,6 +158,40 @@ public class OperatingExpenseSeedTests
         Assert.True(reloadedCash.IsActive);
     }
 
+    [Theory]
+    [InlineData(DebitCardName)]
+    [InlineData(CreditCardName)]
+    [InlineData(BioPagoName)]
+    public void EnsureP0Defaults_DoesNotResurrectADeactivatedCommissionRuleOnALaterDay(string methodName)
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+
+        DatabaseInitializer.EnsureP0CommissionAndOperatingExpenseDefaults(context);
+
+        var method = context.PaymentMethods.Single(candidate => candidate.Name == methodName);
+        var seededRule = context.PaymentMethodFeeRules
+            .Single(candidate => candidate.PaymentMethodId == method.Id);
+        Assert.True(seededRule.IsActive);
+
+        // Lote 22A (S4): the admin deactivated the default rule on an earlier day. A restart on a
+        // later day must treat any existing rule (active or inactive) as the configuration key and
+        // must not insert a fresh default rule that resurrects the commission.
+        var deactivatedOnUtc = DateTime.UtcNow.Date.AddDays(-1);
+        seededRule.IsActive = false;
+        seededRule.EffectiveFromUtc = deactivatedOnUtc;
+        context.SaveChanges();
+
+        DatabaseInitializer.EnsureP0CommissionAndOperatingExpenseDefaults(context);
+
+        var preservedRules = context.PaymentMethodFeeRules
+            .Where(candidate => candidate.PaymentMethodId == method.Id)
+            .ToList();
+        var preserved = Assert.Single(preservedRules);
+        Assert.False(preserved.IsActive);
+        Assert.Equal(deactivatedOnUtc, preserved.EffectiveFromUtc);
+        Assert.Equal(3, context.PaymentMethodFeeRules.Count());
+    }
+
     [Fact]
     public void EnsureP0Defaults_DoesNotResurrectAnInactiveOperatingExpense()
     {

@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Core.DTOs;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -53,7 +53,7 @@ public class CashAdvanceSaleGuardTests
         return new SalesService(
             context,
             inventory,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<ICashDrawerService>(),
             Mock.Of<ISystemSettingsService>());
     }

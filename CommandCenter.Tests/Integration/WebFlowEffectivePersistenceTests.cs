@@ -9,7 +9,7 @@ using Core.Constants;
 using Core.DTOs;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -102,7 +102,7 @@ public class WebFlowEffectivePersistenceTests
         var cashDrawer = new CashDrawerService(context);
         await cashDrawer.OpenSessionAsync(2000m, rate);
 
-        var salesService = new SalesService(context, inventory.Object, Mock.Of<IMediator>(), cashDrawer, settings.Object);
+        var salesService = new SalesService(context, inventory.Object, Mock.Of<IDomainEventDispatcher>(), cashDrawer, settings.Object);
 
         // POST /api/sales
         var started = await salesService.StartSaleAsync(cashierId: 7);

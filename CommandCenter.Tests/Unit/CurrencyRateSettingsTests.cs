@@ -38,12 +38,12 @@ public class CurrencyRateSettingsTests
         return new InventoryDbContext(options);
     }
 
-    private static SettingsController CreateController(InventoryDbContext db, bool canMutateSettings)
+    private static SettingsMonetaryController CreateController(InventoryDbContext db, bool canMutateSettings)
     {
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.CanMutateSettings).Returns(canMutateSettings);
         mockUser.Setup(u => u.UserId).Returns("42");
-        return ControllerFactory.CreateSettingsController(db, mockUser.Object, new SystemSettingsService(db));
+        return ControllerFactory.CreateSettingsMonetaryController(db, mockUser.Object, new SystemSettingsService(db));
     }
 
     private static ManualCurrencyRateRequest ValidRequest() => new()

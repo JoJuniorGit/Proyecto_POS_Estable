@@ -1,5 +1,6 @@
 import { api } from './api';
 import { createIdempotencyKey } from './pettyCashApi';
+import { MONETARY_MODE_SINGLE } from '../utils/monetaryProfile';
 
 /**
  * 8.212-WU5: client contract for the per-physical-method drawer balances and the method-aware
@@ -21,19 +22,25 @@ export function buildCashAdvancePayload({
   paymentMethodName,
   isTransfer,
   exchangeRate,
+  mode,
   dispensedCashPaymentMethodId = null,
   dispensedAmount = null,
   receivedPaymentMethodId = null,
   cashierId = null,
   userName = null,
 } = {}) {
+  const rate = mode === MONETARY_MODE_SINGLE ? 1 : Number(exchangeRate);
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error('No hay una tasa de cambio vigente. Sincronice o configure la tasa antes de continuar.');
+  }
+
   const payload = {
     sessionId,
     requestedAmountLocal: Number(requestedAmountLocal) || 0,
     paymentMethodId,
     paymentMethodName: paymentMethodName || '',
     isTransfer: Boolean(isTransfer),
-    exchangeRate: Number(exchangeRate) || 1,
+    exchangeRate: rate,
     cashierId,
     userName,
   };
@@ -54,9 +61,44 @@ export async function processCashAdvance(payload, options = {}) {
   });
 }
 
+export function resolvePhysicalMethodBalance(method) {
+  if (!method) return 0;
+
+  if (method.currentBalance !== null && method.currentBalance !== undefined) {
+    return Number(method.currentBalance) || 0;
+  }
+
+  const code = String(method.currencyCode || method.currency || '').trim().toUpperCase();
+  if (code === 'USD' && method.amountUsd !== null && method.amountUsd !== undefined) {
+    return Number(method.amountUsd) || 0;
+  }
+  if (method.amountBsS !== null && method.amountBsS !== undefined) {
+    return Number(method.amountBsS) || 0;
+  }
+  if (method.amountUsd !== null && method.amountUsd !== undefined) {
+    return Number(method.amountUsd) || 0;
+  }
+
+  return 0;
+}
+
+export function formatPhysicalMethodLabel(method) {
+  const name = String(method?.name || '').trim() || 'Método físico';
+  const code = String(method?.currencyCode || method?.currency || '').trim();
+  if (!code) return name;
+
+  const normalizedName = name.toLowerCase();
+  const normalizedCode = code.toLowerCase();
+  return normalizedName.includes(normalizedCode) ? name : `${name} (${code})`;
+}
+
+export function resolvePhysicalMethodSymbol(method) {
+  return String(method?.currencySymbol || method?.currencyCode || method?.currency || '').trim();
+}
+
 export function formatPhysicalMethodAmount(method, amount) {
-  const numeric = Number(amount) || 0;
-  const symbol = method?.currencySymbol || method?.currencyCode || '';
+  const numeric = Number(amount ?? resolvePhysicalMethodBalance(method)) || 0;
+  const symbol = resolvePhysicalMethodSymbol(method);
   const formatted = numeric.toLocaleString('es-VE', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -81,13 +123,13 @@ export function validateDispensedBalance(method, requestedAmount) {
   }
 
   if (method.isActive === false) {
-    return `El método físico ${method.name} (${method.currencyCode}) no está activo para dispensar.`;
+    return `El método físico ${formatPhysicalMethodLabel(method)} no está activo para dispensar.`;
   }
 
   const requested = Number(requestedAmount) || 0;
-  const balance = Number(method.currentBalance) || 0;
+  const balance = resolvePhysicalMethodBalance(method);
   if (requested > balance) {
-    return `Existencia insuficiente en ${method.name} (${method.currencyCode}): disponible ${formatPhysicalMethodAmount(method, balance)}, requerido ${formatPhysicalMethodAmount(method, requested)}.`;
+    return `Existencia insuficiente en ${formatPhysicalMethodLabel(method)}: disponible ${formatPhysicalMethodAmount(method, balance)}, requerido ${formatPhysicalMethodAmount(method, requested)}.`;
   }
 
   return null;

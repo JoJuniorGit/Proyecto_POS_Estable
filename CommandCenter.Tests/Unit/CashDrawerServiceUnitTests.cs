@@ -52,6 +52,15 @@ public class CashDrawerServiceUnitTests
 
         await service.AddTransactionAsync(session.Id, CashTransactionType.Income, CashTransactionSource.SalePayment, 200m, 4m, 50m, "Venta", null, isPhysicalCash: true);
 
+        // 22A-S3: un cierre manual con actividad exige Reporte Z.
+        context.DailyClosures.Add(new DailyClosure
+        {
+            SessionId = session.Id,
+            ClosureDate = DateTime.UtcNow,
+            ExchangeRate = 50m
+        });
+        await context.SaveChangesAsync();
+
         var closed = await service.CloseSessionAsync(700m, 50m);
 
         Assert.Equal(CashDrawerStatus.Closed, closed.Status);
@@ -173,5 +182,43 @@ public class CashDrawerServiceUnitTests
         var item = Assert.Single(history, t => t.SaleId == sale.Id);
         Assert.Equal(4242, item.InvoiceNumber);
         Assert.Equal(700, item.SaleId);
+    }
+
+    [Fact]
+    public async Task AddTransactionAsync_OnEmptyDbWithZeroSessions_ThrowsInvalidOperationException()
+    {
+        var (service, _) = CreateService();
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.AddTransactionAsync(
+                sessionId: 999999,
+                type: CashTransactionType.Income,
+                source: CashTransactionSource.CashIn,
+                amountLocal: 100m,
+                amountUsd: 2m,
+                exchangeRate: 50m,
+                description: "Sin sesiones"));
+
+        Assert.Contains("no existe", ex.Message);
+    }
+
+    [Fact]
+    public async Task AddTransactionAsync_OnClosedSession_ThrowsInvalidOperationException()
+    {
+        var (service, _) = CreateService();
+        var session = await service.OpenSessionAsync(500m, 50m);
+        await service.CloseSessionAsync(500m, 50m);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.AddTransactionAsync(
+                sessionId: session.Id,
+                type: CashTransactionType.Income,
+                source: CashTransactionSource.CashIn,
+                amountLocal: 100m,
+                amountUsd: 2m,
+                exchangeRate: 50m,
+                description: "Sesión cerrada"));
+
+        Assert.Contains("sesión de caja cerrada", ex.Message);
     }
 }

@@ -40,7 +40,6 @@ public partial class SalesService
             saleId,
             request.ExchangeRate,
             MapCreditSalePayments(request.Payments),
-            roundingAdjustment: 0m,
             cashierId: request.CashierId,
             isPendingPickup: false,
             idempotencyKey,

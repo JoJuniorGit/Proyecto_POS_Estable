@@ -144,7 +144,7 @@ public class PendingPickupClientDto
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string PendingUnitsLabel =>
-        $"{PendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} uds. pendientes";
+        $"{PendingUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} uds. pendientes";
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasLargePendingVolume => PendingUnits >= 50m;
@@ -174,8 +174,8 @@ public class PendingPickupClientDto
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string DeliveryProgressLabel =>
-        $"{DeliveredUnits.ToString("0.###", CultureInfo.InvariantCulture)} de " +
-        $"{TotalUnits.ToString("0.###", CultureInfo.InvariantCulture)} unidades entregadas " +
+        $"{DeliveredUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} de " +
+        $"{TotalUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} unidades entregadas " +
         $"({ProgressPercent.ToString("0", CultureInfo.InvariantCulture)}%)";
 
     [System.Text.Json.Serialization.JsonIgnore]
@@ -190,7 +190,7 @@ public class PendingPickupClientDto
                 ? "unidad pendiente por entregar"
                 : "unidades pendientes por entregar";
             return $"{pendingLines} {productLabel} · " +
-                   $"{pendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} {unitLabel}";
+                   $"{pendingUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} {unitLabel}";
         }
     }
 
@@ -204,7 +204,7 @@ public class PendingPickupClientDto
             decimal pendingUnits = PendingUnits;
             string unitLabel = pendingUnits == 1m ? "unidad" : "unidades";
             return $"{pendingLines} {productLabel} · " +
-                   $"{pendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} {unitLabel}";
+                   $"{pendingUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} {unitLabel}";
         }
     }
 
@@ -238,8 +238,8 @@ public class PendingPickupClientDto
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string PendingRatioLabel =>
-        $"{PendingUnits.ToString("0.###", CultureInfo.InvariantCulture)} / " +
-        $"{TotalUnits.ToString("0.###", CultureInfo.InvariantCulture)} uds.";
+        $"{PendingUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} / " +
+        $"{TotalUnits.ToString("0.###", Core.Helpers.MoneyFormat.Culture)} uds.";
 }
 
 public class PendingPickupItemDto
@@ -387,6 +387,22 @@ public class SaleHistoryDto
     public int SalesReturnsCount { get; set; }
     public decimal TotalReturnedBsS { get; set; }
     public bool IsFullyReturned { get; set; }
+
+    /// <summary>
+    /// Venta originada a crédito (obligación CxC no anulada). La marca sobrevive al pago.
+    /// </summary>
+    public bool IsCredit { get; set; }
+
+    /// <summary>`Pendiente` | `Parcial` | `Saldada`; null cuando no es a crédito.</summary>
+    public string? CreditStatus { get; set; }
+
+    public decimal CreditBalanceUSD { get; set; }
+
+    /// <summary>Saldo congelado a la tasa histórica de la obligación (nunca tasa del día).</summary>
+    public decimal CreditBalanceBsS { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasCredit => IsCredit;
     public List<SalesReturnSummaryDto> SalesReturns { get; set; } = new();
     public List<SaleItemHistoryDto> Items { get; set; } = new();
     public List<PaymentDetailDto> Payments { get; set; } = new();
@@ -435,22 +451,27 @@ public sealed class SaleCheckoutUnprocessableException : InvalidOperationExcepti
     public SaleCheckoutUnprocessableException(string message) : base(message) { }
 }
 
+/// <summary>400/422 business validation error returned by checkout-preview.</summary>
+public sealed class CheckoutPreviewValidationException : InvalidOperationException
+{
+    public CheckoutPreviewValidationException(string message) : base(message) { }
+}
+
 public interface ISalesService
 {
     SaleDto? CurrentSale { get; }
     Task<SaleDto> GetSaleAsync(int saleId);
     Task<SaleDto> StartSaleAsync(int? cashierId = null);
-    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null);
+    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceBsS = null, string? authorizationToken = null, string? idempotencyKey = null, int? replaceSaleItemId = null);
     Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate);
     Task<SaleDto> UpdateItemQuantityAsync(int saleId, int itemId, decimal quantity, decimal exchangeRate);
     Task<SaleDto> UpdateExchangeRateAsync(int saleId, decimal exchangeRate);
     Task<SaleDto> UpdatePriceListAsync(int saleId, string priceListType);
     Task<int> CompleteSaleAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments, decimal roundingAdjustment = 0, int? cashierId = null, bool isPendingPickup = false, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default);
     Task<CheckoutPreviewClientDto> GetCheckoutPreviewAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments);
-    Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, System.Threading.CancellationToken cancellationToken = default);
+    Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, string? saleCondition = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> GetSaleHistoryDetailAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request, string? idempotencyKey = null);
-    Task<SaleDto> AddPaymentToHoldSaleAsync(int saleId, AddPaymentRequestDto request);
     Task<SaleDto> AddPaymentsBatchToHoldSaleAsync(int saleId, IReadOnlyList<AddPaymentRequestDto> payments, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> ClaimSaleAsync(int saleId, string action, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> ReleaseSaleAsync(int saleId, bool force = false, System.Threading.CancellationToken cancellationToken = default);
@@ -588,18 +609,6 @@ public interface ISalesService
         CancellationToken cancellationToken = default)
         => CancelCreditSaleAsync(saleId, reason, cancellationToken);
 
-    /// <summary>Registra la devolución total o parcial de una venta a crédito.</summary>
-    Task<CreditReturnClientResultDto> RegisterCreditReturnAsync(
-        int saleId,
-        CreditReturnRequestClientDto request,
-        CancellationToken cancellationToken = default);
-    Task<CreditReturnClientResultDto> RegisterCreditReturnAsync(
-        int saleId,
-        CreditReturnRequestClientDto request,
-        Guid? claimToken,
-        CancellationToken cancellationToken = default)
-        => RegisterCreditReturnAsync(saleId, request, cancellationToken);
-
     Task<ResourceClaimClientDto?> ClaimCustomerCreditAsync(int customerId, string? action = null, bool takeover = false, CancellationToken cancellationToken = default)
         => Task.FromResult<ResourceClaimClientDto?>(null);
     Task<ResourceClaimClientDto?> HeartbeatCustomerCreditAsync(int customerId, Guid? claimToken, CancellationToken cancellationToken = default)
@@ -630,7 +639,8 @@ public interface IIdempotentSalesAttempts
         decimal? customUnitPriceBsS,
         string? authorizationToken,
         string idempotencyKey,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        int? replaceSaleItemId = null);
 
     Task<SaleDto> HoldSaleWithIdempotencyKeyAsync(
         int saleId,

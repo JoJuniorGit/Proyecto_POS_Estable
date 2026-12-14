@@ -71,7 +71,7 @@ describe('RegisterClosePage — perfil monetario [8.211-T4b2b2a]', () => {
     useProfile(DUAL_USD_COP);
     const html = renderPage();
 
-    assert.match(html, /Cierre Ciego de Caja/);
+    assert.match(html, /Cierre ciego de caja/);
     assert.match(html, /Tasa del Día \(Informativa\):/);
     assert.match(html, /COP [\d.,]+/);
     assert.match(html, /\/ USD/);
@@ -81,7 +81,7 @@ describe('RegisterClosePage — perfil monetario [8.211-T4b2b2a]', () => {
     useProfile(SINGLE_COP);
     const html = renderPage();
 
-    assert.match(html, /Cierre Ciego de Caja/);
+    assert.match(html, /Cierre ciego de caja/);
     assert.doesNotMatch(html, /Tasa del Día/);
     assert.doesNotMatch(html, /USD/);
     assert.doesNotMatch(html, /\$/);

@@ -35,7 +35,7 @@ public class AuthControllerCookieTests
         var tokenService = new Mock<ITokenService>();
         tokenService.SetupGet(service => service.ExpiryMinutes).Returns(720);
         tokenService
-            .Setup(service => service.GenerateToken(It.IsAny<User>(), It.IsAny<string>()))
+            .Setup(service => service.GenerateToken(It.IsAny<User>()))
             .Returns("jwt-token");
 
         var controller = new AuthController(authService.Object, tokenService.Object)

@@ -3,22 +3,55 @@
  * alineado 1:1 con OrderDetailSlideOverControl de WPF y paridad Light/Dark.
  */
 
-.odm-modal .modal-content {
+.modal-container.odm-modal {
+  /* Tokens unificados del modal: una sola superficie, sin bloques flotantes internos. */
+  --ent-surface: #FFFFFF;
+  --ent-surface-soft: #F8FAFC;
+  --ent-border: #E2E8F0;
+  --ent-border-soft: #E2E8F0;
+  --ent-text: #0F172A;
+  --ent-text-soft: #334155;
+  --ent-text-muted: #64748B;
+  --ent-accent: #7C3AED;
+  --ent-accent-soft: #EDE9FE;
   padding: 0;
   border-radius: 16px;
-  border: 1px solid var(--ent-border, #CBD5E1);
+  border: 1px solid var(--ent-border, #E2E8F0);
   background: var(--ent-surface, #FFFFFF);
-  box-shadow: 0 24px 56px -12px rgba(15, 23, 42, 0.28);
-  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+  /* El Modal compartido fija overflow inline; el cuerpo scrollea por dentro. */
+  overflow: hidden !important;
   display: flex;
   flex-direction: column;
+  height: 88vh;
   max-height: 88vh;
 }
 
-:root[data-theme="dark"] .odm-modal .modal-content {
-  border-color: var(--ent-border, #334155);
-  background: var(--ent-surface, #1E293B);
-  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.65);
+:root[data-theme="dark"] .modal-container.odm-modal {
+  --ent-surface: #151C2C;
+  --ent-surface-soft: #1E293B;
+  --ent-border: #2A354B;
+  --ent-border-soft: #2A354B;
+  --ent-text: #F8FAFC;
+  --ent-text-soft: #E2E8F0;
+  --ent-text-muted: #94A3B8;
+  --ent-accent: #A78BFA;
+  --ent-accent-soft: rgba(124, 58, 237, 0.2);
+  border-color: var(--ent-border, #2A354B);
+  background: var(--ent-surface, #151C2C);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+/* El shell del Modal trae padding y gap propios; el detalle dibuja sus bandas de borde a
+   borde y solo `.odm-body` scrollea. */
+.odm-modal .modal-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
 }
 
 /* ── Header band ───────────────────────────────────────────── */
@@ -28,7 +61,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 16px 22px;
-  background: var(--ent-surface-soft, #F8FAFC);
+  background: var(--ent-surface, #FFFFFF);
   border-bottom: 1px solid var(--ent-border-soft, #E2E8F0);
   flex-shrink: 0;
 }
@@ -45,11 +78,21 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   border-radius: 10px;
   background: var(--ent-accent-soft, #EDE9FE);
   color: var(--ent-accent, #6D28D9);
+}
+
+.odm-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: left;
+  color: var(--ent-text, #0F172A);
+  overflow-wrap: anywhere;
 }
 
 .odm-title-block {
@@ -64,14 +107,6 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-}
-
-.odm-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--ent-text, #0F172A);
 }
 
 .odm-subtitle {
@@ -89,8 +124,30 @@
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   border: 1px solid transparent;
   white-space: nowrap;
+}
+
+.odm-document-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+:root[data-theme="dark"] .odm-document-pill {
+  border-color: #334155;
+  background: #1E293B;
+  color: #E2E8F0;
 }
 
 .odm-status-pill.is-success {
@@ -115,6 +172,34 @@
   background: #FEE2E2;
   color: #B91C1C;
   border-color: #FECACA;
+}
+
+/* Condición de crédito: cian de alto contraste, sin sombras, diferenciado de Anulada/Devuelta. */
+.odm-status-pill.is-credit {
+  background: #E0F2FE;
+  color: #075985;
+  border-color: #7DD3FC;
+}
+
+.odm-credit-summary {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #075985;
+}
+
+.odm-credit-balance {
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="dark"] .odm-status-pill.is-credit {
+  background: rgba(14, 165, 233, 0.18);
+  color: #7DD3FC;
+  border-color: rgba(125, 211, 252, 0.55);
+}
+
+:root[data-theme="dark"] .odm-credit-summary {
+  color: #7DD3FC;
 }
 
 :root[data-theme="dark"] .odm-status-pill.is-success {
@@ -173,6 +258,31 @@
   cursor: not-allowed;
 }
 
+.odm-icon-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.odm-icon-btn--ghost:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--ent-surface-soft, #F1F5F9);
+  color: var(--ent-text, #0F172A);
+}
+
+:root[data-theme="dark"] .odm-icon-btn--ghost:hover:not(:disabled) {
+  background: #334155;
+  color: #F8FAFC;
+}
+
+.odm-icon-btn:focus-visible {
+  outline: 2px solid var(--ent-accent, #6D28D9);
+  outline-offset: 2px;
+}
+
+:root[data-theme="dark"] .odm-icon-btn:focus-visible {
+  outline-color: #A78BFA;
+}
+
 /* ── Body ──────────────────────────────────────────────────── */
 .odm-body {
   padding: 16px 22px;
@@ -182,6 +292,12 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* Sin esto la tabla es un flex-item que se comprime y `overflow: hidden` recorta las filas
+   sobrantes: el cuerpo nunca desborda y no aparece scrollbar. */
+.odm-body > * {
+  flex-shrink: 0;
 }
 
 .odm-context-card {
@@ -208,8 +324,9 @@
 
 .odm-context-label {
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--ent-text-muted, #64748B);
 }
 
@@ -393,7 +510,7 @@
 /* ── Footer band ───────────────────────────────────────────── */
 .odm-footer {
   padding: 14px 22px 16px;
-  background: var(--ent-surface-soft, #F8FAFC);
+  background: var(--ent-surface, #FFFFFF);
   border-top: 1px solid var(--ent-border-soft, #E2E8F0);
   display: flex;
   flex-direction: column;
@@ -401,36 +518,27 @@
   flex-shrink: 0;
 }
 
-.odm-summary-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-}
-
-.odm-summary-label {
-  color: var(--ent-text-muted, #64748B);
-  font-weight: 500;
-}
-
-.odm-summary-value {
-  font-weight: 700;
-  color: var(--ent-text, #0F172A);
-  font-variant-numeric: tabular-nums;
-}
-
-.odm-divider {
-  height: 1px;
-  background: var(--ent-border-soft, #E2E8F0);
-  margin: 4px 0;
-}
-
 .odm-total-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+}
+
+.odm-total-values {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.odm-total-secondary {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ent-text-muted, #64748B);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .odm-total-label {
@@ -457,6 +565,45 @@
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 8px;
+}
+
+.odm-footer-hint {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ent-text-muted, #64748B);
+}
+
+.odm-footer-action-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.odm-modal .odm-footer .ent-btn-secondary {
+  border-color: #CBD5E1;
+  background: #FFFFFF;
+  color: #334155;
+}
+
+:root[data-theme="dark"] .odm-modal .odm-footer .ent-btn-secondary {
+  border-color: #334155;
+  background: #1E293B;
+  color: #E2E8F0;
+}
+
+.odm-modal .ent-btn-primary:disabled {
+  border: 1px solid #CBD5E1;
+  background: #E2E8F0;
+  color: #94A3B8;
+  opacity: 1;
+}
+
+:root[data-theme="dark"] .odm-modal .ent-btn-primary:disabled {
+  border-color: #334155;
+  background: #283144;
+  color: #64748B;
 }
 
 .odm-footer-primary-actions {

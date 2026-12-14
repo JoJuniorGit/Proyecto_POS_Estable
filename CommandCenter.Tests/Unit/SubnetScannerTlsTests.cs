@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net.Http;
 using System.Net.Security;
+using System.Runtime.CompilerServices;
 using Desktop.Client.Services;
 using Xunit;
 
@@ -41,16 +42,28 @@ public class SubnetScannerTlsTests
         Assert.DoesNotContain("new SocketsHttpHandler", source, StringComparison.Ordinal);
     }
 
-    private static string FindRepositoryRoot()
+    private static string FindRepositoryRoot([CallerFilePath] string sourceFilePath = "")
     {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null
-            && !File.Exists(Path.Combine(directory.FullName, "CommandCenter.slnx")))
+        foreach (var seed in new[] { Path.GetDirectoryName(sourceFilePath), AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
         {
-            directory = directory.Parent;
+            if (string.IsNullOrWhiteSpace(seed))
+            {
+                continue;
+            }
+
+            var directory = new DirectoryInfo(seed);
+            while (directory is not null
+                && !File.Exists(Path.Combine(directory.FullName, "CommandCenter.slnx")))
+            {
+                directory = directory.Parent;
+            }
+
+            if (directory is not null)
+            {
+                return directory.FullName;
+            }
         }
 
-        return directory?.FullName
-            ?? throw new InvalidOperationException("Repository root with CommandCenter.slnx was not found.");
+        throw new InvalidOperationException("Repository root with CommandCenter.slnx was not found.");
     }
 }

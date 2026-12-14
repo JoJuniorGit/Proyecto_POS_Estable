@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Backend.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
@@ -13,6 +14,13 @@ public class ExchangeRateHub : Hub
     public const string NonDriverGroup = "role:non-driver";
 
     private static readonly HubConnectionTracker Tracker = new();
+
+    private readonly IUserRevocationTracker? _revocationTracker;
+
+    public ExchangeRateHub(IUserRevocationTracker? revocationTracker = null)
+    {
+        _revocationTracker = revocationTracker;
+    }
 
     public static string UserGroup(int userId) => $"user:{userId}";
 
@@ -31,12 +39,40 @@ public class ExchangeRateHub : Hub
 
         if (int.TryParse(idClaim, out var userId) && userId > 0)
         {
+            // Audit Round 4 (#3): capture the pre-validation epoch (filter snapshot in
+            // Context.Items, falling back to the tracker when invoked without the filter)
+            // BEFORE registration/joins, then re-read after them: a revocation landing in
+            // between must evict this connection instead of letting it linger in the groups.
+            long? epochBeforeJoin = null;
+            if (_revocationTracker is not null)
+            {
+                epochBeforeJoin = Context.Items.TryGetValue(UserRevocationTracker.EpochItemKey, out var snapshot)
+                    && snapshot is long snapshotEpoch
+                    ? snapshotEpoch
+                    : _revocationTracker.GetEpoch(userId);
+            }
+
             Tracker.Add(userId, Context.ConnectionId);
             await Groups.AddToGroupAsync(Context.ConnectionId, UserGroup(userId));
 
+            bool joinedNonDriverGroup = false;
             if (!Context.User!.IsInRole("Driver"))
             {
                 await Groups.AddToGroupAsync(Context.ConnectionId, NonDriverGroup);
+                joinedNonDriverGroup = true;
+            }
+
+            if (_revocationTracker is not null && _revocationTracker.GetEpoch(userId) != epochBeforeJoin)
+            {
+                Tracker.Remove(Context.ConnectionId);
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, UserGroup(userId));
+                if (joinedNonDriverGroup)
+                {
+                    await Groups.RemoveFromGroupAsync(Context.ConnectionId, NonDriverGroup);
+                }
+
+                Context.Abort();
+                return;
             }
         }
 

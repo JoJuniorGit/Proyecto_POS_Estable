@@ -3,10 +3,14 @@ import { generateIdempotencyKey } from '../utils/idempotency.js';
 
 export const SALES_RETURN_ACTION = 'SalesReturn';
 
+// Wave 2 Money Refund: resolution 3 is the backend CxCDebtReductionWithCashRefund
+// ("Devolución de dinero"); MoneyRefund is the Wave 2 client alias for the same value.
 export const RETURN_RESOLUTION_TYPES = Object.freeze({
   StoreCredit: 0,
   MerchandiseExchange: 1,
   CxCDebtReductionOnly: 2,
+  MoneyRefund: 3,
+  CxCDebtReductionWithCashRefund: 3,
 });
 
 export const RETURN_REASON_OPTIONS = Object.freeze([
@@ -23,11 +27,21 @@ export async function getReturnableSale(saleId, signal) {
 }
 
 export async function previewSalesReturn(saleId, payload = {}, signal) {
-  return await api.post(`/api/sales-returns/sales/${saleId}/preview`, {
+  const body = {
     reassignCustomerId: payload.reassignCustomerId ?? null,
     resolutionType: Number(payload.resolutionType ?? RETURN_RESOLUTION_TYPES.StoreCredit),
     items: Array.isArray(payload.items) ? payload.items : [],
-  }, { signal });
+  };
+  // Money Refund (S5): payout fields travel only when a payout was selected, so
+  // non-refund previews keep byte-identical bodies. The preview DTO carries no
+  // refundCurrencyCode (it is re-derived server-side for the 403 hash).
+  if (payload.refundPayoutMethodId != null) {
+    body.refundPayoutMethodId = payload.refundPayoutMethodId;
+  }
+  if (payload.refundReferenceNumber != null) {
+    body.refundReferenceNumber = payload.refundReferenceNumber;
+  }
+  return await api.post(`/api/sales-returns/sales/${saleId}/preview`, body, { signal });
 }
 
 export async function executeSalesReturn(saleId, payload = {}, options = {}) {
@@ -122,6 +136,7 @@ export async function resolveReturnTicket(result) {
         resolutionLabel: result.resolutionLabel || '',
         exchangeInvoiceNumber: result.exchangeInvoiceNumber || null,
         totalReturnedBsS: result.totalReturnedBsS || 0,
+        totalReturnedUsd: result.totalReturnedUsd || 0,
         cxcDebtReducedUsd: result.cxcDebtReducedUsd || 0,
         creditNoteGeneratedBsS: result.creditNoteGeneratedBsS || 0,
         creditLotReceiptNumber: result.creditLotReceiptNumber || null,

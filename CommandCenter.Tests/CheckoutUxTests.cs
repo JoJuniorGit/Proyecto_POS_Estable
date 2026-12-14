@@ -48,8 +48,24 @@ public class CheckoutUxTests
         var list = payments.ToList();
         decimal totalUsd = targetSale.TotalUSD;
         decimal totalBsS = System.Math.Round(totalUsd * rate, 2, System.MidpointRounding.AwayFromZero);
-        decimal paidUsd = list.Sum(p => System.Math.Round(p.Amount, 2, System.MidpointRounding.AwayFromZero));
-        decimal paidBsS = list.Sum(p => System.Math.Round(p.AmountBsS > 0m ? p.AmountBsS : p.AmountLocal, 2, System.MidpointRounding.AwayFromZero));
+        decimal paidUsd = 0m;
+        decimal paidBsS = 0m;
+        foreach (var p in list)
+        {
+            decimal pUsd = p.Amount;
+            decimal pBsS = p.AmountBsS > 0m ? p.AmountBsS : p.AmountLocal;
+            if (pUsd <= 0m && pBsS > 0m && rate > 0m)
+            {
+                pUsd = System.Math.Round(pBsS / rate, 2, System.MidpointRounding.AwayFromZero);
+            }
+            else if (pBsS <= 0m && pUsd > 0m && rate > 0m)
+            {
+                pBsS = System.Math.Round(pUsd * rate, 2, System.MidpointRounding.AwayFromZero);
+            }
+
+            paidUsd += System.Math.Round(pUsd, 2, System.MidpointRounding.AwayFromZero);
+            paidBsS += System.Math.Round(pBsS, 2, System.MidpointRounding.AwayFromZero);
+        }
         decimal remainingUsd = System.Math.Max(0m, totalUsd - paidUsd);
 
         return new CheckoutPreviewClientDto

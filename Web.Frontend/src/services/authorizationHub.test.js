@@ -148,6 +148,25 @@ describe('authorizationHub payload builder', () => {
     assert.ok(!('saleId' in payload), 'la caja chica viaja sin venta (el servidor persiste NULL)');
     assert.ok(!('productId' in payload), 'el contexto de caja chica no se degrada al override manual');
   });
+
+  it('1d. maps the CreditOverLimit context with actionType=3 and exact over-limit fields', () => {
+    assert.strictEqual(AUTHORIZATION_ACTION_TYPES.CreditOverLimit, 3);
+
+    const context = {
+      actionType: AUTHORIZATION_ACTION_TYPES.CreditOverLimit,
+      saleId: 91,
+      customerId: 7,
+      customerName: 'Ana Pérez',
+      financedUSD: 200.5,
+      availableCreditUSD: 50,
+      terminal: 'Caja-Web-01',
+    };
+
+    const payload = buildAuthorizationRequestPayload({ ...context, ignored: 'extra' });
+
+    assert.deepStrictEqual(payload, context);
+    assert.ok(!('productId' in payload), 'el contexto CreditOverLimit no se degrada al override manual');
+  });
 });
 
 describe('authorizationHub connection conventions', () => {
@@ -456,5 +475,35 @@ describe('authorizationHub ForceDisconnect', () => {
 
     assert.strictEqual(calls.factory.length, 2, 'the stopped connection must not be reused');
     assert.strictEqual(connection.starts, 2);
+  });
+});
+
+describe('authorizationHub session change', () => {
+  it('18. disconnect releases the socket so the next session opens a new one', async () => {
+    const connections = [];
+    const client = createAuthorizationHubClient({
+      connectionFactory: () => {
+        const connection = createFakeConnection();
+        connections.push(connection);
+        return connection;
+      },
+      apiPost: async () => ({ requestId: 1 }),
+      apiGet: async () => ({}),
+      getBaseUrlFn: () => 'http://test.local',
+      logger: { warn: () => {} },
+    });
+
+    await client.connect();
+    assert.strictEqual(connections.length, 1);
+    assert.strictEqual(client.isConnected(), true);
+
+    await client.disconnect();
+    assert.strictEqual(connections[0].stops, 1);
+    assert.strictEqual(client.isConnected(), false);
+
+    await client.requestAuthorization(CONTEXT);
+    assert.strictEqual(connections.length, 2, 'the previous session socket must not be reused');
+    assert.strictEqual(connections[1].starts, 1);
+    assert.strictEqual(connections[1].invokes[0].name, 'RequestAuthorization');
   });
 });

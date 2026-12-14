@@ -13,7 +13,7 @@ using Core.Entities;
 using Core.Interfaces;
 using Core.Services;
 using Inventory.Module.Services;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -133,7 +133,7 @@ public class MutationalEndpointsIdempotencyTests
                 1, 10, 2m, 50m, null, null, true, 1, It.IsAny<CancellationToken>(),
                 It.IsAny<string?>(), It.IsAny<byte[]?>(), It.IsAny<string?>(), It.IsAny<System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>?>()))
             .Returns((int _, int _, decimal _, decimal _, decimal? _, decimal? _, bool _, int? _,
-                CancellationToken _, string? key, byte[]? hash, string? path, System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? _) =>
+                CancellationToken _, string? key, byte[]? hash, string? path, System.Func<CancellationToken, System.Threading.Tasks.Task<Sales.Module.DTOs.ConsumeAuthorizationResult>>? _, int? _) =>
             {
                 if (!string.IsNullOrWhiteSpace(key) && hash != null)
                 {
@@ -295,6 +295,16 @@ public class MutationalEndpointsIdempotencyTests
     public async Task AddTransaction_WithIdempotencyKey_FirstMissThenReplayHit_WritesSingleLedgerRow()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
+        salesDb.CashDrawerSessions.Add(new CashDrawerSession
+        {
+            Id = 1,
+            Status = CashDrawerStatus.Open,
+            OpeningBalanceLocal = 1000m,
+            OpeningExchangeRate = 50m,
+            OpenedAt = DateTime.UtcNow
+        });
+        await salesDb.SaveChangesAsync();
+
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
         inventoryDb.ExchangeRateHistory.Add(new ExchangeRateHistory
         {
@@ -329,6 +339,16 @@ public class MutationalEndpointsIdempotencyTests
     public async Task AddTransaction_WithReusedKeyAndDifferentPayload_Returns422()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
+        salesDb.CashDrawerSessions.Add(new CashDrawerSession
+        {
+            Id = 1,
+            Status = CashDrawerStatus.Open,
+            OpeningBalanceLocal = 1000m,
+            OpeningExchangeRate = 50m,
+            OpenedAt = DateTime.UtcNow
+        });
+        await salesDb.SaveChangesAsync();
+
         using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
         inventoryDb.ExchangeRateHistory.Add(new ExchangeRateHistory
         {
@@ -507,7 +527,7 @@ public class MutationalEndpointsIdempotencyTests
         var service = new SalesService(
             context,
             Mock.Of<IInventoryService>(),
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<ICashDrawerService>(),
             Mock.Of<ISystemSettingsService>());
 
@@ -541,12 +561,170 @@ public class MutationalEndpointsIdempotencyTests
         var service = new SalesService(
             context,
             Mock.Of<IInventoryService>(),
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             Mock.Of<ICashDrawerService>(),
             Mock.Of<ISystemSettingsService>());
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => service.CancelSaleAsync(1, actingUserId: 7));
 
         Assert.Contains("abonos acumulados", exception.Message);
+    }
+
+    // ------------------------------------------------------------------
+    // POST /api/sales/{id}/payments & /payments/batch — replay IDs
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task AddPayment_WithIdempotencyKey_ReplayReturnsPersistedPaymentIdGreaterThanZero()
+    {
+        var (salesDb, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+        using var _conn = connection;
+        using var _db = salesDb;
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(salesDb);
+        salesDb.PaymentMethods.Add(new PaymentMethod
+        {
+            Id = 10,
+            Name = "Pago Móvil Test",
+            IsCash = false,
+            IsActive = true,
+            Currency = "Bs.S"
+        });
+
+        salesDb.Sales.Add(new Sale
+        {
+            Id = 1,
+            Status = SaleStatus.OnHold,
+            TotalUSD = 100m,
+            TotalBsS = 5000m,
+            AppliedRate = 50m,
+            ClaimedByUserId = 1,
+            ClaimedByUserName = "Admin",
+            ClaimAction = SaleClaimAction.Editing,
+            ClaimedAtUtc = DateTime.UtcNow
+        });
+        await salesDb.SaveChangesAsync();
+
+        var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
+        var salesService = new SalesService(
+            salesDb,
+            inventoryMock.Object,
+            Mock.Of<IDomainEventDispatcher>(),
+            new CashDrawerService(salesDb),
+            Mock.Of<ISystemSettingsService>());
+
+        var currentUser = new Mock<ICurrentUserService>();
+        currentUser.Setup(u => u.UserId).Returns("1");
+        var controller = new SalesController(salesService, currentUser.Object, new IdempotencyService(salesDb));
+        var request = new AddPaymentRequestDto
+        {
+            PaymentMethodId = 10,
+            AmountUSD = 20m,
+            AmountBsS = 1000m,
+            ExchangeRate = 50m
+        };
+
+        AttachHttpContext(controller, "/api/sales/1/payments", "HOLD-SINGLE-REPLAY-001");
+        var first = await controller.AddPaymentAsync(1, request, CancellationToken.None);
+        var okResult = Assert.IsType<OkObjectResult>(first.Result);
+        var firstDto = Assert.IsType<SaleDto>(okResult.Value);
+        Assert.Equal("MISS", GetCacheLookup(controller));
+
+        var persistedIds = await salesDb.SalePayments
+            .AsNoTracking()
+            .Where(p => p.SaleId == 1)
+            .Select(p => p.Id)
+            .ToListAsync();
+        var persistedId = Assert.Single(persistedIds);
+        Assert.True(persistedId > 0);
+        Assert.Equal(persistedId, Assert.Single(firstDto.Payments).Id);
+
+        AttachHttpContext(controller, "/api/sales/1/payments", "HOLD-SINGLE-REPLAY-001");
+        var replay = await controller.AddPaymentAsync(1, request, CancellationToken.None);
+        var content = Assert.IsType<ContentResult>(replay.Result);
+        Assert.Equal("HIT", GetCacheLookup(controller));
+
+        var replayedDto = JsonSerializer.Deserialize<SaleDto>(
+            content.Content!,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        Assert.NotNull(replayedDto);
+        var replayedPayment = Assert.Single(replayedDto!.Payments);
+        Assert.True(replayedPayment.Id > 0);
+        Assert.Equal(persistedId, replayedPayment.Id);
+        Assert.Equal(1, await salesDb.SalePayments.CountAsync(p => p.SaleId == 1));
+    }
+
+    [Fact]
+    public async Task AddPaymentsBatch_WithIdempotencyKey_ReplayReturnsPersistedPaymentIdsGreaterThanZero()
+    {
+        var (salesDb, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+        using var _conn = connection;
+        using var _db = salesDb;
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(salesDb);
+        salesDb.PaymentMethods.AddRange(
+            new PaymentMethod { Id = 10, Name = "Pago Móvil Test", IsCash = false, IsActive = true, Currency = "Bs.S" },
+            new PaymentMethod { Id = 11, Name = "Zelle Test", IsCash = false, IsActive = true, Currency = "USD" });
+
+        salesDb.Sales.Add(new Sale
+        {
+            Id = 1,
+            Status = SaleStatus.OnHold,
+            TotalUSD = 100m,
+            TotalBsS = 5000m,
+            AppliedRate = 50m,
+            ClaimedByUserId = 1,
+            ClaimedByUserName = "Admin",
+            ClaimAction = SaleClaimAction.Editing,
+            ClaimedAtUtc = DateTime.UtcNow
+        });
+        await salesDb.SaveChangesAsync();
+
+        var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
+        var salesService = new SalesService(
+            salesDb,
+            inventoryMock.Object,
+            Mock.Of<IDomainEventDispatcher>(),
+            new CashDrawerService(salesDb),
+            Mock.Of<ISystemSettingsService>());
+
+        var currentUser = new Mock<ICurrentUserService>();
+        currentUser.Setup(u => u.UserId).Returns("1");
+        var controller = new SalesController(salesService, currentUser.Object, new IdempotencyService(salesDb));
+        var batch = new List<AddPaymentRequestDto>
+        {
+            new() { PaymentMethodId = 10, AmountUSD = 15m, AmountBsS = 750m, ExchangeRate = 50m },
+            new() { PaymentMethodId = 11, AmountUSD = 25m, AmountBsS = 1250m, ExchangeRate = 50m }
+        };
+
+        AttachHttpContext(controller, "/api/sales/1/payments/batch", "HOLD-BATCH-REPLAY-001");
+        var first = await controller.AddPaymentsBatchAsync(1, batch, CancellationToken.None);
+        var okResult = Assert.IsType<OkObjectResult>(first.Result);
+        var firstDto = Assert.IsType<SaleDto>(okResult.Value);
+        Assert.Equal("MISS", GetCacheLookup(controller));
+
+        var persistedIds = await salesDb.SalePayments
+            .AsNoTracking()
+            .Where(p => p.SaleId == 1)
+            .OrderBy(p => p.Id)
+            .Select(p => p.Id)
+            .ToListAsync();
+        Assert.Equal(2, persistedIds.Count);
+        Assert.All(persistedIds, id => Assert.True(id > 0));
+        Assert.Equal(persistedIds, firstDto.Payments.Select(p => p.Id).OrderBy(id => id).ToList());
+
+        AttachHttpContext(controller, "/api/sales/1/payments/batch", "HOLD-BATCH-REPLAY-001");
+        var replay = await controller.AddPaymentsBatchAsync(1, batch, CancellationToken.None);
+        var content = Assert.IsType<ContentResult>(replay.Result);
+        Assert.Equal("HIT", GetCacheLookup(controller));
+
+        var replayedDto = JsonSerializer.Deserialize<SaleDto>(
+            content.Content!,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        Assert.NotNull(replayedDto);
+        Assert.Equal(2, replayedDto!.Payments.Count);
+        Assert.All(replayedDto.Payments, p => Assert.True(p.Id > 0));
+        Assert.Equal(persistedIds, replayedDto.Payments.Select(p => p.Id).OrderBy(id => id).ToList());
+        Assert.Equal(2, await salesDb.SalePayments.CountAsync(p => p.SaleId == 1));
     }
 }

@@ -89,6 +89,17 @@ function Get-ErrorStatusCode {
     return -1
 }
 
+function Test-LoopbackUrl {
+    param([string]$Url)
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
+    try {
+        $uri = [System.Uri]$Url
+        return ($uri.Host -eq "localhost" -or $uri.Host -eq "127.0.0.1")
+    } catch {
+        return $false
+    }
+}
+
 function Get-Percentile {
     param([double[]]$Values, [double]$Percentile)
     if (-not $Values -or $Values.Count -eq 0) { return $null }
@@ -316,7 +327,10 @@ function Invoke-MonitorProbe {
         }
     }
 
-    if ($Settings.DetailsUrl -and $hasToken) {
+    if ($Settings.DetailsUrl -and $hasToken -and -not (Test-LoopbackUrl $Settings.DetailsUrl)) {
+        # Defensa en profundidad: nunca enviar el token Admin fuera de loopback.
+        Write-Log "ERROR: DetailsUrl no es loopback (localhost/127.0.0.1); se omite la consulta autenticada para no filtrar el token." "ERROR" $LogFile
+    } elseif ($Settings.DetailsUrl -and $hasToken) {
         try {
             $headers = @{ Authorization = "Bearer $actualToken" }
             $details = Invoke-RestMethod -Uri $Settings.DetailsUrl -Headers $headers -TimeoutSec $Settings.TimeoutSec -ErrorAction Stop
@@ -351,7 +365,10 @@ function Invoke-MonitorProbe {
             Add-CsvRow -Path $availabilityCsv -Header "timestamp,ok,statusCode,latencyMs" `
                 -Line ("{0},{1},{2},{3}" -f $timestamp.ToString("o"), $okValue, $statusCode, $probeLatencyMs) -LogFile $LogFile
 
-            if ($healthy -and $Settings.RequestsUrl -and $hasToken) {
+            if ($healthy -and $Settings.RequestsUrl -and $hasToken -and -not (Test-LoopbackUrl $Settings.RequestsUrl)) {
+                # Defense in depth: same loopback-only rule as DetailsUrl for the Admin token.
+                Write-Log "ERROR: RequestsUrl no es loopback (localhost/127.0.0.1); se omite la consulta autenticada para no filtrar el token." "ERROR" $LogFile
+            } elseif ($healthy -and $Settings.RequestsUrl -and $hasToken) {
                 try {
                     $headers = @{ Authorization = "Bearer $actualToken" }
                     $requests = Invoke-RestMethod -Uri $Settings.RequestsUrl -Headers $headers -TimeoutSec $Settings.TimeoutSec -ErrorAction Stop
@@ -451,9 +468,13 @@ if (-not $PSBoundParameters.ContainsKey('FailsToAlert')) { $FailsToAlert = Get-C
 if (-not $PSBoundParameters.ContainsKey('WindowHours')) { $WindowHours = Get-ConfigInt "WindowHours" $WindowHours }
 if (-not $PSBoundParameters.ContainsKey('RefreshSeconds')) { $RefreshSeconds = Get-ConfigInt "RefreshSeconds" $RefreshSeconds }
 if ($PSBoundParameters.ContainsKey('DataDir')) {
-    # valor CLI explicito (puede ser vacio)
+    # valor CLI explicito (puede ser vacio): unico origen aceptado para DataDir.
+    # Lo exige scripts/pos-test.ps1 (pasa -DataDir explicito al muestreador).
 } else {
-    $DataDir = Get-ConfigString "DataDir" ""
+    # Seguridad: se IGNORA cualquier DataDir de monitor-config.json (un config
+    # manipulado no puede redirigir las escrituras SYSTEM a rutas arbitrarias);
+    # por defecto se usa el directorio del propio archivo de configuracion.
+    $DataDir = $configDir
 }
 if ([string]::IsNullOrWhiteSpace($StateFile)) {
     $StateFile = Get-ConfigString "StateFile" ""
@@ -462,6 +483,25 @@ if ([string]::IsNullOrWhiteSpace($StateFile)) {
 if ([string]::IsNullOrWhiteSpace($LogFile)) {
     $LogFile = Get-ConfigString "LogFile" ""
     if ([string]::IsNullOrWhiteSpace($LogFile)) { $LogFile = Join-Path $configDir "monitor.log" }
+}
+
+# Seguridad: los StateFile/LogFile que vienen del JSON solo se aceptan dentro del
+# DataDir efectivo; si escapan, se ignoran y se usan los del propio DataDir (un
+# config manipulado no puede redirigir escrituras). Los pasados por CLI se dejan
+# intactos: el control de confinamiento posterior los sigue rechazando si escapan.
+if (-not [string]::IsNullOrWhiteSpace($DataDir)) {
+    $effectiveDir = [System.IO.Path]::GetFullPath($DataDir)
+    if (-not $effectiveDir.EndsWith('\')) { $effectiveDir += '\' }
+    if (-not ($PSBoundParameters.ContainsKey('StateFile') -and -not [string]::IsNullOrWhiteSpace($StateFile))) {
+        if (-not [System.IO.Path]::GetFullPath($StateFile).StartsWith($effectiveDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $StateFile = Join-Path $DataDir "health_state.txt"
+        }
+    }
+    if (-not ($PSBoundParameters.ContainsKey('LogFile') -and -not [string]::IsNullOrWhiteSpace($LogFile))) {
+        if (-not [System.IO.Path]::GetFullPath($LogFile).StartsWith($effectiveDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $LogFile = Join-Path $DataDir "monitor.log"
+        }
+    }
 }
 
 $settings = @{
@@ -496,6 +536,11 @@ if (-not [string]::IsNullOrWhiteSpace($settings.DataDir)) {
             throw "ALERTA DE SEGURIDAD: LogFile debe estar confinado a DataDir"
         }
     }
+}
+
+# DetailsUrl recibe el token Admin: solo se acepta loopback estricto (localhost/127.0.0.1).
+if (-not [string]::IsNullOrWhiteSpace($settings.DetailsUrl) -and -not (Test-LoopbackUrl $settings.DetailsUrl)) {
+    throw "ALERTA DE SEGURIDAD: DetailsUrl debe apuntar solo a loopback (localhost/127.0.0.1)"
 }
 
 function Save-MonitorConfig {

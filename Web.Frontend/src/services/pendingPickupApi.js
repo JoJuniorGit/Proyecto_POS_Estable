@@ -9,6 +9,46 @@ export async function getPendingPickups() {
 }
 
 /**
+ * S1: si la respuesta llega sin las cabeceras `X-Total-Count`/`X-Not-Picked-Count`/
+ * `X-Partial-Count` (mock, fixture o backend antiguo), `getWithMeta` devuelve 0 aunque haya
+ * filas; se derivan de los ítems de la página visible. Con cabeceras reales manda el servidor.
+ * @param {Array} items
+ * @param {{totalCount: number, notPickedCount: number, partialCount: number}} meta
+ */
+function resolvePageCounts(items, { totalCount, notPickedCount, partialCount }) {
+  const resolved = {
+    totalCount: Number(totalCount) || 0,
+    notPickedCount: Number(notPickedCount) || 0,
+    partialCount: Number(partialCount) || 0,
+  };
+
+  if (items.length === 0) return resolved;
+  if (resolved.totalCount === 0) resolved.totalCount = items.length;
+
+  if (resolved.notPickedCount === 0 && resolved.partialCount === 0) {
+    for (const pickup of items) {
+      const { total, delivered } = getRowUnits(pickup);
+      if (delivered > 0 && total - delivered > 0) resolved.partialCount += 1;
+      else resolved.notPickedCount += 1;
+    }
+  }
+
+  return resolved;
+}
+
+/** Unidades totales/entregadas de una fila; cae a las líneas cuando el agregado falta. */
+function getRowUnits(pickup) {
+  const items = Array.isArray(pickup?.items) ? pickup.items : [];
+  let total = Number(pickup?.totalUnits) || 0;
+  let delivered = Number(pickup?.deliveredUnits) || 0;
+  if (total <= 0) {
+    total = items.reduce((sum, item) => sum + (Number(item?.quantity) || 0), 0);
+    delivered = items.reduce((sum, item) => sum + (Number(item?.deliveredQuantity) || 0), 0);
+  }
+  return { total, delivered };
+}
+
+/**
  * S2: server-side page of pending pickups. Search/status/sort execute on the whole
  * dataset; `totalCount` follows search + status, while the chip counts follow search
  * only (they travel as response headers from the backend).
@@ -35,11 +75,10 @@ export async function getPendingPickupsPage({
   const { data, totalCount, notPickedCount, partialCount } = await api.getWithMeta(
     `/api/sales/pending-pickups?${params.join('&')}`
   );
+  const items = Array.isArray(data) ? data : [];
   return {
-    items: Array.isArray(data) ? data : [],
-    totalCount,
-    notPickedCount,
-    partialCount,
+    items,
+    ...resolvePageCounts(items, { totalCount, notPickedCount, partialCount }),
   };
 }
 

@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 
@@ -47,6 +50,28 @@ public sealed class IdempotentAttemptKey
             _signature = null;
             _key = null;
         }
+    }
+
+    /// <summary>
+    /// Resets only on confirmed 4xx rejections; preserves the key on network, 5xx, or
+    /// cancellation outcomes so retries replay the same idempotency key.
+    /// </summary>
+    public bool ResetIfConfirmedRejection(Exception exception)
+    {
+        bool shouldReset = exception switch
+        {
+            OperationCanceledException => false,
+            HttpRequestException httpEx => httpEx.StatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError,
+            ArgumentException or KeyNotFoundException or InvalidOperationException => true,
+            _ => false
+        };
+
+        if (shouldReset)
+        {
+            Reset();
+        }
+
+        return shouldReset;
     }
 }
 

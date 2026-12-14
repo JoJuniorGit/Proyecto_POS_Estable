@@ -113,7 +113,7 @@ test.describe('Partial custody delivery', () => {
     await expect(quantities.nth(0)).toHaveValue('3');
     await expect(quantities.nth(1)).toHaveValue('2');
 
-    const confirmButton = modal.getByRole('button', { name: 'Confirmar Retiro' });
+    const confirmButton = modal.getByRole('button', { name: 'Confirmar retiro' });
     await expect(confirmButton).toBeEnabled();
     await confirmButton.click();
 
@@ -161,7 +161,7 @@ test.describe('Partial custody delivery', () => {
     await expect(quantities.nth(0)).toHaveValue('3');
     await expect(modal.getByText('La cantidad debe estar entre 0 y 3.', { exact: true })).toBeVisible();
 
-    const confirmButton = modal.getByRole('button', { name: 'Confirmar Retiro' });
+    const confirmButton = modal.getByRole('button', { name: 'Confirmar retiro' });
     await expect(confirmButton).toBeDisabled();
     await quantities.nth(0).fill('1.23456');
     await expect(quantities.nth(0)).toHaveValue('1.235');
@@ -210,7 +210,7 @@ test.describe('Partial custody delivery', () => {
     const quantities = modal.getByLabel('Cantidad a retirar hoy');
     await quantities.nth(0).fill('2.5');
     await quantities.nth(1).fill('0.75');
-    await modal.getByRole('button', { name: 'Confirmar Retiro' }).click();
+    await modal.getByRole('button', { name: 'Confirmar retiro' }).click();
 
     await expect(modal).toBeVisible();
     await expect(modal.getByText('La entrega cambió. Revise las cantidades e intente de nuevo.', { exact: true })).toBeVisible();
@@ -227,7 +227,7 @@ test.describe('Partial custody delivery', () => {
     await expect(quantities.nth(0)).toHaveValue('2');
     await expect(quantities.nth(0)).toHaveAttribute('aria-invalid', 'false');
     await expect(modal.getByText('La cantidad debe estar entre 0 y 2.', { exact: true })).toHaveCount(0);
-    await expect(modal.getByRole('button', { name: 'Confirmar Retiro' })).toBeEnabled();
+    await expect(modal.getByRole('button', { name: 'Confirmar retiro' })).toBeEnabled();
     await expect(modal).toBeVisible();
   });
 
@@ -258,7 +258,7 @@ test.describe('Partial custody delivery', () => {
     await expect(quantities.nth(0)).toHaveValue('0');
     await expect(quantities.nth(1)).toHaveValue('0');
     await expect(summary).toHaveText('Indique al menos 1 unidad para confirmar el retiro');
-    await expect(modal.getByRole('button', { name: 'Confirmar Retiro' })).toBeDisabled();
+    await expect(modal.getByRole('button', { name: 'Confirmar retiro' })).toBeDisabled();
 
     await modal.getByRole('button', { name: 'Máx' }).first().click();
     await expect(quantities.nth(0)).toHaveValue('3');

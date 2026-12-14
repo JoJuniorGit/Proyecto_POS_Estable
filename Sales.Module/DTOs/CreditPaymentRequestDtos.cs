@@ -33,6 +33,9 @@ public class CreditPaymentRequest
     /// <summary>Monto del abono en USD (mayor a cero); el polvo ≤ 0.005 USD se absorbe al saldar.</summary>
     public decimal AmountUSD { get; set; }
 
+    /// <summary>Monto exacto en moneda local cuando la pierna se originó en esa moneda (opcional).</summary>
+    public decimal AmountLocal { get; set; }
+
     public int PaymentMethodId { get; set; }
 
     /// <summary>VES/Bs.S o USD cuando el abono único consume Saldo a Favor.</summary>

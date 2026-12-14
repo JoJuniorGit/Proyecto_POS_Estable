@@ -632,6 +632,22 @@ public sealed class StockKardexServiceTests
     }
 
     [Fact]
+    public async Task ExportAsync_Pdf_PreservesWinAnsiAccents()
+    {
+        using var db = TestDatabaseFactory.CreateInventoryDbContext();
+        db.Products.Add(NewProduct(1, "SKU-CAFE", "Café"));
+        db.StockMovements.Add(NewMovement(1, 1, Utc(2026, 10, 1), -1m, 9m, "Ajuste Manual: Merma"));
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+        var bytes = await service.ExportAsync(new StockKardexFilterDto(), "pdf");
+        string text = Encoding.ASCII.GetString(bytes);
+
+        Assert.Contains(@"Caf\351", text);
+        Assert.DoesNotContain("Cafe", text);
+    }
+
+    [Fact]
     public async Task ExportAsync_Pdf_WithManyRows_PaginatesAndNumbersPages()
     {
         using var db = TestDatabaseFactory.CreateInventoryDbContext();
@@ -660,5 +676,216 @@ public sealed class StockKardexServiceTests
         var service = CreateService(db);
 
         await Assert.ThrowsAsync<ArgumentException>(() => service.ExportAsync(new StockKardexFilterDto(), format));
+    }
+
+    [Fact]
+    public async Task GetMovementsAsync_AndSummary_FilterPersistedOriginAndReasonAcrossActiveAndArchive()
+    {
+        using var db = TestDatabaseFactory.CreateInventoryDbContext();
+        db.Products.Add(NewProduct(1, "SKU-1", "Producto Uno"));
+        db.StockMovements.AddRange(
+            NewMovement(1, 1, Utc(2026, 10, 1), -2m, 8m, "Texto libre", origin: StockMovementOriginType.Manual, reasonCode: StockMovementReason.Damage, unitCost: 3.00m),
+            NewMovement(2, 1, Utc(2026, 10, 2), -1m, 7m, "Texto libre", origin: StockMovementOriginType.System, reasonCode: StockMovementReason.Sale, unitCost: 3.00m),
+            NewMovement(3, 1, Utc(2026, 10, 3), -4m, 3m, "Texto libre", origin: StockMovementOriginType.Manual, reasonCode: StockMovementReason.Expiry, unitCost: 2.00m));
+        db.StockMovements_Archive.AddRange(
+            NewArchive(10, 50, 1, Utc(2026, 9, 15), -3m, 10m, "Archivo merma", origin: StockMovementOriginType.Manual, reasonCode: StockMovementReason.Damage, unitCost: 1.50m),
+            NewArchive(11, 51, 1, Utc(2026, 9, 16), 5m, 15m, "Archivo compra", origin: StockMovementOriginType.Import, reasonCode: StockMovementReason.PurchaseEntry, unitCost: 1.50m));
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+
+        var damageFilter = new StockKardexFilterDto
+        {
+            OriginTypes = new[] { StockMovementOriginType.Manual },
+            ReasonCodes = new[] { StockMovementReason.Damage }
+        };
+
+        var page = await service.GetMovementsAsync(damageFilter, 1, 25);
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal(new[] { 1, 50 }, page.Items.Select(r => r.MovementId).ToArray());
+        Assert.Equal(new[] { "Active", "Archived" }, page.Items.Select(r => r.Source).ToArray());
+
+        var summary = await service.GetSummaryAsync(damageFilter);
+        Assert.Equal(2, summary.TotalMovements);
+        Assert.Equal(-5m, summary.NetVolume);
+        Assert.Equal(10.50m, summary.LossesValueUsd);
+        Assert.Equal(-10.50m, summary.NetValueUsd);
+    }
+
+    [Fact]
+    public async Task GetMovementsAsync_AndSummary_MixesSqlClassifiedLegacyAndPartialNullRowsAccurately()
+    {
+        using var db = TestDatabaseFactory.CreateInventoryDbContext();
+        db.Products.Add(NewProduct(1, "SKU-1", "Producto Uno"));
+        db.StockMovements.AddRange(
+            NewMovement(1, 1, Utc(2026, 10, 5), -1m, 9m, "Persisted damage", origin: StockMovementOriginType.Manual, reasonCode: StockMovementReason.Damage, unitCost: 2.00m),
+            NewMovement(2, 1, Utc(2026, 10, 4), -2m, 7m, "Ajuste Manual: Merma", origin: null, reasonCode: null, unitCost: 2.00m),
+            // Partial-null row (AdjustStock with observation and null reasonCode): must resolve in fallback and NOT leak Expiry as Damage.
+            NewMovement(3, 1, Utc(2026, 10, 3), -1m, 6m, "Ajuste Manual: Merma parcial", origin: StockMovementOriginType.Manual, reasonCode: null, unitCost: 1.00m),
+            NewMovement(4, 1, Utc(2026, 10, 2), -1m, 5m, "Ajuste Manual: Vencimiento", origin: StockMovementOriginType.Manual, reasonCode: null, unitCost: 1.00m),
+            NewMovement(5, 1, Utc(2026, 10, 1), -3m, 2m, "Sale #40", saleId: 40, origin: StockMovementOriginType.System, reasonCode: StockMovementReason.Sale, unitCost: 2.00m));
+        db.StockMovements_Archive.Add(
+            NewArchive(10, 90, 1, Utc(2026, 10, 6), -1m, 10m, "Ajuste Manual: Daño empaque", origin: null, reasonCode: null, unitCost: 3.00m));
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+        var filter = new StockKardexFilterDto { ReasonCodes = new[] { StockMovementReason.Damage } };
+
+        var page1 = await service.GetMovementsAsync(filter, 1, 2);
+        Assert.Equal(4, page1.TotalCount);
+        Assert.True(page1.HasMore);
+        Assert.Equal(new[] { 90, 1 }, page1.Items.Select(r => r.MovementId).ToArray());
+
+        var page2 = await service.GetMovementsAsync(filter, 2, 2);
+        Assert.Equal(4, page2.TotalCount);
+        Assert.False(page2.HasMore);
+        Assert.Equal(new[] { 2, 3 }, page2.Items.Select(r => r.MovementId).ToArray());
+
+        var summary = await service.GetSummaryAsync(filter);
+        Assert.Equal(4, summary.TotalMovements);
+        Assert.Equal(-5m, summary.NetVolume);
+        Assert.Equal(10.00m, summary.LossesValueUsd);
+
+        var csv = Encoding.UTF8.GetString(await service.ExportAsync(filter, "csv"));
+        Assert.Contains("Ajuste Manual: Merma", csv);
+        Assert.DoesNotContain("Ajuste Manual: Vencimiento", csv);
+        Assert.DoesNotContain("Sale #40", csv);
+    }
+
+    [Fact]
+    public async Task GetMovementsAsync_OnRelationalProvider_TranslatesPersistedOriginAndReasonFilters()
+    {
+        var (db, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
+        using var _ = db;
+        using var __ = connection;
+
+        db.Products.Add(NewProduct(1, "SQL-KDX", "Producto SQLite"));
+        db.StockMovements.AddRange(
+            NewMovement(1, 1, Utc(2026, 10, 10), -2m, 8m, "Sale #91", saleId: 91, origin: StockMovementOriginType.System, reasonCode: StockMovementReason.Sale, unitCost: 2.50m),
+            NewMovement(2, 1, Utc(2026, 10, 11), -1m, 7m, "Ajuste Manual: Merma", origin: null, reasonCode: null, unitCost: 1.50m));
+        db.StockMovements_Archive.Add(
+            NewArchive(1, 50, 1, Utc(2026, 9, 1), -3m, 10m, "Merma archivo", origin: StockMovementOriginType.Manual, reasonCode: StockMovementReason.Damage, unitCost: 1.50m));
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+
+        var damage = await service.GetMovementsAsync(
+            new StockKardexFilterDto
+            {
+                OriginTypes = new[] { StockMovementOriginType.Manual },
+                ReasonCodes = new[] { StockMovementReason.Damage }
+            },
+            page: 1,
+            pageSize: 10);
+
+        Assert.Equal(2, damage.TotalCount);
+        Assert.Equal(new[] { 2, 50 }, damage.Items.Select(r => r.MovementId).ToArray());
+
+        var summary = await service.GetSummaryAsync(new StockKardexFilterDto
+        {
+            ReasonCodes = new[] { StockMovementReason.Damage }
+        });
+        Assert.Equal(2, summary.TotalMovements);
+        Assert.Equal(6.00m, summary.LossesValueUsd);
+    }
+
+    [Fact]
+    public async Task GetMovementsAsync_WhenPersistedRowsExceedMaxPostClassificationRows_SucceedsAndCapsOnlyLegacy()
+    {
+        using var db = TestDatabaseFactory.CreateInventoryDbContext();
+        db.Products.Add(NewProduct(1, "SKU-1", "Producto Uno"));
+
+        int persistedCount = StockKardexService.MaxPostClassificationRows + 1;
+        var baseDate = Utc(2026, 1, 1);
+        var movements = new StockMovement[persistedCount + 2];
+        for (int i = 0; i < persistedCount; i++)
+        {
+            movements[i] = NewMovement(
+                i + 1,
+                1,
+                baseDate.AddMinutes(i),
+                -1m,
+                100m,
+                "Venta POS",
+                origin: StockMovementOriginType.System,
+                reasonCode: StockMovementReason.Sale,
+                unitCost: 1.00m);
+        }
+
+        movements[persistedCount] = NewMovement(
+            persistedCount + 1,
+            1,
+            baseDate.AddMinutes(persistedCount),
+            -2m,
+            98m,
+            "Sale #99999",
+            saleId: 99999,
+            origin: null,
+            reasonCode: null,
+            unitCost: 1.00m);
+        movements[persistedCount + 1] = NewMovement(
+            persistedCount + 2,
+            1,
+            baseDate.AddMinutes(persistedCount + 1),
+            -1m,
+            97m,
+            "Ajuste Manual: Merma",
+            origin: null,
+            reasonCode: null,
+            unitCost: 1.00m);
+
+        db.ChangeTracker.AutoDetectChangesEnabled = false;
+        try
+        {
+            db.StockMovements.AddRange(movements);
+            await db.SaveChangesAsync();
+        }
+        finally
+        {
+            db.ChangeTracker.AutoDetectChangesEnabled = true;
+        }
+
+        var service = CreateService(db);
+        var filter = new StockKardexFilterDto { ReasonCodes = new[] { StockMovementReason.Sale } };
+
+        var result = await service.GetMovementsAsync(filter, 1, 10);
+        Assert.Equal(persistedCount + 1, result.TotalCount);
+        Assert.True(result.HasMore);
+        Assert.Equal(persistedCount + 1, result.Items.First().MovementId);
+
+        var summary = await service.GetSummaryAsync(filter);
+        Assert.Equal(persistedCount + 1, summary.TotalMovements);
+        Assert.Equal(persistedCount + 2m, summary.LossesValueUsd);
+    }
+
+    [Fact]
+    public async Task GetMovementsAsync_WhenLegacyRowsExceedMaxPostClassificationRows_ThrowsArgumentException()
+    {
+        using var db = TestDatabaseFactory.CreateInventoryDbContext();
+        db.Products.Add(NewProduct(1, "SKU-1", "Producto Uno"));
+
+        int legacyCount = StockKardexService.MaxPostClassificationRows + 1;
+        var baseDate = Utc(2026, 1, 1);
+        var legacyRows = new StockMovement[legacyCount];
+        for (int i = 0; i < legacyCount; i++)
+        {
+            legacyRows[i] = NewMovement(i + 1, 1, baseDate.AddMinutes(i), -1m, 100m, "Sale #1", saleId: 1);
+        }
+
+        db.ChangeTracker.AutoDetectChangesEnabled = false;
+        try
+        {
+            db.StockMovements.AddRange(legacyRows);
+            await db.SaveChangesAsync();
+        }
+        finally
+        {
+            db.ChangeTracker.AutoDetectChangesEnabled = true;
+        }
+
+        var service = CreateService(db);
+        var filter = new StockKardexFilterDto { ReasonCodes = new[] { StockMovementReason.Sale } };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => service.GetMovementsAsync(filter, 1, 25));
     }
 }

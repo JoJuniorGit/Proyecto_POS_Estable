@@ -13,7 +13,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -226,7 +226,7 @@ public sealed class Lote2AccountingAndMoraUnitTests
     }
 
     [Fact]
-    public async Task P1_WriteClosedClosureReceiptsAsync_CashierWithUserId5_WritesBlindReceiptWithoutExpectedOrDiffTotals()
+    public async Task P1_WriteClosedClosureReceiptsAsync_CashierWithUserId5_WritesAuditReceiptWithExpectedAndDiffTotalsAfterClosure()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         context.Users.Add(new User
@@ -312,9 +312,11 @@ public sealed class Lote2AccountingAndMoraUnitTests
 
             Assert.False(string.IsNullOrWhiteSpace(writtenTxtPath), "Se esperaba que el servicio escribiera el comprobante TXT.");
             string receiptText = await File.ReadAllTextAsync(writtenTxtPath!);
-            Assert.Contains("COMPROBANTE DE ARQUEO A CIEGAS", receiptText, StringComparison.Ordinal);
-            Assert.DoesNotContain("TOTAL ESPERADO", receiptText, StringComparison.Ordinal);
-            Assert.DoesNotContain("DIFERENCIA TOTAL", receiptText, StringComparison.Ordinal);
+            Assert.Contains("COMPROBANTE DE CIERRE Y AUDITORÍA DE CAJA", receiptText, StringComparison.Ordinal);
+            Assert.Contains("MONTO SISTEMA", receiptText, StringComparison.Ordinal);
+            Assert.Contains("TOTAL ESPERADO", receiptText, StringComparison.Ordinal);
+            Assert.Contains("DIFERENCIA TOTAL", receiptText, StringComparison.Ordinal);
+            Assert.DoesNotContain("COMPROBANTE DE ARQUEO A CIEGAS", receiptText, StringComparison.Ordinal);
         }
         finally
         {
@@ -860,7 +862,7 @@ public sealed class Lote2AccountingAndMoraUnitTests
         var salesService = new SalesService(
             context,
             inv.Object,
-            Mock.Of<IMediator>(),
+            Mock.Of<IDomainEventDispatcher>(),
             drawer,
             DefaultSettings().Object,
             monetaryProfileService: profile);

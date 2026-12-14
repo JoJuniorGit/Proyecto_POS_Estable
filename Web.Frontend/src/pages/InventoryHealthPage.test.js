@@ -1,18 +1,26 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
 import {
   InventoryHealthDashboard,
   clampHealthPercent,
+  formatCategoryCount,
   formatHealthMoney,
   formatHealthPercent,
   inventoryHealthEmpty,
+  isPromotionAvailable,
 } from './InventoryHealthPage.jsx';
 import {
   buildDeadStockPromotionRequest,
   buildInventoryHealthQuery,
 } from '../services/inventoryHealthApi.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const source = fs.readFileSync(path.resolve(__dirname, 'InventoryHealthPage.jsx'), 'utf-8');
 
 const REPORT = {
   summary: {
@@ -100,13 +108,14 @@ describe('InventoryHealthPage (Paso 15)', () => {
 
   it('formats executive amounts and clamps chart bars', () => {
     assert.equal(formatHealthMoney(1234.5), '$ 1.234,50');
+    assert.equal(formatHealthMoney(1234.5, 'Bs.S'), 'Bs.S 1.234,50');
     assert.equal(formatHealthPercent(25), '25,0 %');
     assert.equal(clampHealthPercent(-5), 0);
     assert.equal(clampHealthPercent(140), 100);
     assert.equal(inventoryHealthEmpty({ products: [] }), true);
   });
 
-  it('renders KPIs, dead-stock badge and the category table', () => {
+  it('renders KPIs, dead-stock badge and the category table with accented copy', () => {
     const html = renderToString(
       React.createElement(InventoryHealthDashboard, {
         report: REPORT,
@@ -120,19 +129,89 @@ describe('InventoryHealthPage (Paso 15)', () => {
           rotationClass: '',
         },
         onFilterChange: () => {},
-        onRefresh: () => {},
-        onOpenPromotion: () => {},
         categories: [],
         onPreviousPage: () => {},
         onNextPage: () => {},
       })
     );
 
-    assert.match(html, /Salud de inventario/);
+    assert.match(html, /Rotación/);
+    assert.match(html, /ALTA ROTACIÓN/);
+    assert.match(html, /Distribución del inventario/);
     assert.match(html, /CAPITAL INMOVILIZADO/);
     assert.match(html, /Queso añejo/);
     assert.match(html, /ih-badge-dead/);
     assert.match(html, /Lacteos/);
-    assert.match(html, /Aplicar Promocion \/ Descuento/);
+    assert.match(html, /Categoría/);
+  });
+});
+
+describe('Bloque 6 — 15 salud de inventario: categorías, pie y CTA (S9)', () => {
+  function renderDashboard(report = REPORT) {
+    return renderToString(
+      React.createElement(InventoryHealthDashboard, {
+        report,
+        loading: false,
+        error: '',
+        filters: {
+          salesWindowDays: 90,
+          deadStockDays: 60,
+          categoryId: '',
+          searchText: '',
+          rotationClass: '',
+        },
+        onFilterChange: () => {},
+        categories: [],
+        onPreviousPage: () => {},
+        onNextPage: () => {},
+      })
+    );
+  }
+
+  it('pluraliza el conteo de categorías con las formas exactas', () => {
+    assert.strictEqual(formatCategoryCount(0), '0 categorías');
+    assert.strictEqual(formatCategoryCount(1), '1 categoría');
+    assert.strictEqual(formatCategoryCount(2), '2 categorías');
+    assert.strictEqual(formatCategoryCount(5), '5 categorías');
+  });
+
+  it('usa la tilde en Categorías y deja un único Agregado del universo filtrado', () => {
+    assert.match(source, /Categorías/);
+    assert.doesNotMatch(source, /Categorias/i);
+    assert.strictEqual(
+      (source.match(/Agregado del universo filtrado/g) || []).length,
+      1
+    );
+  });
+
+  it('renderiza en SSR el estado vacío de categorías aunque el panel esté oculto', () => {
+    const html = renderDashboard({ ...REPORT, categories: [] });
+
+    assert.match(html, /Sin categorías para los filtros seleccionados/);
+    assert.ok(html.includes(
+      'El reporte no encontró categorías con productos dentro del universo filtrado.'
+    ));
+  });
+
+  it('expone isPromotionAvailable y el CTA del Topbar con su gate accesible', () => {
+    assert.strictEqual(isPromotionAvailable({ deadStockCount: 0 }), false);
+    assert.strictEqual(isPromotionAvailable({ deadStockCount: 1 }), true);
+    assert.strictEqual(isPromotionAvailable(null), false);
+
+    assert.match(source, /Aplicar promoción \/ descuento/);
+    assert.match(source, /ih-promotion-cta/);
+    assert.match(source, /aria-disabled=\{loading \|\| !promotionAvailable\}/);
+  });
+
+  it('elimina el pie global duplicado y mantiene el paginador dentro de ih-table-card', () => {
+    assert.doesNotMatch(source, /ih-global-footer|pageSummary|ih-footer-note/);
+
+    const cardStart = source.indexOf('ih-table-card');
+    const paginationStart = source.indexOf('<EnterprisePagination', cardStart);
+    const cardEnd = source.indexOf('</section>', cardStart);
+
+    assert.ok(cardStart >= 0, 'debe existir la tarjeta del reporte');
+    assert.ok(paginationStart > cardStart, 'el paginador debe ir dentro de la tarjeta');
+    assert.ok(cardEnd > paginationStart, 'el paginador no debe salir de la tarjeta');
   });
 });

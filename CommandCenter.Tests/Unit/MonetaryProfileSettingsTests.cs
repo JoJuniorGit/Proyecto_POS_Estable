@@ -32,11 +32,11 @@ public class MonetaryProfileSettingsTests
         return new InventoryDbContext(options);
     }
 
-    private static SettingsController CreateController(InventoryDbContext db, bool canMutateSettings)
+    private static SettingsMonetaryController CreateController(InventoryDbContext db, bool canMutateSettings)
     {
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(u => u.CanMutateSettings).Returns(canMutateSettings);
-        return ControllerFactory.CreateSettingsController(db, mockUser.Object, new SystemSettingsService(db));
+        return ControllerFactory.CreateSettingsMonetaryController(db, mockUser.Object, new SystemSettingsService(db));
     }
 
     private static MonetaryProfileDto ValidDualProfile() => new()
@@ -91,10 +91,9 @@ public class MonetaryProfileSettingsTests
         var currentUser = new Mock<ICurrentUserService>();
         currentUser.SetupGet(u => u.CanMutateSettings).Returns(true);
 
-        var controller = new SettingsController(
+        var controller = new SettingsMonetaryController(
             Mock.Of<ISystemSettingsService>(),
             currentUser.Object,
-            Mock.Of<IExchangeRateHistoryService>(),
             monetaryProfileService: profileService.Object,
             monetaryTransitionGuard: guard.Object);
 

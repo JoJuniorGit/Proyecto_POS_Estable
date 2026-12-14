@@ -12,9 +12,10 @@ namespace Desktop.Client.ViewModels;
 
 /// <summary>
 /// 8.179-T2 (S3): fila aplanada del árbol de categorías (Id, profundidad y ruta legible)
-/// reutilizada por la tarjeta "Categorías" del producto y por el diálogo de gestión.
+/// reutilizada por la tarjeta "Categorías" del producto y por el explorador de gestión.
 /// <see cref="IsSelected"/> es la marca de multi-selección del producto; <see cref="SelectionChanged"/>
 /// notifica al contenedor para recalcular la lista completa de ids (semántica de reemplazo).
+/// V0.15 (S1): <see cref="CanDelete"/> y <see cref="DeleteToolTip"/> alimentan las acciones del explorador.
 /// </summary>
 public partial class CategoryOption : ObservableObject
 {
@@ -29,6 +30,16 @@ public partial class CategoryOption : ObservableObject
 
     /// <summary>Ancho de sangría en píxeles (~16px por nivel) para el aplanado visual del árbol.</summary>
     public double IndentWidth => Depth * 16d;
+
+    /// <summary>false cuando la categoría tiene subcategorías detectables en el cliente.</summary>
+    public bool CanDelete { get; set; } = true;
+
+    /// <summary>
+    /// Tooltip de la papelera: explica el bloqueo por subcategorías y el 409 por productos
+    /// asignados (el contrato de <see cref="CategoryDto"/> no expone productos).
+    /// </summary>
+    public string DeleteToolTip { get; set; } =
+        "Eliminar categoría. El servidor bloquea el borrado si tiene productos asignados.";
 
     [ObservableProperty]
     private bool _isSelected;
@@ -59,16 +70,23 @@ public partial class CategoryOption : ObservableObject
 }
 
 /// <summary>
-/// 8.179-T2 (S2/S3): gestión completa del árbol de categorías (crear con padre opcional, renombrar,
-/// mover y borrar con confirmación). Cada mutación se persiste al instante y los errores del
-/// servidor (409 duplicado/ciclo/borrado bloqueado) se muestran sin romper el diálogo. El cierre
-/// devuelve si hubo cambios para que el diálogo de producto refresque su tarjeta.
+/// V0.15 (S1): explorador a ancho completo del árbol de categorías. La ventana ya no contiene el
+/// formulario embebido: las altas, ediciones y borrados se delegan a los modales dedicados vía
+/// <see cref="IDialogService"/> y el árbol se recarga tras cada mutación conservando la selección
+/// por Id. El cierre devuelve si hubo cambios para que el diálogo de producto refresque su tarjeta.
 /// </summary>
 public partial class CategoryManagementDialogViewModel : ObservableObject, IDisposable
 {
+    private const string DefaultDeleteToolTip =
+        "Eliminar categoría. El servidor bloquea el borrado si tiene productos asignados.";
+
     private readonly ICategoryService _categoryService;
     private readonly IDialogService? _dialogService;
-    private readonly CategoryOption _noParentOption = new(0, "Sin categoría padre", null, 0, "Sin categoría padre");
+
+    /// <summary>Snapshot plano del servidor; alimenta los modales de crear/editar.</summary>
+    private List<CategoryDto> _allCategories = new();
+
+    /// <summary>Árbol aplanado completo; la colección visible aplica el buscador encima.</summary>
     private List<CategoryOption> _allOptions = new();
 
     public Action<bool>? RequestClose;
@@ -79,22 +97,17 @@ public partial class CategoryManagementDialogViewModel : ObservableObject, IDisp
     /// <summary>Carga inicial del árbol (awaitable en pruebas).</summary>
     public Task LoadTask { get; }
 
+    /// <summary>Filas visibles del árbol (todas o filtradas por <see cref="SearchText"/>).</summary>
     public ObservableCollection<CategoryOption> Categories { get; } = new();
-
-    /// <summary>Opciones del selector de padre: "Sin categoría padre" + árbol sin el subárbol propio.</summary>
-    public ObservableCollection<CategoryOption> ParentOptions { get; } = new();
 
     [ObservableProperty]
     private CategoryOption? _selectedCategory;
 
     [ObservableProperty]
-    private CategoryOption? _selectedParent;
+    private string _searchText = string.Empty;
 
     [ObservableProperty]
-    private string _categoryName = string.Empty;
-
-    [ObservableProperty]
-    private bool _isEditing;
+    private int _totalCategoryCount;
 
     [ObservableProperty]
     private bool _isBusy;
@@ -105,9 +118,19 @@ public partial class CategoryManagementDialogViewModel : ObservableObject, IDisp
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
-    public bool CanDeleteSelected => SelectedCategory is { Id: > 0 };
+    [ObservableProperty]
+    private bool _statusIsSuccess;
 
-    public string SaveButtonText => IsEditing ? "Guardar cambios" : "Crear categoría";
+    /// <summary>Contador de la cabecera con pluralización exacta (nunca "categoría(s)").</summary>
+    public string CategoryCountText => TotalCategoryCount == 1
+        ? "1 categoría"
+        : $"{TotalCategoryCount} categorías";
+
+    /// <summary>true cuando el catálogo no tiene ninguna categoría (estado vacío).</summary>
+    public bool IsEmpty => !IsBusy && TotalCategoryCount == 0;
+
+    /// <summary>true cuando el buscador oculta todas las filas existentes.</summary>
+    public bool IsFilterEmpty => !IsBusy && TotalCategoryCount > 0 && Categories.Count == 0;
 
     public CategoryManagementDialogViewModel(ICategoryService categoryService, IDialogService? dialogService = null)
     {
@@ -117,39 +140,36 @@ public partial class CategoryManagementDialogViewModel : ObservableObject, IDisp
         LoadTask = LoadAsync();
     }
 
-    /// <summary>Recarga el árbol completo; opcionalmente reselecciona por Id (post crear/renombrar).</summary>
+    /// <summary>Recarga el árbol completo; opcionalmente reselecciona por Id (post mutación).</summary>
     public async Task LoadAsync(int? selectId = null)
     {
+        var previousSelectedId = selectId ?? SelectedCategory?.Id;
+        StatusIsSuccess = false;
         IsBusy = true;
         try
         {
             var categories = await _categoryService.GetCategoriesAsync();
+            _allCategories = categories;
             _allOptions = CategoryOption.BuildFlat(categories);
 
-            Categories.Clear();
             foreach (var option in _allOptions)
             {
-                Categories.Add(option);
+                var hasChildren = _allOptions.Any(o => o.ParentCategoryId == option.Id);
+                option.CanDelete = !hasChildren;
+                option.DeleteToolTip = hasChildren
+                    ? "No se puede eliminar: tiene subcategorías."
+                    : DefaultDeleteToolTip;
             }
 
-            if (selectId.HasValue)
-            {
-                SelectedCategory = Categories.FirstOrDefault(c => c.Id == selectId.Value);
-            }
-            else if (SelectedCategory is { Id: > 0 } current)
-            {
-                SelectedCategory = Categories.FirstOrDefault(c => c.Id == current.Id);
-            }
+            TotalCategoryCount = categories.Count;
+            ApplyFilter(previousSelectedId);
 
-            RebuildParentOptions();
-            if (Categories.Count == 0)
+            StatusMessage = TotalCategoryCount switch
             {
-                StatusMessage = "No hay categorías registradas; cree la primera.";
-            }
-            else
-            {
-                StatusMessage = $"{Categories.Count} categoría(s) en el catálogo.";
-            }
+                0 => "No hay categorías registradas; cree la primera.",
+                1 => "1 categoría en el catálogo.",
+                var count => $"{count} categorías en el catálogo."
+            };
         }
         catch (Exception ex)
         {
@@ -162,83 +182,73 @@ public partial class CategoryManagementDialogViewModel : ObservableObject, IDisp
     }
 
     [RelayCommand]
-    private void BeginCreate()
+    private async Task NewCategoryAsync()
     {
-        IsEditing = false;
-        CategoryName = string.Empty;
-        SelectedCategory = null;
-        SelectedParent = _noParentOption;
+        if (_dialogService is null || IsBusy)
+        {
+            return;
+        }
+
         ErrorMessage = string.Empty;
-        StatusMessage = "Nueva categoría: indique nombre y padre opcional.";
+        var dialogViewModel = new CreateCategoryDialogViewModel(_categoryService, _allCategories);
+        var created = _dialogService.ShowCreateCategoryDialog(dialogViewModel);
+        await HandleCreatedCategoryAsync(created);
     }
 
     [RelayCommand]
-    private async Task SaveAsync()
+    private async Task AddSubcategoryAsync(CategoryOption? category)
     {
-        var name = CategoryName?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(name))
+        if (_dialogService is null || IsBusy || category is null)
         {
-            ErrorMessage = "El nombre de la categoría es obligatorio.";
             return;
         }
 
-        if (name.Length > 60)
+        var parent = _allCategories.FirstOrDefault(c => c.Id == category.Id);
+        if (parent is null)
         {
-            ErrorMessage = "El nombre de la categoría no puede exceder los 60 caracteres.";
             return;
         }
 
-        var parentId = SelectedParent is { Id: > 0 } parent ? parent.Id : (int?)null;
-
-        if (IsEditing && SelectedCategory is { Id: > 0 } target &&
-            parentId is int newParentId && DescendantIds(target.Id).Contains(newParentId))
-        {
-            ErrorMessage = "No se puede mover una categoría dentro de sí misma o de una subcategoría.";
-            return;
-        }
-
-        IsBusy = true;
         ErrorMessage = string.Empty;
-        try
-        {
-            if (IsEditing && SelectedCategory is { Id: > 0 } existing)
-            {
-                await _categoryService.UpdateAsync(existing.Id, new UpdateCategoryRequestDto
-                {
-                    Name = name,
-                    ParentCategoryId = parentId
-                });
-                HasChanges = true;
-                StatusMessage = $"Categoría '{name}' actualizada.";
-                await LoadAsync(existing.Id);
-            }
-            else
-            {
-                var created = await _categoryService.CreateAsync(new CreateCategoryRequestDto
-                {
-                    Name = name,
-                    ParentCategoryId = parentId
-                });
-                HasChanges = true;
-                StatusMessage = $"Categoría '{name}' creada.";
-                await LoadAsync(created.Id);
-            }
-        }
-        catch (Exception ex)
-        {
-            // 409 duplicado/ciclo y 400 del servidor llegan legibles vía ApiErrorParser.
-            ErrorMessage = ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-        }
+        var dialogViewModel = new CreateCategoryDialogViewModel(_categoryService, _allCategories, parent);
+        var created = _dialogService.ShowCreateCategoryDialog(dialogViewModel);
+        await HandleCreatedCategoryAsync(created);
     }
 
     [RelayCommand]
-    private async Task DeleteSelectedAsync()
+    private async Task EditCategoryAsync(CategoryOption? category)
     {
-        if (SelectedCategory is not { Id: > 0 } target)
+        if (_dialogService is null || IsBusy || category is null)
+        {
+            return;
+        }
+
+        var dto = _allCategories.FirstOrDefault(c => c.Id == category.Id);
+        if (dto is null)
+        {
+            return;
+        }
+
+        ErrorMessage = string.Empty;
+        var dialogViewModel = new EditCategoryDialogViewModel(_categoryService, _dialogService, dto, _allCategories);
+        var result = _dialogService.ShowEditCategoryDialog(dialogViewModel);
+        if (result is null)
+        {
+            return;
+        }
+
+        HasChanges = true;
+        await LoadAsync(result.WasDeleted ? null : result.UpdatedCategory?.Id);
+        StatusMessage = result.WasDeleted
+            ? "Categoría eliminada."
+            : $"Cambios guardados en «{result.UpdatedCategory?.Name}».";
+        StatusIsSuccess = true;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanDeleteCategory))]
+    private async Task DeleteCategoryAsync(CategoryOption? category)
+    {
+        if (category is null || !category.CanDelete || IsBusy)
         {
             return;
         }
@@ -246,24 +256,27 @@ public partial class CategoryManagementDialogViewModel : ObservableObject, IDisp
         if (_dialogService is not null &&
             !_dialogService.ShowConfirm(
                 "Eliminar categoría",
-                $"¿Eliminar la categoría '{target.Path}'?\n\nSolo es posible si no tiene subcategorías ni productos asignados."))
+                $"¿Eliminar la categoría '{category.Path}'?\n\nEl borrado es permanente y se bloquea si la categoría tiene subcategorías o productos asignados."))
         {
             return;
         }
 
         IsBusy = true;
         ErrorMessage = string.Empty;
+        StatusIsSuccess = false;
         try
         {
-            await _categoryService.DeleteAsync(target.Id);
+            await _categoryService.DeleteAsync(category.Id);
             HasChanges = true;
-            StatusMessage = $"Categoría '{target.Name}' eliminada.";
             SelectedCategory = null;
             await LoadAsync();
+            // La recarga reemplaza el mensaje neutro; el éxito de la mutación se reafirma después.
+            StatusMessage = "Categoría eliminada.";
+            StatusIsSuccess = true;
         }
         catch (Exception ex)
         {
-            // Borrado bloqueado (409 legible): el diálogo sigue operativo con el árbol cargado.
+            // 409 por productos asignados (legible): el explorador sigue operativo con el árbol cargado.
             ErrorMessage = ex.Message;
         }
         finally
@@ -275,62 +288,60 @@ public partial class CategoryManagementDialogViewModel : ObservableObject, IDisp
     [RelayCommand]
     private void Close() => RequestClose?.Invoke(HasChanges);
 
+    partial void OnSearchTextChanged(string value) => ApplyFilter(SelectedCategory?.Id);
+
+    partial void OnTotalCategoryCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(CategoryCountText));
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(IsFilterEmpty));
+    }
+
+    partial void OnIsBusyChanged(bool value)
+    {
+        DeleteCategoryCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(IsFilterEmpty));
+    }
+
+    private async Task HandleCreatedCategoryAsync(CategoryDto? created)
+    {
+        if (created is null)
+        {
+            return;
+        }
+
+        HasChanges = true;
+        await LoadAsync(created.Id);
+        StatusMessage = $"Categoría «{created.Name}» creada.";
+        StatusIsSuccess = true;
+    }
+
+    private void ApplyFilter(int? selectId = null)
+    {
+        var term = SearchText?.Trim() ?? string.Empty;
+        var visible = term.Length == 0
+            ? _allOptions
+            : _allOptions
+                .Where(o => o.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+                            || o.Path.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+        Categories.Clear();
+        foreach (var option in visible)
+        {
+            Categories.Add(option);
+        }
+
+        SelectedCategory = selectId is int id
+            ? Categories.FirstOrDefault(o => o.Id == id)
+            : null;
+
+        OnPropertyChanged(nameof(IsFilterEmpty));
+    }
+
+    private bool CanDeleteCategory(CategoryOption? category) =>
+        category?.CanDelete == true && !IsBusy;
+
     public void Dispose() => RequestClose = null;
-
-    partial void OnSelectedCategoryChanged(CategoryOption? value)
-    {
-        if (value is { Id: > 0 })
-        {
-            IsEditing = true;
-            CategoryName = value.Name;
-            ErrorMessage = string.Empty;
-
-            // 8.179-T2 (fix verificación B1): el selector de padre se re-ancla SIEMPRE al padre real
-            // de la categoría seleccionada. Antes, el combo conservaba la selección previa y
-            // renombrar una hija podía moverla en silencio (a raíz o bajo otro padre).
-            SelectedParent = _allOptions.FirstOrDefault(o => o.Id == value.ParentCategoryId) ?? _noParentOption;
-        }
-
-        OnPropertyChanged(nameof(CanDeleteSelected));
-        RebuildParentOptions();
-    }
-
-    partial void OnIsEditingChanged(bool value) => OnPropertyChanged(nameof(SaveButtonText));
-
-    private void RebuildParentOptions()
-    {
-        var previousParentId = SelectedParent?.Id ?? SelectedCategory?.ParentCategoryId ?? 0;
-        var forbidden = SelectedCategory is { Id: > 0 } selected
-            ? DescendantIds(selected.Id)
-            : new HashSet<int>();
-
-        ParentOptions.Clear();
-        ParentOptions.Add(_noParentOption);
-        foreach (var option in _allOptions.Where(o => !forbidden.Contains(o.Id)))
-        {
-            ParentOptions.Add(option);
-        }
-
-        SelectedParent = ParentOptions.FirstOrDefault(o => o.Id == previousParentId) ?? _noParentOption;
-    }
-
-    private HashSet<int> DescendantIds(int rootId)
-    {
-        var result = new HashSet<int> { rootId };
-        var queue = new Queue<int>();
-        queue.Enqueue(rootId);
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            foreach (var child in _allOptions.Where(o => o.ParentCategoryId == current))
-            {
-                if (result.Add(child.Id))
-                {
-                    queue.Enqueue(child.Id);
-                }
-            }
-        }
-
-        return result;
-    }
 }

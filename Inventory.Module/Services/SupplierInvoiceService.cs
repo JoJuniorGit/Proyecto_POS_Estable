@@ -1,5 +1,6 @@
 using Core.DTOs;
 using Core.Entities;
+using Core.Extensions;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,7 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
 {
     private const decimal MaxInvoiceNumericValue = 1_000_000_000m;
     private const decimal MaxMarginOverrideValue = 100_000m;
+    public const int MaxBatchCatalogProductIds = 200;
 
     // 8.203: el confirm no puede aceptar una tasa arbitraria del cliente. Se tolera una
     // corrección menor (redondeos/diferencia del día) y se rechaza cualquier desvío material.
@@ -60,6 +62,89 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
         _currencyRateService = currencyRateService;
     }
 
+    public static List<int> NormalizeBatchCatalogProductIds(IReadOnlyList<int> productIds)
+    {
+        ArgumentNullException.ThrowIfNull(productIds);
+
+        var orderedIds = new List<int>(Math.Min(productIds.Count, MaxBatchCatalogProductIds));
+        var seenIds = new HashSet<int>();
+        foreach (var productId in productIds)
+        {
+            if (productId <= 0 || !seenIds.Add(productId))
+            {
+                continue;
+            }
+
+            if (orderedIds.Count >= MaxBatchCatalogProductIds)
+            {
+                throw new ArgumentException(
+                    $"Cannot query more than {MaxBatchCatalogProductIds} catalog products in a single batch.",
+                    nameof(productIds));
+            }
+
+            orderedIds.Add(productId);
+        }
+
+        return orderedIds;
+    }
+
+    public async Task<IReadOnlyList<ProductDto>> GetCatalogProductsByIdsAsync(
+        IReadOnlyList<int> productIds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(productIds);
+
+        var orderedIds = NormalizeBatchCatalogProductIds(productIds);
+        if (orderedIds.Count == 0)
+        {
+            return Array.Empty<ProductDto>();
+        }
+
+        // Paridad exacta con GET /api/products/{id} (GetProductDtoByIdAsync): incluye ParentProduct,
+        // Variants y CategoryRefs en lote sin filtrar IsDeleted/IsActive ni recalcular tasa BCV.
+        var products = await _context.Products
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(p => p.ParentProduct)
+            .Include(p => p.Variants)
+            .Where(p => orderedIds.Contains(p.Id))
+            .ToListAsync(cancellationToken);
+
+        if (products.Count == 0)
+        {
+            return Array.Empty<ProductDto>();
+        }
+
+        var foundIds = products.Select(p => p.Id).ToList();
+        var categoryLinks = await _context.ProductCategories
+            .AsNoTracking()
+            .Where(pc => foundIds.Contains(pc.ProductId))
+            .OrderBy(pc => pc.Category.Name)
+            .Select(pc => new { pc.ProductId, Category = new CategoryRefDto(pc.CategoryId, pc.Category.Name) })
+            .ToListAsync(cancellationToken);
+
+        var categoriesByProductId = categoryLinks
+            .GroupBy(link => link.ProductId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<CategoryRefDto>)group.Select(link => link.Category).ToList());
+
+        var productsById = products.ToDictionary(p => p.Id);
+        var result = new List<ProductDto>(products.Count);
+        foreach (var productId in orderedIds)
+        {
+            if (!productsById.TryGetValue(productId, out var product))
+            {
+                continue;
+            }
+
+            categoriesByProductId.TryGetValue(productId, out var categories);
+            result.Add(product.ToDto(canViewCost: true, categories));
+        }
+
+        return result;
+    }
+
     private void InvalidateProductCache(IEnumerable<Product> products)
     {
         if (_memoryCache is null)
@@ -78,7 +163,6 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
             var upperSku = sku.ToUpperInvariant();
             _memoryCache.Remove($"product_quick_{sku}");
             _memoryCache.Remove($"product_quick_{upperSku}");
-            _memoryCache.Remove($"product_sku_{upperSku}");
         }
     }
 

@@ -73,7 +73,9 @@ public class CreditMoraTests
         Assert.Equal(0, result.OverdueMaterializedCount);
         Assert.Equal(0, result.SuspendedCount);
         Assert.Equal(0, result.ReactivatedCount);
-        Assert.Equal(1, result.EvaluatedCustomersCount);
+        // S4 (#5 Ola 2): sin obligación abierta vencida ni SuspendedByMora ya no es candidato;
+        // el contador de evaluados refleja solo clientes con transición posible.
+        Assert.Equal(0, result.EvaluatedCustomersCount);
 
         Assert.Equal(ReceivableStatus.Pagada, await GetReceivableStatusAsync(context, paid.Id));
         Assert.Equal(ReceivableStatus.Anulada, await GetReceivableStatusAsync(context, annulled.Id));

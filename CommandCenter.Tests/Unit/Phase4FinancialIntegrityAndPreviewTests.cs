@@ -7,7 +7,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -119,7 +119,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<System.Threading.CancellationToken>()))
             .ReturnsAsync(50m);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 
@@ -146,6 +146,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
         var sale = new Sale
         {
             Id = 101,
+            CashierId = 1,
             TotalUSD = 100m,
             Subtotal = 100m,
             AppliedRate = 50m,
@@ -159,16 +160,31 @@ public class Phase4FinancialIntegrityAndPreviewTests
             new PaymentMethod { Id = 2, Name = "Punto de Venta", IsCash = false });
         await context.SaveChangesAsync();
 
-        var payments = new List<PaymentInfo>
+        var mockUser = new Mock<ICurrentUserService>();
+        mockUser.Setup(u => u.UserId).Returns("1");
+        var controller = new SalesController(service, mockUser.Object, new IdempotencyService(context));
+        var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        httpContext.Request.Headers["Idempotency-Key"] = $"SEC01-ROUND-{injectedAdjustment}";
+        httpContext.Request.Path = $"/api/sales/{sale.Id}/complete";
+        httpContext.Request.Method = "POST";
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        var request = new CompleteSaleRequest
         {
-            new PaymentInfo(1, 50m, 2500m, null),
-            new PaymentInfo(2, 50m, 2500.50m, null)
+            ExchangeRate = 50m,
+            RoundingAdjustment = injectedAdjustment,
+            Payments = new List<SalePaymentDto>
+            {
+                new SalePaymentDto { PaymentMethodId = 1, Amount = 50m, AmountBsS = 2500m },
+                new SalePaymentDto { PaymentMethodId = 2, Amount = 50m, AmountBsS = 2500.50m }
+            }
         };
 
         // Act
-        await service.CompleteSaleAsync(sale.Id, 50m, payments, roundingAdjustment: injectedAdjustment);
+        var response = await controller.CompleteSaleAsync(sale.Id, request);
 
         // Assert
+        Assert.IsType<OkObjectResult>(response);
         var savedSale = await context.Sales.AsNoTracking().FirstAsync(s => s.Id == sale.Id);
         Assert.Equal(SaleStatus.Completed, savedSale.Status);
         Assert.Equal(0.50m, savedSale.RoundingAdjustment);
@@ -218,7 +234,6 @@ public class Phase4FinancialIntegrityAndPreviewTests
             sale.Id,
             50m,
             Enumerable.Empty<PaymentInfo>(),
-            roundingAdjustment: 250m,
             cashierId: 1,
             isPendingPickup: true);
 
@@ -340,7 +355,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
         var service = new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             new Mock<ICashDrawerService>().Object,
             settings.Object);
         var controller = new SalesController(
@@ -403,7 +418,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
         var service = new SalesService(
             context,
             inventory.Object,
-            new Mock<IMediator>().Object,
+            new Mock<IDomainEventDispatcher>().Object,
             new Mock<ICashDrawerService>().Object,
             settings.Object);
         var controller = new SalesController(
@@ -484,7 +499,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<System.Threading.CancellationToken>()))
             .ReturnsAsync(officialRate);
-        var mockMediator = new Mock<IMediator>();
+        var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
 

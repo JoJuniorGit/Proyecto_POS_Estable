@@ -256,7 +256,6 @@ public class ResilienceHandler : DelegatingHandler
             || requestUri.Contains("/complete-credit", StringComparison.OrdinalIgnoreCase)
             || requestUri.EndsWith("/complete", StringComparison.OrdinalIgnoreCase)
             || requestUri.Contains("/payments/batch", StringComparison.OrdinalIgnoreCase)
-            || requestUri.Contains("/credit-return", StringComparison.OrdinalIgnoreCase)
             || requestUri.Contains("/credit-payments", StringComparison.OrdinalIgnoreCase);
     }
 

@@ -72,3 +72,128 @@
 .rcl-top-info {
   border-radius: 12px;
 }
+
+/* ══════════════════════════════════════════════════════════
+   BLOQUE 5 (S1-S3) — 12-cierre-diario
+   ══════════════════════════════════════════════════════════ */
+
+/* S1: input compuesto limpio. El contenedor dibuja el borde y el segmento del prefijo; el campo
+   interno pierde el fondo oscuro, el inset shadow y el borde redondeado de .atm-amount-input. */
+.rcl-amount-input {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  max-width: 220px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--bg-input);
+}
+
+.rcl-amount-prefix {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0 10px;
+  border-right: 1px solid var(--border);
+  background-color: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rcl-amount-input .atm-input-wrapper {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.rcl-amount-input .atm-amount-input.rcl-amount-field {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  text-align: right;
+}
+
+/* pages.css pinta .atm-amount-input con border/radius/shadow/fondo `!important` dentro de
+   @layer pages. Para declaraciones importantes la capa anterior gana, así que el reset del
+   campo vive en @layer components (declarada antes de pages en styles/layers.css). */
+@layer components {
+  .rcl-amount-input .atm-amount-input.rcl-amount-field,
+  .rcl-amount-input .atm-amount-input.rcl-amount-field:focus {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 42px !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background-color: var(--bg-input) !important;
+    box-shadow: none !important;
+    outline: none !important;
+    font-family: inherit !important;
+    font-variant-numeric: tabular-nums !important;
+    font-weight: 600 !important;
+    text-align: right !important;
+  }
+}
+
+.rcl-amount-input:focus-within {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.3);
+}
+
+[data-theme="dark"] .rcl-amount-input:focus-within {
+  border-color: #A78BFA;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.35);
+}
+
+/* La tarjeta deja el ring de foco al input compuesto; sin sombra en reposo. */
+.register-close-container .register-close-method-card:focus-within {
+  border-color: #7C3AED !important;
+  box-shadow: none !important;
+}
+
+/* S3: cédula, badges de moneda y tasa en sans-serif con cifras tabulares. */
+.rcl-tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.register-close-container .register-currency-badge {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* S3: tarjetas planas dentro de ambas vistas de la página. */
+.register-close-container .card,
+.register-close-container .register-close-method-card,
+.register-close-container .zreport-mobile-card,
+.register-close-container .rcl-meta-box {
+  box-shadow: none;
+}
+
+/* S3: CTA de cierre en violeta Command. */
+.register-close-container .rcl-submit-btn {
+  background-color: #7C3AED;
+  border: 1px solid #7C3AED;
+  color: #FFFFFF;
+}
+
+.register-close-container .rcl-submit-btn:hover:not(:disabled) {
+  background-color: #6D28D9;
+  border-color: #6D28D9;
+}
+
+.register-close-container .rcl-submit-btn:active:not(:disabled) {
+  background-color: #5B21B6;
+  border-color: #5B21B6;
+}
+
+.register-close-container .rcl-submit-btn:disabled {
+  background-color: var(--bg-primary);
+  border-color: var(--border);
+  color: var(--text-muted);
+  opacity: 1;
+  box-shadow: none;
+}

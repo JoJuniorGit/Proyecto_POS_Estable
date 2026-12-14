@@ -1,4 +1,6 @@
 import { DollarSign } from 'lucide-react';
+import { useMonetaryProfile } from '../context/MonetaryProfileContext';
+import { MONETARY_MODE_SINGLE } from '../utils/monetaryProfile';
 
 const CURRENCY_FORMAT_OPTIONS = [
   { value: 'Venezuelan', label: 'Venezolano Contable (1.234,56)' },
@@ -6,6 +8,9 @@ const CURRENCY_FORMAT_OPTIONS = [
 ];
 
 export default function SettingsCurrencyFormat({ currencyFormat, handleFormatChange, formatBsS, formatUSD }) {
+  const { mode } = useMonetaryProfile();
+  const isSingle = mode === MONETARY_MODE_SINGLE;
+
   return (
     <section className="set-card">
       <header className="set-card-head">
@@ -19,7 +24,7 @@ export default function SettingsCurrencyFormat({ currencyFormat, handleFormatCha
           </p>
         </div>
         <div className="set-card-head-actions">
-          <span className="ent-pill">Auto-guardado</span>
+          <span className="ent-pill">Autoguardado</span>
         </div>
       </header>
 
@@ -49,11 +54,15 @@ export default function SettingsCurrencyFormat({ currencyFormat, handleFormatCha
               <span className="set-preview-label">Moneda Local</span>
               <span className="set-preview-value">{formatBsS(172786.94, 2)}</span>
             </div>
-            <div className="set-preview-divider" aria-hidden="true" />
-            <div className="set-preview-item">
-              <span className="set-preview-label">Divisa</span>
-              <span className="set-preview-value">{formatUSD(1250.5, 2)}</span>
-            </div>
+            {!isSingle && (
+              <>
+                <div className="set-preview-divider" aria-hidden="true" />
+                <div className="set-preview-item">
+                  <span className="set-preview-label">Divisa</span>
+                  <span className="set-preview-value">{formatUSD(1250.5, 2)}</span>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

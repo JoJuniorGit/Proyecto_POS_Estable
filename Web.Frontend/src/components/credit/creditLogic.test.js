@@ -21,6 +21,7 @@ import {
   creditPaymentAmountToUsd,
   requiresCreditPaymentReference,
   resolveCreditPaymentInputCurrency,
+  creditPaymentOriginTotals,
   hasOverdueAlert,
   isReceivableOpen,
   isReceivableCancelable,
@@ -158,12 +159,12 @@ describe('creditLogic — checkout a crédito (total, mixto y sobregiro)', () =>
     assert.strictEqual(state.canFinalize, true);
   });
 
-  it('9. blocks the over-limit amount and keeps the +0.005 dust tolerance boundary', () => {
+  it('9. flags over-limit amount with warning while allowing submit for authorization (dust boundary +0.005)', () => {
     const over = computeCreditCheckoutState({ ...base, previewRemainingUSD: 700.01, previewRemainingBsS: 25550 });
     assert.strictEqual(over.isOverLimit, true);
     assert.match(over.overLimitMessage, /autorización/i);
-    assert.match(over.overLimitMessage, /WPF/i);
-    assert.strictEqual(over.canFinalize, false);
+    assert.match(over.overLimitMessage, /Administrador o Supervisor/i);
+    assert.strictEqual(over.canFinalize, true);
 
     const onBoundary = computeCreditCheckoutState({ ...base, previewRemainingUSD: 700.005, previewRemainingBsS: 25550 });
     assert.strictEqual(onBoundary.isOverLimit, false);
@@ -208,14 +209,13 @@ describe('creditLogic — checkout a crédito (total, mixto y sobregiro)', () =>
     assert.strictEqual(formatDueDateDisplay('nope'), '—');
   });
 
-  it('13. over-limit message is clear and routes the authorization to a WPF cash station', () => {
+  it('13. over-limit message informs financed/available amounts and supervisor authorization', () => {
     const message = creditOverLimitMessage({ financedUSD: 200.5, availableCreditUSD: 50 });
 
     assert.match(message, /200/);
     assert.match(message, /50/);
     assert.match(message, /Administrador o Supervisor/);
-    assert.match(message, /caja WPF/);
-    assert.match(message, /no envía solicitudes de autorización/);
+    assert.match(message, /solicitará autorización/i);
   });
 });
 
@@ -321,6 +321,17 @@ describe('creditLogic — abono CxC (FIFO y facturas explícitas)', () => {
     assert.strictEqual(parseCreditAmount(''), 0);
     assert.strictEqual(parseCreditAmount('0.00005'), 0.0001);
   });
+
+  it('19b. 14B/S1: parses local thousands formats and USD decimal formats accurately', () => {
+    assert.strictEqual(parseCreditAmount('1.500'), 1500);
+    assert.strictEqual(parseCreditAmount('1.500', 'VES'), 1500);
+    assert.strictEqual(parseCreditAmount('1.500', 'USD'), 1.5);
+    assert.strictEqual(parseCreditAmount('1.234'), 1234);
+    assert.strictEqual(parseCreditAmount('12.345,67'), 12345.67);
+    assert.strictEqual(parseCreditAmount('12.345,67', 'USD'), 12345.67);
+    assert.strictEqual(parseCreditAmount('1,50'), 1.5);
+    assert.strictEqual(parseCreditAmount('-1.500'), -1500);
+  });
 });
 
 describe('creditLogic — cartera: estados y acciones por fila', () => {
@@ -383,5 +394,27 @@ describe('creditLogic — moneda de captura del abono CxC', () => {
     assert.strictEqual(creditPaymentAmountToUsd(19.5432, 'USD', 40), 19.5432);
     assert.strictEqual(creditPaymentAmountFromUsd(19.5, 'VES', 40), 780);
     assert.strictEqual(creditPaymentAmountFromUsd(19.5, 'USD', 40), 19.5);
+  });
+});
+
+describe('creditLogic — abono con pierna local exacta (S1/S2/S3)', () => {
+  it('26. totals 550 Bs.S as local truth: USD leg 0.5861 and remaining 17.749,00 (never 553,66)', () => {
+    const totals = creditPaymentOriginTotals(
+      [{ amountUSD: 0.5861, amountLocal: 550 }],
+      938.41,
+      19.5
+    );
+
+    assert.deepStrictEqual(totals, { totalUSD: 0.5861, totalBsS: 550, remainingBsS: 17749 });
+    assert.notStrictEqual(totals.totalBsS, 553.66); // 0,59 × 938,41: reconstrucción prohibida
+  });
+
+  it('27. derives the remaining local balance from local totals, never from rounded USD', () => {
+    const exact = creditPaymentOriginTotals([{ amountUSD: 0.5861, amountLocal: 550 }], 938.41, 19.5);
+    const reconstructed = creditPaymentOriginTotals([{ amountUSD: 0.59, amountLocal: 0 }], 938.41, 19.5);
+
+    assert.strictEqual(exact.remainingBsS, 17749);
+    assert.strictEqual(reconstructed.remainingBsS, 17745.34); // 18.299,00 − 553,66
+    assert.notStrictEqual(reconstructed.remainingBsS, exact.remainingBsS);
   });
 });

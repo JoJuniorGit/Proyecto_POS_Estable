@@ -1,4 +1,6 @@
 using Core.Common;
+using Core.Constants;
+using Microsoft.Extensions.Caching.Memory;
 using Core.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,13 +12,33 @@ public class InventoryDbContext : DbContext
     {
     }
 
+    private static readonly TimeSpan CategoryNodesCacheTtl = TimeSpan.FromMinutes(10);
+
     internal async Task<List<int>> ResolveCategorySubtreeIdsAsync(
         int categoryId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IMemoryCache? cache = null)
     {
-        var nodes = await Categories.AsNoTracking()
-            .Select(c => new { c.Id, c.ParentCategoryId })
-            .ToListAsync(cancellationToken);
+        IReadOnlyList<(int Id, int? ParentCategoryId)>? nodes = null;
+        if (cache is not null &&
+            cache.TryGetValue(CacheKeys.CategoryNodes, out IReadOnlyList<(int Id, int? ParentCategoryId)>? cached) &&
+            cached is not null)
+        {
+            nodes = cached;
+        }
+        else
+        {
+            var rows = await Categories.AsNoTracking()
+                .Select(c => new { c.Id, c.ParentCategoryId })
+                .ToListAsync(cancellationToken);
+            nodes = rows.Select(r => (r.Id, r.ParentCategoryId)).ToList();
+
+            cache?.Set(CacheKeys.CategoryNodes, nodes, new MemoryCacheEntryOptions
+            {
+                AbsoluteExpirationRelativeToNow = CategoryNodesCacheTtl,
+                Size = 1
+            });
+        }
 
         if (!nodes.Any(n => n.Id == categoryId))
         {
@@ -44,7 +66,6 @@ public class InventoryDbContext : DbContext
     public DbSet<Product> Products { get; set; }
     public DbSet<StockMovement> StockMovements { get; set; }
     public DbSet<StockMovementArchive> StockMovements_Archive { get; set; }
-    public DbSet<StockReservation> StockReservations { get; set; }
     public DbSet<SystemSetting> SystemSettings { get; set; }
     public DbSet<ExchangeRateHistory> ExchangeRateHistory { get; set; }
     // 8.211-T2a (S4): tasas manuales diarias para pares distintos de USD/VES.
@@ -58,6 +79,7 @@ public class InventoryDbContext : DbContext
     public DbSet<SupplierInvoiceLine> SupplierInvoiceLines { get; set; }
     // 8.179-T1 (S1): categorías jerárquicas + junction N:M producto-categoría.
     public DbSet<Category> Categories { get; set; }
+    public DbSet<BackupExecutionLog> BackupExecutionLogs { get; set; }
     public DbSet<ProductCategory> ProductCategories { get; set; }
     // 8.180-T1 (S1): sesiones de conteo físico ciego + ítems contados (Paso 6).
     public DbSet<StockCountSession> StockCountSessions { get; set; }
@@ -118,7 +140,6 @@ public class InventoryDbContext : DbContext
                 t.HasCheckConstraint("CK_Products_PriceUSD_NonNegative", "\"PriceUSD\" >= 0");
                 t.HasCheckConstraint("CK_Products_PriceRetailUSD_NonNegative", "\"PriceRetailUSD\" >= 0");
                 t.HasCheckConstraint("CK_Products_PriceWholesaleUSD_NonNegative", "\"PriceWholesaleUSD\" >= 0");
-                t.HasCheckConstraint("CK_Products_ReservedQuantity_NonNegative", "\"ReservedQuantity\" >= 0");
                 t.HasCheckConstraint("CK_Products_LowStockThreshold_NonNegative", "\"LowStockThreshold\" >= 0");
             });
 
@@ -146,7 +167,6 @@ public class InventoryDbContext : DbContext
         modelBuilder.Entity<Product>().Property(p => p.Cost).HasPrecision(18, 4);
         modelBuilder.Entity<Product>().Property(p => p.ProfitPercentage).HasPrecision(18, 2);
         modelBuilder.Entity<Product>().Property(p => p.StockQuantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
-        modelBuilder.Entity<Product>().Property(p => p.ReservedQuantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
         modelBuilder.Entity<Product>().Property(p => p.LowStockThreshold).HasColumnType("numeric(18,3)").HasPrecision(18, 3);
         modelBuilder.Entity<Product>().Property(p => p.PriceBsS).HasPrecision(18, 2);
         modelBuilder.Entity<Product>().Property(p => p.LastConversionRate).HasPrecision(18, 4);
@@ -174,6 +194,11 @@ public class InventoryDbContext : DbContext
         // 8.177: el Centro (T2) filtra por producto y motivo; ProductId ya existía por convención FK
         // (se explicita su nombre canónico, sin duplicar estructura).
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.ProductId).HasDatabaseName("IX_StockMovements_ProductId");
+        // Kardex por producto y rango de fecha ordenado descendente.
+        modelBuilder.Entity<StockMovement>()
+            .HasIndex(m => new { m.ProductId, m.MovementDate })
+            .IsDescending(false, true)
+            .HasDatabaseName("IX_StockMovements_ProductId_MovementDate");
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.ReasonCode).HasDatabaseName("IX_StockMovements_ReasonCode");
         // 8.180-T1: lookup de trazabilidad por sesión de conteo físico.
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.StockCountSessionId).HasDatabaseName("IX_StockMovements_StockCountSessionId");
@@ -196,6 +221,9 @@ public class InventoryDbContext : DbContext
                 .HasDatabaseName("IX_StockMovements_Archive_OriginalMovementId");
             entity.HasIndex(m => m.MovementDate).HasDatabaseName("IX_StockMovements_Archive_MovementDate");
             entity.HasIndex(m => m.ProductId).HasDatabaseName("IX_StockMovements_Archive_ProductId");
+            entity.HasIndex(m => new { m.ProductId, m.MovementDate })
+                .IsDescending(false, true)
+                .HasDatabaseName("IX_StockMovements_Archive_ProductId_MovementDate");
             entity.HasIndex(m => m.ReasonCode).HasDatabaseName("IX_StockMovements_Archive_ReasonCode");
             entity.HasIndex(m => m.SalesReturnId).HasDatabaseName("IX_StockMovements_Archive_SalesReturnId");
         });
@@ -210,18 +238,6 @@ public class InventoryDbContext : DbContext
                 .ValueGeneratedOnAddOrUpdate()
                 .IsConcurrencyToken();
         }
-
-        modelBuilder.Entity<StockReservation>().HasKey(r => r.Id);
-        modelBuilder.Entity<StockReservation>().HasOne(r => r.Product).WithMany().HasForeignKey(r => r.ProductId);
-        modelBuilder.Entity<StockReservation>().HasOne(r => r.SourceProduct).WithMany().HasForeignKey(r => r.SourceProductId).OnDelete(DeleteBehavior.SetNull);
-        modelBuilder.Entity<StockReservation>().Property(r => r.Quantity).HasColumnType("numeric(18,4)").HasPrecision(18, 4);
-        modelBuilder.Entity<StockReservation>()
-            .HasIndex(r => new { r.ExpiryDate, r.IsConfirmed })
-            .HasDatabaseName("IX_StockReservations_ExpiryDate_IsConfirmed");
-        // 8.9-M9: tope de reservas por usuario/referencia (ReservationsController).
-        modelBuilder.Entity<StockReservation>()
-            .HasIndex(r => r.ReferenceId)
-            .HasDatabaseName("IX_StockReservations_ReferenceId");
 
         // SystemSetting: Key-value store for app configuration
         modelBuilder.Entity<SystemSetting>(entity =>
@@ -516,6 +532,29 @@ public class InventoryDbContext : DbContext
 
         // WU1: alcance estricto por producto. Clave compuesta (sesión, producto) + índice por
         // producto para búsquedas de alcance; ambos FKs Restrict para no borrar en cascada.
+        modelBuilder.Entity<BackupExecutionLog>(entity =>
+        {
+            entity.ToTable("BackupExecutionLogs");
+            entity.HasKey(b => b.Id);
+            entity.Property(b => b.OperationType).HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(b => b.Status).HasConversion<string>().HasMaxLength(16).IsRequired();
+            entity.Property(b => b.FileName).HasMaxLength(260);
+            entity.Property(b => b.FilePath).HasMaxLength(1024);
+            entity.Property(b => b.Sha256Hash).HasMaxLength(64);
+            entity.Property(b => b.VerifiedMigrationId).HasMaxLength(200);
+            entity.Property(b => b.ErrorSummary).HasMaxLength(2000);
+            entity.HasOne(b => b.SourceBackup)
+                .WithMany()
+                .HasForeignKey(b => b.BackupExecutionId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(b => new { b.OperationType, b.Status, b.CompletedAtUtc })
+                .IsDescending(false, false, true)
+                .HasDatabaseName("IX_BackupExecutionLogs_OperationType_Status_CompletedAtUtc");
+            entity.HasIndex(b => b.StartedAtUtc)
+                .IsDescending(true)
+                .HasDatabaseName("IX_BackupExecutionLogs_StartedAtUtc");
+        });
+
         modelBuilder.Entity<StockCountSessionProduct>(entity =>
         {
             entity.HasKey(sp => new { sp.StockCountSessionId, sp.ProductId });

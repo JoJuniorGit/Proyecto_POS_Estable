@@ -151,6 +151,52 @@ public class ProfitabilityRealizedTests
     }
 
     [Fact]
+    public async Task GetSummaryAsync_MoneyRefundReturn_ReversesCollectedAndCogsOnceInRealizedOnly()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+
+        context.Sales.Add(CreateSale(1, InWindow, totalUsd: 100m, totalBsS: 5000m, rate: 50m,
+            items: CreateItem(1, productId: 10, quantity: 1m, subtotalUsd: 100m, subtotalBsS: 5000m,
+                unitCostUsd: 60m, unitCostLocal: 3000m)));
+        context.SalePayments.Add(CreatePayment(1, saleId: 1, createdAt: InWindow,
+            amountUsd: 100m, amountBsS: 5000m, rate: 50m, feeUsd: 0m, feeLocal: 0m,
+            feeConfigured: false, paymentMethodId: 3));
+        // Wave 1 electronic money refund (resolution 3): $10 actually refunded. RefundedLocal
+        // uses the frozen payout rate 55, deliberately different from the sale rate 50: the
+        // realized reversal must take RefundedUsd as-is, never reconvert the local amount.
+        context.SalesReturns.Add(new SalesReturn
+        {
+            Id = 1,
+            ReturnNumber = "DEV-00001",
+            OriginalOrderId = 1,
+            ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
+            TotalReturnedUsd = 10m,
+            TotalReturnedBsS = 500m,
+            OriginalExchangeRate = 50m,
+            RefundedUsd = 10m,
+            RefundedLocal = 550m,
+            RefundRate = 55m,
+            RefundIsPhysicalCash = false,
+            PrimaryCurrencyCode = "USD",
+            SecondaryCurrencyCode = "VES",
+            MonetaryMode = "Dual",
+            CreatedAtUtc = InWindow.AddHours(2)
+        });
+
+        await context.SaveChangesAsync();
+
+        var realized = (await CreateService(context, MonetaryMode.Dual)
+            .GetSummaryAsync(CreateWindowFilter())).Realized;
+
+        // Collected 100 - 10 refund = 90; COGS 60 - 10*0.6 refund share = 54; gross = 36.
+        Assert.Equal(90m, realized.CollectedRevenue);
+        Assert.Equal(90m, realized.KnownCostCollectedRevenue);
+        Assert.Equal(54m, realized.RealizedCogs);
+        Assert.Equal(36m, realized.RealizedGrossProfit);
+        Assert.Equal(36m, realized.NetProfit);
+    }
+
+    [Fact]
     public async Task GetSummaryAsync_FxDifference_IsRealizedOutsideGrossProfit()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();

@@ -12,12 +12,18 @@ public record PaymentInfo(int PaymentMethodId, decimal Amount, decimal AmountLoc
     public string? CustomerCreditCurrency { get; init; }
 }
 
+/// <summary>
+/// Catalog snapshot of a payment method used to classify a tender (cash vs electronic) at
+/// checkout preview. Loaded in a single query by <see cref="ISalesService.GetPaymentMethodTenderInfosAsync"/>.
+/// </summary>
+public sealed record PaymentMethodTenderInfo(int Id, bool IsCash, bool RequiresReference, string? Currency);
+
 public interface ISalesService
 {
     Task<SaleDto> StartSaleAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> GetSaleAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
     Task<(string Status, int? CashierId)?> GetSaleAuthMetadataAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
-    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<ConsumeAuthorizationResult>>? consumeAuthorization = null);
+    Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<ConsumeAuthorizationResult>>? consumeAuthorization = null, int? replaceSaleItemId = null);
 
     /// <summary>
     /// Lote 10 (S6): valida cantidad contra el producto antes de consumir un token de precio
@@ -29,7 +35,7 @@ public interface ISalesService
     Task<SaleDto> UpdateExchangeRateAsync(int saleId, decimal exchangeRate, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleDto> UpdatePriceListAsync(int saleId, string priceListType, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
     Task CancelSaleAsync(int saleId, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
-    Task<int> CompleteSaleAsync(int saleId, decimal exchangeRate, IEnumerable<PaymentInfo> payments, decimal roundingAdjustment = 0, int? cashierId = null, bool isPendingPickup = false, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, System.Threading.CancellationToken cancellationToken = default, int? actingUserId = null);
+    Task<int> CompleteSaleAsync(int saleId, decimal exchangeRate, IEnumerable<PaymentInfo> payments, int? cashierId = null, bool isPendingPickup = false, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, System.Threading.CancellationToken cancellationToken = default, int? actingUserId = null);
 
     /// <summary>
     /// 8.187-T2 (F2a, S2/S6): cierra una venta a crédito (total o mixta con abono inicial). Lo
@@ -71,18 +77,6 @@ public interface ISalesService
         => CancelCreditSaleAsync(saleId, reason, actingUserId, cancellationToken);
 
     /// <summary>
-    /// T3b2 (F2b, S5/S7): registra la devolución total o parcial de una venta a crédito. El valor
-    /// por línea se calcula server-side sobre la base EFECTIVA (SubtotalBsS / tasa de emisión) y
-    /// reduce primero el saldo; el excedente efectivamente pagado (overpago) se reembolsa por caja
-    /// (Expense, origen CreditRefund) a la tasa congelada del último abono. La devolución acumulada
-    /// por ítem nunca excede la cantidad vendida y la clave de idempotencia replica sin nuevos
-    /// movimientos.
-    /// </summary>
-    Task<CreditReturnResultDto> RegisterCreditReturnAsync(int saleId, CreditReturnRequest request, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
-    Task<CreditReturnResultDto> RegisterCreditReturnAsync(int saleId, CreditReturnRequest request, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
-        => RegisterCreditReturnAsync(saleId, request, actingUserId, cancellationToken);
-
-    /// <summary>
     /// 8.152 (SEC-08): resuelve la tasa efectiva del checkout-preview con el MISMO anclaje del
     /// completar venta: desvío ≤ tolerancia configurada (<c>RateDeviationTolerancePct</c>) → tasa
     /// cliente redondeada al techo; desvío mayor a la tolerancia → tasa BCV del día; desvío
@@ -90,6 +84,24 @@ public interface ISalesService
     /// día → fail-open con la tasa cliente. Delega en el resolver compartido sin duplicar reglas.
     /// </summary>
     Task<decimal> ResolveCheckoutRateAsync(int saleId, decimal clientRate, System.Threading.CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Loads tender classification rows for the given payment methods in a single query.
+    /// The default implementation returns no rows so legacy compositions without a payment
+    /// catalog keep working; the real <c>SalesService</c> overrides it against the database.
+    /// </summary>
+    Task<IReadOnlyList<PaymentMethodTenderInfo>> GetPaymentMethodTenderInfosAsync(IReadOnlyCollection<int> paymentMethodIds, System.Threading.CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<PaymentMethodTenderInfo>>(new List<PaymentMethodTenderInfo>());
+
+    /// <summary>
+    /// Audit Round 2 (#1): whether the payment-method catalog has any row at all. Checkout
+    /// preview uses it to tell a genuinely empty (legacy) catalog from referenced ids that
+    /// simply missed the catalog query. Default false keeps legacy compositions without a
+    /// catalog on their historical behavior; the real <c>SalesService</c> probes the table.
+    /// </summary>
+    Task<bool> HasAnyPaymentMethodAsync(System.Threading.CancellationToken cancellationToken = default)
+        => Task.FromResult(false);
+
     Task<DeliveryReceiptDto> DeliverPartialAsync(
         int saleId,
         IReadOnlyList<(int SaleItemId, decimal Quantity)> items,
@@ -115,7 +127,7 @@ public interface ISalesService
     Task<SaleHistoryDto> ConfirmPickupAsync(int saleId, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
         => ConfirmPickupAsync(saleId, actingUserId, cancellationToken);
     Task<IEnumerable<PendingPickupDto>> GetPendingPickupsAsync(int? cashierId = null, int limit = 200, int offset = 0, string? search = null, string? status = null, string? sort = null, System.Threading.CancellationToken cancellationToken = default);
-    Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate, System.DateTime? endDate, string? search = null, int? cashierId = null, System.Threading.CancellationToken cancellationToken = default);
+    Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate, System.DateTime? endDate, string? search = null, string? saleCondition = null, int? cashierId = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> GetSaleHistoryDetailAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);
 
     // OnHold / Customer Methods

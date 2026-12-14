@@ -44,6 +44,18 @@ public class LoginViewModelLifecycleTests
     }
 
     [Fact]
+    public void LoginViewModel_WithoutConnectionManager_DoesNotClaimConnected()
+    {
+        var vm = new LoginViewModel(
+            new Mock<IUserService>().Object,
+            new Mock<IDialogService>().Object,
+            new UserSession());
+
+        Assert.False(vm.IsServerConnected);
+        Assert.Equal("Conectando...", vm.ServerStatusText);
+    }
+
+    [Fact]
     public void LoginViewModel_Dispose_UnsubscribesFromConnectionManager_AndIsIdempotent()
     {
         var connection = CreateConnectionManager();

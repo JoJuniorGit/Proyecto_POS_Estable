@@ -7,6 +7,60 @@ export function shouldSyncQuantityFromProps(isFocused, currentQty) {
     && currentQty !== '';
 }
 
+/**
+ * 14B/S4: borrador local de una pulsación. No emite `onUpdateQty`: teclear solo actualiza el
+ * texto/borrador y el compromiso ocurre en blur/Enter. Devuelve null si la tecla no es válida.
+ * @param {string} inputStr
+ * @param {boolean} isFractional
+ * @returns {{ localVal: string, draftQty: number|string|undefined, notifyDraft: boolean } | null}
+ */
+export function applyQuantityDraft(inputStr, isFractional) {
+  if (inputStr === '') {
+    return { localVal: '', draftQty: '', notifyDraft: true };
+  }
+
+  if (!isFractional) {
+    if (!/^\d+$/.test(inputStr)) return null;
+    const parsedInt = parseInt(inputStr, 10);
+    const numeric = !isNaN(parsedInt) && parsedInt > 0;
+    return { localVal: inputStr, draftQty: numeric ? parsedInt : undefined, notifyDraft: numeric };
+  }
+
+  if (!/^\d*[,.]?\d{0,3}$/.test(inputStr)) return null;
+  if (inputStr === '.' || inputStr === ',' || inputStr.endsWith('.') || inputStr.endsWith(',')) {
+    return { localVal: inputStr, draftQty: undefined, notifyDraft: false };
+  }
+
+  const parsedFloat = parseFloat(inputStr.replace(',', '.'));
+  const rounded = Math.round(parsedFloat * 1000) / 1000;
+  const numeric = !isNaN(parsedFloat) && parsedFloat > 0;
+  return { localVal: inputStr, draftQty: numeric ? rounded : undefined, notifyDraft: numeric };
+}
+
+/**
+ * 14B/S4: valor final a comprometer al perder foco/Enter, normalizado según la fraccionalidad.
+ * @param {string} localVal
+ * @param {{ isFractional: boolean, currentQty?: number|string, defaultQty?: number }} options
+ * @returns {number}
+ */
+export function resolveQuantityCommit(localVal, { isFractional, currentQty, defaultQty = 1 }) {
+  if (!localVal || localVal === '.' || localVal === ',') {
+    return (typeof currentQty === 'number' && currentQty > 0)
+      ? (!isFractional ? Math.max(1, Math.trunc(currentQty)) : currentQty)
+      : defaultQty;
+  }
+
+  const parsed = parseFloat(localVal.replace(',', '.'));
+  if (isNaN(parsed) || parsed <= 0) return defaultQty;
+  if (!isFractional) return Math.max(1, Math.trunc(parsed));
+  return Math.round(parsed * 1000) / 1000;
+}
+
+/** 14B/S4: solo se emite onUpdateQty cuando el valor difiere del prop y del último commit. */
+export function shouldCommitQuantity(newQty, propQty, lastCommitted) {
+  return newQty !== propQty && lastCommitted !== newQty;
+}
+
 export default function QuantityInput({ item, value, isFractional: isFractionalProp, onUpdateQty, onChange, className, style }) {
   const isFractional = Boolean(
     isFractionalProp ?? (
@@ -19,6 +73,7 @@ export default function QuantityInput({ item, value, isFractional: isFractionalP
   const itemId = item?.id ?? item?.productId ?? 0;
   const [localVal, setLocalVal] = useState(String(currentQty ?? ''));
   const isFocusedRef = useRef(false);
+  const lastCommittedRef = useRef(null);
 
   useEffect(() => {
     // Mientras el usuario escribe, el valor local es la fuente de verdad. Si el padre
@@ -26,82 +81,32 @@ export default function QuantityInput({ item, value, isFractional: isFractionalP
     // borra el punto decimal o mueve la selección y no deja continuar tecleando.
     if (shouldSyncQuantityFromProps(isFocusedRef.current, currentQty)) {
       setLocalVal(String(currentQty));
+      lastCommittedRef.current = Number(currentQty);
     }
   }, [currentQty]);
 
-  const fireQtyChange = (newQty) => {
+  // onUpdateQty sólo se dispara al confirmar (blur/Enter): teclear no debe generar una
+  // petición por pulsación ni competir por xmin. onChange sigue notificando el borrador a
+  // los padres que mantienen estado local (EditSaleModal). 14B/S4: el borrador vive en
+  // applyQuantityDraft y el compromiso en resolveQuantityCommit/shouldCommitQuantity.
+  const commitQuantity = (newQty) => {
+    if (!shouldCommitQuantity(newQty, Number(currentQty), lastCommittedRef.current)) return;
+    lastCommittedRef.current = newQty;
     if (onUpdateQty) onUpdateQty(itemId, newQty);
-    if (onChange) onChange(newQty);
   };
 
   const handleChange = (e) => {
-    const inputStr = e.target.value;
+    const draft = applyQuantityDraft(e.target.value, isFractional);
+    if (!draft) return;
 
-    // 1. Allow blank string while user erases to type a new value
-    if (inputStr === '') {
-      setLocalVal('');
-      if (onChange) onChange('');
-      return;
-    }
-
-    if (!isFractional) {
-      // Para productos NO fraccionables: SOLO dígitos enteros, sin puntos ni comas
-      if (!/^\d+$/.test(inputStr)) return;
-
-      setLocalVal(inputStr);
-      const parsedInt = parseInt(inputStr, 10);
-      if (!isNaN(parsedInt) && parsedInt > 0) {
-        fireQtyChange(parsedInt);
-      }
-      return;
-    }
-
-    // Para productos fraccionables: permitir dígitos y hasta 3 decimales (. o ,)
-    if (!/^\d*[,.]?\d{0,3}$/.test(inputStr)) return;
-    setLocalVal(inputStr);
-
-    // Partial inputs like "." or "," or "1." should stay in local state without firing backend call yet
-    if (inputStr === '.' || inputStr === ',' || inputStr.endsWith('.') || inputStr.endsWith(',')) {
-      return;
-    }
-
-    const normalized = inputStr.replace(',', '.');
-    const parsedFloat = parseFloat(normalized);
-    if (!isNaN(parsedFloat) && parsedFloat > 0) {
-      const rounded = Math.round(parsedFloat * 1000) / 1000;
-      fireQtyChange(rounded);
-    }
+    setLocalVal(draft.localVal);
+    if (draft.notifyDraft && onChange) onChange(draft.draftQty);
   };
 
   const handleBlur = () => {
-    const defaultQty = 1;
-
-    if (!localVal || localVal === '.' || localVal === ',') {
-      const fallbackVal = (typeof currentQty === 'number' && currentQty > 0)
-        ? (!isFractional ? Math.max(1, Math.trunc(currentQty)) : currentQty)
-        : defaultQty;
-      setLocalVal(String(fallbackVal));
-      if (currentQty !== fallbackVal) {
-        fireQtyChange(fallbackVal);
-      }
-      return;
-    }
-
-    const normalized = localVal.replace(',', '.');
-    const parsed = parseFloat(normalized);
-
-    if (isNaN(parsed) || parsed <= 0) {
-      setLocalVal(String(defaultQty));
-      fireQtyChange(defaultQty);
-    } else if (!isFractional) {
-      const intVal = Math.max(1, Math.trunc(parsed));
-      setLocalVal(String(intVal));
-      fireQtyChange(intVal);
-    } else {
-      const rounded = Math.round(parsed * 1000) / 1000;
-      setLocalVal(String(rounded));
-      fireQtyChange(rounded);
-    }
+    const committedQty = resolveQuantityCommit(localVal, { isFractional, currentQty });
+    setLocalVal(String(committedQty));
+    commitQuantity(committedQty);
   };
 
   const handleKeyDown = (e) => {

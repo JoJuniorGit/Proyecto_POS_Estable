@@ -81,7 +81,7 @@ public partial class SalesService
             .FirstOrDefaultAsync(s => s.Id == saleId, cancellationToken);
 
         if (updatedSale == null) throw new KeyNotFoundException("Venta no encontrada.");
-        return SalesHistoryService.MapToHistoryDetail(updatedSale);
+        return await _history.MapToHistoryDetailAsync(updatedSale, cancellationToken);
     }
 
     // 8.205: la vertical de consultas vive en SalesHistoryService; la fachada conserva el
@@ -115,9 +115,10 @@ public partial class SalesService
         DateTime? startDate,
         DateTime? endDate,
         string? search = null,
+        string? saleCondition = null,
         int? cashierId = null,
         System.Threading.CancellationToken cancellationToken = default)
-        => _history.GetSalesHistoryAsync(page, pageSize, startDate, endDate, search, cashierId, cancellationToken);
+        => _history.GetSalesHistoryAsync(page, pageSize, startDate, endDate, search, saleCondition, cashierId, cancellationToken);
 
     public Task<SaleHistoryDto> GetSaleHistoryDetailAsync(
         int saleId,

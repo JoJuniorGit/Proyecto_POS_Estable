@@ -137,10 +137,21 @@ namespace Desktop.Client.Views
         {
             if (e.Key == Key.F5)
             {
-                if (DataContext is InventoryViewModel vm && vm.RefreshCommand.CanExecute(null))
+                if (DataContext is InventoryViewModel vm)
                 {
-                    e.Handled = true;
-                    vm.RefreshCommand.Execute(null);
+                    // F5 refresca la subseccion activa: el catalogo oculto no debe recargar.
+                    if (vm.IsHealthSectionActive && vm.InventoryHealth?.RefreshCommand.CanExecute(null) == true)
+                    {
+                        e.Handled = true;
+                        vm.InventoryHealth.RefreshCommand.Execute(null);
+                        return;
+                    }
+
+                    if (vm.RefreshCommand.CanExecute(null))
+                    {
+                        e.Handled = true;
+                        vm.RefreshCommand.Execute(null);
+                    }
                 }
 
                 return;
@@ -149,6 +160,12 @@ namespace Desktop.Client.Views
             // Ctrl+F: atajo de la vista para enfocar y seleccionar el buscador.
             if (e.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
             {
+                // Con Salud activa el buscador del catalogo esta colapsado: no robar el foco.
+                if (DataContext is InventoryViewModel { IsHealthSectionActive: true })
+                {
+                    return;
+                }
+
                 e.Handled = true;
                 SearchInput.Focus();
                 SearchInput.SelectAll();

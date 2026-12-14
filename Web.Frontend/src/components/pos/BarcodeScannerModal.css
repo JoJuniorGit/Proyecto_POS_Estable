@@ -401,3 +401,110 @@
 .scanner-filter-canvas {
   display: none;
 }
+
+/* ── Estándar visual unificado (plantilla ManualPriceModal) ───────────── */
+.modal-container.scanner-modal {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+  overflow: hidden;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="dark"] .modal-container.scanner-modal {
+  background: #151c2c;
+  color: #f8fafc;
+  border-color: #2a354b;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+.scanner-modal .modal-body { padding: 16px 20px 18px; }
+
+.scanner-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+[data-theme="dark"] .scanner-header { border-bottom-color: #2a354b; }
+.scanner-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #ede9fe;
+  color: #6d28d9;
+}
+[data-theme="dark"] .scanner-badge { background: rgba(139, 92, 246, 0.2); color: #c4b5fd; }
+.scanner-title { flex: 1; margin: 0; font-size: 17px; font-weight: 700; color: inherit; }
+.scanner-close {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.scanner-close:hover { background: #f1f5f9; color: #0f172a; }
+[data-theme="dark"] .scanner-close { color: #94a3b8; }
+[data-theme="dark"] .scanner-close:hover { background: #243047; color: #f8fafc; }
+.scanner-close:focus-visible,
+.scanner-contrast-btn:focus-visible { outline: 2px solid #7c3aed; outline-offset: 2px; }
+
+/* Controles sobre el visor: sin glow */
+.scanner-icon-btn.active { background: #7c3aed; color: #fff; border-color: transparent; box-shadow: none; }
+.scanner-icon-btn:hover { transform: none; }
+
+/* Estado de cámara en el visor */
+.scanner-overlay.error { background: #151c2c; color: #e2e8f0; }
+.scanner-ico-wait { color: #94a3b8; }
+.scanner-ico-error { color: #f87171; }
+.scanner-overlay-msg { max-width: 34ch; line-height: 1.4; }
+.scanner-retry-btn { background: #7c3aed; border: 0; color: #fff; font-weight: 600; transition: background-color 0.15s ease; }
+.scanner-retry-btn:hover { background: #6d28d9; }
+.scanner-retry-btn:active { background: #5b21b6; }
+.scanner-retry-btn:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 2px; }
+
+/* Barra bajo el visor */
+.scanner-statusbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.scanner-status-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.scanner-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: #10b981; }
+.scanner-dot.pending, .scanner-dot.warn { background: #f59e0b; }
+.scanner-dot.error { background: #94a3b8; }
+.scanner-status { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; text-align: left; font-size: 0.82rem; color: #334155; }
+[data-theme="dark"] .scanner-status { color: #e2e8f0; }
+.scanner-status-text { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.scanner-privacy { font-size: 0.72rem; color: #64748b; text-align: left; margin: 0; }
+[data-theme="dark"] .scanner-privacy { color: #94a3b8; }
+.scanner-engine-badge { background: #d1fae5; color: #065f46; }
+[data-theme="dark"] .scanner-engine-badge { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; }
+
+.scanner-contrast-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+.scanner-contrast-btn:hover { background: #e2e8f0; }
+.scanner-contrast-btn.active { background: #d1fae5; color: #065f46; border-color: #6ee7b7; }
+[data-theme="dark"] .scanner-contrast-btn { background: #1e293b; color: #cbd5e1; border-color: #334155; }
+[data-theme="dark"] .scanner-contrast-btn:hover { background: #273449; }
+[data-theme="dark"] .scanner-contrast-btn.active { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); }

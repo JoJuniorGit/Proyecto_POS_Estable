@@ -1,7 +1,37 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { getBaseUrl } from '../services/api';
 import { UserCheck, KeyRound, Lock, Eye, EyeOff, Loader2, LogIn, CheckCircle2 } from 'lucide-react';
 import './LoginPage.css';
+
+function resolveServerLabel() {
+  try {
+    return new URL(getBaseUrl()).host;
+  } catch {
+    return getBaseUrl();
+  }
+}
+
+// mapNetworkError (api.js) ya normaliza timeouts y cortes con un mensaje genérico de reintento;
+// en el login eso no es accionable, así que se traduce a la causa probable.
+function isConnectionFailure(err) {
+  return err?.isNetworkError === true
+    || err?.status === 0
+    || /Failed to fetch|NetworkError|fetch/.test(err?.message || '');
+}
+
+function connectionErrorMessage() {
+  const isHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
+  if (isHttps) {
+    return 'No se pudo conectar con el servidor seguro (HTTPS). Si es su primera vez en este dispositivo, acepte la advertencia del certificado de seguridad en el navegador.';
+  }
+
+  // H-02: las conexiones remotas por HTTP se redirigen a HTTPS (:5001). Un certificado no
+  // aceptado en este dispositivo hace fallar el fetch como error de red genérico.
+  const label = resolveServerLabel();
+  const httpsHint = `https://${label.replace(/:5000$/, ':5001')}`;
+  return `No se pudo conectar con el servidor POS (${label}). Verifique que el backend esté en ejecución y en su red. Si el servidor usa HTTPS, abra ${httpsHint} una vez, acepte la advertencia del certificado y reintente.`;
+}
 
 export default function LoginPage() {
   const { login, changePassword } = useAuth();
@@ -16,6 +46,12 @@ export default function LoginPage() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
+
+  // Un error viejo no debe sobrevivir a la corrección del campo que lo causó.
+  const updateField = (setter) => (event) => {
+    setter(event.target.value);
+    if (error) setError('');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -39,18 +75,10 @@ export default function LoginPage() {
     } catch (err) {
       if (err.requiresPasswordChange) {
         setMustChange(true);
+      } else if (isConnectionFailure(err)) {
+        setError(connectionErrorMessage());
       } else {
-        const msg = err.message || '';
-        if (msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('fetch')) {
-          const isHttps = typeof window !== 'undefined' && window.location?.protocol === 'https:';
-          if (isHttps) {
-            setError('No se pudo conectar con el servidor seguro (HTTPS). Si es su primera vez en este dispositivo, asegúrese de haber aceptado la advertencia del certificado de seguridad en el navegador.');
-          } else {
-            setError('No se pudo conectar con el servidor POS. Verifique que el servidor backend esté en ejecución y en la misma red local.');
-          }
-        } else {
-          setError(msg || 'Usuario o contraseña incorrectos.');
-        }
+        setError(err.message || 'Usuario o contraseña incorrectos.');
       }
     } finally {
       setLoading(false);
@@ -84,7 +112,9 @@ export default function LoginPage() {
       // Auto-login con la nueva contraseña
       await login(cedula, newPassword);
     } catch (err) {
-      setError(err.message || 'Error al actualizar la contraseña.');
+      setError(isConnectionFailure(err)
+        ? connectionErrorMessage()
+        : (err.message || 'Error al actualizar la contraseña.'));
     } finally {
       setLoading(false);
     }
@@ -102,46 +132,64 @@ export default function LoginPage() {
             <p className="login-subtitle">
               Es necesario establecer una nueva contraseña permanente para continuar
             </p>
+            <span className="ent-pill login-server">{resolveServerLabel()}</span>
           </div>
 
           <form onSubmit={handleChangePasswordSubmit} className="login-form">
-            {error && <div className="login-error">{error}</div>}
+            {error && <div className="login-error" role="alert">{error}</div>}
 
-            <div className="login-input-group">
-              <div className="login-input-icon">
-                <Lock size={18} />
+            <div className="login-field">
+              <label className="login-label" htmlFor="login-new-password">Nueva contraseña</label>
+              <div className="login-input-group">
+                <div className="login-input-icon">
+                  <Lock size={18} />
+                </div>
+                <input
+                  id="login-new-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  className="login-input with-icon"
+                  placeholder="Nueva Contraseña"
+                  aria-label="Nueva contraseña"
+                  aria-describedby="login-password-rules"
+                  value={newPassword}
+                  onChange={updateField(setNewPassword)}
+                  disabled={loading}
+                  autoComplete="new-password"
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  className="login-eye-btn"
+                  onClick={() => setShowNewPassword(!showNewPassword)}
+                  aria-label={showNewPassword ? 'Ocultar nueva contraseña' : 'Mostrar nueva contraseña'}
+                  aria-pressed={showNewPassword}
+                >
+                  {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
               </div>
-              <input
-                type={showNewPassword ? 'text' : 'password'}
-                className="login-input with-icon"
-                placeholder="Nueva Contraseña"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                disabled={loading}
-                autoFocus
-              />
-              <button
-                type="button"
-                className="login-eye-btn"
-                onClick={() => setShowNewPassword(!showNewPassword)}
-                tabIndex={-1}
-              >
-                {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-              </button>
+              <p className="login-hint" id="login-password-rules">
+                Mínimo 8 caracteres, con al menos una letra y un número.
+              </p>
             </div>
 
-            <div className="login-input-group">
-              <div className="login-input-icon">
-                <Lock size={18} />
+            <div className="login-field">
+              <label className="login-label" htmlFor="login-confirm-password">Confirmar contraseña</label>
+              <div className="login-input-group">
+                <div className="login-input-icon">
+                  <Lock size={18} />
+                </div>
+                <input
+                  id="login-confirm-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  className="login-input with-icon"
+                  placeholder="Confirmar Contraseña"
+                  aria-label="Confirmar contraseña"
+                  value={confirmPassword}
+                  onChange={updateField(setConfirmPassword)}
+                  disabled={loading}
+                  autoComplete="new-password"
+                />
               </div>
-              <input
-                type={showNewPassword ? 'text' : 'password'}
-                className="login-input with-icon"
-                placeholder="Confirmar Contraseña"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                disabled={loading}
-              />
             </div>
 
             <button type="submit" className="login-btn" disabled={loading}>
@@ -151,7 +199,7 @@ export default function LoginPage() {
                 </>
               ) : (
                 <>
-                  <CheckCircle2 size={20} /> GUARDAR Y ENTRAR
+                  <CheckCircle2 size={20} /> Guardar y entrar
                 </>
               )}
             </button>
@@ -181,48 +229,63 @@ export default function LoginPage() {
           <div className="login-icon">
             <UserCheck size={32} />
           </div>
-          <h1 className="login-title">Inicio de Sesión POS</h1>
+          <span className="login-brand">CommandCenter POS</span>
+          <h1 className="login-title">Inicio de Sesión</h1>
           <p className="login-subtitle">Ingrese sus credenciales de acceso para continuar</p>
+          <span className="ent-pill login-server">{resolveServerLabel()}</span>
         </div>
 
         <form onSubmit={handleSubmit} className="login-form">
-          {error && <div className="login-error">{error}</div>}
+          {error && <div className="login-error" role="alert">{error}</div>}
 
-          <div className="login-input-group">
-            <div className="login-input-icon">
-              <UserCheck size={18} />
+          <div className="login-field">
+            <label className="login-label" htmlFor="login-username">Usuario</label>
+            <div className="login-input-group">
+              <div className="login-input-icon">
+                <UserCheck size={18} />
+              </div>
+              <input
+                id="login-username"
+                type="text"
+                className="login-input with-icon"
+                placeholder="Usuario (ej: admin o cajero)"
+                aria-label="Usuario"
+                value={cedula}
+                onChange={updateField(setCedula)}
+                disabled={loading}
+                autoComplete="username"
+                autoFocus
+              />
             </div>
-            <input
-              type="text"
-              className="login-input with-icon"
-              placeholder="Usuario (ej: admin o cajero)"
-              value={cedula}
-              onChange={(e) => setCedula(e.target.value)}
-              disabled={loading}
-              autoFocus
-            />
           </div>
 
-          <div className="login-input-group">
-            <div className="login-input-icon">
-              <Lock size={18} />
+          <div className="login-field">
+            <label className="login-label" htmlFor="login-password">Contraseña</label>
+            <div className="login-input-group">
+              <div className="login-input-icon">
+                <Lock size={18} />
+              </div>
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                className="login-input with-icon"
+                placeholder="Contraseña"
+                aria-label="Contraseña"
+                value={password}
+                onChange={updateField(setPassword)}
+                disabled={loading}
+                autoComplete="current-password"
+              />
+              <button
+                type="button"
+                className="login-eye-btn"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                aria-pressed={showPassword}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
             </div>
-            <input
-              type={showPassword ? 'text' : 'password'}
-              className="login-input with-icon"
-              placeholder="Contraseña"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={loading}
-            />
-            <button
-              type="button"
-              className="login-eye-btn"
-              onClick={() => setShowPassword(!showPassword)}
-              tabIndex={-1}
-            >
-              {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
           </div>
 
           <button type="submit" className="login-btn" disabled={loading}>
@@ -232,7 +295,7 @@ export default function LoginPage() {
               </>
             ) : (
               <>
-                <LogIn size={20} /> INGRESAR
+                <LogIn size={20} /> Ingresar
               </>
             )}
           </button>

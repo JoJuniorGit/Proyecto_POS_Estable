@@ -574,6 +574,10 @@ namespace Sales.Module.Migrations
                     b.Property<int?>("ReferenceId")
                         .HasColumnType("integer");
 
+                    b.Property<string>("ReferenceNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<int?>("SaleId")
                         .HasColumnType("integer");
 
@@ -1264,6 +1268,9 @@ namespace Sales.Module.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AllowsRefundPayout")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Currency")
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)");
@@ -1284,8 +1291,8 @@ namespace Sales.Module.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
 
                     b.Property<bool>("RequiresReference")
                         .HasColumnType("boolean");
@@ -1304,6 +1311,7 @@ namespace Sales.Module.Migrations
                         new
                         {
                             Id = 1,
+                            AllowsRefundPayout = true,
                             Currency = "Bs.S",
                             DisplayOrder = 0,
                             IsActive = true,
@@ -1315,6 +1323,7 @@ namespace Sales.Module.Migrations
                         new
                         {
                             Id = 2,
+                            AllowsRefundPayout = false,
                             Currency = "Bs.S",
                             DisplayOrder = 0,
                             IsActive = true,
@@ -1831,6 +1840,9 @@ namespace Sales.Module.Migrations
                     b.HasIndex("SaleType", "Status", "Date")
                         .HasDatabaseName("IX_Sales_SaleType_Status_Date");
 
+                    b.HasIndex("Status", "CashierId", "Date")
+                        .HasDatabaseName("IX_Sales_Status_CashierId_Date");
+
                     b.ToTable("Sales");
                 });
 
@@ -2150,6 +2162,40 @@ namespace Sales.Module.Migrations
                     b.Property<int?>("ReceivableId")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("RefundCashTransactionId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RefundCurrencyCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<bool?>("RefundIsPhysicalCash")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("RefundPayoutMethodId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RefundPayoutMethodName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<decimal?>("RefundRate")
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("RefundReferenceNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<decimal>("RefundedLocal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(18,2)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<decimal>("RefundedUsd")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("decimal(18,4)")
+                        .HasDefaultValue(0m);
+
                     b.Property<int>("ResolutionType")
                         .HasColumnType("integer");
 
@@ -2204,6 +2250,12 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("ReceivableId")
                         .HasDatabaseName("IX_SalesReturns_ReceivableId");
+
+                    b.HasIndex("RefundCashTransactionId")
+                        .HasDatabaseName("IX_SalesReturns_RefundCashTransactionId");
+
+                    b.HasIndex("RefundPayoutMethodId")
+                        .HasDatabaseName("IX_SalesReturns_RefundPayoutMethodId");
 
                     b.HasIndex("ReturnNumber")
                         .IsUnique()
@@ -2849,6 +2901,16 @@ namespace Sales.Module.Migrations
                         .HasForeignKey("ReceivableId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Sales.Module.Entities.CashTransaction", "RefundCashTransaction")
+                        .WithMany()
+                        .HasForeignKey("RefundCashTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Sales.Module.Entities.PaymentMethod", "RefundPayoutMethod")
+                        .WithMany()
+                        .HasForeignKey("RefundPayoutMethodId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("AuthorizedByUser");
 
                     b.Navigation("CashShift");
@@ -2864,6 +2926,10 @@ namespace Sales.Module.Migrations
                     b.Navigation("OriginalOrder");
 
                     b.Navigation("Receivable");
+
+                    b.Navigation("RefundCashTransaction");
+
+                    b.Navigation("RefundPayoutMethod");
                 });
 
             modelBuilder.Entity("Sales.Module.Entities.SalesReturnItem", b =>

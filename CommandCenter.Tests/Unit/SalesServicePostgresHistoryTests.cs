@@ -4,7 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommandCenter.Tests.Integration;
 using Core.Interfaces;
-using MediatR;
+using Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Entities;
@@ -140,7 +140,7 @@ public class SalesServicePostgresHistoryTests
         await using var realContext = database.CreateSalesDbContext();
 
         var inventoryMock = new Mock<IInventoryService>();
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerMock = new Mock<ICashDrawerService>();
         var settingsMock = new Mock<ISystemSettingsService>();
 

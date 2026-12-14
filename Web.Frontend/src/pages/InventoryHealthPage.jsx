@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
   Boxes,
   Loader2,
-  Percent,
   RefreshCw,
   Tag,
   Tags,
@@ -12,8 +11,9 @@ import {
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import useDebounce from '../hooks/useDebounce';
-import EnterprisePageHeader from '../components/ui/enterprise/EnterprisePageHeader';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
+import { useTopbarConfig } from '../context/TopbarContext';
+import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { getCategories, toCategoryOptions } from '../services/categoriesApi';
 import {
   applyDeadStockPromotion,
@@ -28,14 +28,30 @@ const DEAD_STOCK_OPTIONS = Object.freeze([45, 60, 90]);
 const SALES_WINDOW_OPTIONS = Object.freeze([30, 60, 90, 180]);
 const ROTATION_CLASS_OPTIONS = Object.freeze([
   { value: '', label: 'Todas las rotaciones' },
-  { value: 'High', label: 'Alta rotacion' },
-  { value: 'Medium', label: 'Media rotacion' },
-  { value: 'Low', label: 'Baja rotacion' },
+  { value: 'High', label: 'Alta rotación' },
+  { value: 'Medium', label: 'Media rotación' },
+  { value: 'Low', label: 'Baja rotación' },
   { value: 'DeadStock', label: 'Stock muerto' },
 ]);
+const EMPTY_PRODUCTS_COPY = 'Ajuste la categoría, la ventana de ventas o el umbral de stock muerto, o limpie la búsqueda para ampliar el universo analizado.';
+const EMPTY_CATEGORIES_COPY = 'El reporte no encontró categorías con productos dentro del universo filtrado.';
 
-export function formatHealthMoney(value) {
-  return `$ ${formatNumberEs(Number(value) || 0, 2)}`;
+export function formatHealthMoney(value, symbol = '$') {
+  return `${symbol} ${formatNumberEs(Number(value) || 0, 2)}`;
+}
+
+/**
+ * El CTA de promoción solo tiene sentido con al menos un producto elegible.
+ * @param {{deadStockCount?: number}|null|undefined} summary
+ * @returns {boolean}
+ */
+export function isPromotionAvailable(summary) {
+  return Number(summary?.deadStockCount) > 0;
+}
+
+export function formatCategoryCount(count) {
+  const value = Number(count) || 0;
+  return `${value} ${value === 1 ? 'categoría' : 'categorías'}`;
 }
 
 export function formatHealthPercent(value) {
@@ -81,7 +97,7 @@ function formatGeneratedAt(value) {
 
 /**
  * Resumen de filtros aplicados con el mismo formato base que `FilterSummary` del WPF,
- * ampliado con categoria, busqueda y rotacion cuando el usuario los define.
+ * ampliado con categoría, búsqueda y rotación cuando el usuario los define.
  * @param {object} filters
  * @param {Array<{value:string,label?:string,path?:string}>} categories
  * @returns {string}
@@ -89,19 +105,19 @@ function formatGeneratedAt(value) {
 function buildFilterSummary(filters = {}, categories = []) {
   const salesWindowDays = filters.salesWindowDays ?? 90;
   const deadStockDays = filters.deadStockDays ?? 60;
-  const parts = [`Ventana ${salesWindowDays} dias`, `stock muerto >= ${deadStockDays} dias`];
+  const parts = [`Ventana: ${salesWindowDays} días`, `Stock muerto ≥ ${deadStockDays} días`];
 
   if (filters.categoryId) {
     const match = categories.find((category) => String(category.value) === String(filters.categoryId));
-    parts.push(`categoria: ${match?.path || match?.label || filters.categoryId}`);
+    parts.push(`categoría: ${match?.path || match?.label || filters.categoryId}`);
   }
 
   const searchText = String(filters.searchText ?? '').trim();
-  if (searchText) parts.push(`busqueda: "${searchText}"`);
+  if (searchText) parts.push(`búsqueda: "${searchText}"`);
 
   if (filters.rotationClass) {
     const option = ROTATION_CLASS_OPTIONS.find((item) => item.value === filters.rotationClass);
-    if (option) parts.push(`rotacion: ${option.label.toLowerCase()}`);
+    if (option) parts.push(`rotación: ${option.label.toLowerCase()}`);
   }
 
   return parts.join(' · ');
@@ -114,14 +130,13 @@ export function InventoryHealthDashboard({
   filters,
   appliedFilters = filters,
   onFilterChange,
-  onRefresh,
-  onOpenPromotion,
   categories = [],
   onPreviousPage,
   onNextPage,
   onPageChange,
 }) {
   const [activeTab, setActiveTab] = useState('products');
+  const { symbolFor } = useMonetaryProfile();
 
   const summary = report?.summary ?? {};
   const products = report?.products ?? [];
@@ -130,6 +145,7 @@ export function InventoryHealthDashboard({
   const totalPages = report?.totalPages ?? 0;
   const currentPage = report?.page ?? 1;
   const pageSize = report?.pageSize ?? filters?.pageSize ?? 20;
+  const usdSymbol = symbolFor('USD');
 
   const filterSummary = buildFilterSummary(appliedFilters ?? filters ?? {}, categories);
   let generatedAtText = '';
@@ -142,7 +158,7 @@ export function InventoryHealthDashboard({
   const kpis = [
     {
       key: 'high',
-      label: 'ALTA ROTACION',
+      label: 'ALTA ROTACIÓN',
       tone: 'is-success',
       valueTone: 'is-high',
       value: String(summary.highRotationCount ?? 0),
@@ -153,7 +169,7 @@ export function InventoryHealthDashboard({
     },
     {
       key: 'medium',
-      label: 'MEDIA ROTACION',
+      label: 'MEDIA ROTACIÓN',
       tone: 'is-warning',
       valueTone: 'is-medium',
       value: String(summary.mediumRotationCount ?? 0),
@@ -178,7 +194,7 @@ export function InventoryHealthDashboard({
       label: 'CAPITAL INMOVILIZADO',
       tone: 'is-danger',
       valueTone: 'is-dead',
-      value: formatHealthMoney(summary.immobilizedCapitalUsd),
+      value: formatHealthMoney(summary.immobilizedCapitalUsd, usdSymbol),
       percent: `${formatHealthPercent(summary.immobilizedCapitalPercent)} del inventario`,
       percentSmall: true,
       barTone: 'ih-bar-capital',
@@ -195,7 +211,7 @@ export function InventoryHealthDashboard({
 
   const productsActive = activeTab === 'products';
 
-  // `EnterprisePagination` informa la pagina destino; el fallback mantiene compatibilidad
+  // `EnterprisePagination` informa la página destino; el fallback mantiene compatibilidad
   // con consumidores que solo exponen los callbacks anterior/siguiente.
   const handlePageChange = onPageChange ?? ((page) => {
     if (page < currentPage) onPreviousPage?.();
@@ -204,38 +220,6 @@ export function InventoryHealthDashboard({
 
   return (
     <div className="ent-page ih-container">
-      <div className="ih-heading-block">
-        <EnterprisePageHeader
-          icon={BarChart3}
-          title="Salud de inventario"
-          subtitle="Rotacion comercial, stock muerto y capital inmovilizado. La ventana de ventas y el umbral de estancamiento se calculan en el servidor."
-          actions={(
-            <>
-              <button
-                type="button"
-                className="ent-btn ent-btn-secondary"
-                onClick={onRefresh}
-                disabled={loading}
-              >
-                {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
-                Actualizar
-              </button>
-              <button
-                type="button"
-                className="ent-btn ent-btn-primary"
-                onClick={onOpenPromotion}
-                disabled={loading || Number(summary.deadStockCount) <= 0}
-                title="Abrir la edicion multiple de precios del Paso 9 con los productos muertos"
-              >
-                <Tag size={16} aria-hidden="true" />
-                Aplicar Promocion / Descuento
-              </button>
-            </>
-          )}
-        />
-        <p className="ih-filter-summary-line">{filterSummary}</p>
-      </div>
-
       <div className="ih-content-area" aria-busy={loading}>
         <section className="ent-toolbar-card ih-filters-card">
           <div className="ih-filters-head">
@@ -248,13 +232,13 @@ export function InventoryHealthDashboard({
 
           <div className="ih-filter-row">
             <label className="ih-field">
-              <span className="ent-field-label">Categoria</span>
+              <span className="ent-field-label">Categoría</span>
               <select
                 className="ent-select"
                 value={filters.categoryId}
                 onChange={(event) => onFilterChange({ categoryId: event.target.value, page: 1 })}
               >
-                <option value="">Todas las categorias</option>
+                <option value="">Todas las categorías</option>
                 {categories.map((category) => (
                   <option key={category.value} value={category.value}>
                     {category.path || category.label}
@@ -271,7 +255,7 @@ export function InventoryHealthDashboard({
                 onChange={(event) => onFilterChange({ salesWindowDays: Number(event.target.value), page: 1 })}
               >
                 {SALES_WINDOW_OPTIONS.map((days) => (
-                  <option key={days} value={days}>{days} dias</option>
+                  <option key={days} value={days}>{days} días</option>
                 ))}
               </select>
             </label>
@@ -284,7 +268,7 @@ export function InventoryHealthDashboard({
                 onChange={(event) => onFilterChange({ deadStockDays: Number(event.target.value), page: 1 })}
               >
                 {DEAD_STOCK_OPTIONS.map((days) => (
-                  <option key={days} value={days}>{days} dias</option>
+                  <option key={days} value={days}>{days} días</option>
                 ))}
               </select>
             </label>
@@ -300,7 +284,7 @@ export function InventoryHealthDashboard({
             </label>
 
             <label className="ih-field">
-              <span className="ent-field-label">Rotacion</span>
+              <span className="ent-field-label">Rotación</span>
               <select
                 className="ent-select"
                 value={filters.rotationClass}
@@ -341,7 +325,7 @@ export function InventoryHealthDashboard({
 
           <section className="ent-card ih-distribution-card">
             <div className="ih-distribution-header">
-              <h2>Distribucion del inventario</h2>
+              <h2>Distribución del inventario</h2>
               <p>{formatNumberEs(Number(summary.totalProducts) || 0, 0)} productos analizados</p>
             </div>
             <div className="ih-chart-rows">
@@ -357,7 +341,7 @@ export function InventoryHealthDashboard({
             </div>
             <div className="ih-distribution-separator" aria-hidden="true" />
             <div className="ih-distribution-total">
-              Valor total: {formatHealthMoney(summary.totalInventoryValueUsd)}
+              Valor total: {formatHealthMoney(summary.totalInventoryValueUsd, usdSymbol)}
             </div>
           </section>
         </section>
@@ -386,7 +370,7 @@ export function InventoryHealthDashboard({
                 className={`ent-tab${productsActive ? '' : ' is-active'}`}
                 onClick={() => setActiveTab('categories')}
               >
-                Categorias
+                Categorías
                 <span className="ent-tab-count">{categoryRows.length}</span>
               </button>
             </div>
@@ -408,10 +392,7 @@ export function InventoryHealthDashboard({
                   <Boxes size={26} />
                 </span>
                 <p className="ent-empty-title">Sin productos para los filtros seleccionados</p>
-                <p className="ent-empty-subtitle">
-                  Ajusta la categoria, la ventana de ventas o el umbral de stock muerto, o limpia la
-                  busqueda para ampliar el universo analizado.
-                </p>
+                <p className="ent-empty-subtitle">{EMPTY_PRODUCTS_COPY}</p>
               </div>
             ) : (
               <div className="ent-table-scroll">
@@ -419,14 +400,14 @@ export function InventoryHealthDashboard({
                   <thead>
                     <tr>
                       <th>Producto</th>
-                      <th>Categoria</th>
+                      <th>Categoría</th>
                       <th className="is-right">Stock</th>
                       <th className="is-right">Valor USD</th>
                       <th className="is-right">Vendidos</th>
-                      <th className="is-right">Vel./dia</th>
-                      <th className="is-right">Dias inv.</th>
-                      <th>Ultima venta</th>
-                      <th className="is-right">Dias sin venta</th>
+                      <th className="is-right">Vel./día</th>
+                      <th className="is-right">Días inv.</th>
+                      <th>Última venta</th>
+                      <th className="is-right">Días sin venta</th>
                       <th>Estado</th>
                     </tr>
                   </thead>
@@ -437,9 +418,9 @@ export function InventoryHealthDashboard({
                           <span className="ent-cell-main">{product.name}</span>
                           <span className="ent-cell-meta">{product.sku}</span>
                         </td>
-                        <td>{product.categoryName || 'Sin categoria'}</td>
+                        <td>{product.categoryName || 'Sin categoría'}</td>
                         <td className="ent-cell-num">{formatNumberEs(product.stockQuantity, 2)}</td>
-                        <td className="ent-cell-num">{formatHealthMoney(product.inventoryValueUsd)}</td>
+                        <td className="ent-cell-num">{formatHealthMoney(product.inventoryValueUsd, usdSymbol)}</td>
                         <td className="ent-cell-num">{formatNumberEs(product.unitsSold, 1)}</td>
                         <td className="ent-cell-num">{formatNumberEs(product.salesVelocityPerDay, 3)}</td>
                         <td className="ent-cell-num">
@@ -472,22 +453,20 @@ export function InventoryHealthDashboard({
                 <span className="ent-empty-icon" aria-hidden="true">
                   <Tags size={26} />
                 </span>
-                <p className="ent-empty-title">Sin categorias para los filtros seleccionados</p>
-                <p className="ent-empty-subtitle">
-                  El reporte no encontro categorias con productos dentro del universo filtrado.
-                </p>
+                <p className="ent-empty-title">Sin categorías para los filtros seleccionados</p>
+                <p className="ent-empty-subtitle">{EMPTY_CATEGORIES_COPY}</p>
               </div>
             ) : (
               <div className="ent-table-scroll">
                 <table className="ent-table ent-table--caps ih-table ih-categories-table">
                   <thead>
                     <tr>
-                      <th>Categoria</th>
+                      <th>Categoría</th>
                       <th className="is-right">Productos</th>
                       <th className="is-right">Stock</th>
                       <th className="is-right">Valor USD</th>
                       <th className="is-right">Vendidos</th>
-                      <th className="is-right">Dias inv.</th>
+                      <th className="is-right">Días inv.</th>
                       <th className="is-right">Muertos</th>
                       <th className="is-right">Capital inmov.</th>
                       <th>Estado</th>
@@ -499,13 +478,13 @@ export function InventoryHealthDashboard({
                         <td><span className="ent-cell-main">{category.categoryName}</span></td>
                         <td className="ent-cell-num">{category.productCount}</td>
                         <td className="ent-cell-num">{formatNumberEs(category.stockQuantity, 2)}</td>
-                        <td className="ent-cell-num">{formatHealthMoney(category.inventoryValueUsd)}</td>
+                        <td className="ent-cell-num">{formatHealthMoney(category.inventoryValueUsd, usdSymbol)}</td>
                         <td className="ent-cell-num">{formatNumberEs(category.unitsSold, 1)}</td>
                         <td className="ent-cell-num">
                           {category.averageInventoryDays == null ? '—' : formatNumberEs(category.averageInventoryDays, 1)}
                         </td>
                         <td className="ent-cell-num">{category.deadStockCount}</td>
-                        <td className="ent-cell-num">{formatHealthMoney(category.immobilizedCapitalUsd)}</td>
+                        <td className="ent-cell-num">{formatHealthMoney(category.immobilizedCapitalUsd, usdSymbol)}</td>
                         <td><span className={rotationBadgeClass(category.rotationClass)}>{category.rotationClassLabel}</span></td>
                       </tr>
                     ))}
@@ -514,9 +493,7 @@ export function InventoryHealthDashboard({
               </div>
             )}
           </div>
-        </section>
 
-        <div className="ih-global-footer">
           {productsActive ? (
             <EnterprisePagination
               currentPage={Math.max(currentPage, 1)}
@@ -525,23 +502,25 @@ export function InventoryHealthDashboard({
               onPageChange={handlePageChange}
               loading={loading}
               itemLabel="productos"
+              itemLabelSingular="producto"
               pageSize={pageSize}
             />
           ) : (
             <div className="ent-pagination">
               <div className="ent-pagination-info">
-                <span className="ent-pagination-count">{categoryRows.length} categorias en el reporte</span>
-                <span className="ent-pagination-page">Agregado del universo filtrado</span>
+                <span className="ent-pagination-count">
+                  {formatCategoryCount(categoryRows.length)}
+                </span>
               </div>
             </div>
           )}
-        </div>
+        </section>
 
         {loading && (
           <div className="ih-loading-overlay" role="status" aria-live="polite">
             <div className="ent-loading ih-loading-block">
               <Loader2 size={22} className="animate-spin" aria-hidden="true" />
-              <span>Calculando rotacion de inventario...</span>
+              <span>Calculando rotación de inventario...</span>
             </div>
           </div>
         )}
@@ -550,60 +529,112 @@ export function InventoryHealthDashboard({
   );
 }
 
-function PromotionModal({ selection, percentage, onPercentageChange, onClose, onApply, applying, error }) {
+export function PromotionModal({ selection, percentage, onPercentageChange, onClose, onApply, applying, error }) {
+  const percentageInputRef = useRef(null);
+  const count = Number(selection?.totalCount) || 0;
+  const numericPercentage = Number(percentage);
+  const hasValidPercentage = Number.isFinite(numericPercentage)
+    && numericPercentage >= 1
+    && numericPercentage <= 100;
+
+  useEffect(() => {
+    // El foco inicial debe caer en el campo editable, nunca en el cierre.
+    const timer = setTimeout(() => percentageInputRef.current?.focus(), 20);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true">
-      <div className="modal-container ih-promotion-modal">
-        <div className="modal-header">
-          <h3 className="modal-title">Aplicar promocion / descuento</h3>
-          <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Cerrar">
-            <X size={18} />
+    <div className="modal-overlay">
+      <div
+        className="modal-container ih-promotion-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ih-promotion-title"
+      >
+        <div className="ih-promotion-header">
+          <div className="ih-promotion-header-main">
+            <span className="ih-promotion-badge" aria-hidden="true">
+              <Tag size={17} />
+            </span>
+            <h3 id="ih-promotion-title" className="ih-promotion-title">
+              Aplicar promoción / descuento
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="ih-promotion-close"
+            onClick={onClose}
+            aria-label="Cerrar"
+            disabled={applying}
+          >
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
-        <div className="modal-body">
-          <p>
-            Se aplicara una rebaja porcentual al precio Detal USD de{' '}
-            <strong>{selection?.totalCount ?? 0}</strong> producto(s) en stock muerto.
+
+        <div className="ih-promotion-body">
+          <p className="ih-promotion-copy">
+            Se aplicará una rebaja porcentual al precio detal USD de{' '}
+            <strong className="ih-promotion-count">{count} {count === 1 ? 'producto' : 'productos'}</strong>{' '}
+            en stock muerto.
           </p>
-          <label className="ih-field">
-            <span className="ent-field-label ih-promotion-label"><Percent size={14} /> Descuento (%)</span>
-            <input
-              className="ent-input"
-              type="number"
-              min="1"
-              max="100"
-              step="1"
-              value={percentage}
-              onChange={(event) => onPercentageChange(event.target.value)}
-            />
-          </label>
+
+          <div className="ih-promotion-field">
+            <label htmlFor="ih-promotion-percentage" className="ih-promotion-label">
+              Porcentaje de descuento *
+            </label>
+            <div className="ih-percentage-wrap">
+              <input
+                ref={percentageInputRef}
+                id="ih-promotion-percentage"
+                className="ih-percentage-input"
+                type="number"
+                min="1"
+                max="100"
+                step="1"
+                inputMode="numeric"
+                value={percentage}
+                onChange={(event) => onPercentageChange(event.target.value)}
+                disabled={applying}
+              />
+              <span className="ih-percentage-suffix" aria-hidden="true">%</span>
+            </div>
+          </div>
+
           {selection?.truncated && (
-            <div className="ih-alert">
-              <AlertTriangle size={16} />
+            <div className="ih-alert" role="alert">
+              <AlertTriangle size={16} aria-hidden="true" />
               <span>
-                La seleccion supera el maximo de 1000 productos del Paso 9. Refine la categoria o
+                La selección supera el máximo de 1000 productos del Paso 9. Refine la categoría o
                 aumente el umbral.
               </span>
             </div>
           )}
           {error && (
-            <div className="ih-alert">
-              <AlertTriangle size={16} />
+            <div className="ih-alert" role="alert">
+              <AlertTriangle size={16} aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
-          <div className="ih-modal-actions">
-            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={applying}>Cancelar</button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={onApply}
-              disabled={applying || selection?.truncated || !(Number(percentage) > 0)}
-            >
-              {applying ? <Loader2 size={16} className="animate-spin" /> : <Tag size={16} />}
-              Aplicar descuento
-            </button>
-          </div>
+        </div>
+
+        <div className="ih-promotion-footer">
+          <button
+            type="button"
+            className="ih-promotion-btn-secondary"
+            onClick={onClose}
+            disabled={applying}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            className="ih-promotion-btn-primary"
+            onClick={onApply}
+            disabled={applying || Boolean(selection?.truncated) || !hasValidPercentage}
+          >
+            {applying ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Tag size={16} aria-hidden="true" />}
+            Aplicar descuento
+          </button>
         </div>
       </div>
     </div>
@@ -629,7 +660,7 @@ function InventoryHealthPageContent() {
     pageSize: 20,
   });
   // El reporte es caro; se espera 350ms para que escribir en el buscador no dispare una
-  // consulta por tecla. Los cambios de pagina/categoria tambien se benefician del mismo margen.
+  // consulta por tecla. Los cambios de página/categoría también se benefician del mismo margen.
   const queryFilters = useDebounce(filters, 350);
 
   const [report, setReport] = useState(null);
@@ -647,7 +678,7 @@ function InventoryHealthPageContent() {
     getCategories(controller.signal)
       .then((data) => setCategories(toCategoryOptions(data)))
       .catch((loadError) => {
-        if (loadError?.name !== 'AbortError') setError(resolveUserFacingError(loadError, 'No se pudieron cargar las categorias.'));
+        if (loadError?.name !== 'AbortError') setError(resolveUserFacingError(loadError, 'No se pudieron cargar las categorías.'));
       });
     return () => controller.abort();
   }, []);
@@ -675,16 +706,16 @@ function InventoryHealthPageContent() {
     setFilters((current) => ({ ...current, ...patch }));
   };
 
-  const handleOpenPromotion = async () => {
+  const handleOpenPromotion = useCallback(async () => {
     setPromotionError('');
     setNotice('');
     try {
       const selection = await getDeadStockSelection(queryFilters);
       setPromotionSelection(selection);
     } catch (selectionError) {
-      setError(selectionError.message || 'No se pudo preparar la seleccion de stock muerto.');
+      setError(selectionError.message || 'No se pudo preparar la selección de stock muerto.');
     }
-  };
+  }, [queryFilters]);
 
   const handleApplyPromotion = async () => {
     if (!promotionSelection) return;
@@ -695,20 +726,48 @@ function InventoryHealthPageContent() {
         promotionSelection.productIds,
         Number(promotionPercent)
       );
-      setNotice(`Promocion aplicada a ${result?.updatedCount ?? promotionSelection.totalCount} producto(s).`);
+      setNotice(`Promoción aplicada a ${result?.updatedCount ?? promotionSelection.totalCount} producto(s).`);
       setPromotionSelection(null);
       await loadReport();
     } catch (applyError) {
-      setPromotionError(applyError.message || 'No se pudo aplicar la promocion.');
+      setPromotionError(applyError.message || 'No se pudo aplicar la promoción.');
     } finally {
       setApplying(false);
     }
   };
 
-  const pageSummary = useMemo(() => {
-    if (!report) return '';
-    return `Ventana ${queryFilters.salesWindowDays} dias · stock muerto >= ${queryFilters.deadStockDays} dias`;
-  }, [queryFilters.deadStockDays, queryFilters.salesWindowDays, report]);
+  const promotionAvailable = isPromotionAvailable(report?.summary);
+
+  // S8: el título y las acciones viven en el Topbar; la página no pinta un segundo encabezado.
+  useTopbarConfig(() => ({
+    icon: BarChart3,
+    title: 'Salud de inventario',
+    subtitle: 'Rotación comercial, stock muerto y capital inmovilizado. La ventana de ventas y el umbral de estancamiento se calculan en el servidor.',
+    actions: (
+      <>
+        <button
+          type="button"
+          className="ent-btn ent-btn-secondary ent-btn-sm"
+          onClick={() => loadReport()}
+          disabled={loading}
+        >
+          <RefreshCw size={15} aria-hidden="true" />
+          Actualizar
+        </button>
+        <button
+          type="button"
+          className="ent-btn ent-btn-primary ih-promotion-cta"
+          onClick={handleOpenPromotion}
+          disabled={loading || !promotionAvailable}
+          aria-disabled={loading || !promotionAvailable}
+          title="Abrir la edición múltiple de precios del Paso 9 con los productos muertos"
+        >
+          <Tag size={16} aria-hidden="true" />
+          Aplicar promoción / descuento
+        </button>
+      </>
+    ),
+  }), [loadReport, loading, promotionAvailable, handleOpenPromotion]);
 
   return (
     <>
@@ -720,8 +779,6 @@ function InventoryHealthPageContent() {
         appliedFilters={queryFilters}
         categories={categories}
         onFilterChange={handleFilterChange}
-        onRefresh={() => loadReport()}
-        onOpenPromotion={handleOpenPromotion}
         onPageChange={(page) => handleFilterChange({ page })}
         onPreviousPage={() => handleFilterChange({ page: Math.max(1, filters.page - 1) })}
         onNextPage={() => handleFilterChange({ page: filters.page + 1 })}
@@ -738,7 +795,6 @@ function InventoryHealthPageContent() {
           error={promotionError}
         />
       )}
-      <div className="ih-footer-note">{pageSummary}</div>
     </>
   );
 }

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Security;
+using System.Text;
 
 namespace UpdaterService;
 
@@ -17,10 +19,29 @@ public static class UpdatePackageExtractor
     /// - Reemplazo con respaldo del contenido previo y restauración ante fallo.
     /// - Prevención contra Zip Slip / Path Traversal (rutas relativas ../ y rutas absolutas).
     /// - Detección y rechazo de enlaces simbólicos (Symlinks / Reparse Points) y nombres ADS (':').
-    /// - Preservación de archivos de configuración solo a nivel de raíz (appsettings.Production.json y appsettings.Development.json).
+    /// - Preservation of user-owned configuration/secret files only at the package root
+    ///   (appsettings.json, appsettings.Production.json, appsettings.Development.json, secrets.json, .env)
+    ///   and of every file under the certs/ directory.
+    /// - Rejection, before any mutation, of a target that looks like the install root ({app}) and of
+    ///   packages without Backend.API.exe or Backend.API.dll at their root.
+    /// - Pruning of obsolete destination files after a fully successful commit: obsolete files are
+    ///   moved into the backup directory so a post-start rollback can restore them, with a
+    ///   conservative case-insensitive allowlist for user-owned and updater files.
+    /// - Devuelve una <see cref="UpdatePackageTransaction"/> con el journal del commit y el respaldo
+    ///   temporal. El llamador elimina el respaldo solo cuando el nuevo servicio arranca sano; así un
+    ///   fallo de arranque puede restaurar los binarios previos (LOTE 22B, S6).
     /// - Registro y auditoría en consola o delegado de log de cualquier intento sospechoso.
     /// </summary>
-    public static void Extract(string packagePath, string targetDir, Action<string>? logAction = null)
+    public static UpdatePackageTransaction Extract(
+        string packagePath,
+        string targetDir,
+        Action<string>? logAction = null,
+        long maxTotalUncompressedBytes = 1L * 1024 * 1024 * 1024,
+        int maxEntries = 10_000,
+        string? backupBaseDirectory = null,
+        string? sourceVersion = null,
+        string? targetVersion = null,
+        DateTimeOffset? createdAtUtc = null)
     {
         var log = logAction ?? Console.WriteLine;
 
@@ -35,27 +56,49 @@ public static class UpdatePackageExtractor
             canonicalTargetDir += Path.DirectorySeparatorChar;
         }
 
+        string effectiveBackupBaseDir = !string.IsNullOrWhiteSpace(backupBaseDirectory)
+            ? Path.GetFullPath(backupBaseDirectory)
+            : UpdaterStateStore.GetBackupsDirectory(UpdaterStateStore.GetDefaultDataRoot());
+        DateTimeOffset effectiveCreatedAtUtc = createdAtUtc ?? DateTimeOffset.UtcNow;
+
         log($"[Updater] Iniciando extracción segura de '{packagePath}' en '{canonicalTargetDir}'...");
 
         string stagingDir = Path.Combine(Path.GetTempPath(), "PosUpdaterStaging_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stagingDir);
         try
         {
-            var stagedFiles = ExtractToStaging(packagePath, stagingDir, canonicalTargetDir, log);
+            var stagedFiles = ExtractToStaging(packagePath, stagingDir, canonicalTargetDir, log, maxTotalUncompressedBytes, maxEntries);
             VerifyStaging(stagingDir, stagedFiles, log);
-            CommitStaging(stagingDir, canonicalTargetDir, log);
+            EnsureSafeBackendDeployment(canonicalTargetDir, stagedFiles);
+            var transaction = CommitStaging(
+                stagingDir,
+                canonicalTargetDir,
+                effectiveBackupBaseDir,
+                sourceVersion,
+                targetVersion,
+                effectiveCreatedAtUtc,
+                log);
+            PruneObsoleteFiles(canonicalTargetDir, stagedFiles, log, transaction);
+            RollbackJournal.SaveAtomic(transaction.BackupDirectory, transaction.Journal);
+            log("[Updater] Extracción completada exitosamente.");
+            return transaction;
         }
         finally
         {
             TryDeleteDirectory(stagingDir);
         }
-
-        log("[Updater] Extracción completada exitosamente.");
     }
 
-    private static List<(string RelativePath, long Length)> ExtractToStaging(string packagePath, string stagingDir, string canonicalTargetDir, Action<string> log)
+    private static List<(string RelativePath, long Length)> ExtractToStaging(
+        string packagePath, string stagingDir, string canonicalTargetDir, Action<string> log,
+        long maxTotalUncompressedBytes, int maxEntries)
     {
         var stagedFiles = new List<(string RelativePath, long Length)>();
+        // Audit Round 4 (#2): zip-bomb caps. Declared lengths are only a pre-check; the streamed
+        // copy below counts ACTUAL bytes so forged ZIP headers cannot bypass the cumulative cap.
+        long cumulativeDeclaredBytes = 0;
+        long cumulativeActualBytes = 0;
+        int stagedEntryCount = 0;
 
         using var archive = ZipFile.OpenRead(packagePath);
         foreach (var entry in archive.Entries)
@@ -95,19 +138,47 @@ public static class UpdatePackageExtractor
 
             string relativePath = Path.GetRelativePath(canonicalTargetDir, destinationPath);
 
-            // 4. Regla de preservación de configuraciones SOLO en la raíz del paquete
-            bool isRootConfigFile = relativePath.Equals("appsettings.Production.json", StringComparison.OrdinalIgnoreCase)
-                || relativePath.Equals("appsettings.Development.json", StringComparison.OrdinalIgnoreCase);
+            // 4. Preserve user-owned configuration/secret files. Root files are matched by exact
+            // name; certificates are preserved at any depth under the package certs/ directory.
+            bool isRootConfigFile = relativePath.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)
+                || relativePath.Equals("appsettings.Production.json", StringComparison.OrdinalIgnoreCase)
+                || relativePath.Equals("appsettings.Development.json", StringComparison.OrdinalIgnoreCase)
+                || relativePath.Equals("secrets.json", StringComparison.OrdinalIgnoreCase)
+                || relativePath.Equals(".env", StringComparison.OrdinalIgnoreCase);
 
-            if (isRootConfigFile)
+            bool isCertificateFile = relativePath.StartsWith(
+                "certs" + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase);
+
+            if (isRootConfigFile || isCertificateFile)
             {
-                log($"[Updater] Preservando archivo de configuración existente del usuario: {relativePath}");
+                log($"[Updater] Preservando archivo sensible existente del usuario: {relativePath}");
                 continue;
             }
 
             EnsureNoReparsePointComponents(canonicalTargetDir, destinationPath, entry.FullName, log);
 
-            // 5. Extracción al staging (mismo layout relativo que el destino)
+            // Audit Round 4 (#2): caps enforced AFTER the skip filters (symlink/reparse entries
+            // and preserved config/certificate files never reach staging, so they do not count).
+            stagedEntryCount++;
+            if (stagedEntryCount > maxEntries)
+            {
+                log($"[Updater] [ZipBomb] Entry-count cap exceeded: '{entry.FullName}' (maxEntries={maxEntries}).");
+                throw new InvalidDataException(
+                    $"[Updater] Package rejected: number of entries exceeds the cap of {maxEntries} entries ('{entry.FullName}').");
+            }
+
+            if (entry.Length < 0 || entry.Length > maxTotalUncompressedBytes - cumulativeDeclaredBytes)
+            {
+                log($"[Updater] [ZipBomb] Declared uncompressed size cap exceeded at '{entry.FullName}': declared={entry.Length}, cumulativeDeclared={cumulativeDeclaredBytes}, maxTotalUncompressedBytes={maxTotalUncompressedBytes}.");
+                throw new InvalidDataException(
+                    $"[Updater] Package rejected: total uncompressed size exceeds the cap of {maxTotalUncompressedBytes} bytes ('{entry.FullName}').");
+            }
+
+            cumulativeDeclaredBytes += entry.Length;
+
+            // 5. Extracción al staging (mismo layout relativo que el destino), counting actual
+            // uncompressed bytes written so a forged declared length cannot smuggle a zip bomb.
             string stagedPath = Path.Combine(stagingDir, relativePath);
             string? stagedDirectory = Path.GetDirectoryName(stagedPath);
             if (stagedDirectory != null && !Directory.Exists(stagedDirectory))
@@ -115,8 +186,28 @@ public static class UpdatePackageExtractor
                 Directory.CreateDirectory(stagedDirectory);
             }
 
-            entry.ExtractToFile(stagedPath, overwrite: true);
-            stagedFiles.Add((relativePath, entry.Length));
+            long entryActualBytes = 0;
+            using (var entryStream = entry.Open())
+            using (var destinationStream = new FileStream(stagedPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                byte[] buffer = new byte[81920];
+                int read;
+                while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    cumulativeActualBytes += read;
+                    entryActualBytes += read;
+                    if (cumulativeActualBytes > maxTotalUncompressedBytes)
+                    {
+                        log($"[Updater] [ZipBomb] Actual uncompressed size cap exceeded while streaming '{entry.FullName}': cumulativeActual={cumulativeActualBytes}, maxTotalUncompressedBytes={maxTotalUncompressedBytes}.");
+                        throw new InvalidDataException(
+                            $"[Updater] Package rejected: total uncompressed size exceeds the cap of {maxTotalUncompressedBytes} bytes while extracting '{entry.FullName}'.");
+                    }
+
+                    destinationStream.Write(buffer, 0, read);
+                }
+            }
+
+            stagedFiles.Add((relativePath, entryActualBytes));
         }
 
         return stagedFiles;
@@ -136,14 +227,55 @@ public static class UpdatePackageExtractor
         log($"[Updater] Staging verificado ({stagedFiles.Count} archivos).");
     }
 
-    private static void CommitStaging(string stagingDir, string canonicalTargetDir, Action<string> log)
+    // Pruning assumes the target is the backend directory ({app}\BackendAPI) and the package is a
+    // backend payload. A wrong --targetDir or package would delete install-root files, so both
+    // are rejected before CommitStaging touches the destination.
+    private static void EnsureSafeBackendDeployment(
+        string canonicalTargetDir,
+        List<(string RelativePath, long Length)> stagedFiles)
+    {
+        if (File.Exists(Path.Combine(canonicalTargetDir, "Desktop.Client.exe")))
+        {
+            throw new InvalidOperationException(
+                $"[Updater] El directorio destino '{canonicalTargetDir}' parece ser la raíz de instalación ({{app}}); la poda espera el directorio del backend ({{app}}\\BackendAPI).");
+        }
+
+        // 8.80-L22B: production publishes Backend.API as a single-file .exe, while older or
+        // framework-dependent packages still ship Backend.API.dll. Either one identifies a
+        // backend package; the package is rejected only when neither exists at the root.
+        bool containsBackendAssembly = stagedFiles.Any(file =>
+        {
+            string normalized = NormalizeRelativePath(file.RelativePath);
+            return normalized.Equals("Backend.API.exe", StringComparison.OrdinalIgnoreCase)
+                || normalized.Equals("Backend.API.dll", StringComparison.OrdinalIgnoreCase);
+        });
+        if (!containsBackendAssembly)
+        {
+            throw new InvalidOperationException(
+                "[Updater] El paquete no contiene 'Backend.API.exe' ni 'Backend.API.dll' en su raíz; no parece un paquete del backend. Se aborta antes de reemplazar o podar archivos.");
+        }
+    }
+
+    private static UpdatePackageTransaction CommitStaging(
+        string stagingDir,
+        string canonicalTargetDir,
+        string backupBaseDirectory,
+        string? sourceVersion,
+        string? targetVersion,
+        DateTimeOffset createdAtUtc,
+        Action<string> log)
     {
         var stagedFiles = Directory.GetFiles(stagingDir, "*", SearchOption.AllDirectories);
-        string backupDir = Path.Combine(Path.GetTempPath(), "PosUpdaterBackup_" + Guid.NewGuid().ToString("N"));
-        var backups = new List<(string Destination, string Backup)>();
-        var createdFiles = new List<string>();
-        var createdDirectories = new List<string>();
-        bool keepBackup = false;
+        string sanitizedVersion = SanitizeVersionForDirectoryName(targetVersion);
+        string backupFolderName = $"{createdAtUtc.UtcDateTime.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}_{sanitizedVersion}_{Guid.NewGuid().ToString("N")[..8]}";
+        string backupDir = Path.Combine(backupBaseDirectory, backupFolderName);
+        string normalizedTargetDir = canonicalTargetDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var transaction = new UpdatePackageTransaction(
+            backupDir,
+            normalizedTargetDir,
+            sourceVersion,
+            string.IsNullOrWhiteSpace(targetVersion) ? "unknown" : targetVersion,
+            createdAtUtc);
 
         Directory.CreateDirectory(backupDir);
         try
@@ -151,6 +283,7 @@ public static class UpdatePackageExtractor
             foreach (var stagedFile in stagedFiles)
             {
                 string relativePath = Path.GetRelativePath(stagingDir, stagedFile);
+                string normalizedRelativePath = NormalizeRelativePath(relativePath);
                 string destinationPath = Path.GetFullPath(Path.Combine(canonicalTargetDir, relativePath));
                 if (!destinationPath.StartsWith(canonicalTargetDir, StringComparison.OrdinalIgnoreCase))
                 {
@@ -162,8 +295,7 @@ public static class UpdatePackageExtractor
                 string? destinationDirectory = Path.GetDirectoryName(destinationPath);
                 if (destinationDirectory != null && !Directory.Exists(destinationDirectory))
                 {
-                    Directory.CreateDirectory(destinationDirectory);
-                    createdDirectories.Add(destinationDirectory);
+                    CreateDirectoriesWithJournal(canonicalTargetDir, destinationDirectory, transaction);
                 }
 
                 if (File.Exists(destinationPath))
@@ -176,11 +308,11 @@ public static class UpdatePackageExtractor
                     }
 
                     File.Copy(destinationPath, backupPath, overwrite: true);
-                    backups.Add((destinationPath, backupPath));
+                    transaction.RegisterReplacedFile(destinationPath, backupPath, normalizedRelativePath);
                 }
                 else
                 {
-                    createdFiles.Add(destinationPath);
+                    transaction.RegisterCreatedFile(destinationPath, normalizedRelativePath);
                 }
 
                 File.Copy(stagedFile, destinationPath, overwrite: true);
@@ -189,72 +321,205 @@ public static class UpdatePackageExtractor
         catch (Exception ex)
         {
             log($"[Updater] ERROR CRÍTICO durante el reemplazo de binarios: {ex.Message}. Restaurando respaldo...");
-            bool restored = RollbackCommit(backups, createdFiles, createdDirectories, log);
-            if (!restored)
+            bool restored = transaction.Rollback(log);
+            if (restored)
             {
-                keepBackup = true;
+                transaction.DeleteBackup(log);
+            }
+            else
+            {
+                try
+                {
+                    RollbackJournal.SaveAtomic(backupDir, transaction.Journal);
+                }
+                catch (Exception journalEx)
+                {
+                    log($"[Updater] [AVISO] No se pudo guardar el journal tras restauración incompleta: {journalEx.Message}");
+                }
                 log($"[Updater] [AVISO] Restauración incompleta. Respaldo conservado en: '{backupDir}'");
             }
             throw;
         }
-        finally
-        {
-            if (!keepBackup) TryDeleteDirectory(backupDir);
-        }
 
         log("[Updater] Binarios reemplazados con respaldo verificado del contenido previo.");
+        log($"[Updater] Respaldo de binarios previos: '{backupDir}' (conservado según política de retención).");
+        return transaction;
     }
 
-    private static bool RollbackCommit(List<(string Destination, string Backup)> backups, List<string> createdFiles, List<string> createdDirectories, Action<string> log)
+    private static void CreateDirectoriesWithJournal(
+        string canonicalTargetDir,
+        string destinationDirectory,
+        UpdatePackageTransaction transaction)
     {
-        bool restored = true;
-
-        foreach (var (destination, backup) in backups)
+        string relativeDir = Path.GetRelativePath(canonicalTargetDir, destinationDirectory);
+        if (string.IsNullOrWhiteSpace(relativeDir) || relativeDir == ".")
         {
-            try
-            {
-                File.Copy(backup, destination, overwrite: true);
-            }
-            catch (Exception ex)
-            {
-                restored = false;
-                log($"[Updater] ERROR al restaurar '{destination}' desde '{backup}': {ex.Message}");
-            }
+            return;
         }
 
-        foreach (var createdFile in createdFiles)
+        string currentPath = canonicalTargetDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        foreach (string segment in relativeDir.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
         {
-            try
+            currentPath = Path.Combine(currentPath, segment);
+            if (!Directory.Exists(currentPath))
             {
-                if (File.Exists(createdFile)) File.Delete(createdFile);
-            }
-            catch (Exception ex)
-            {
-                restored = false;
-                log($"[Updater] ERROR al eliminar archivo nuevo '{createdFile}': {ex.Message}");
+                Directory.CreateDirectory(currentPath);
+                string normalizedRelativeDir = NormalizeRelativePath(Path.GetRelativePath(canonicalTargetDir, currentPath));
+                transaction.RegisterCreatedDirectory(currentPath, normalizedRelativeDir);
             }
         }
-
-        foreach (var createdDirectory in createdDirectories.OrderByDescending(dir => dir.Length))
-        {
-            try
-            {
-                if (Directory.Exists(createdDirectory) && !Directory.EnumerateFileSystemEntries(createdDirectory).Any())
-                {
-                    Directory.Delete(createdDirectory);
-                }
-            }
-            catch (Exception ex)
-            {
-                restored = false;
-                log($"[Updater] ERROR al eliminar directorio nuevo '{createdDirectory}': {ex.Message}");
-            }
-        }
-
-        return restored;
     }
 
-    private static void EnsureNoReparsePointComponents(string canonicalTargetDir, string destinationPath, string entryName, Action<string> log)
+    private static string SanitizeVersionForDirectoryName(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return "unknown";
+        }
+
+        var builder = new StringBuilder(version.Length);
+        foreach (char ch in version.Trim())
+        {
+            if (builder.Length >= 64)
+            {
+                break;
+            }
+
+            if (ch is (>= '0' and <= '9') or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '.' or '-' or '_')
+            {
+                builder.Append(ch);
+            }
+            else
+            {
+                builder.Append('_');
+            }
+        }
+
+        string sanitized = builder.ToString().Trim('.');
+        return string.IsNullOrEmpty(sanitized) ? "unknown" : sanitized;
+    }
+
+    // Destination content that must survive an update even when it is not part of the API package:
+    // installer-created files (secrets.json, appsettings.Production.json, logs/, certs/, nssm.exe),
+    // operator-owned runtime data (backups/, tools/), and the updater itself when it lives under the
+    // same destination. Derived from installer/setup.iss and Configure-PosService.ps1.
+    private static readonly string[] PreservedDirectoryPrefixes =
+    {
+        "logs/",
+        "certs/",
+        "backups/",
+        "tools/",
+        "UpdaterService/"
+    };
+
+    private static void PruneObsoleteFiles(
+        string canonicalTargetDir,
+        List<(string RelativePath, long Length)> stagedFiles,
+        Action<string> log,
+        UpdatePackageTransaction transaction)
+    {
+        // When the updater runs in-place, its own runtime files (host, runtime, deps) are not part
+        // of the API package; pruning them would brick the updater. Skip pruning entirely.
+        string updaterBaseDirectory = Path.GetFullPath(AppContext.BaseDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string normalizedTargetDir = canonicalTargetDir
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.Equals(updaterBaseDirectory, normalizedTargetDir, StringComparison.OrdinalIgnoreCase))
+        {
+            log("[Updater] Target directory is the updater's own directory; obsolete-file pruning skipped.");
+            return;
+        }
+
+        // A package that staged no files (malformed, or only preserved entries) must not wipe the
+        // destination: every non-allowlisted file would look obsolete.
+        if (stagedFiles.Count == 0)
+        {
+            log("[Updater] No package files were staged; obsolete-file pruning skipped.");
+            return;
+        }
+
+        var stagedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (relativePath, _) in stagedFiles)
+        {
+            stagedPaths.Add(NormalizeRelativePath(relativePath));
+        }
+
+        var enumerationOptions = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            // Never follow junctions/symlinks and never touch hidden/system entries.
+            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
+        };
+
+        int removed = 0;
+        int preserved = 0;
+        foreach (var filePath in Directory.EnumerateFiles(canonicalTargetDir, "*", enumerationOptions))
+        {
+            string relativePath = NormalizeRelativePath(Path.GetRelativePath(canonicalTargetDir, filePath));
+
+            if (stagedPaths.Contains(relativePath))
+            {
+                continue;
+            }
+
+            if (IsPreservedPath(relativePath))
+            {
+                preserved++;
+                log($"[Updater] Preserving non-package file: {relativePath}");
+                continue;
+            }
+
+            // 8.80-L22B: no deleted outright. Moving the obsolete file into the backup directory
+            // keeps it recoverable if the new binaries fail to start and the caller rolls back.
+            try
+            {
+                string backupPath = Path.Combine(transaction.BackupDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+                string? backupDirectory = Path.GetDirectoryName(backupPath);
+                if (backupDirectory != null && !Directory.Exists(backupDirectory))
+                {
+                    Directory.CreateDirectory(backupDirectory);
+                }
+
+                File.Move(filePath, backupPath);
+                transaction.RegisterPrunedFile(filePath, backupPath, relativePath);
+                removed++;
+                log($"[Updater] Moved obsolete file to backup for potential rollback: {relativePath}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                log($"[Updater] WARNING: could not move obsolete file '{relativePath}' to backup: {ex.Message}");
+            }
+        }
+
+        log($"[Updater] Obsolete-file pruning completed: {removed} removed, {preserved} preserved.");
+    }
+
+    private static string NormalizeRelativePath(string relativePath)
+        => relativePath.Replace('\\', '/');
+
+    private static bool IsPreservedPath(string normalizedRelativePath)
+    {
+        foreach (var prefix in PreservedDirectoryPrefixes)
+        {
+            if (normalizedRelativePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        string fileName = Path.GetFileName(normalizedRelativePath);
+        return fileName.Equals("appsettings.json", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("appsettings.", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("secrets.json", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals(".env", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("updater-public.pem", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("nssm.exe", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("NSSM_LICENSE.txt", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith("UpdaterService.", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static void EnsureNoReparsePointComponents(string canonicalTargetDir, string destinationPath, string entryName, Action<string> log)
     {
         string relativePath = Path.GetRelativePath(canonicalTargetDir, destinationPath);
         var segments = relativePath.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
@@ -299,6 +564,159 @@ public static class UpdatePackageExtractor
         }
         catch
         {
+        }
+    }
+}
+
+/// <summary>
+/// Journal de un commit de binarios ya aplicado: conserva el respaldo temporal de los archivos
+/// reemplazados y podados, además de la lista de archivos/directorios creados por la actualización.
+/// El llamador debe invocar <see cref="DeleteBackup"/> solo cuando el nuevo servicio arranca y se
+/// mantiene saludable; si el arranque falla, <see cref="Rollback"/> restaura el estado previo
+/// (LOTE 22B, S6). El respaldo permanece en disco para diagnóstico tras un rollback.
+/// </summary>
+public sealed class UpdatePackageTransaction
+{
+    private readonly List<(string Destination, string Backup)> _restorableFiles = new();
+    private readonly List<string> _createdFiles = new();
+    private readonly List<string> _createdDirectories = new();
+
+    internal UpdatePackageTransaction(
+        string backupDirectory,
+        string targetDir,
+        string? sourceVersion,
+        string targetVersion,
+        DateTimeOffset createdAtUtc)
+    {
+        BackupDirectory = backupDirectory;
+        Journal = new RollbackJournal
+        {
+            SchemaVersion = RollbackJournal.CurrentSchemaVersion,
+            SourceVersion = sourceVersion,
+            TargetVersion = targetVersion,
+            CreatedAtUtc = createdAtUtc,
+            TargetDir = targetDir,
+            CommitVerified = false
+        };
+    }
+
+    public string BackupDirectory { get; }
+
+    public IReadOnlyList<string> CreatedFiles => _createdFiles;
+
+    public IReadOnlyList<string> CreatedDirectories => _createdDirectories;
+
+    internal RollbackJournal Journal { get; }
+
+    internal void RegisterReplacedFile(string destinationPath, string backupPath, string relativePath)
+    {
+        _restorableFiles.Add((destinationPath, backupPath));
+        Journal.ReplacedFiles.Add(relativePath);
+    }
+
+    internal void RegisterPrunedFile(string destinationPath, string backupPath, string relativePath)
+    {
+        _restorableFiles.Add((destinationPath, backupPath));
+        Journal.PrunedFiles.Add(relativePath);
+    }
+
+    internal void RegisterCreatedFile(string destinationPath, string relativePath)
+    {
+        _createdFiles.Add(destinationPath);
+        Journal.CreatedFiles.Add(relativePath);
+    }
+
+    internal void RegisterCreatedDirectory(string directoryPath, string relativePath)
+    {
+        _createdDirectories.Add(directoryPath);
+        Journal.CreatedDirectories.Add(relativePath);
+    }
+
+    public void MarkCommitVerified(DateTimeOffset verifiedAtUtc)
+    {
+        Journal.CommitVerified = true;
+        Journal.VerifiedAtUtc = verifiedAtUtc;
+        RollbackJournal.SaveAtomic(BackupDirectory, Journal);
+    }
+
+    /// <summary>
+    /// Restaura los archivos reemplazados y podados desde el respaldo, elimina los archivos y
+    /// directorios que la actualización creó, y devuelve <c>true</c> si toda la restauración
+    /// terminó sin errores.
+    /// </summary>
+    public bool Rollback(Action<string>? logAction = null)
+    {
+        var log = logAction ?? Console.WriteLine;
+        bool restored = true;
+
+        foreach (var (destination, backup) in _restorableFiles)
+        {
+            try
+            {
+                string? destinationDirectory = Path.GetDirectoryName(destination);
+                if (destinationDirectory != null && !Directory.Exists(destinationDirectory))
+                {
+                    Directory.CreateDirectory(destinationDirectory);
+                }
+
+                File.Copy(backup, destination, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                restored = false;
+                log($"[Updater] ERROR al restaurar '{destination}' desde '{backup}': {ex.Message}");
+            }
+        }
+
+        foreach (var createdFile in _createdFiles)
+        {
+            try
+            {
+                if (File.Exists(createdFile)) File.Delete(createdFile);
+            }
+            catch (Exception ex)
+            {
+                restored = false;
+                log($"[Updater] ERROR al eliminar archivo nuevo '{createdFile}': {ex.Message}");
+            }
+        }
+
+        foreach (var createdDirectory in _createdDirectories.OrderByDescending(dir => dir.Length))
+        {
+            try
+            {
+                if (Directory.Exists(createdDirectory) && !Directory.EnumerateFileSystemEntries(createdDirectory).Any())
+                {
+                    Directory.Delete(createdDirectory);
+                }
+            }
+            catch (Exception ex)
+            {
+                restored = false;
+                log($"[Updater] ERROR al eliminar directorio nuevo '{createdDirectory}': {ex.Message}");
+            }
+        }
+
+        return restored;
+    }
+
+    /// <summary>
+    /// Elimina el respaldo temporal una vez que el nuevo servicio confirmó un inicio saludable.
+    /// </summary>
+    public void DeleteBackup(Action<string>? logAction = null)
+    {
+        var log = logAction ?? Console.WriteLine;
+        try
+        {
+            if (Directory.Exists(BackupDirectory))
+            {
+                Directory.Delete(BackupDirectory, recursive: true);
+                log($"[Updater] Respaldo temporal eliminado: '{BackupDirectory}'");
+            }
+        }
+        catch (Exception ex)
+        {
+            log($"[Updater] [AVISO] No se pudo eliminar el respaldo temporal '{BackupDirectory}': {ex.Message}");
         }
     }
 }

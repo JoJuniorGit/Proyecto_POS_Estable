@@ -1,3 +1,4 @@
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Desktop.Client.Services;
@@ -8,12 +9,15 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
+[Collection(WpfUiSerialCollection.Name)]
 public class CustomerCreditWpfTests
 {
     [Fact]
@@ -342,6 +346,7 @@ public class CustomerCreditWpfTests
     }
 
     [Fact]
+    [Trait("Lane", "WpfUi")]
     public async Task CreditReceivablesView_InitializeComponent_ResolvesAllStaticResourcesWithoutCrash()
     {
         Exception? failure = null;
@@ -369,27 +374,34 @@ public class CustomerCreditWpfTests
                     new Mock<IPaymentService>().Object,
                     new Mock<ICustomerCreditClientService>().Object,
                     new Mock<IDialogService>().Object);
-                _ = new Desktop.Client.Views.RegisterCustomerAdvanceDialog(advVm);
-                advVm.AmountText = "1000";
-                Assert.True(advVm.HasPositiveAmount);
-                Assert.Contains("1", advVm.KpiAdvanceAmountDisplay);
-                Assert.Contains("1", advVm.BalanceAfterDisplay);
-                Assert.Equal("—", advVm.KpiBalanceBeforeDisplay);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.CustomerSearchText = "Maria";
-                Assert.True(advVm.HasSearchText);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.SelectCustomerCommand.Execute(new CustomerDto { Id = 42, Name = "Maria Perez", CedulaOrRif = "V-12345678", IsActive = true });
-                Assert.True(advVm.HasSelectedCustomer);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.ClearSelectedCustomerCommand.Execute(null);
-                Assert.False(advVm.HasSelectedCustomer);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.ClearSearchCommand.Execute(null);
-                Assert.False(advVm.HasSearchText);
-                Assert.False(advVm.IsCustomerDropdownOpen);
-                advVm.Dispose();
-                advVm.Dispose();
+                var advDialog = new Desktop.Client.Views.RegisterCustomerAdvanceDialog(advVm);
+                try
+                {
+                    advVm.AmountText = "1000";
+                    Assert.True(advVm.HasPositiveAmount);
+                    Assert.Contains("1", advVm.KpiAdvanceAmountDisplay);
+                    Assert.Contains("1", advVm.BalanceAfterDisplay);
+                    Assert.Equal("—", advVm.KpiBalanceBeforeDisplay);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                    advVm.CustomerSearchText = "Maria";
+                    Assert.True(advVm.HasSearchText);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                    advVm.SelectCustomerCommand.Execute(new CustomerDto { Id = 42, Name = "Maria Perez", CedulaOrRif = "V-12345678", IsActive = true });
+                    Assert.True(advVm.HasSelectedCustomer);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                    advVm.ClearSelectedCustomerCommand.Execute(null);
+                    Assert.False(advVm.HasSelectedCustomer);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                    advVm.ClearSearchCommand.Execute(null);
+                    Assert.False(advVm.HasSearchText);
+                    Assert.False(advVm.IsCustomerDropdownOpen);
+                }
+                finally
+                {
+                    advDialog.Close();
+                    advVm.Dispose();
+                    advVm.Dispose();
+                }
             }
             catch (Exception ex)
             {
@@ -397,6 +409,7 @@ public class CustomerCreditWpfTests
             }
             finally
             {
+                WpfStaHelper.ShutdownDetachedDispatcher();
                 done.SetResult();
             }
         });
@@ -439,5 +452,319 @@ public class CustomerCreditWpfTests
         vm.ClearSearchCommand.Execute(null);
         Assert.Empty(vm.Customers);
         Assert.False(vm.IsCustomerDropdownOpen);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_DualPocketLabels_AreDynamicAndNeverDuplicateSymbol()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            CedulaOrRif = "V-12345678",
+            IsDual = true,
+            LocalCurrencyCode = "VES",
+            LocalCurrencySymbol = "Bs.S",
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            BalanceLocal = 2462.64m,
+            BalanceUsd = 10m
+        };
+
+        var vm = await CreateCashRefundVmAsync(detail);
+
+        Assert.Equal(2, vm.CurrencyOptions.Count);
+        Assert.Equal("Bolsillo Local (Bs.S)", vm.CurrencyOptions[0].Label);
+        Assert.Equal("Bolsillo USD ($)", vm.CurrencyOptions[1].Label);
+        Assert.DoesNotContain(vm.CurrencyOptions, option => option.Label.Contains("Bs.S (Bs.S)", StringComparison.Ordinal));
+        Assert.Equal("VES", vm.SelectedCurrency!.Code);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_MultiCurrencyLocalPocket_UsesLocalCodeAndSymbol()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            IsDual = true,
+            LocalCurrencyCode = "COP",
+            LocalCurrencySymbol = "$",
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            BalanceLocal = 100m,
+            BalanceUsd = 10m
+        };
+
+        var vm = await CreateCashRefundVmAsync(detail);
+
+        Assert.Equal("Bolsillo Local ($)", vm.CurrencyOptions[0].Label);
+        Assert.Equal("COP", vm.SelectedCurrency!.Code);
+        Assert.Equal(100m, vm.AvailablePocketBalance);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_LiveRemainingAndAmountPill_TrackParsedAmount()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            IsDual = true,
+            LocalCurrencyCode = "VES",
+            LocalCurrencySymbol = "Bs.S",
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            BalanceLocal = 2462.64m,
+            BalanceUsd = 10m
+        };
+
+        var vm = await CreateCashRefundVmAsync(
+            detail,
+            methods: new[] { new PaymentMethodDto { Id = 2, Name = "Efectivo Bs.S", Currency = "VES", IsActive = true, IsCash = true } });
+
+        Assert.Equal(2462.64m, vm.AvailablePocketBalance);
+
+        vm.AmountText = "500";
+        Assert.Equal(1962.64m, vm.RemainingPocketBalance);
+        Assert.Equal("Valid", vm.RemainingPocketState);
+        Assert.Equal("Valid", vm.AmountPillState);
+
+        vm.AmountText = "2.462,64";
+        Assert.Equal(2462.64m, vm.ParsedAmount);
+        Assert.Equal("Valid", vm.AmountPillState);
+
+        vm.AmountText = "3000";
+        Assert.Equal(-537.36m, vm.RemainingPocketBalance);
+        Assert.Equal("Exceeds", vm.AmountPillState);
+        Assert.Equal("Exceeds", vm.RemainingPocketState);
+        Assert.Equal("Error", vm.FooterStatusState);
+        Assert.Contains("supera el saldo disponible", vm.FooterStatusText);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_ReasonHint_TracksTrimmedLengthAndState()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            IsDual = true,
+            BalanceLocal = 1000m
+        };
+
+        var vm = await CreateCashRefundVmAsync(detail);
+
+        vm.Reason = string.Empty;
+        Assert.Equal("0 / 5 mín.", vm.ReasonLengthHint);
+        Assert.Equal("Empty", vm.ReasonHintState);
+
+        vm.Reason = "abc";
+        Assert.Equal("3 / 5 mín.", vm.ReasonLengthHint);
+        Assert.Equal("BelowMinimum", vm.ReasonHintState);
+
+        vm.Reason = "abcde";
+        Assert.Equal("✓ 5 caracteres", vm.ReasonLengthHint);
+        Assert.Equal("Valid", vm.ReasonHintState);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_FooterStatus_GuidesThenReadyForValidForm()
+    {
+        var detail = new CustomerCreditDetailDto
+        {
+            CustomerId = 8,
+            CustomerName = "Ana Gomez",
+            IsDual = true,
+            LocalCurrencyCode = "VES",
+            LocalCurrencySymbol = "Bs.S",
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            BalanceLocal = 1000m,
+            BalanceUsd = 10m
+        };
+
+        var vm = await CreateCashRefundVmAsync(
+            detail,
+            methods: new[] { new PaymentMethodDto { Id = 2, Name = "Efectivo Bs.S", Currency = "VES", IsActive = true, IsCash = true } });
+
+        vm.Reason = "abcde";
+        Assert.Equal("Guide", vm.FooterStatusState);
+        Assert.Equal("Ingrese un monto mayor a cero y el motivo.", vm.FooterStatusText);
+
+        vm.AmountText = "500";
+        Assert.Equal("Ready", vm.FooterStatusState);
+        Assert.Equal("Listo para confirmar egreso", vm.FooterStatusText);
+
+        vm.Reason = "abcd";
+        Assert.Equal("Guide", vm.FooterStatusState);
+        Assert.Equal("Ingrese un motivo obligatorio (mínimo 5 caracteres).", vm.FooterStatusText);
+    }
+
+    [Fact]
+    public async Task RegisterCustomerAdvanceViewModel_IdempotencyKey_PreservesOnNetworkOr5xxAndRotatesAfter4xxOrSuccess()
+    {
+        var sales = new Mock<ISalesService>();
+        var payments = new Mock<IPaymentService>();
+        payments.Setup(p => p.GetActiveMethodsAsync())
+            .ReturnsAsync(new[] { new PaymentMethodDto { Id = 1, Name = "Efectivo USD", Currency = "USD", IsActive = true, IsCash = true } });
+
+        var outcomes = new Queue<Func<RegisterCustomerAdvanceResultDto>>(new Func<RegisterCustomerAdvanceResultDto>[]
+        {
+            () => throw new HttpRequestException("503", null, HttpStatusCode.ServiceUnavailable),
+            () => throw new HttpRequestException("network"),
+            () => throw new ArgumentException("400 rejected"),
+            () => new RegisterCustomerAdvanceResultDto { Lot = new CustomerCreditLotDto { Id = 1, ReceiptNumber = "ANT-1" } },
+            () => new RegisterCustomerAdvanceResultDto { Lot = new CustomerCreditLotDto { Id = 2, ReceiptNumber = "ANT-2" } }
+        });
+        var capturedKeys = new List<string>();
+        var creditQueue = new Mock<ICustomerCreditClientService>();
+        creditQueue.Setup(c => c.GetCustomerBalancesAsync(8, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CustomerCreditBalancesDto { CustomerId = 8, IsEligible = true, IsDual = true });
+        creditQueue.Setup(c => c.RegisterAdvanceAsync(It.IsAny<RegisterCustomerAdvanceRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<RegisterCustomerAdvanceRequest, CancellationToken>((r, _) => capturedKeys.Add(r.IdempotencyKey!))
+            .ReturnsAsync(() => outcomes.Dequeue()());
+
+        using var vm = new RegisterCustomerAdvanceViewModel(
+            sales.Object,
+            payments.Object,
+            creditQueue.Object,
+            new Mock<IDialogService>().Object,
+            new CustomerDto { Id = 8, Name = "Maria Perez", IsActive = true });
+        await vm.InitializeAsync();
+        vm.SelectedMethod = vm.FilteredMethods.Single();
+        vm.AmountText = "25.00";
+
+        await vm.ConfirmCommand.ExecuteAsync(null); // 503 -> preserve
+        await vm.ConfirmCommand.ExecuteAsync(null); // network -> preserve
+        await vm.ConfirmCommand.ExecuteAsync(null); // 400 -> reset
+        await vm.ConfirmCommand.ExecuteAsync(null); // 200 -> reset
+        await vm.ConfirmCommand.ExecuteAsync(null); // 200 -> new key
+
+        Assert.Equal(5, capturedKeys.Count);
+        Assert.Equal(capturedKeys[0], capturedKeys[1]);
+        Assert.Equal(capturedKeys[1], capturedKeys[2]);
+        Assert.NotEqual(capturedKeys[2], capturedKeys[3]);
+        Assert.NotEqual(capturedKeys[3], capturedKeys[4]);
+    }
+
+    [Fact]
+    public async Task CashRefundAdvanceViewModel_IdempotencyKey_PreservesAcrossRemoteAdminAuthAnd5xx_RotatesAfter4xxOrSuccess()
+    {
+        var outcomes = new Queue<Func<RefundCustomerAdvanceResultDto>>(new Func<RefundCustomerAdvanceResultDto>[]
+        {
+            () => throw new CustomerAdvanceRefundAuthorizationException("Admin required", 8, "USD", 5m),
+            () => new RefundCustomerAdvanceResultDto { CustomerId = 8, Currency = "USD", CurrencyDisplay = "$", RefundedAmount = 5m },
+            () => throw new HttpRequestException("500", null, HttpStatusCode.InternalServerError),
+            () => throw new InvalidOperationException("422 business rejection"),
+            () => new RefundCustomerAdvanceResultDto { CustomerId = 8, Currency = "USD", CurrencyDisplay = "$", RefundedAmount = 5m }
+        });
+        var capturedKeys = new List<string>();
+        var credit = new Mock<ICustomerCreditClientService>();
+        credit.Setup(c => c.RefundAdvanceCashAsync(
+                8,
+                It.IsAny<RefundCustomerAdvanceRequest>(),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<int, RefundCustomerAdvanceRequest, string?, CancellationToken>((_, r, _, _) => capturedKeys.Add(r.IdempotencyKey!))
+            .ReturnsAsync(() => outcomes.Dequeue()());
+
+        var payments = new Mock<IPaymentService>();
+        payments.Setup(p => p.GetActiveMethodsAsync())
+            .ReturnsAsync(new[] { new PaymentMethodDto { Id = 1, Name = "Efectivo USD", Currency = "USD", IsActive = true, IsCash = true } });
+
+        var dialogs = new Mock<IDialogService>();
+        dialogs.Setup(d => d.ShowAuthorizationWaitAsync(It.IsAny<IAuthorizationRequestContext>(), It.IsAny<Func<string, Task>>()))
+            .Returns<IAuthorizationRequestContext, Func<string, Task>>(async (_, retry) =>
+            {
+                await retry("ADMIN-TOKEN");
+                return new AuthorizationWaitResult(AuthorizationWaitOutcome.Granted);
+            });
+
+        var session = new UserSession();
+        session.SetUser(new UserDto { Id = 3, Role = UserRole.Cashier });
+        var detail = new CustomerCreditDetailDto { CustomerId = 8, CustomerName = "Ana Gomez", IsDual = true, BalanceUsd = 10m };
+
+        var vm = new CashRefundAdvanceViewModel(credit.Object, payments.Object, dialogs.Object, session, detail, "USD");
+        await vm.InitializeAsync();
+        vm.AmountText = "5.00";
+        vm.Reason = "Devolucion cliente";
+
+        await vm.ConfirmCommand.ExecuteAsync(null); // 403 auth -> retry 200 -> reset
+        await vm.ConfirmCommand.ExecuteAsync(null); // 500 -> preserve
+        await vm.ConfirmCommand.ExecuteAsync(null); // 422 -> reset
+        await vm.ConfirmCommand.ExecuteAsync(null); // 200 -> new key
+
+        Assert.Equal(5, capturedKeys.Count);
+        Assert.Equal(capturedKeys[0], capturedKeys[1]); // preserved across 403 remote admin auth retry
+        Assert.NotEqual(capturedKeys[1], capturedKeys[2]); // rotated after 200 granted
+        Assert.Equal(capturedKeys[2], capturedKeys[3]); // preserved across 500
+        Assert.NotEqual(capturedKeys[3], capturedKeys[4]); // rotated after 422
+    }
+
+    [Fact]
+    public async Task CreditReceivablesViewModel_VoidAdvanceLotAsync_IdempotencyKey_PreservesOn5xxAndRotatesAfter4xxOrSuccess()
+    {
+        var sales = new Mock<ISalesService>();
+        var payments = new Mock<IPaymentService>();
+        payments.Setup(p => p.GetAllMethodsAsync()).ReturnsAsync(Array.Empty<PaymentMethodDto>());
+        var dialogs = new Mock<IDialogService>();
+        dialogs.Setup(d => d.ShowTextInputAsync(It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync("Error de captura");
+        dialogs.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
+
+        var outcomes = new Queue<Func<VoidCustomerAdvanceResultDto>>(new Func<VoidCustomerAdvanceResultDto>[]
+        {
+            () => throw new HttpRequestException("502", null, HttpStatusCode.BadGateway),
+            () => throw new InvalidOperationException("409 lot consumed"),
+            () => new VoidCustomerAdvanceResultDto { Lot = new CustomerCreditLotDto { Id = 77 }, RevertedInOriginalShift = true },
+            () => new VoidCustomerAdvanceResultDto { Lot = new CustomerCreditLotDto { Id = 77 }, RevertedInOriginalShift = true }
+        });
+        var capturedKeys = new List<string>();
+        var credit = new Mock<ICustomerCreditClientService>();
+        credit.Setup(c => c.GetCustomerCreditDetailAsync(8, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CustomerCreditDetailDto { CustomerId = 8, CustomerName = "Ana" });
+        credit.Setup(c => c.VoidAdvanceAsync(77, It.IsAny<VoidCustomerAdvanceRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<int, VoidCustomerAdvanceRequest, CancellationToken>((_, r, _) => capturedKeys.Add(r.IdempotencyKey!))
+            .ReturnsAsync(() => outcomes.Dequeue()());
+
+        var session = new UserSession();
+        session.SetUser(new UserDto { Id = 1, Role = UserRole.Admin });
+
+        using var vm = new CreditReceivablesViewModel(sales.Object, payments.Object, dialogs.Object, session, credit.Object);
+        var lot = new CustomerCreditLotDto { Id = 77, CustomerId = 8, ReceiptNumber = "ANT-77", OriginalAmount = 10m, CanVoid = true };
+
+        await vm.VoidAdvanceLotCommand.ExecuteAsync(lot); // 502 -> preserve
+        await vm.VoidAdvanceLotCommand.ExecuteAsync(lot); // 409 -> reset
+        await vm.VoidAdvanceLotCommand.ExecuteAsync(lot); // 200 -> reset
+        await vm.VoidAdvanceLotCommand.ExecuteAsync(lot); // 200 -> new key
+
+        Assert.Equal(4, capturedKeys.Count);
+        Assert.Equal(capturedKeys[0], capturedKeys[1]);
+        Assert.NotEqual(capturedKeys[1], capturedKeys[2]);
+        Assert.NotEqual(capturedKeys[2], capturedKeys[3]);
+    }
+
+    private static async Task<CashRefundAdvanceViewModel> CreateCashRefundVmAsync(
+        CustomerCreditDetailDto detail,
+        string? initialCurrency = null,
+        params PaymentMethodDto[] methods)
+    {
+        var credit = new Mock<ICustomerCreditClientService>();
+        var payments = new Mock<IPaymentService>();
+        payments.Setup(p => p.GetActiveMethodsAsync()).ReturnsAsync(methods);
+        var dialogService = new Mock<IDialogService>();
+        var session = new UserSession();
+        session.SetUser(new UserDto { Id = 1, Role = UserRole.Admin });
+
+        var vm = new CashRefundAdvanceViewModel(
+            credit.Object,
+            payments.Object,
+            dialogService.Object,
+            session,
+            detail,
+            initialCurrency);
+        await vm.InitializeAsync();
+        return vm;
     }
 }

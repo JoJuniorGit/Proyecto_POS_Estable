@@ -106,6 +106,67 @@ public class CurrencyDisplayConvertersTests
         }
     }
 
+    [Fact]
+    public void SuggestionPrice_PrefersServerEffectiveAndFallsBackToSnapshot()
+    {
+        var previousFormat = CurrencyDisplay.Current;
+        try
+        {
+            CurrencyDisplay.Current = MoneyDisplayFormat.Venezuelan;
+            CurrencyDisplay.SetMonetaryProfile(new MonetaryProfileDto
+            {
+                Mode = MonetaryMode.Dual,
+                PrimaryCurrencyCode = "USD",
+                PrimaryCurrencySymbol = "$",
+                SecondaryCurrencyCode = "VES",
+                SecondaryCurrencySymbol = "Bs.S",
+                IsConfigured = true
+            });
+
+            var converter = new SuggestionLocalPriceConverter();
+            var effective = new ProductQuickInfoDto { PriceBsS = 100m, EffectivePriceBsS = 874.5m };
+            var snapshot = new ProductQuickInfoDto { PriceBsS = 100m, EffectivePriceBsS = 0m };
+
+            Assert.Equal("Bs.S 874,50", Convert(converter, effective));
+            Assert.Equal("Bs.S 100,00", Convert(converter, snapshot));
+        }
+        finally
+        {
+            CurrencyDisplay.Current = previousFormat;
+            CurrencyDisplay.SetMonetaryProfile(null);
+        }
+    }
+
+    [Fact]
+    public void SuggestionPrice_SingleProfile_UsesPrimaryCurrency()
+    {
+        var previousFormat = CurrencyDisplay.Current;
+        try
+        {
+            CurrencyDisplay.Current = MoneyDisplayFormat.Venezuelan;
+            CurrencyDisplay.SetMonetaryProfile(new MonetaryProfileDto
+            {
+                Mode = MonetaryMode.Single,
+                PrimaryCurrencyCode = "EUR",
+                PrimaryCurrencySymbol = "€",
+                SecondaryCurrencyCode = null,
+                SecondaryCurrencySymbol = null,
+                IsConfigured = true
+            });
+
+            var html = Convert(
+                new SuggestionLocalPriceConverter(),
+                new ProductQuickInfoDto { PriceBsS = 500m, EffectivePriceBsS = 0m });
+
+            Assert.Equal("€ 500,00", html);
+        }
+        finally
+        {
+            CurrencyDisplay.Current = previousFormat;
+            CurrencyDisplay.SetMonetaryProfile(null);
+        }
+    }
+
     private static object Convert(System.Windows.Data.IValueConverter converter, object? value) =>
         converter.Convert(value!, typeof(string), null!, CultureInfo.InvariantCulture);
 }

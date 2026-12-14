@@ -15,6 +15,7 @@ export default function EnterprisePagination({
   onPageChange,
   loading = false,
   itemLabel = 'registros',
+  itemLabelSingular = null,
   pageSize = 0,
   leading = null,
 }) {
@@ -63,8 +64,11 @@ export default function EnterprisePagination({
   const rangeStart = totalCount > 0 ? (currentPage - 1) * resolvedPageSize + 1 : 0;
   const rangeEnd = totalCount > 0 ? Math.min(totalCount, currentPage * resolvedPageSize) : 0;
 
+  const resolvedItemLabel = totalCount === 1 && itemLabelSingular
+    ? itemLabelSingular
+    : itemLabel;
   const countText = totalCount > 0
-    ? `Mostrando ${rangeStart}-${rangeEnd} de ${totalCount} ${itemLabel}`
+    ? `Mostrando ${rangeStart}-${rangeEnd} de ${totalCount} ${resolvedItemLabel}`
     : `0 ${itemLabel}`;
 
   return (
@@ -72,6 +76,7 @@ export default function EnterprisePagination({
       <div className="ent-pagination-info">
         {leading}
         <span className="ent-pagination-count">{countText}</span>
+        <span className="ent-pagination-sep" aria-hidden="true">·</span>
         <span className="ent-pagination-page">
           Página {currentPage} de {Math.max(safeTotalPages, 0)}
         </span>

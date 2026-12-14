@@ -3,9 +3,12 @@
 // efectivo con el backend: Dual USD/VES exige enteros; Single y Dual no-VES aceptan centavos.
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import PaymentForm, { resolveCashAmountRules } from './PaymentForm.jsx';
+import PaymentForm, { resolveCashAmountRules, validatePaymentAmountText } from './PaymentForm.jsx';
 
 const profileStore = new Map();
 globalThis.window = {
@@ -98,6 +101,18 @@ describe('PaymentForm monetary profile labels [8.211-T4b2b1]', () => {
     assert.match(html, /Monto \(Bs\.S\)/);
     assert.match(html, /Equivalente USD/);
   });
+
+  it('4. autofocuses the main amount input and uses the comma cash hint', () => {
+    setProfile(dualUsdVes);
+    const html = renderPaymentForm();
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const source = fs.readFileSync(path.resolve(__dirname, 'PaymentForm.jsx'), 'utf-8');
+
+    assert.match(html, /id="pf-amount"[^>]*data-autofocus/);
+    assert.strictEqual((html.match(/data-autofocus/g) || []).length, 1);
+    assert.ok(source.includes("'Efectivo: solo enteros (ej: 10 o 10,00).'"));
+    assert.ok(!source.includes("'Efectivo: solo enteros (ej: 10 o 10.00).'"));
+  });
 });
 
 describe('PaymentForm cash validation rules [8.211-T4b2b1]', () => {
@@ -120,5 +135,89 @@ describe('PaymentForm cash validation rules [8.211-T4b2b1]', () => {
       resolveCashAmountRules({ mode: 'Dual', secondaryCurrencyCode: 'COP' }),
       { requiresIntegerCash: false, allowsFractionalCash: true }
     );
+  });
+});
+
+// 14B/S1: el monto capturado usa el parser canónico (miles + coma decimal) y conserva la
+// validación de efectivo entero del backend.
+describe('PaymentForm amount parsing and cash validation [14B/S1]', () => {
+  it('1. parses "12.345,67" without corrupting it', () => {
+    const result = validatePaymentAmountText('12.345,67', { isCashSelected: false });
+
+    assert.strictEqual(result.parsedCents, 1234567);
+    assert.strictEqual(result.isValidNum, true);
+    assert.strictEqual(result.isAmountValid, true);
+    assert.strictEqual(result.hasDecimalError, false);
+  });
+
+  it('2. parses "1.500" as fifteen hundred in the integer-cash path', () => {
+    const result = validatePaymentAmountText('1.500', {
+      isCashSelected: true,
+      requiresIntegerCash: true,
+    });
+
+    assert.strictEqual(result.parsedCents, 150000);
+    assert.strictEqual(result.isIntegerOrZeroDecimal, true);
+    assert.strictEqual(result.isAmountValid, true);
+  });
+
+  it('3. integer cash still rejects cents and mixed-decimal amounts', () => {
+    const cents = validatePaymentAmountText('15,01', {
+      isCashSelected: true,
+      requiresIntegerCash: true,
+    });
+    assert.strictEqual(cents.parsedCents, 1501);
+    assert.strictEqual(cents.hasDecimalError, true);
+    assert.strictEqual(cents.isAmountValid, false);
+
+    const mixed = validatePaymentAmountText('12.345,67', {
+      isCashSelected: true,
+      requiresIntegerCash: true,
+    });
+    assert.strictEqual(mixed.parsedCents, 1234567);
+    assert.strictEqual(mixed.hasDecimalError, true);
+    assert.strictEqual(mixed.isAmountValid, false);
+  });
+
+  it('4. integer cash accepts whole numbers with .00', () => {
+    for (const text of ['10', '10.00', '10,00']) {
+      const result = validatePaymentAmountText(text, {
+        isCashSelected: true,
+        requiresIntegerCash: true,
+      });
+      assert.strictEqual(result.isAmountValid, true, `"${text}" must be valid integer cash`);
+    }
+  });
+
+  it('5. non-integer contexts accept fractional amounts', () => {
+    const result = validatePaymentAmountText('12.345,67', {
+      isCashSelected: true,
+      requiresIntegerCash: false,
+    });
+    assert.strictEqual(result.isAmountValid, true);
+    assert.strictEqual(result.hasDecimalError, false);
+  });
+
+  it('6. rejects empty, zero and non-numeric input', () => {
+    for (const text of ['', '   ', '0', 'abc', '12a']) {
+      const result = validatePaymentAmountText(text, { isCashSelected: false });
+      assert.strictEqual(result.isValidNum, false, `"${text}" must be invalid`);
+      assert.strictEqual(result.isAmountValid, false);
+    }
+  });
+
+  it('7. parses USD payment inputs in decimal mode ("1.500" -> 1.50)', () => {
+    const usdDot = validatePaymentAmountText('1.500', { isCashSelected: true, isUsd: true });
+    assert.strictEqual(usdDot.parsedCents, 150);
+    assert.strictEqual(usdDot.isValidNum, true);
+    assert.strictEqual(usdDot.isAmountValid, true);
+
+    const usdComma = validatePaymentAmountText('12,50', { isCashSelected: false, isUsd: true });
+    assert.strictEqual(usdComma.parsedCents, 1250);
+    assert.strictEqual(usdComma.isAmountValid, true);
+
+    const usdGrouped = validatePaymentAmountText('1.234,56', { isCashSelected: false, isUsd: true });
+    assert.strictEqual(usdGrouped.parsedCents, 123456);
+    assert.strictEqual(usdGrouped.isAmountValid, true);
   });
 });

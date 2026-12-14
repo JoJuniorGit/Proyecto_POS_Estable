@@ -164,12 +164,15 @@
 
             <Style x:Key="CxcStatusPillStyle" TargetType="Border">
                 <Setter Property="Background" Value="#F1F5F9"/>
-                <Setter Property="CornerRadius" Value="999"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="10"/>
                 <Setter Property="Padding" Value="7,2"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding StatusDisplay}" Value="En mora">
                         <Setter Property="Background" Value="#FEF2F2"/>
+                        <Setter Property="BorderBrush" Value="#FECACA"/>
                     </DataTrigger>
                 </Style.Triggers>
             </Style>
@@ -704,7 +707,7 @@
 
                                                     <CheckBox Grid.Column="0"
                                                               IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                              IsEnabled="{Binding DataContext.IsExplicitAllocation, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                              IsEnabled="{Binding DataContext.IsExplicitAllocation, RelativeSource={RelativeSource AncestorType=UserControl}}" Visibility="{Binding DataContext.IsExplicitAllocation, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVis}}"
                                                               Style="{StaticResource SettingsCheckBoxStyle}"
                                                               Width="18" Height="18"
                                                               VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -782,43 +785,37 @@
             <Border Grid.Row="3" Background="#F8FAFC" BorderBrush="#E2E8F0"
                     BorderThickness="0,1,0,0" CornerRadius="0,0,16,16" Padding="24,14">
                 <Grid>
-                    <Button Content="Cancelar"
-                            Command="{Binding CloseCommand}"
-                            AutomationProperties.AutomationId="CreditPayment_CancelButton"
-                            Style="{StaticResource CxcDialogSecondaryButtonStyle}"
-                            HorizontalAlignment="Left"
-                            IsEnabled="{Binding IsProcessing, Converter={StaticResource InverseBooleanConverter}}"/>
-                    <Button Content="Registrar Abono"
-                            AutomationProperties.AutomationId="CreditPayment_ConfirmButton"
-                            Command="{Binding ConfirmCommand}"
-                            Style="{StaticResource CxcDialogPrimaryButtonStyle}"
-                            HorizontalAlignment="Right"
-                            IsEnabled="{Binding CanConfirm}"
-                            materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsProcessing}"
-                            materialDesign:ButtonProgressAssist.IsIndeterminate="True"
-                            materialDesign:ButtonProgressAssist.Value="-1"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="Cancelar"
+                                Command="{Binding CloseCommand}"
+                                AutomationProperties.AutomationId="CreditPayment_CancelButton"
+                                Style="{StaticResource CxcDialogSecondaryButtonStyle}"
+                                FocusVisualStyle="{x:Null}"
+                                Margin="0,0,10,0"
+                                IsEnabled="{Binding IsProcessing, Converter={StaticResource InverseBooleanConverter}}"/>
+                        <Button Content="Registrar Abono"
+                                AutomationProperties.AutomationId="CreditPayment_ConfirmButton"
+                                Command="{Binding ConfirmCommand}"
+                                Style="{StaticResource CxcDialogPrimaryButtonStyle}"
+                                FocusVisualStyle="{x:Null}"
+                                IsEnabled="{Binding CanConfirm}"
+                                materialDesign:ButtonProgressAssist.IsIndicatorVisible="{Binding IsProcessing}"
+                                materialDesign:ButtonProgressAssist.IsIndeterminate="True"
+                                materialDesign:ButtonProgressAssist.Value="-1"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 
             <shared:OrderDetailSlideOverControl
                 Grid.RowSpan="4"
                 Panel.ZIndex="100"
-                DrawerWidth="560"
                 IsOpen="{Binding IsOrderDetailOpen}"
                 Model="{Binding OrderDetailModel}"
                 CloseCommand="{Binding CloseOrderDetailCommand}"
                 PreviousCommand="{Binding PreviousOrderDetailCommand}"
                 NextCommand="{Binding NextOrderDetailCommand}"
                 CanGoPrevious="{Binding CanGoPreviousOrderDetail}"
-                CanGoNext="{Binding CanGoNextOrderDetail}">
-                <shared:OrderDetailSlideOverControl.FooterActions>
-                    <Button Content="Cerrar (Esc)"
-                            Command="{Binding CloseOrderDetailCommand}"
-                            Style="{StaticResource CxcDialogSecondaryButtonStyle}"
-                            Height="32" Padding="14,0"
-                            HorizontalAlignment="Right"/>
-                </shared:OrderDetailSlideOverControl.FooterActions>
-            </shared:OrderDetailSlideOverControl>
+                CanGoNext="{Binding CanGoNextOrderDetail}"/>
         </Grid>
     </Border>
 </UserControl>

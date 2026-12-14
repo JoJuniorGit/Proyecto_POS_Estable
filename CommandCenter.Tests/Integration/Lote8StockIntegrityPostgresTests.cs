@@ -128,13 +128,13 @@ public sealed class Lote8StockIntegrityPostgresTests
             {
                 await using var ctx = database.CreateInventoryDbContext();
                 var handler = new InventorySaleMadeEventHandler(new InventoryService(ctx, CreateAdminUser().Object), ctx);
-                await handler.Handle(saleEvent, CancellationToken.None);
+                await handler.HandleAsync(saleEvent, CancellationToken.None);
             }),
             Task.Run(async () =>
             {
                 await using var ctx = database.CreateInventoryDbContext();
                 var handler = new InventorySaleMadeEventHandler(new InventoryService(ctx, CreateAdminUser().Object), ctx);
-                await handler.Handle(saleEvent, CancellationToken.None);
+                await handler.HandleAsync(saleEvent, CancellationToken.None);
             }));
 
         await using var verify = database.CreateInventoryDbContext();
@@ -190,41 +190,6 @@ public sealed class Lote8StockIntegrityPostgresTests
         Assert.Equal(9.9996m, savedParent.StockQuantity);
         Assert.Equal(-0.0004m, movement.QuantityChange);
         Assert.Equal(9.9996m, movement.NewStockLevel);
-    }
-
-    [Fact]
-    public async Task Reservations_ExpiredRejectedAndConfirmedRecordsAuditSnapshotOnPostgres()
-    {
-        await using var database = await IsolatedPostgresDatabase.CreateAsync(applyInventoryMigrations: true);
-        int productId;
-
-        await using (var seed = database.CreateInventoryDbContext())
-        {
-            var product = NewProduct("PG8-RES-1", stock: 10m, cost: 4.25m);
-            seed.Products.Add(product);
-            await seed.SaveChangesAsync();
-            productId = product.Id;
-        }
-
-        await using (var run = database.CreateInventoryDbContext())
-        {
-            var service = new InventoryService(run, CreateAdminUser("pg8-cashier").Object);
-            int expiredId = await service.ReserveStockAsync(productId, 2m, TimeSpan.FromMinutes(10));
-            await run.Database.ExecuteSqlInterpolatedAsync(
-                $"UPDATE \"StockReservations\" SET \"ExpiryDate\" = {DateTime.UtcNow.AddMinutes(-5)} WHERE \"Id\" = {expiredId}");
-
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                service.ConfirmReservationAsync(expiredId, "Expired"));
-
-            int validId = await service.ReserveStockAsync(productId, 2m, TimeSpan.FromMinutes(10));
-            await service.ConfirmReservationAsync(validId, "Valid");
-        }
-
-        await using var verify = database.CreateInventoryDbContext();
-        var movement = await verify.StockMovements.AsNoTracking().SingleAsync(m => m.ProductId == productId);
-        Assert.Equal(4.25m, movement.UnitCostUSD);
-        Assert.Equal(StockMovementOriginType.System, movement.OriginType);
-        Assert.Equal(StockMovementReason.Sale, movement.ReasonCode);
     }
 
     [Fact]
@@ -357,39 +322,5 @@ public sealed class Lote8StockIntegrityPostgresTests
         var saved = await verify.Products.AsNoTracking().SingleAsync(p => p.Id == productId);
         Assert.Equal(14m, saved.StockQuantity);
         Assert.Equal(1, await verify.StockMovements.CountAsync(m => m.ProductId == productId));
-    }
-
-    [Fact]
-    public async Task StockCount_BelowReservedQuantity_ThrowsReportingReservedUnitsOnPostgres()
-    {
-        await using var database = await IsolatedPostgresDatabase.CreateAsync(applyInventoryMigrations: true);
-        int productId;
-        int sessionId;
-
-        await using (var seed = database.CreateInventoryDbContext())
-        {
-            var admin = CreateAdminUser();
-            var product = NewProduct("PG8-CNT-RES", stock: 10m, cost: 3m);
-            product.ReservedQuantity = 4m;
-            seed.Products.Add(product);
-            await seed.SaveChangesAsync();
-            productId = product.Id;
-
-            var stockCount = new StockCountService(seed, new InventoryService(seed, admin.Object), admin.Object);
-            var created = await stockCount.CreateAsync(new CreateStockCountRequestDto("PG Conteo Reserva"));
-            await stockCount.ScanAsync(created.Id, new ScanStockCountRequestDto("PG8-CNT-RES", 3m));
-            await stockCount.CloseAsync(created.Id);
-            sessionId = created.Id;
-        }
-
-        await using var apply = database.CreateInventoryDbContext();
-        var svc = new StockCountService(apply, new InventoryService(apply, CreateAdminUser().Object), CreateAdminUser().Object);
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ApplyAsync(sessionId));
-        Assert.Contains("reservado 4", ex.Message, StringComparison.OrdinalIgnoreCase);
-
-        await using var verify = database.CreateInventoryDbContext();
-        var saved = await verify.Products.AsNoTracking().SingleAsync(p => p.Id == productId);
-        Assert.Equal(10m, saved.StockQuantity);
-        Assert.Equal(StockCountStatus.Closed, (await verify.StockCountSessions.AsNoTracking().SingleAsync(s => s.Id == sessionId)).Status);
     }
 }

@@ -405,7 +405,7 @@
                                                         Width="150"
                                                         HeaderStyle="{StaticResource ScHeaderStyle}"
                                                         ElementStyle="{StaticResource ScGridCellStyle}"/>
-                                    <DataGridTemplateColumn Header="ACCIONES" Width="92"
+                                    <DataGridTemplateColumn Header="" Width="92"
                                                             HeaderStyle="{StaticResource ScHeaderRightStyle}">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
@@ -542,7 +542,7 @@
                                 <DataGridTextColumn Header="ACTUALIZADO" Binding="{Binding UpdatedAtText}" Width="145"
                                                     HeaderStyle="{StaticResource ScHeaderStyle}"
                                                     ElementStyle="{StaticResource ScGridCellStyle}"/>
-                                <DataGridTemplateColumn Header="ACCIONES" Width="250"
+                                <DataGridTemplateColumn Header="" Width="250"
                                                         HeaderStyle="{StaticResource ScHeaderStyle}">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
@@ -610,17 +610,17 @@
                                 <UniformGrid Columns="4" Margin="0,0,0,10">
                                     <StackPanel Margin="0,0,10,0">
                                         <TextBlock Text="SOBRANTES" FontSize="10" Foreground="#64748B" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding Review.TotalSurplusValueUsd, StringFormat={}{0:N2}}"
+                                        <TextBlock Text="{Binding Review.TotalSurplusValueUsd, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                                    FontSize="16" FontWeight="Bold" Foreground="#047857"/>
                                     </StackPanel>
                                     <StackPanel Margin="0,0,10,0">
                                         <TextBlock Text="FALTANTES" FontSize="10" Foreground="#64748B" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding Review.TotalShortageValueUsd, StringFormat={}{0:N2}}"
+                                        <TextBlock Text="{Binding Review.TotalShortageValueUsd, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                                    FontSize="16" FontWeight="Bold" Foreground="#B91C1C"/>
                                     </StackPanel>
                                     <StackPanel Margin="0,0,10,0">
                                         <TextBlock Text="NETO" FontSize="10" Foreground="#64748B" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding Review.NetValueUsd, StringFormat={}{0:N2}}"
+                                        <TextBlock Text="{Binding Review.NetValueUsd, StringFormat={}{0:N2}, ConverterCulture='es-VE'}"
                                                    FontSize="16" FontWeight="Bold" Foreground="#1E293B"/>
                                     </StackPanel>
                                     <StackPanel>

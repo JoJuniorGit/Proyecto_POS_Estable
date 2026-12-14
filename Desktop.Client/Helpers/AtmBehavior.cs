@@ -264,7 +264,8 @@ public static class AtmBehavior
         }
         else if (mode == AtmMode.Percentage)
         {
-            tb.Text = $"{val.ToString("0.00", CultureInfo.InvariantCulture)}%";
+            // El signo % vive en el bloque sufijo del editor; duplicarlo en el texto lo mostraba dos veces.
+            tb.Text = val.ToString("0.00", CultureInfo.InvariantCulture);
         }
         tb.CaretIndex = tb.Text.Length;
     }

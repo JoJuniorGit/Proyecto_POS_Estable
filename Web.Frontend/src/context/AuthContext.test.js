@@ -1,12 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import {
+  AuthProvider,
   DEFAULT_IDLE_TIMEOUT_MS,
   WEB_SESSION_FLAG,
   bootstrapWebSession,
+  buildLogoutRequest,
   createInactivityWatcher,
   resolveIdleTimeoutMs,
+  useAuth,
 } from './AuthContext.jsx';
+import { getClaimSessionId, resetClaimSessionId } from '../utils/claimSession.js';
 
 describe('resolveIdleTimeoutMs', () => {
   it('uses the 30 minute default for missing, invalid or non-positive values', () => {
@@ -187,5 +193,77 @@ describe('createInactivityWatcher', () => {
     harness.watcher.stop();
     assert.strictEqual(harness.clearCalls, 1);
     assert.strictEqual(harness.listeners.size, 0);
+  });
+});
+
+describe('buildLogoutRequest', () => {
+  it('sends the claim session id captured before the local reset', () => {
+    const captured = getClaimSessionId();
+    const request = buildLogoutRequest(captured);
+    const fresh = resetClaimSessionId();
+
+    assert.notStrictEqual(captured, fresh);
+    assert.strictEqual(request.headers['X-Claim-Session'], captured);
+    assert.notStrictEqual(request.headers['X-Claim-Session'], fresh);
+    assert.ok(request.signal);
+    assert.strictEqual(typeof request.cleanup, 'function');
+    request.cleanup();
+  });
+
+  it('omits the header instead of crashing when no claim session id exists', () => {
+    const request = buildLogoutRequest(undefined);
+
+    assert.deepStrictEqual(request.headers, {});
+    assert.ok(request.signal);
+    assert.strictEqual(typeof request.cleanup, 'function');
+    request.cleanup();
+  });
+});
+
+describe('logout', () => {
+  it('still POSTs /api/auth/logout and cleans up when AbortSignal.timeout is unavailable', async () => {
+    const originalTimeout = AbortSignal.timeout;
+    const originalFetch = globalThis.fetch;
+    const originalClearTimeout = globalThis.clearTimeout;
+    let capturedRequest = null;
+    let clearCalls = 0;
+    let logout = null;
+
+    function Probe() {
+      logout = useAuth().logout;
+      return null;
+    }
+
+    try {
+      AbortSignal.timeout = undefined;
+      globalThis.fetch = async (url, config) => {
+        capturedRequest = { url, config };
+        return {
+          ok: true,
+          status: 204,
+          statusText: 'No Content',
+          headers: { get: () => null },
+        };
+      };
+      globalThis.clearTimeout = (...args) => {
+        clearCalls += 1;
+        return originalClearTimeout(...args);
+      };
+
+      renderToString(createElement(AuthProvider, null, createElement(Probe)));
+      assert.strictEqual(typeof logout, 'function');
+
+      await logout();
+
+      assert.ok(capturedRequest, 'logout must reach the network layer');
+      assert.match(String(capturedRequest.url), /\/api\/auth\/logout$/);
+      assert.strictEqual(capturedRequest.config.method, 'POST');
+      // One clear for apiFetch's request signal, one for the logout request signal.
+      assert.ok(clearCalls >= 2, `logout must call cleanup() in finally (clearTimeout calls: ${clearCalls})`);
+    } finally {
+      AbortSignal.timeout = originalTimeout;
+      globalThis.fetch = originalFetch;
+      globalThis.clearTimeout = originalClearTimeout;
+    }
   });
 });

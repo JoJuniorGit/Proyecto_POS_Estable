@@ -5,102 +5,593 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         mc:Ignorable="d"
-        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
-        TextElement.FontWeight="Regular"
-        TextElement.FontSize="13"
-        TextOptions.TextFormattingMode="Ideal" 
-        TextOptions.TextRenderingMode="Auto"        
-        Background="{DynamicResource MaterialDesignPaper}"
+        Title="Ajustar cantidad de stock"
+        Width="540"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="#FFFFFF"
         FontFamily="{DynamicResource MaterialDesignFont}"
-        Title="Ajustar Cantidad de Stock" Height="640" Width="480"
-        WindowStartupLocation="CenterScreen" ResizeMode="CanResizeWithGrip">
-    
-    <Grid Margin="20">
+        TextElement.FontSize="13"
+        TextElement.Foreground="#0F172A"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Auto"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="FieldHelpStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="FieldCounterStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
+        <Style x:Key="KpiMicroLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#64748B"/>
+        </Style>
+
+        <Style x:Key="KpiValueStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="19"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+        </Style>
+
+        <Style x:Key="FieldPlaceholderStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="#94A3B8"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+
+        <!-- Los TextBox viven dentro de un marco con foco propio; el cromo nativo se anula
+             para que el borde del marco sea el único indicador de foco. -->
+        <Style x:Key="EmbeddedTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Background="Transparent"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"
+                                      Margin="{TemplateBinding Padding}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="IncreaseSegmentStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="SegmentFrame"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1.5"
+                                CornerRadius="7"
+                                SnapsToDevicePixels="True">
+                            <Grid Margin="10,0" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="SegmentBadge" Width="18" Height="18" CornerRadius="9"
+                                        Background="#E2E8F0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="SegmentGlyph" Text="+" FontSize="11" FontWeight="Bold"
+                                               Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SegmentFrame" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="SegmentFrame" Property="Background" Value="#ECFDF5"/>
+                                <Setter TargetName="SegmentFrame" Property="BorderBrush" Value="#10B981"/>
+                                <Setter TargetName="SegmentBadge" Property="Background" Value="#10B981"/>
+                                <Setter TargetName="SegmentGlyph" Property="Foreground" Value="#FFFFFF"/>
+                                <Setter Property="Foreground" Value="#047857"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DecreaseSegmentStyle" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="SegmentFrame"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1.5"
+                                CornerRadius="7"
+                                SnapsToDevicePixels="True">
+                            <Grid Margin="10,0" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="SegmentBadge" Width="18" Height="18" CornerRadius="9"
+                                        Background="#E2E8F0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="SegmentGlyph" Text="−" FontSize="11" FontWeight="Bold"
+                                               Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ContentPresenter Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SegmentFrame" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="SegmentFrame" Property="Background" Value="#FEF2F2"/>
+                                <Setter TargetName="SegmentFrame" Property="BorderBrush" Value="#EF4444"/>
+                                <Setter TargetName="SegmentBadge" Property="Background" Value="#EF4444"/>
+                                <Setter TargetName="SegmentGlyph" Property="Foreground" Value="#FFFFFF"/>
+                                <Setter Property="Foreground" Value="#B91C1C"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonFrame"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="Background" Value="#6D28D9"/>
+            <Setter Property="BorderBrush" Value="#6D28D9"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonFrame"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#5B21B6"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ButtonFrame" Property="Background" Value="#E2E8F0"/>
+                                <Setter TargetName="ButtonFrame" Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter TargetName="ButtonFrame" Property="BorderThickness" Value="1"/>
+                                <Setter Property="Foreground" Value="#94A3B8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Header Section -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,15">
-            <TextBlock Text="Ajustar Cantidad de Stock" Style="{DynamicResource MaterialDesignHeadline5TextBlock}" FontWeight="Bold" Margin="0,0,0,10"/>
-            <Border Background="{DynamicResource MaterialDesignCardBackground}" CornerRadius="4" Padding="12">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <materialDesign:PackIcon Kind="PackageVariant" Width="24" Height="24" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <TextBlock x:Name="CurrentStockText" Text="Disponible actual: 0" Style="{DynamicResource MaterialDesignSubtitle1TextBlock}" VerticalAlignment="Center"/>
+        <!-- Cabecera fija -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="36" Height="36" CornerRadius="9" Background="#F5F3FF"
+                        BorderBrush="#DDD6FE" BorderThickness="1" VerticalAlignment="Center">
+                    <materialDesign:PackIcon Kind="PackageVariant" Width="18" Height="18"
+                                             Foreground="#6D28D9" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="Ajustar cantidad de stock" FontSize="16.5" FontWeight="Bold" Foreground="#0F172A"/>
+                    <TextBlock x:Name="ProductSubtitleText"
+                               Text="Registra una entrada o salida manual con respaldo de auditoría."
+                               FontSize="12" Foreground="#64748B" Margin="0,2,0,0"
+                               TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Tarjeta KPI con proyección en vivo -->
+        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14,20,10">
+            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="16,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <materialDesign:PackIcon Kind="PackageVariant" Width="15" Height="15"
+                                                     Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="DISPONIBLE ACTUAL" Style="{StaticResource KpiMicroLabelStyle}"/>
+                        </StackPanel>
+                        <TextBlock x:Name="CurrentStockValueText" Style="{StaticResource KpiValueStyle}" Margin="0,3,0,0"/>
+                    </StackPanel>
+
+                    <Border x:Name="ProjectionPill" Grid.Column="1" Margin="12,0"
+                            Background="#ECFDF5" BorderBrush="#A7F3D0"
+                            CornerRadius="14" Padding="10,4" BorderThickness="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="ProjectionPillText" Text="+0 →" FontSize="12" FontWeight="Bold"
+                                   Foreground="#047857" Typography.NumeralAlignment="Tabular"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock Text="STOCK RESULTANTE" Style="{StaticResource KpiMicroLabelStyle}"
+                                   HorizontalAlignment="Right"/>
+                        <TextBlock x:Name="ProjectedStockValueText" Style="{StaticResource KpiValueStyle}"
+                                   HorizontalAlignment="Right" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </Grid>
             </Border>
-        </StackPanel>
+        </Border>
 
-        <!-- Main Form -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,0,10">
-            <StackPanel Margin="0,5,10,5">
-                <!-- Mode Selection: Increase or Decrease -->
-                <TextBlock Text="Tipo de Ajuste:" Foreground="{DynamicResource PrimaryHueMidBrush}" Margin="0,0,0,8" FontWeight="Medium"/>
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
-                    <RadioButton x:Name="RadioIncrease" GroupName="AdjustmentMode" Content="Incrementar (+)" IsChecked="True" Style="{DynamicResource MaterialDesignChoiceChipOutlineRadioButton}" Margin="0,0,15,0" Cursor="Hand" Foreground="Green"/>
-                    <RadioButton x:Name="RadioDecrease" GroupName="AdjustmentMode" Content="Decrementar (-)" Style="{DynamicResource MaterialDesignChoiceChipOutlineRadioButton}" Cursor="Hand" Foreground="Red"/>
+        <!-- Formulario Enterprise -->
+        <Border Grid.Row="2" Margin="20,0,20,14" Background="#FFFFFF"
+                BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="16,14">
+            <StackPanel>
+                <!-- Tipo de ajuste -->
+                <Border Height="44" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1"
+                        CornerRadius="10" Padding="4">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <RadioButton x:Name="RadioIncrease" GroupName="AdjustmentMode" IsChecked="True"
+                                     Content="Incrementar (+)" Style="{StaticResource IncreaseSegmentStyle}"
+                                     Margin="0,0,3,0"/>
+                        <RadioButton x:Name="RadioDecrease" Grid.Column="1" GroupName="AdjustmentMode"
+                                     Content="Decrementar (−)" Style="{StaticResource DecreaseSegmentStyle}"
+                                     Margin="3,0,0,0"/>
+                    </Grid>
+                </Border>
+
+                <!-- Cantidad -->
+                <StackPanel Margin="0,12,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Cantidad" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBlock Text=" *" FontSize="12.5" FontWeight="SemiBold" Foreground="#DC2626"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="QuantityHelpText" Grid.Column="1" Text="Entero o fraccionado positivo"
+                                   Style="{StaticResource FieldHelpStyle}"/>
+                    </Grid>
+
+                    <Border x:Name="QuantityFrame" Height="40" Margin="0,6,0,0" CornerRadius="8"
+                            Background="#FFFFFF" SnapsToDevicePixels="True">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                <Setter Property="BorderThickness" Value="1.2"/>
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=QuantityFrame}" Value="True"/>
+                                            <Condition Binding="{Binding IsChecked, ElementName=RadioIncrease}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="BorderBrush" Value="#059669"/>
+                                        <Setter Property="BorderThickness" Value="2"/>
+                                    </MultiDataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=QuantityFrame}" Value="True"/>
+                                            <Condition Binding="{Binding IsChecked, ElementName=RadioDecrease}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="BorderBrush" Value="#DC2626"/>
+                                        <Setter Property="BorderThickness" Value="2"/>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="38"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border x:Name="QuantitySignFrame" Grid.Column="0" Background="#ECFDF5"
+                                    BorderBrush="#CBD5E1" BorderThickness="0,0,1,0" CornerRadius="7,0,0,7">
+                                <TextBlock x:Name="QuantitySignText" Text="+" Foreground="#047857"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           FontSize="16" FontWeight="Bold"/>
+                            </Border>
+
+                            <Grid Grid.Column="1">
+                                <TextBox x:Name="QuantityInput" Style="{StaticResource EmbeddedTextBoxStyle}"
+                                         FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"
+                                         Typography.NumeralAlignment="Tabular" MaxLength="16"
+                                         BorderThickness="0" Padding="10,0" TabIndex="1"/>
+                                <TextBlock x:Name="QuantityPlaceholder" Text="Ej. 5" Margin="10,0,0,0"
+                                           VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholderStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Text, ElementName=QuantityInput}" Value="">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+
+                            <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#E2E8F0"
+                                    BorderThickness="1,0,0,0" CornerRadius="0,7,7,0" Padding="10,0">
+                                <TextBlock x:Name="QuantityUnitText" Text="Und" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                    </Border>
                 </StackPanel>
 
-                <!-- Quantity Validation Input -->
-                <Grid Margin="0,0,0,18">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <materialDesign:PackIcon Kind="Numeric" VerticalAlignment="Center" Width="24" Height="24" Foreground="{DynamicResource MaterialDesignTextBoxBorder}" Margin="0,0,12,0"/>
-                    <TextBox x:Name="QuantityInput" Grid.Column="1" materialDesign:HintAssist.Hint="Cantidad Absoluta *" materialDesign:HintAssist.HelperText="Ingrese un número entero o fraccionado positivo" Style="{DynamicResource MaterialDesignOutlinedTextBox}" TabIndex="1"/>
-                </Grid>
-                
-                <!-- Description Space -->
-                <Grid Margin="0,0,0,14">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <materialDesign:PackIcon Kind="CommentTextOutline" VerticalAlignment="Top" Width="24" Height="24" Foreground="{DynamicResource MaterialDesignTextBoxBorder}" Margin="0,12,12,0"/>
-                    <TextBox x:Name="ReasonInput" Grid.Column="1" materialDesign:HintAssist.Hint="Motivo / Descripción *" materialDesign:HintAssist.HelperText="Obligatorio (mínimo 3 caracteres, máximo 200, ej. Mermas, Reabastecimiento, Auditoría)" Style="{DynamicResource MaterialDesignOutlinedTextBox}" AcceptsReturn="True" TextWrapping="Wrap" Height="70" MaxLength="200" TabIndex="2"/>
-                </Grid>
+                <!-- Motivo estandarizado -->
+                <StackPanel Margin="0,12,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Motivo estandarizado" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBlock Text=" *" FontSize="12.5" FontWeight="SemiBold" Foreground="#DC2626"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="Clasificación de auditoría"
+                                   Style="{StaticResource FieldHelpStyle}"/>
+                    </Grid>
 
-                <!-- 8.177-T3 (S1/S4): clasificación estandarizada obligatoria de auditoría -->
-                <Grid Margin="0,0,0,14">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <materialDesign:PackIcon Kind="FormatListBulleted" VerticalAlignment="Center" Width="24" Height="24" Foreground="{DynamicResource MaterialDesignTextBoxBorder}" Margin="0,0,12,0"/>
-                    <ComboBox x:Name="ReasonCodeCombo" Grid.Column="1"
-                              materialDesign:HintAssist.Hint="Motivo estandarizado *"
-                              materialDesign:HintAssist.HelperText="Clasificación de auditoría del movimiento"
-                              Style="{DynamicResource MaterialDesignOutlinedComboBox}"
-                              DisplayMemberPath="Label"
-                              TabIndex="3"/>
-                </Grid>
+                    <Grid Margin="0,6,0,0">
+                        <!-- El template Enterprise no hereda DisplayMemberPath en la caja de selección;
+                             el ItemTemplate muestra el Label tanto en la caja como en el popup. -->
+                        <ComboBox x:Name="ReasonCodeCombo" Height="38"
+                                  Style="{StaticResource EnterpriseComboBoxStyle}"
+                                  FocusVisualStyle="{x:Null}" TabIndex="3">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Text="Seleccionar motivo..." Margin="14,0,0,0" VerticalAlignment="Center"
+                                   IsHitTestVisible="False" FontSize="13" Foreground="#94A3B8">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedIndex, ElementName=ReasonCodeCombo}" Value="-1">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </StackPanel>
 
-                <!-- 8.177-T3 (S1/S4): observación obligatoria del ajuste manual -->
-                <Grid Margin="0,0,0,5">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <materialDesign:PackIcon Kind="CommentTextOutline" VerticalAlignment="Top" Width="24" Height="24" Foreground="{DynamicResource MaterialDesignTextBoxBorder}" Margin="0,12,12,0"/>
-                    <TextBox x:Name="ObservationInput" Grid.Column="1"
-                             materialDesign:HintAssist.Hint="Observación *"
-                             materialDesign:HintAssist.HelperText="Obligatoria para auditoría (máx. 500 caracteres)"
-                             Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                             AcceptsReturn="True" TextWrapping="Wrap" Height="70" MaxLength="500" TabIndex="4"/>
-                </Grid>
+                <!-- Motivo / Descripción -->
+                <StackPanel Margin="0,12,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Motivo / Descripción" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBlock Text=" *" FontSize="12.5" FontWeight="SemiBold" Foreground="#DC2626"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="ReasonCounterText" Grid.Column="1" Text="0 / 200"
+                                   Style="{StaticResource FieldCounterStyle}"/>
+                    </Grid>
+
+                    <Border Height="60" Margin="0,6,0,0" CornerRadius="8" Background="#FFFFFF"
+                            SnapsToDevicePixels="True">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                <Setter Property="BorderThickness" Value="1.2"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                        <Setter Property="BorderBrush" Value="#6D28D9"/>
+                                        <Setter Property="BorderThickness" Value="2"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <TextBox x:Name="ReasonInput" Style="{StaticResource EmbeddedTextBoxStyle}"
+                                     Padding="10,8" FontSize="13" TextWrapping="Wrap" AcceptsReturn="False"
+                                     MaxLength="200" VerticalContentAlignment="Top" TabIndex="2"/>
+                            <TextBlock Text="Mín. 3 caracteres — ej. Merma por empaque roto, reabastecimiento local..."
+                                       Margin="13,9,13,0" VerticalAlignment="Top">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholderStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=ReasonInput}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- Observación de auditoría -->
+                <StackPanel Margin="0,12,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Observación" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBlock Text=" *" FontSize="12.5" FontWeight="SemiBold" Foreground="#DC2626"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="ObservationCounterText" Grid.Column="1" Text="0 / 500"
+                                   Style="{StaticResource FieldCounterStyle}"/>
+                    </Grid>
+
+                    <Border Height="72" Margin="0,6,0,0" CornerRadius="8" Background="#FFFFFF"
+                            SnapsToDevicePixels="True">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                <Setter Property="BorderThickness" Value="1.2"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                        <Setter Property="BorderBrush" Value="#6D28D9"/>
+                                        <Setter Property="BorderThickness" Value="2"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <TextBox x:Name="ObservationInput" Style="{StaticResource EmbeddedTextBoxStyle}"
+                                     Padding="10,8" FontSize="13" TextWrapping="Wrap" AcceptsReturn="True"
+                                     MaxLength="500" VerticalContentAlignment="Top" TabIndex="4"/>
+                            <TextBlock Text="Detalle obligatorio para respaldo de auditoría..."
+                                       Margin="13,9,13,0" VerticalAlignment="Top">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholderStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=ObservationInput}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <!-- Banner de validación: solo ocupa alto cuando está visible -->
+                <Border x:Name="ValidationBanner" Visibility="Collapsed" Margin="0,10,0,0"
+                        Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                    <TextBlock x:Name="ValidationMessageText" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap"/>
+                </Border>
             </StackPanel>
-        </ScrollViewer>
+        </Border>
 
-        <!-- Footer / Action Buttons -->
-        <StackPanel Grid.Row="2" Margin="0,10,0,0">
-            <TextBlock x:Name="ValidationMessageText" Foreground="#C0392B" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,10"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="Cancelar" Click="Cancel_Click" Style="{DynamicResource MaterialDesignFlatButton}" Foreground="DimGray" Margin="0,0,15,0" IsCancel="True" TabIndex="6"/>
-                <Button Content="Guardar Ajuste" Click="Save_Click" Style="{DynamicResource MaterialDesignRaisedButton}" IsDefault="True" TabIndex="5"/>
-            </StackPanel>
-        </StackPanel>
+        <!-- Pie anclado -->
+        <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="Esc cerrar · Ctrl+Enter guardar" FontSize="11.5" Foreground="#64748B"
+                           VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="CancelButton" Content="Cancelar" IsCancel="True" Click="Cancel_Click"
+                            Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,10,0" TabIndex="6"/>
+                    <Button x:Name="SaveButton" Content="Guardar ajuste" IsDefault="True" Click="Save_Click"
+                            Style="{StaticResource PrimaryButtonStyle}" TabIndex="5"/>
+                </StackPanel>
+            </Grid>
+        </Border>
     </Grid>
 </Window>

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Text;
 using Core.DTOs;
 using Core.Helpers;
@@ -30,40 +29,7 @@ public static class SalesReturnReceiptPdfGenerator
             $"6 0 obj\n<< /Length {contentBytes.Length} >>\nstream\n{content}\nendstream\nendobj"
         };
 
-        using var ms = new MemoryStream();
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("%PDF-1.4");
-            writer.Flush();
-        }
-
-        var offsets = new List<long>();
-        foreach (var obj in objects)
-        {
-            offsets.Add(ms.Position);
-            byte[] objBytes = Encoding.ASCII.GetBytes(obj + "\n");
-            ms.Write(objBytes, 0, objBytes.Length);
-        }
-
-        long startXRef = ms.Position;
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("xref");
-            writer.WriteLine($"0 {objects.Count + 1}");
-            writer.WriteLine("0000000000 65535 f ");
-            foreach (var off in offsets)
-            {
-                writer.WriteLine($"{off:D10} 00000 n ");
-            }
-            writer.WriteLine("trailer");
-            writer.WriteLine($"<< /Size {objects.Count + 1} /Root 1 0 R >>");
-            writer.WriteLine("startxref");
-            writer.WriteLine(startXRef);
-            writer.WriteLine("%%EOF");
-            writer.Flush();
-        }
-
-        return ms.ToArray();
+        return PdfDocumentWriter.Write(objects);
     }
 
     private static string BuildContent(SalesReturnTicketDto ticket, MoneyDisplayFormat format)
@@ -132,7 +98,44 @@ public static class SalesReturnReceiptPdfGenerator
 
         if (ticket.CxcDebtReducedUsd > 0m)
         {
-            WriteLeft(sb, $"DESCUENTO APLICADO A CxC: $ {MoneyFormat.Number(ticket.CxcDebtReducedUsd, format)}", 48, y, "/F2 9.5 Tf", "0.2 0.25 0.33 rg");
+            // Bs.S principal + equivalencia USD: la tasa se deriva de los totales congelados del
+            // ticket (local / USD), nunca de la tasa del día.
+            decimal cxcLocal = 0m;
+            if (ticket.TotalReturnedUsd > 0m)
+            {
+                cxcLocal = System.Math.Round(
+                    ticket.CxcDebtReducedUsd * (ticket.TotalReturnedBsS / ticket.TotalReturnedUsd),
+                    2,
+                    System.MidpointRounding.AwayFromZero);
+            }
+
+            string cxcLine = cxcLocal > 0m
+                ? $"DESCUENTO APLICADO A CxC: {ticket.LocalCurrencySymbol} {MoneyFormat.Number(cxcLocal, format)} ($ {MoneyFormat.Number(ticket.CxcDebtReducedUsd, format)})"
+                : $"DESCUENTO APLICADO A CxC: $ {MoneyFormat.Number(ticket.CxcDebtReducedUsd, format)}";
+
+            WriteLeft(sb, cxcLine, 48, y, "/F2 9.5 Tf", "0.2 0.25 0.33 rg");
+            y -= 16;
+        }
+
+        decimal refundedLocalForPrint = ticket.RefundedLocal > 0m ? ticket.RefundedLocal : ticket.CashRefundedBsS;
+        decimal refundedUsdForPrint = ticket.RefundedUsd > 0m ? ticket.RefundedUsd : ticket.CashRefundedUsd;
+        if (refundedLocalForPrint > 0m || refundedUsdForPrint > 0m)
+        {
+            bool isPhysical = ticket.RefundIsPhysicalCash ?? true;
+            string payoutMethodName = !string.IsNullOrWhiteSpace(ticket.RefundPayoutMethodName)
+                ? ticket.RefundPayoutMethodName
+                : isPhysical ? "Efectivo" : "Pago electrónico";
+            string channel = isPhysical
+                ? "Efectivo - egreso fisico de caja"
+                : "Pago electrónico · sin egreso físico de caja";
+            string reference = string.IsNullOrWhiteSpace(ticket.RefundReferenceNumber)
+                ? string.Empty
+                : $" Ref: {ticket.RefundReferenceNumber}";
+            WriteLeft(sb, Truncate(
+                $"REEMBOLSO DE DINERO ({payoutMethodName}): {ticket.LocalCurrencySymbol} {MoneyFormat.Number(refundedLocalForPrint, format)} ($ {MoneyFormat.Number(refundedUsdForPrint, format)})",
+                96), 48, y, "/F2 9.5 Tf", "0.15 0.2 0.3 rg");
+            y -= 14;
+            WriteLeft(sb, Truncate($"{channel}{reference}", 96), 48, y, "/F1 8.5 Tf", "0.15 0.2 0.3 rg");
             y -= 16;
         }
 
@@ -160,13 +163,20 @@ public static class SalesReturnReceiptPdfGenerator
             WriteLeft(sb, $"Obs: {Truncate(ticket.Notes, 82)}", 48, y, "/F1 8.5 Tf", "0.35 0.4 0.48 rg");
         }
 
-        WriteLeft(sb, "Documento sin egreso de efectivo en caja (politica cero reembolso en efectivo).", 48, 72, "/F1 8 Tf", "0.45 0.5 0.58 rg");
+        bool hasMoneyRefund = ticket.RefundedUsd > 0m || ticket.RefundedLocal > 0m
+            || ticket.CashRefundedUsd > 0m || ticket.CashRefundedBsS > 0m;
+        bool refundIsPhysical = ticket.RefundIsPhysicalCash ?? true;
+        WriteLeft(sb, hasMoneyRefund
+            ? refundIsPhysical
+                ? "Reembolso de dinero en efectivo asentado en caja (egreso fisico). Conserve este comprobante."
+                : "Reembolso de dinero electronico asentado sin egreso fisico de caja. Conserve este comprobante."
+            : "Documento sin egreso de efectivo en caja (politica cero reembolso en efectivo).", 48, 72, "/F1 8 Tf", "0.45 0.5 0.58 rg");
         return sb.ToString();
     }
 
     private static void WriteLeft(StringBuilder sb, string text, int x, int y, string font, string color)
     {
-        string escaped = EscapePdf(text);
+        string escaped = PdfTextEscape.Escape(text);
         sb.AppendLine($"BT {color} {font} 1 0 0 1 {x} {y} Tm ({escaped}) Tj ET");
     }
 
@@ -175,24 +185,5 @@ public static class SalesReturnReceiptPdfGenerator
         if (string.IsNullOrWhiteSpace(value)) return string.Empty;
         var s = value.Trim();
         return s.Length <= maxLen ? s : s[..(maxLen - 3)] + "...";
-    }
-
-    private static string EscapePdf(string text)
-    {
-        if (string.IsNullOrEmpty(text)) return string.Empty;
-        var clean = text
-            .Replace("á", "a").Replace("é", "e").Replace("í", "i").Replace("ó", "o").Replace("ú", "u")
-            .Replace("Á", "A").Replace("É", "E").Replace("Í", "I").Replace("Ó", "O").Replace("Ú", "U")
-            .Replace("ñ", "n").Replace("Ñ", "N")
-            .Replace("\\", "\\\\")
-            .Replace("(", "\\(")
-            .Replace(")", "\\)");
-
-        var ascii = new StringBuilder(clean.Length);
-        foreach (char c in clean)
-        {
-            ascii.Append(c <= 126 && c >= 32 ? c : ' ');
-        }
-        return ascii.ToString();
     }
 }

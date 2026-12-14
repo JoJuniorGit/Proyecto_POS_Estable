@@ -1,5 +1,5 @@
-/* RegisterModals.css - Acciones y botones compartidos de los modales de caja
-   (CashInModal / CashOutModal / CashAdvanceModal). Prefijo regmod-. */
+/* RegisterModals.css - Contrato compartido de Modal (badge/pill/footer) y estilos
+   regmod- de los modales de caja (CashInModal / CashOutModal / CashAdvanceModal). */
 
 .regmod-actions {
   display: flex;
@@ -15,4 +15,687 @@
 .regmod-btn-180 {
   min-width: 180px;
   justify-content: center;
+}
+
+/* ==========================================================================
+   Contrato compartido de Modal (cabecera enriquecida + pie anclado)
+   ========================================================================== */
+
+.modal-header--rich {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-right: 44px;
+}
+
+.modal-header--rich .modal-title {
+  width: auto;
+  min-width: 140px;
+  margin: 0 auto 0 0;
+  padding: 0;
+  text-align: left;
+}
+
+.modal-header--rich .modal-close-btn {
+  position: absolute;
+  right: 0;
+  top: 0;
+  transform: none;
+  flex-shrink: 0;
+}
+
+.modal-header-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.modal-header-badge--primary {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+[data-theme="dark"] .modal-header-badge--primary {
+  background: rgba(139, 92, 246, 0.2);
+  color: #c4b5fd;
+}
+
+.modal-header-badge--emerald {
+  background: #d1fae5;
+  color: #047857;
+}
+
+[data-theme="dark"] .modal-header-badge--emerald {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+
+.modal-header-badge--danger {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+[data-theme="dark"] .modal-header-badge--danger {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.modal-header-badge--neutral {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+[data-theme="dark"] .modal-header-badge--neutral {
+  background: #334155;
+  color: #cbd5e1;
+}
+
+.modal-header-badge--amber {
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  color: #d97706;
+}
+
+[data-theme="dark"] .modal-header-badge--amber {
+  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+}
+
+.modal-header-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .modal-header-pill {
+  border-color: #334155;
+  background: #0f172a;
+  color: #cbd5e1;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin: 1rem -1.25rem -1.25rem;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+}
+
+/* ==========================================================================
+   Formularios y pie de los modales de caja
+   ========================================================================== */
+
+.regmod-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.regmod-title-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.regmod-title-main {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.regmod-title-sub {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #64748b;
+}
+
+[data-theme="dark"] .regmod-title-sub {
+  color: #94a3b8;
+}
+
+.regmod-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.regmod-field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+[data-theme="dark"] .regmod-field-label {
+  color: #cbd5e1;
+}
+
+.regmod-select {
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13.5px;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.regmod-select:focus {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+[data-theme="dark"] .regmod-select {
+  border-color: #334155;
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .regmod-select:focus {
+  border-color: #a78bfa;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.22);
+}
+
+.regmod-currency-field {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 40px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.regmod-currency-field:focus-within {
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.16);
+}
+
+[data-theme="dark"] .regmod-currency-field {
+  border-color: #334155;
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .regmod-currency-field:focus-within {
+  border-color: #a78bfa;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.22);
+}
+
+.regmod-currency-prefix {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-right: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  user-select: none;
+}
+
+[data-theme="dark"] .regmod-currency-prefix {
+  border-right-color: #334155;
+  background: #0f172a;
+  color: #cbd5e1;
+}
+
+.regmod-currency-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.regmod-currency-input::placeholder {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.regmod-currency-input::-webkit-outer-spin-button,
+.regmod-currency-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.regmod-currency-input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.regmod-help {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #64748b;
+}
+
+[data-theme="dark"] .regmod-help {
+  color: #94a3b8;
+}
+
+.regmod-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+[data-theme="dark"] .regmod-note {
+  border-color: #334155;
+  background: #0f172a;
+  color: #94a3b8;
+}
+
+.regmod-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.regmod-alert svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.regmod-alert--danger {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+[data-theme="dark"] .regmod-alert--danger {
+  border-color: rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.1);
+  color: #fca5a5;
+}
+
+.regmod-alert--warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+[data-theme="dark"] .regmod-alert--warning {
+  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fcd34d;
+}
+
+.regmod-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.regmod-btn:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 2px;
+}
+
+[data-theme="dark"] .regmod-btn:focus-visible {
+  outline-color: #a78bfa;
+}
+
+.regmod-btn--secondary {
+  border-color: #cbd5e1;
+  background: transparent;
+  color: #334155;
+}
+
+.regmod-btn--secondary:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+[data-theme="dark"] .regmod-btn--secondary {
+  border-color: #475569;
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .regmod-btn--secondary:hover:not(:disabled) {
+  background: #334155;
+}
+
+.regmod-btn--primary {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
+.regmod-btn--primary:hover:not(:disabled) {
+  background: #6d28d9;
+}
+
+.regmod-btn--primary:active:not(:disabled) {
+  background: #5b21b6;
+}
+
+.regmod-btn--primary:disabled {
+  border-color: #cbd5e1;
+  background: #e2e8f0;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+[data-theme="dark"] .regmod-btn--primary:disabled {
+  border-color: #334155;
+  background: #283144;
+  color: #64748b;
+}
+
+.regmod-btn:disabled {
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Cierre de caja
+   ========================================================================== */
+
+.regmod-expected-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+@media (max-width: 639px) {
+  .regmod-expected-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+.regmod-expected-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-primary);
+}
+
+.regmod-expected-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+[data-theme="dark"] .regmod-expected-label {
+  color: #94a3b8;
+}
+
+.regmod-expected-value {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+}
+
+[data-theme="dark"] .regmod-expected-value {
+  color: #f8fafc;
+}
+
+.regmod-method-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.regmod-method-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 12.5px;
+}
+
+.regmod-method-row:last-child {
+  border-bottom: 0;
+}
+
+[data-theme="dark"] .regmod-method-row {
+  border-bottom-color: #334155;
+  color: #cbd5e1;
+}
+
+.regmod-method-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .regmod-method-amount {
+  color: #f8fafc;
+}
+
+.regmod-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+@media (max-width: 639px) {
+  .regmod-fields-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Adelanto de efectivo
+   ========================================================================== */
+
+.regmod-availability {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-primary);
+}
+
+.regmod-availability-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+[data-theme="dark"] .regmod-availability-label {
+  color: #94a3b8;
+}
+
+.regmod-availability-value {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .regmod-availability-value {
+  color: #f8fafc;
+}
+
+.regmod-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+
+.regmod-summary-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+
+[data-theme="dark"] .regmod-summary-title {
+  color: #e2e8f0;
+}
+
+.regmod-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: #475569;
+}
+
+[data-theme="dark"] .regmod-summary-row {
+  color: #cbd5e1;
+}
+
+.regmod-summary-row > span:last-child {
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .regmod-summary-row > span:last-child {
+  color: #f8fafc;
+}
+
+.regmod-summary-row--negative > span:last-child {
+  color: #dc2626;
+}
+
+[data-theme="dark"] .regmod-summary-row--negative > span:last-child {
+  color: #f87171;
+}
+
+.regmod-summary-row--positive > span:last-child {
+  color: #059669;
+}
+
+[data-theme="dark"] .regmod-summary-row--positive > span:last-child {
+  color: #34d399;
+}
+
+.regmod-summary-divider {
+  height: 1px;
+  margin: 2px 0;
+  background: #e2e8f0;
+}
+
+[data-theme="dark"] .regmod-summary-divider {
+  background: #334155;
+}
+
+.regmod-summary-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="dark"] .regmod-summary-total {
+  color: #f8fafc;
+}
+
+.regmod-summary-total-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #6d28d9;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .regmod-summary-total-value {
+  color: #c4b5fd;
+}
+
+.regmod-summary-total-usd {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+[data-theme="dark"] .regmod-summary-total-usd {
+  color: #94a3b8;
 }

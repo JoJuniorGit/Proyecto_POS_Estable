@@ -284,7 +284,6 @@ public class Lote13BIdempotencyTests
         Assert.NotNull(capturedPayments);
         Assert.Single(capturedPayments!);
         Assert.False(string.IsNullOrWhiteSpace(capturedKey));
-        sales.Verify(s => s.AddPaymentToHoldSaleAsync(It.IsAny<int>(), It.IsAny<AddPaymentRequestDto>()), Times.Never);
         dialog.Verify(d => d.CloseCurrentModal(-1), Times.Once);
     }
 
@@ -572,48 +571,6 @@ public class Lote13BIdempotencyTests
 
         Assert.Equal(2, keys.Count);
         Assert.NotEqual(keys[0], keys[1]);
-    }
-
-    [Fact]
-    public async Task CreditReturn_NetworkErrorKeepsKeyAndCanConfirmBlocksWhileProcessing()
-    {
-        var sales = new Mock<ISalesService>();
-        var dialog = new Mock<IDialogService>();
-        var keys = new List<string?>();
-        var gate = new TaskCompletionSource();
-
-        sales.Setup(s => s.RegisterCreditReturnAsync(11, It.IsAny<CreditReturnRequestClientDto>(), It.IsAny<CancellationToken>()))
-            .Returns<int, CreditReturnRequestClientDto, CancellationToken>(async (_, request, _) =>
-            {
-                keys.Add(request.IdempotencyKey);
-                if (keys.Count == 1)
-                {
-                    throw new HttpRequestException("socket reset");
-                }
-
-                if (keys.Count == 2)
-                {
-                    await gate.Task;
-                }
-
-                return new CreditReturnClientResultDto { ReturnId = 2, SaleId = 11 };
-            });
-
-        using var vm = new CreditReturnDialogViewModel(sales.Object, dialog.Object, Receivable(), Sale(11));
-        vm.Lines.First().QuantityText = "1";
-
-        await vm.ConfirmCommand.ExecuteAsync(null);
-        dialog.Verify(d => d.ShowError("Devolución CxC", RecoverableOperationMessage.ConnectionInterrupted), Times.Once);
-
-        Task second = vm.ConfirmCommand.ExecuteAsync(null);
-        Assert.False(vm.CanConfirm);
-        Assert.False(vm.ConfirmCommand.CanExecute(null));
-        gate.SetResult();
-        await second;
-
-        Assert.Equal(2, keys.Count);
-        Assert.Equal(keys[0], keys[1]);
-        dialog.Verify(d => d.CloseCurrentModal(It.IsAny<object?>()), Times.Once);
     }
 
     [Fact]

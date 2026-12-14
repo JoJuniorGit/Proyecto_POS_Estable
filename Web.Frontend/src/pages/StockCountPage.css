@@ -318,8 +318,12 @@
   font-size: 11.5px;
 }
 
-.ent-pagination.sc-table-footer {
-  padding: 10px 16px;
+/* Alto mínimo del cuerpo: la tarjeta no salta con pocas sesiones/ítems o ninguno. */
+.sc-sessions-card > .ent-table-scroll,
+.sc-sessions-card > .ent-empty,
+.sc-items-card > .ent-table-scroll,
+.sc-items-card > .ent-empty {
+  min-height: 340px;
 }
 
 /* Status pills mirror the WPF row colours (open/closed/applied/cancelled). */
@@ -688,9 +692,5 @@ td.sc-diff-even {
 
   .ent-btn.sc-scan-add {
     flex: 1 1 auto;
-  }
-
-  .sc-table-footer .ent-pagination-info {
-    justify-content: flex-start;
   }
 }

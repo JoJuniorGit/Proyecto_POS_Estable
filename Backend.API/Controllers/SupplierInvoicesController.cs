@@ -153,6 +153,37 @@ public sealed class SupplierInvoicesController : ControllerBase
         return Ok(invoice);
     }
 
+    [HttpPost("catalog-products/batch")]
+    [ProducesResponseType(typeof(IReadOnlyList<ProductDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<ProductDto>>> GetCatalogProductsBatchAsync(
+        [FromBody] BatchCatalogProductsRequestDto? request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request is null || request.ProductIds is null)
+        {
+            return this.ApiBadRequest(
+                "Solicitud de consulta por lote inválida.",
+                "Debe especificar la lista de identificadores de productos.");
+        }
+
+        try
+        {
+            Inventory.Module.Services.SupplierInvoiceService.NormalizeBatchCatalogProductIds(request.ProductIds);
+            var products = await _supplierInvoiceService.GetCatalogProductsByIdsAsync(
+                request.ProductIds,
+                cancellationToken);
+            return Ok(products);
+        }
+        catch (ArgumentException)
+        {
+            return this.ApiBadRequest(
+                "Solicitud de consulta por lote inválida.",
+                $"No se pueden consultar más de {Inventory.Module.Services.SupplierInvoiceService.MaxBatchCatalogProductIds} productos por lote.");
+        }
+    }
+
     [HttpGet("suppliers/{supplierId:int}/ocr-template")]
     [ProducesResponseType(typeof(SupplierOcrTemplateDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -203,6 +234,7 @@ public sealed class SupplierInvoicesController : ControllerBase
     [ProducesResponseType(typeof(OcrExtractionResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<OcrExtractionResultDto>> OcrExtractAsync(
         [FromForm] IFormFile? file,
         [FromForm] int? supplierId,
@@ -271,10 +303,21 @@ public sealed class SupplierInvoicesController : ControllerBase
             ? null
             : new SupplierColumnMappingDto(barcodeColumn, supplierCodeColumn, nameColumn, quantityColumn, unitCostColumn);
 
-        var result = await _ocrExtractionService.ExtractAsync(
-            new OcrExtractionRequestDto(buffer.ToArray(), file.FileName, supplierId, columnMapping, ocrTemplate),
-            cancellationToken);
+        try
+        {
+            var result = await _ocrExtractionService.ExtractAsync(
+                new OcrExtractionRequestDto(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), file.FileName, supplierId, columnMapping, ocrTemplate),
+                cancellationToken);
 
-        return Ok(result);
+            return Ok(result);
+        }
+        catch (OcrBusyException)
+        {
+            return this.ApiProblem(
+                message: "Servicio OCR ocupado, intente nuevamente.",
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Service Unavailable",
+                detail: "Servicio OCR ocupado, intente nuevamente.");
+        }
     }
 }

@@ -288,7 +288,6 @@ public partial class ProductsController : ControllerBase
             IsCashAdvance = item.IsCashAdvance,
             IsActive = item.IsActive,
             ProfitPercentage = 0m,
-            ReservedQuantity = item.ReservedQuantity,
             ParentProductId = item.ParentProductId,
             ParentIsStockShared = item.ParentIsStockShared,
             IsGroupHeader = item.IsGroupHeader,

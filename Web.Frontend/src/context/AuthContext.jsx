@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { api } from '../services/api';
-import { resetClaimSessionId } from '../utils/claimSession';
+import { api, createRequestSignal } from '../services/api';
+import { disconnectAuthorizationHub } from '../services/authorizationHub';
+import { getClaimSessionId, resetClaimSessionId } from '../utils/claimSession';
 import { runShutdownCleanups } from '../utils/shutdownRegistry';
 
 const AuthContext = createContext(null);
@@ -160,6 +161,21 @@ function readStoredProfile() {
   }
 }
 
+/**
+ * Builds the logout request carrying the claim session captured before the local cleanup
+ * rotates it. api.js spreads caller headers after its default X-Claim-Session, so this value
+ * wins; an absent id is omitted rather than sent as a literal "undefined". The signal comes
+ * from createRequestSignal because legacy Android WebViews lack AbortSignal.timeout.
+ */
+export function buildLogoutRequest(claimSessionId) {
+  const headers = {};
+  if (claimSessionId) {
+    headers['X-Claim-Session'] = claimSessionId;
+  }
+  const { signal, cleanup } = createRequestSignal(5000);
+  return { signal, headers, cleanup };
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readStoredProfile);
   const bootRunIdRef = useRef(0);
@@ -169,6 +185,9 @@ export function AuthProvider({ children }) {
   const clearLocalSession = useCallback(() => {
     bootRunIdRef.current += 1;
     bootRequestRef.current?.abort();
+    // El socket SignalR captura la cookie al conectar: al soltar la sesion debe cerrarse para
+    // que el siguiente usuario no herede la identidad previa (p. ej. Admin -> Cajero).
+    void disconnectAuthorizationHub();
     setUser(null);
     clearStorage(getSessionStorage());
     writeStorage(getLocalStorage(), 'pos_user', null);
@@ -180,16 +199,25 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     bootRunIdRef.current += 1;
     bootRequestRef.current?.abort();
+    // The backend releases only the claims of the id it receives; capture it before the local
+    // cleanup below calls resetClaimSessionId(), which would make api.js send a fresh one.
+    const claimSessionId = getClaimSessionId();
     runShutdownCleanups();
     // Clear local state first so the UI returns to login even if the network is down.
     clearLocalSession();
 
     let serverLogoutSucceeded = false;
+    const logoutRequest = buildLogoutRequest(claimSessionId);
     try {
-      await api.post('/api/auth/logout', null, { signal: AbortSignal.timeout(5000) });
+      await api.post('/api/auth/logout', null, {
+        signal: logoutRequest.signal,
+        headers: logoutRequest.headers,
+      });
       serverLogoutSucceeded = true;
     } catch {
       serverLogoutSucceeded = false;
+    } finally {
+      logoutRequest.cleanup();
     }
 
     if (!serverLogoutSucceeded) {
@@ -291,6 +319,9 @@ export function AuthProvider({ children }) {
     // A slow residual-cookie cleanup must not race an explicit login.
     bootRunIdRef.current += 1;
     bootRequestRef.current?.abort();
+
+    // Cualquier socket de una sesion anterior debe reconstruirse con la cookie del nuevo login.
+    void disconnectAuthorizationHub();
 
     const data = await api.post('/api/auth/login', {
       cedula: cedula.trim(),

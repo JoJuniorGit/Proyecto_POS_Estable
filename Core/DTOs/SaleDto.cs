@@ -72,6 +72,21 @@ public class SaleItemDto
     public bool IsWholesaleApplied { get; set; }
     public bool IsCustomPrice { get; set; }
 
+    // Referencias de catálogo de la línea (0/false = servidor previo a este contrato). Permiten
+    // que los editores de pedido recalculen en vivo la misma regla de mayor que aplica el
+    // servidor sin enviar precios de confianza al guardar.
+    public decimal RetailUnitPrice { get; set; }
+    public decimal WholesaleUnitPrice { get; set; }
+    public decimal MinWholesaleQuantity { get; set; }
+    public bool HasWholesale { get; set; }
+
+    // Tarifa realmente aplicada: "Retail", "Wholesale" o "Manual".
+    public string PriceSource { get; set; } = "Retail";
+
+    // Indicador explícito para los clientes: la cantidad y el precio de esta línea están
+    // bloqueados en la edición del pedido; solo se permite eliminarla.
+    public bool IsManualPrice => IsCustomPrice || string.Equals(PriceSource, "Manual", StringComparison.OrdinalIgnoreCase);
+
     // 8.185-T2 (S8): regla de efectivo resuelta al agregar la línea (null = línea previa a 8.185).
     public RoundingRuleType? RoundingRuleCashBs { get; set; }
 
@@ -137,6 +152,11 @@ public class SalePaymentDto
     // y estas propiedades identifican el bolsillo virtual y su asiento del libro mayor.
     public string? CustomerCreditCurrency { get; set; }
     public int? CustomerCreditMovementId { get; set; }
+
+    // Audit Round 2 (#1): persisted payment backed by a merchandise return (exchange sale).
+    // Wallet-like for tender segregation in checkout preview; only populated server-side
+    // from the entity mapping, never trusted from request payloads.
+    public int? SalesReturnId { get; set; }
 }
 
 public class HoldSaleRequestDto

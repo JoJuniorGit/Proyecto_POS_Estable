@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { KeyRound, Loader2, RotateCcw, UserPlus } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { KeyRound, Loader2, RotateCcw, UserPlus, X } from 'lucide-react';
 import Modal from '../ui/Modal';
 import CustomerModal from '../pos/CustomerModal';
 import { useAuth } from '../../context/AuthContext';
+import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { useOptionalAuthorization } from '../authorization/AuthorizationProvider';
 import { normalizeRole } from '../../navigation/roleViews';
 import {
@@ -14,16 +15,109 @@ import {
   RETURN_RESOLUTION_TYPES,
 } from '../../services/salesReturnApi';
 import { executeSalesReturnWithAuthorization } from '../../services/salesReturnAuthorization';
+import { getActivePaymentMethods } from '../../services/paymentApi';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { isUncertainRequestError } from '../../services/api';
-import './salesReturns.css';
+import { formatNumberEs } from '../../utils/formatters';
+import { roundBs, roundUsd4 } from '../../utils/money';
+import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
+import {
+  buildReturnLinePayloadParts,
+  buildReturnRows,
+  clampQty,
+  formatQtyDisplay,
+  isQtyDecimalAllowed,
+  parseQtyInput,
+  partitionReturnableItems,
+  sanitizeQtyInput,
+  shouldExpandExhaustedByDefault,
+  stepForQty,
+} from './returnQtyRules';
+import './RegisterReturnModal.css';
 
-function parseQty(raw, allowFraction) {
-  const normalized = String(raw ?? '').trim().replace(',', '.');
-  if (!normalized) return 0;
-  const n = Number(normalized);
-  if (!Number.isFinite(n) || n < 0) return 0;
-  return allowFraction ? Math.round(n * 1000) / 1000 : Math.trunc(n);
+const EMPTY_QTY_ENTRY = Object.freeze({ reingreso: '0', merma: '0', custody: '0' });
+const BLOCKED_KEY_BASE = ['e', 'E', '-', '+'];
+const BLOCKED_KEY_INTEGER = ['.', ',', ...BLOCKED_KEY_BASE];
+const NEUTRAL_FOOTER_MESSAGE = 'Indique al menos 1 artículo para devolver.';
+const MERMA_LOCKED_TITLE = 'No aplica merma a mercancía en custodia';
+
+/**
+ * Equivalente en moneda local del abono a CxC: la deuda se reduce en USD y se presenta a la
+ * tasa congelada de la factura (nunca la tasa del día). Redondeo comercial a 2 decimales.
+ */
+export function computeCxcReducedBsS(cxcReducedUsd, rate) {
+  const usd = Number(cxcReducedUsd) || 0;
+  const appliedRate = Number(rate) || 0;
+  if (usd <= 0 || appliedRate <= 0) return 0;
+  return roundBs(usd * appliedRate);
+}
+
+/**
+ * Wave 2 Money Refund gate (S1/S8): "Devolución de dinero" is offered only for 100%-paid
+ * sales. The server flag wins when present; a pending debt always hides it.
+ */
+export function canRefundMoneyForSale(sale) {
+  if (!sale) return false;
+  const openDebtUsd = Number(sale.openDebtUsd ?? 0) || 0;
+  if (openDebtUsd > 0) return false;
+  if (sale.canRefundMoney != null) return sale.canRefundMoney === true;
+  return true;
+}
+
+export function showMoneyRefundDebtNote(sale) {
+  return Boolean(sale) && (Number(sale.openDebtUsd ?? 0) || 0) > 0;
+}
+
+/** Payout selector source (S5): strictly methods flagged allowsRefundPayout === true. */
+export function filterRefundPayoutMethods(methods) {
+  if (!Array.isArray(methods)) return [];
+  return methods.filter((method) => method?.allowsRefundPayout === true);
+}
+
+/**
+ * Client-side payout gate (S5/S7): a money refund needs a payout method, and the bank
+ * reference is mandatory only when the selected method requires it.
+ */
+export function validateRefundPayout({ resolutionType, selectedMethod, referenceNumber } = {}) {
+  if (Number(resolutionType) !== RETURN_RESOLUTION_TYPES.MoneyRefund) return null;
+  if (!selectedMethod) return 'Seleccione un método de devolución de dinero.';
+  if (selectedMethod.requiresReference === true && !String(referenceNumber ?? '').trim()) {
+    return 'Ingrese el número de referencia de la devolución.';
+  }
+  return null;
+}
+
+export function refundPayoutKind(method) {
+  if (!method) return '';
+  return method.isCash ? 'Efectivo' : 'Transferencia / Pago Móvil';
+}
+
+export function refundPayoutStatus(method) {
+  if (!method) return '';
+  return method.isCash
+    ? 'Egreso físico de caja'
+    : 'Registro electrónico en turno · no afecta efectivo en caja';
+}
+
+
+function rowQuantity(entry, origin, allowsDecimals) {
+  if (origin === 'custody') return parseQtyInput(entry.custody, allowsDecimals);
+  return parseQtyInput(entry.reingreso, allowsDecimals) + parseQtyInput(entry.merma, allowsDecimals);
+}
+
+function maxQtyForField(item, field, entry = EMPTY_QTY_ENTRY) {
+  const delivered = Number(item?.availableDeliveredQuantity ?? item?.deliveredAvailableQty) || 0;
+  const custody = Number(item?.availableCustodyQuantity ?? item?.custodyAvailableQty) || 0;
+  if (field === 'merma') {
+    return Math.max(0, delivered - parseQtyInput(entry.reingreso, isQtyDecimalAllowed(item)));
+  }
+  if (field === 'custody') return custody;
+  return Math.max(0, delivered - parseQtyInput(entry.merma, isQtyDecimalAllowed(item)));
+}
+
+function toQtyInputValue(rawValue, allowsDecimals) {
+  if (!allowsDecimals) return String(rawValue ?? '');
+  return String(rawValue ?? '').replace('.', ',');
 }
 
 export default function RegisterReturnModal({
@@ -35,9 +129,11 @@ export default function RegisterReturnModal({
   onStartExchange,
 }) {
   const { user } = useAuth();
+  const { mode: monetaryMode } = useMonetaryProfile();
   const authCtx = useOptionalAuthorization();
   const role = normalizeRole(user?.role);
   const isCashier = role === 'Cashier';
+  const fieldId = useId();
   const attemptHolderRef = useRef(null);
   const submitLockRef = useRef(false);
   if (!attemptHolderRef.current) {
@@ -52,6 +148,11 @@ export default function RegisterReturnModal({
   const [notes, setNotes] = useState('');
   const [reassignedCustomer, setReassignedCustomer] = useState(null);
   const [isCustomerPickerOpen, setIsCustomerPickerOpen] = useState(false);
+  const [isExhaustedOpen, setIsExhaustedOpen] = useState(false);
+  // Wave 2 Money Refund: payout methods strictly flagged allowsRefundPayout (S5).
+  const [refundPayoutMethods, setRefundPayoutMethods] = useState([]);
+  const [refundPayoutMethodId, setRefundPayoutMethodId] = useState(null);
+  const [refundReferenceNumber, setRefundReferenceNumber] = useState('');
 
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -63,11 +164,15 @@ export default function RegisterReturnModal({
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setSaleData(null);
     setPreview(null);
     setReassignedCustomer(null);
     setNotes('');
     setReasonCategory(0);
     setResolutionType(RETURN_RESOLUTION_TYPES.StoreCredit);
+    setIsExhaustedOpen(false);
+    setRefundPayoutMethodId(null);
+    setRefundReferenceNumber('');
 
     getReturnableSale(saleId)
       .then((data) => {
@@ -75,7 +180,7 @@ export default function RegisterReturnModal({
         setSaleData(data);
         const init = {};
         for (const item of data?.items || []) {
-          init[item.originalOrderItemId] = { good: '0', damaged: '0', custody: '0' };
+          init[item.originalOrderItemId] = { reingreso: '0', merma: '0', custody: '0' };
         }
         setQtys(init);
         if (data && !data.isEligible && data.ineligibilityReason) {
@@ -92,6 +197,29 @@ export default function RegisterReturnModal({
     return () => { cancelled = true; };
   }, [isOpen, saleId]);
 
+  // Wave 2 Money Refund: active payout methods via the existing payment-methods service,
+  // filtered strictly to allowsRefundPayout. A load failure leaves the money-refund
+  // option without methods; validation then blocks only that resolution.
+  useEffect(() => {
+    if (!isOpen || !saleId) return;
+    let cancelled = false;
+    getActivePaymentMethods()
+      .then((methods) => {
+        if (cancelled) return;
+        const payoutMethods = filterRefundPayoutMethods(methods);
+        setRefundPayoutMethods(payoutMethods);
+        const preferred = payoutMethods.find((method) => method.isCash) || payoutMethods[0] || null;
+        setRefundPayoutMethodId((prev) => {
+          if (prev != null && payoutMethods.some((method) => method.id === prev)) return prev;
+          return preferred?.id ?? null;
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setRefundPayoutMethods([]);
+      });
+    return () => { cancelled = true; };
+  }, [isOpen, saleId]);
+
   // S12: la clave se limpia solo al cerrar/descartar el modal o tras un 2xx confirmado.
   useEffect(() => {
     if (!isOpen) {
@@ -104,42 +232,60 @@ export default function RegisterReturnModal({
     onClose?.();
   };
 
-  const parsedLines = useMemo(() => {
-    if (!saleData?.items) return [];
-    return saleData.items
-      .filter((item) => !item.isCashAdvance)
-      .map((item) => {
-        const entry = qtys[item.originalOrderItemId] || { good: '0', damaged: '0', custody: '0' };
-        const good = parseQty(entry.good, item.isFractional);
-        const damaged = parseQty(entry.damaged, item.isFractional);
-        const custody = parseQty(entry.custody, item.isFractional);
-        const total = good + damaged + custody;
-        let lineError = null;
-        if (custody > Number(item.availableCustodyQuantity || 0) + 0.0005) {
-          lineError = `Custodia supera lo pendiente (${item.availableCustodyQuantity}).`;
-        } else if (good + damaged > Number(item.availableDeliveredQuantity || 0) + 0.0005) {
-          lineError = `Entregado + merma supera lo disponible (${item.availableDeliveredQuantity}).`;
-        }
-        return {
-          ...item,
-          good,
-          damaged,
-          custody,
-          total,
-          lineError,
-          lineSubtotalBsS: Math.round(total * Number(item.originalUnitPriceBsS || 0) * 100) / 100,
-        };
-      });
-  }, [saleData, qtys]);
+  const returnableItems = useMemo(
+    () => (saleData?.items || []).filter((item) => !item.isCashAdvance),
+    [saleData]
+  );
 
-  const selectedItemsPayload = useMemo(() => parsedLines
-    .filter((l) => l.total > 0 && !l.lineError)
-    .map((l) => ({
-      originalOrderItemId: l.originalOrderItemId,
-      goodConditionQty: l.good,
-      damagedMermaQty: l.damaged,
-      custodyReleasedQty: l.custody,
-    })), [parsedLines]);
+  const { editable: editableItems, exhausted: exhaustedItems } = useMemo(
+    () => partitionReturnableItems(returnableItems),
+    [returnableItems]
+  );
+
+  // S7: con la factura cargada, el acordeón de agotados inicia expandido solo si no queda
+  // nada elegible. Las listas dependen únicamente de `saleData`, así que un toggle manual
+  // posterior no se revierte.
+  useEffect(() => {
+    if (!saleData) return;
+    setIsExhaustedOpen(shouldExpandExhaustedByDefault(editableItems, exhaustedItems));
+  }, [saleData, editableItems, exhaustedItems]);
+
+  const parsedLines = useMemo(() => editableItems.map((item) => {
+    const entry = qtys[item.originalOrderItemId] || EMPTY_QTY_ENTRY;
+    const line = buildReturnLinePayloadParts(item, entry);
+    const deliveredAvail = Number(item.availableDeliveredQuantity ?? item.deliveredAvailableQty) || 0;
+    const custodyAvail = Number(item.availableCustodyQuantity ?? item.custodyAvailableQty) || 0;
+    return {
+      ...item,
+      allowsDecimals: isQtyDecimalAllowed(item),
+      deliveredAvail,
+      custodyAvail,
+      totalAvail: deliveredAvail + custodyAvail,
+      good: line.good,
+      merma: line.merma,
+      custody: line.custody,
+      total: line.total,
+      lineError: line.error,
+      payload: line.payload,
+      lineSubtotalBsS: roundBs(line.total * Number(item.originalUnitPriceBsS || 0)),
+    };
+  }), [editableItems, qtys]);
+
+  const displayRows = useMemo(() => buildReturnRows(editableItems), [editableItems]);
+  const parsedByItem = useMemo(
+    () => new Map(parsedLines.map((line) => [line.originalOrderItemId, line])),
+    [parsedLines]
+  );
+
+  const selectedLines = useMemo(
+    () => parsedLines.filter((line) => line.total > 0 && !line.lineError && line.payload),
+    [parsedLines]
+  );
+
+  const selectedItemsPayload = useMemo(
+    () => selectedLines.map((line) => line.payload),
+    [selectedLines]
+  );
 
   useEffect(() => {
     if (!isOpen || !saleData?.isEligible || selectedItemsPayload.length === 0) {
@@ -151,26 +297,39 @@ export default function RegisterReturnModal({
         reassignCustomerId: reassignedCustomer?.id ?? null,
         resolutionType,
         items: selectedItemsPayload,
+        ...(resolutionType === RETURN_RESOLUTION_TYPES.MoneyRefund
+          ? {
+              refundPayoutMethodId: refundPayoutMethodId ?? null,
+              refundReferenceNumber: refundReferenceNumber.trim() || null,
+            }
+          : {}),
       })
         .then((res) => setPreview(res))
         .catch(() => {});
     }, 150);
     return () => clearTimeout(timer);
-  }, [isOpen, saleId, saleData, selectedItemsPayload, reassignedCustomer, resolutionType]);
+  }, [isOpen, saleId, saleData, selectedItemsPayload, reassignedCustomer, resolutionType, refundPayoutMethodId, refundReferenceNumber]);
 
+  const localSymbol = saleData?.localCurrencySymbol || 'Bs.S';
   const localTotalReturnedBsS = preview?.totalReturnedBsS
     ?? parsedLines.reduce((acc, l) => acc + l.lineSubtotalBsS, 0);
   const rate = Number(saleData?.originalExchangeRate || 1) || 1;
-  const localTotalReturnedUsd = preview?.totalReturnedUsd ?? (Math.round((localTotalReturnedBsS / rate) * 10000) / 10000);
+  const localTotalReturnedUsd = preview?.totalReturnedUsd ?? roundUsd4(localTotalReturnedBsS / rate);
   const cxcReducedUsd = preview?.cxcDebtReducedUsd
     ?? (saleData?.hasOpenReceivable ? Math.min(localTotalReturnedUsd, Number(saleData.openDebtUsd || 0)) : 0);
+  const cxcReducedBsS = computeCxcReducedBsS(cxcReducedUsd, rate);
+  // El KPI de CxC solo tiene sentido para ventas a crédito con deuda abierta (o con abono real).
+  const showCxcKpi = Boolean(saleData?.hasOpenReceivable) || cxcReducedUsd > 0.005;
   const availableCreditBsS = preview?.availableCreditBsS
     ?? (saleData?.hasOpenReceivable
-      ? Math.max(0, Math.round((localTotalReturnedUsd - Number(saleData.openDebtUsd || 0)) * rate * 100) / 100)
+      ? Math.max(0, roundBs((localTotalReturnedUsd - Number(saleData.openDebtUsd || 0)) * rate))
       : localTotalReturnedBsS);
 
-  const totalMerma = parsedLines.reduce((acc, l) => acc + l.damaged, 0);
+  const totalMerma = parsedLines.reduce((acc, l) => acc + l.merma, 0);
+  const totalGood = parsedLines.reduce((acc, l) => acc + l.good, 0);
+  const totalCustody = parsedLines.reduce((acc, l) => acc + l.custody, 0);
   const totalSelected = parsedLines.reduce((acc, l) => acc + l.total, 0);
+  const selectedCount = selectedLines.length;
   const hasPositiveCredit = availableCreditBsS > 0.01;
   const isCxcOnly = totalSelected > 0 && !hasPositiveCredit && Boolean(saleData?.hasOpenReceivable);
   const requiresNotes = Number(reasonCategory) === 5 || totalMerma > 0;
@@ -179,34 +338,131 @@ export default function RegisterReturnModal({
     && resolutionType === RETURN_RESOLUTION_TYPES.StoreCredit
     && isEffectiveGeneral;
   const hasLineError = parsedLines.some((l) => Boolean(l.lineError));
+  const isSingleMode = monetaryMode === MONETARY_MODE_SINGLE;
+  const inputsDisabled = submitting || loading || !saleData?.isEligible;
+  // Wave 2 Money Refund (S1/S8): server flag with open-debt fallback, identical across
+  // History, PendingPickups and CreditReceivables entry points (single modal).
+  const canRefundMoney = canRefundMoneyForSale(saleData);
+  const showDebtNote = showMoneyRefundDebtNote(saleData);
+  const selectedRefundPayoutMethod = refundPayoutMethods.find(
+    (method) => method.id === refundPayoutMethodId
+  ) || null;
+  const isMoneyRefund = resolutionType === RETURN_RESOLUTION_TYPES.MoneyRefund;
+  const trimmedRefundReference = refundReferenceNumber.trim();
+  const refundPreviewBsS = preview?.refundedLocal ?? preview?.eligibleCashRefundBsS ?? null;
+  const refundPreviewUsd = preview?.refundedUsd ?? preview?.eligibleCashRefundUsd ?? null;
+
+  const payoutValidationError = validateRefundPayout({
+    resolutionType,
+    selectedMethod: selectedRefundPayoutMethod,
+    referenceNumber: refundReferenceNumber,
+  });
 
   const validationError = useMemo(() => {
     if (!saleData) return null;
     if (!saleData.isEligible) return saleData.ineligibilityReason || 'Factura no elegible.';
     if (hasLineError) return parsedLines.find((l) => l.lineError)?.lineError;
-    if (totalSelected <= 0) return 'Indique al menos 1 artículo para devolver.';
+    if (totalSelected <= 0) return NEUTRAL_FOOTER_MESSAGE;
     if (requiresNotes && !notes.trim()) return "La observación es obligatoria para merma o motivo 'Otro'.";
     if (needsRegisteredCustomer) return 'CLIENTE GENERAL no puede recibir Saldo a Favor. Cambie a Cambio por Mercancía o seleccione un cliente registrado.';
+    if (payoutValidationError) return payoutValidationError;
     return null;
-  }, [saleData, hasLineError, parsedLines, totalSelected, requiresNotes, notes, needsRegisteredCustomer]);
+  }, [saleData, hasLineError, parsedLines, totalSelected, requiresNotes, notes, needsRegisteredCustomer, payoutValidationError]);
 
-  const handleQtyChange = (itemId, field, value) => {
+  const footerState = useMemo(() => {
+    if (error) return { tone: 'error', message: error };
+    if (validationError && validationError !== NEUTRAL_FOOTER_MESSAGE) {
+      return { tone: 'error', message: validationError };
+    }
+    if (selectedCount > 0) {
+      return {
+        tone: 'ok',
+        message: `Listo para confirmar: ${selectedCount} de ${editableItems.length} artículo(s) · ${localSymbol} ${formatNumberEs(localTotalReturnedBsS)}.`,
+      };
+    }
+    return { tone: 'neutral', message: NEUTRAL_FOOTER_MESSAGE };
+  }, [error, validationError, selectedCount, editableItems.length, localSymbol, localTotalReturnedBsS]);
+
+  const impactSummary = useMemo(() => {
+    const parts = [];
+    if (totalGood > 0) parts.push(`Reingresa ${formatQtyDisplay(totalGood, true)} al stock`);
+    if (totalCustody > 0) parts.push(`Libera ${formatQtyDisplay(totalCustody, true)} de custodia`);
+    if (totalMerma > 0) parts.push(`Merma ${formatQtyDisplay(totalMerma, true)}`);
+    return parts.join(' · ');
+  }, [totalGood, totalCustody, totalMerma]);
+
+  const setQtyField = (itemId, field, value) => {
     setQtys((prev) => ({
       ...prev,
-      [itemId]: { ...(prev[itemId] || { good: '0', damaged: '0', custody: '0' }), [field]: value },
+      [itemId]: { ...(prev[itemId] || EMPTY_QTY_ENTRY), [field]: value },
     }));
   };
 
+  const handleQtyInputChange = (item, field, rawValue) => {
+    const allowsDecimals = isQtyDecimalAllowed(item);
+    setQtyField(item.originalOrderItemId, field, sanitizeQtyInput(rawValue, allowsDecimals));
+  };
+
+  const handleQtyKeyDown = (allowsDecimals, event) => {
+    const blocked = allowsDecimals ? BLOCKED_KEY_BASE : BLOCKED_KEY_INTEGER;
+    if (blocked.includes(event.key)) event.preventDefault();
+  };
+
+  const handleQtyPaste = (item, field, event) => {
+    event.preventDefault();
+    const allowsDecimals = isQtyDecimalAllowed(item);
+    const pasted = event.clipboardData?.getData('text') ?? '';
+    setQtyField(item.originalOrderItemId, field, sanitizeQtyInput(pasted, allowsDecimals));
+  };
+
+  const handleQtyBlur = (item, field) => {
+    const allowsDecimals = isQtyDecimalAllowed(item);
+    const entry = qtys[item.originalOrderItemId] || EMPTY_QTY_ENTRY;
+    const clamped = clampQty(
+      parseQtyInput(entry[field], allowsDecimals),
+      maxQtyForField(item, field, entry),
+      allowsDecimals
+    );
+    setQtyField(item.originalOrderItemId, field, String(clamped));
+  };
+
+  const stepQty = (item, field, direction) => {
+    const allowsDecimals = isQtyDecimalAllowed(item);
+    const entry = qtys[item.originalOrderItemId] || EMPTY_QTY_ENTRY;
+    const next = clampQty(
+      parseQtyInput(entry[field], allowsDecimals) + direction * stepForQty(allowsDecimals),
+      maxQtyForField(item, field, entry),
+      allowsDecimals
+    );
+    setQtyField(item.originalOrderItemId, field, String(next));
+  };
+
   const fillLineMax = (item) => {
-    handleQtyChange(item.originalOrderItemId, 'good', String(item.availableDeliveredQuantity || 0));
-    handleQtyChange(item.originalOrderItemId, 'damaged', '0');
-    handleQtyChange(item.originalOrderItemId, 'custody', String(item.availableCustodyQuantity || 0));
+    const allowsDecimals = isQtyDecimalAllowed(item);
+    const delivered = Number(item.availableDeliveredQuantity ?? item.deliveredAvailableQty) || 0;
+    const custody = Number(item.availableCustodyQuantity ?? item.custodyAvailableQty) || 0;
+    setQtys((prev) => ({
+      ...prev,
+      [item.originalOrderItemId]: {
+        reingreso: String(clampQty(delivered, delivered, allowsDecimals)),
+        merma: '0',
+        custody: String(clampQty(custody, custody, allowsDecimals)),
+      },
+    }));
   };
 
   const fillAllMax = () => {
-    for (const item of parsedLines) {
-      if (item.totalAvailableToReturnQuantity > 0) fillLineMax(item);
+    for (const item of editableItems) {
+      if (Number(item.totalAvailableToReturnQuantity) > 0) fillLineMax(item);
     }
+  };
+
+  const clearAll = () => {
+    const next = {};
+    for (const item of saleData?.items || []) {
+      next[item.originalOrderItemId] = { reingreso: '0', merma: '0', custody: '0' };
+    }
+    setQtys(next);
   };
 
   const handleSelectCustomer = (cust) => {
@@ -262,6 +518,12 @@ export default function RegisterReturnModal({
           notes: notes.trim() || null,
           reassignCustomerId: reassignedCustomer?.id ?? null,
           items: selectedItemsPayload,
+          ...(effectiveRes === RETURN_RESOLUTION_TYPES.MoneyRefund
+            ? {
+                refundPayoutMethodId: refundPayoutMethodId ?? null,
+                refundReferenceNumber: trimmedRefundReference || null,
+              }
+            : {}),
         });
         const idempotencyKey = attemptHolderRef.current.getKey(attemptSignature);
         const attemptStartedAt = Date.now();
@@ -274,6 +536,16 @@ export default function RegisterReturnModal({
             notes: notes.trim() || null,
             reassignCustomerId: reassignedCustomer?.id ?? null,
             items: selectedItemsPayload,
+            // Money Refund (S5/S6): payout binding travels on execute; refundCurrencyCode
+            // is not part of the execute DTO (server re-derives it for the 403 hash) but
+            // is carried in the authorization context built from this payload.
+            ...(effectiveRes === RETURN_RESOLUTION_TYPES.MoneyRefund
+              ? {
+                  refundPayoutMethodId: refundPayoutMethodId ?? null,
+                  refundReferenceNumber: trimmedRefundReference || null,
+                  refundCurrencyCode: selectedRefundPayoutMethod?.currency?.trim() || null,
+                }
+              : {}),
           },
           requestOptions: {
             idempotencyKey,
@@ -316,217 +588,496 @@ export default function RegisterReturnModal({
     }
   };
 
+  const invoiceLabel = saleData?.invoiceNumber
+    ? `Factura N° ${String(saleData.invoiceNumber).padStart(6, '0')}`
+    : `Venta N° ${saleId ?? '—'}`;
+  const customerLabel = reassignedCustomer
+    ? `${reassignedCustomer.name} (${reassignedCustomer.cedulaOrRif})`
+    : (saleData?.customerName || 'Cargando...');
+  const isExchangeCta = !isCxcOnly
+    && resolutionType === RETURN_RESOLUTION_TYPES.MerchandiseExchange
+    && hasPositiveCredit;
+  const confirmDisabled = !saleData || Boolean(validationError) || loading || submitting;
+
   return (
     <>
       <Modal
         isOpen={isOpen}
         onClose={handleClose}
         hideHeader
-        maxWidth="880px"
+        ariaLabel="Registrar devolución"
+        maxWidth="920px"
+        className="rr-modal"
       >
-        <div className="sr-modal-shell">
-          <div className="sr-header">
-            <div className="sr-header-meta">
-              <h2 className="sr-title">
-                <RotateCcw size={18} />
-                {saleData?.invoiceNumber
-                  ? `Registrar Devolución · Factura N° ${String(saleData.invoiceNumber).padStart(6, '0')}`
-                  : `Registrar Devolución · Venta #${saleId}`}
-              </h2>
-              <p className="sr-subtitle">
-                {reassignedCustomer
-                  ? `Reasignado: ${reassignedCustomer.name} (${reassignedCustomer.cedulaOrRif})`
-                  : `${saleData?.customerName || 'Cargando...'} · Tasa factura: 1 $ = ${rate.toFixed(2)} Bs.S`}
-              </p>
+        <header className="rr-header">
+          <div className="rr-header-lead">
+            <span className="rr-icon-badge" aria-hidden="true">
+              <RotateCcw size={18} />
+            </span>
+            <div className="rr-header-text">
+              <h2 className="rr-title">Registrar devolución</h2>
+              <div className="rr-meta-chips">
+                <span className="rr-chip rr-chip--invoice">{invoiceLabel}</span>
+                <span className="rr-chip rr-chip--client" title={customerLabel}>
+                  {customerLabel}
+                  {reassignedCustomer && (
+                    <button
+                      type="button"
+                      className="rr-chip-action"
+                      onClick={() => setReassignedCustomer(null)}
+                      aria-label="Quitar cliente reasignado"
+                    >
+                      <X size={11} aria-hidden="true" />
+                    </button>
+                  )}
+                </span>
+                {!isSingleMode && (
+                  <span className="rr-chip">Tasa factura: 1 $ = {formatNumberEs(rate)} Bs.S</span>
+                )}
+              </div>
             </div>
-            <button type="button" className="btn btn-outline btn-sm" onClick={fillAllMax} disabled={loading || !saleData?.isEligible}>
-              Devolver Todo (Máx)
+          </div>
+          <div className="rr-header-actions">
+            <button
+              type="button"
+              className="rr-ghost-btn"
+              onClick={fillAllMax}
+              disabled={loading || !saleData?.isEligible || submitting || editableItems.length === 0}
+            >
+              Devolver todo
+            </button>
+            {totalSelected > 0 ? (
+              <button type="button" className="rr-ghost-btn" onClick={clearAll} disabled={submitting}>
+                Limpiar
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="modal-close-btn rr-close"
+              onClick={handleClose}
+              aria-label="Cerrar"
+            >
+              <X size={18} aria-hidden="true" />
             </button>
           </div>
+        </header>
 
-          <div className="sr-body">
-            {loading && (
-              <div className="sr-banner sr-banner--info">
-                <span><Loader2 size={15} className="animate-spin inline" /> Cargando líneas retornables de la factura...</span>
+        <div className="rr-main">
+          <section className="rr-table-card" aria-label="Artículos elegibles para devolución">
+            <div className="rr-table-topbar">
+              <div className="rr-table-heading">
+                <h3 className="rr-table-title">Artículos elegibles</h3>
+                <span className="rr-table-note">Precio</span>
               </div>
-            )}
-
-            {parsedLines.some((l) => Number(l.availableCustodyQuantity) > 0) && (
-              <div className="sr-banner sr-banner--info">
-                <span>Esta factura tiene mercancía en Custodia (Retiros Pendientes). Puede liberarla en la columna Custodia (sin merma).</span>
-              </div>
-            )}
-
-            <div className="sr-card">
-              <p className="sr-card-label">Artículos elegibles (valor histórico inmutable)</p>
-              {parsedLines.map((item) => (
-                <div className="sr-line-card" key={item.originalOrderItemId}>
-                  <div className="sr-line-info">
-                    <span className="sr-line-name">{item.productName}</span>
-                    <span className="sr-line-meta">
-                      Bs.S {Number(item.originalUnitPriceBsS || 0).toFixed(2)} · Disp. entregada: {item.availableDeliveredQuantity}
-                      {Number(item.availableCustodyQuantity) > 0 ? ` · Custodia: ${item.availableCustodyQuantity}` : ''}
-                    </span>
-                    {item.lineError && <span className="text-danger text-xs font-bold">{item.lineError}</span>}
-                  </div>
-
-                  <div className="sr-qty-field">
-                    <label>Reingreso (+)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step={item.isFractional ? '0.01' : '1'}
-                      disabled={Number(item.availableDeliveredQuantity) <= 0}
-                      className="sr-qty-input"
-                      value={qtys[item.originalOrderItemId]?.good ?? '0'}
-                      onChange={(e) => handleQtyChange(item.originalOrderItemId, 'good', e.target.value)}
-                    />
-                  </div>
-
-                  <div className="sr-qty-field is-merma">
-                    <label>Merma (0)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step={item.isFractional ? '0.01' : '1'}
-                      disabled={Number(item.availableDeliveredQuantity) <= 0}
-                      className="sr-qty-input"
-                      value={qtys[item.originalOrderItemId]?.damaged ?? '0'}
-                      onChange={(e) => handleQtyChange(item.originalOrderItemId, 'damaged', e.target.value)}
-                    />
-                  </div>
-
-                  <div className="sr-qty-field is-custody">
-                    <label>Custodia (-)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step={item.isFractional ? '0.01' : '1'}
-                      disabled={Number(item.availableCustodyQuantity) <= 0}
-                      className="sr-qty-input"
-                      value={qtys[item.originalOrderItemId]?.custody ?? '0'}
-                      onChange={(e) => handleQtyChange(item.originalOrderItemId, 'custody', e.target.value)}
-                    />
-                  </div>
-
-                  <div className="text-right font-bold" style={{ fontSize: '13.5px' }}>
-                    Bs.S {item.lineSubtotalBsS.toFixed(2)}
-                  </div>
-
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    disabled={item.totalAvailableToReturnQuantity <= 0}
-                    onClick={() => fillLineMax(item)}
-                  >
-                    Máx
-                  </button>
-                </div>
-              ))}
+              <span className="rr-count-pill" aria-live="polite">
+                {selectedCount} de {editableItems.length} seleccionados
+              </span>
             </div>
 
-            <div className="sr-kpi-strip">
-              <div className="sr-kpi-box">
-                <div className="sr-kpi-label">Total devuelto histórico</div>
-                <div className="sr-kpi-value">Bs.S {Number(localTotalReturnedBsS).toFixed(2)}</div>
-              </div>
-              <div className="sr-kpi-box is-cxc">
-                <div className="sr-kpi-label">Abonado a deuda CxC</div>
-                <div className="sr-kpi-value">$ {Number(cxcReducedUsd).toFixed(2)}</div>
-              </div>
-              <div className="sr-kpi-box is-credit">
-                <div className="sr-kpi-label">Crédito neto (solo Bs.S)</div>
-                <div className="sr-kpi-value">Bs.S {Number(availableCreditBsS).toFixed(2)}</div>
-              </div>
+            <div className="rr-table-scroll">
+              <table className="rr-table">
+                <thead>
+                  <tr>
+                    <th scope="col">PRODUCTO / PRECIO</th>
+                    <th scope="col" className="rr-col-num">DISP.</th>
+                    <th scope="col" className="rr-col-qty" title="El producto está en buen estado y apto para su venta. En una fila de custodia, libera la mercancía sin sumar stock.">EN BUEN EST.</th>
+                    <th scope="col" className="rr-col-qty" title="El producto está dañado o no apto para su venta; no suma stock. No aplica a mercancía en custodia.">MAL ESTADO</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={4} className="rr-state-cell">
+                        <div className="rr-loading">
+                          <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                          Cargando líneas retornables de la factura...
+                        </div>
+                      </td>
+                    </tr>
+                  ) : editableItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="rr-state-cell">
+                        <div className="rr-empty">No quedan artículos con disponibilidad para devolver.</div>
+                      </td>
+                    </tr>
+                  ) : displayRows.map((row) => {
+                      const { item, origin, availableQuantity, allowsDecimals } = row;
+                      const isCustody = origin === 'custody';
+                      const entry = qtys[item.originalOrderItemId] || EMPTY_QTY_ENTRY;
+                      const parsed = parsedByItem.get(item.originalOrderItemId);
+                      const mainField = isCustody ? 'custody' : 'reingreso';
+                      const rowQty = rowQuantity(entry, origin, allowsDecimals);
+                      const isActive = rowQty > 0;
+                      const hasMixedAvailability = (Number(item.availableDeliveredQuantity) || 0) > 0
+                        && (Number(item.availableCustodyQuantity) || 0) > 0;
+                      const showOriginPill = isCustody || hasMixedAvailability;
+                      const originLabel = isCustody ? 'En custodia · sin +stock' : 'Entregado';
+                      const lineErrorId = `${fieldId}-line-error-${item.originalOrderItemId}-${origin}`;
+                      const lineError = parsed?.lineError;
+                      return (
+                        <tr
+                          key={row.key}
+                          className={`rr-row${isActive ? ' rr-row--active' : ''}${isCustody ? ' rr-row--custody' : ''}`}
+                          data-testid={`return-row-${row.key}`}
+                        >
+                          <td>
+                            <div className="rr-product">
+                              <span className="rr-product-heading">
+                                <span className="rr-product-name" title={item.productName}>
+                                  {item.productName}
+                                </span>
+                                {showOriginPill && (
+                                  <span className={`rr-origin-pill${isCustody ? ' rr-origin-pill--custody' : ''}`}>
+                                    {originLabel}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="rr-product-meta">
+                                <span className="rr-price">
+                                  {localSymbol} {formatNumberEs(Number(item.originalUnitPriceBsS || 0))}
+                                </span>
+                                {allowsDecimals && <span className="rr-unit-pill">Peso / Fracción</span>}
+                              </span>
+                              {lineError && (
+                                <span id={lineErrorId} className="rr-line-error">
+                                  {lineError}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="rr-col-num">
+                            <span className="rr-disp">{formatQtyDisplay(availableQuantity, allowsDecimals)}</span>
+                          </td>
+                          <td className="rr-col-qty">
+                            <div className={`rr-qty-control${isCustody ? ' rr-qty-control--custody' : ''}`}>
+                              <button
+                                type="button"
+                                className="rr-step-btn"
+                                onClick={() => stepQty(item, mainField, -1)}
+                                disabled={inputsDisabled}
+                                aria-label={`Disminuir ${isCustody ? 'liberación de custodia' : 'reingreso'} de ${item.productName}`}
+                              >
+                                −
+                              </button>
+                              <input
+                                id={`${fieldId}-${mainField}-${item.originalOrderItemId}`}
+                                type="text"
+                                inputMode={allowsDecimals ? 'decimal' : 'numeric'}
+                                step={allowsDecimals ? 'any' : '1'}
+                                className={`rr-qty-input${lineError ? ' is-invalid' : ''}`}
+                                value={toQtyInputValue(entry[mainField], allowsDecimals)}
+                                onChange={(e) => handleQtyInputChange(item, mainField, e.target.value)}
+                                onKeyDown={(e) => handleQtyKeyDown(allowsDecimals, e)}
+                                onPaste={(e) => handleQtyPaste(item, mainField, e)}
+                                onBlur={() => handleQtyBlur(item, mainField)}
+                                disabled={inputsDisabled}
+                                autoComplete="off"
+                                aria-label={`${isCustody ? 'Liberar custodia de' : 'Reingreso de'} ${item.productName}`}
+                                aria-invalid={lineError ? 'true' : undefined}
+                                aria-describedby={lineError ? lineErrorId : undefined}
+                              />
+                              <button
+                                type="button"
+                                className="rr-step-btn"
+                                onClick={() => stepQty(item, mainField, 1)}
+                                disabled={inputsDisabled}
+                                aria-label={`Aumentar ${isCustody ? 'liberación de custodia' : 'reingreso'} de ${item.productName}`}
+                              >
+                                +
+                              </button>
+                            </div>
+                          </td>
+                          <td className="rr-col-qty">
+                            {isCustody ? (
+                              <span className="rr-merma-na" title={MERMA_LOCKED_TITLE}>—</span>
+                            ) : (
+                              <div className="rr-qty-control">
+                                <button
+                                  type="button"
+                                  className="rr-step-btn"
+                                  onClick={() => stepQty(item, 'merma', -1)}
+                                  disabled={inputsDisabled}
+                                  aria-label={`Disminuir merma de ${item.productName}`}
+                                >
+                                  −
+                                </button>
+                                <input
+                                  id={`${fieldId}-merma-${item.originalOrderItemId}`}
+                                  type="text"
+                                  inputMode={allowsDecimals ? 'decimal' : 'numeric'}
+                                  step={allowsDecimals ? 'any' : '1'}
+                                  className={`rr-qty-input${lineError ? ' is-invalid' : ''}`}
+                                  value={toQtyInputValue(entry.merma, allowsDecimals)}
+                                  onChange={(e) => handleQtyInputChange(item, 'merma', e.target.value)}
+                                  onKeyDown={(e) => handleQtyKeyDown(allowsDecimals, e)}
+                                  onPaste={(e) => handleQtyPaste(item, 'merma', e)}
+                                  onBlur={() => handleQtyBlur(item, 'merma')}
+                                  disabled={inputsDisabled}
+                                  autoComplete="off"
+                                  aria-label={`Merma de ${item.productName}`}
+                                  aria-invalid={lineError ? 'true' : undefined}
+                                  aria-describedby={lineError ? lineErrorId : undefined}
+                                />
+                                <button
+                                  type="button"
+                                  className="rr-step-btn"
+                                  onClick={() => stepQty(item, 'merma', 1)}
+                                  disabled={inputsDisabled}
+                                  aria-label={`Aumentar merma de ${item.productName}`}
+                                >
+                                  +
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
             </div>
 
-            <div className="sr-card">
-              <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Motivo de devolución</label>
-                  <select className="form-input" value={reasonCategory} onChange={(e) => setReasonCategory(Number(e.target.value))}>
-                    {RETURN_REASON_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+            {exhaustedItems.length > 0 && (
+              <div className="rr-exhausted">
+                <button
+                  type="button"
+                  className={`rr-exhausted-toggle${isExhaustedOpen ? ' is-open' : ''}`}
+                  onClick={() => setIsExhaustedOpen((open) => !open)}
+                  aria-expanded={isExhaustedOpen}
+                >
+                  <span>Ya devueltos / sin disponible ({exhaustedItems.length})</span>
+                  <span className="rr-exhausted-chevron" aria-hidden="true">▾</span>
+                </button>
+                {isExhaustedOpen && (
+                  <div className="rr-exhausted-body">
+                    {exhaustedItems.map((item) => (
+                      <div className="rr-exhausted-row" key={item.originalOrderItemId}>
+                        <span className="rr-exhausted-name" title={item.productName}>{item.productName}</span>
+                        <span className="rr-exhausted-meta">
+                          {localSymbol} {formatNumberEs(Number(item.originalUnitPriceBsS || 0))}
+                        </span>
+                        <span className="rr-exhausted-meta">DISP. 0</span>
+                        <span className="rr-exhausted-status">Ya devuelto</span>
+                      </div>
                     ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section className={`rr-kpis${showCxcKpi ? '' : ' rr-kpis--single'}`} aria-label="Resumen de la devolución">
+            <div className="rr-kpi">
+              <span className="rr-kpi-label">Total de la Devolución</span>
+              <span className="rr-kpi-value">
+                {localSymbol} {formatNumberEs(localTotalReturnedBsS)}
+              </span>
+            </div>
+            {showCxcKpi && (
+            <div className={`rr-kpi rr-kpi--cxc${cxcReducedUsd > 0 ? ' is-positive' : ''}`}>
+              <span className="rr-kpi-label">ABONADO A DEUDA CxC</span>
+              <span className="rr-kpi-values">
+                <span className="rr-kpi-value">
+                  {localSymbol} {formatNumberEs(cxcReducedBsS)}
+                </span>
+                <span className="rr-kpi-secondary">$ {formatNumberEs(cxcReducedUsd)}</span>
+              </span>
+            </div>
+            )}
+          </section>
+
+          <section className="rr-reason-strip">
+            <div className="rr-field">
+              <label className="rr-field-label" htmlFor={`${fieldId}-reason`}>
+                Motivo de devolución <span className="rr-required">*</span>
+              </label>
+              <select
+                id={`${fieldId}-reason`}
+                className="rr-input"
+                value={reasonCategory}
+                onChange={(e) => setReasonCategory(Number(e.target.value))}
+                disabled={submitting}
+              >
+                {RETURN_REASON_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+              {hasPositiveCredit || canRefundMoney ? (
+                <>
+                  <label className="rr-field-label" htmlFor={`${fieldId}-resolution`}>
+                    {canRefundMoney ? 'Resolución' : 'Resolución (cero efectivo)'}
+                  </label>
+                  <select
+                    id={`${fieldId}-resolution`}
+                    className="rr-input"
+                    value={resolutionType}
+                    onChange={(e) => setResolutionType(Number(e.target.value))}
+                    disabled={submitting}
+                    data-testid="return-resolution-select"
+                  >
+                    <option value={RETURN_RESOLUTION_TYPES.StoreCredit}>Acreditar a Saldo a Favor (Bs.S)</option>
+                    <option value={RETURN_RESOLUTION_TYPES.MerchandiseExchange}>Cambio por Mercancía</option>
+                    {canRefundMoney && (
+                      <option value={RETURN_RESOLUTION_TYPES.MoneyRefund}>Devolución de dinero</option>
+                    )}
                   </select>
-                </div>
-
-                {hasPositiveCredit ? (
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Resolución (Cero efectivo)</label>
-                    <select className="form-input" value={resolutionType} onChange={(e) => setResolutionType(Number(e.target.value))}>
-                      <option value={RETURN_RESOLUTION_TYPES.StoreCredit}>Acreditar a Saldo a Favor (Bs.S)</option>
-                      <option value={RETURN_RESOLUTION_TYPES.MerchandiseExchange}>Cambio por Mercancía</option>
+                </>
+              ) : isCxcOnly ? (
+                <p className="rr-hint">Imputación íntegra contra la deuda CxC abierta (sin saldo excedente).</p>
+              ) : null}
+              {showDebtNote && (
+                <p className="rr-hint" data-testid="money-refund-debt-note">
+                  Las ventas a crédito con deuda pendiente solo reducen la deuda pendiente.
+                </p>
+              )}
+              {isMoneyRefund && (
+                <div className="rr-payout" data-testid="refund-payout-panel">
+                  <label className="rr-field-label" htmlFor={`${fieldId}-refund-payout`}>
+                    Método de devolución de dinero
+                  </label>
+                  <div className="rr-payout-row">
+                    <select
+                      id={`${fieldId}-refund-payout`}
+                      className="rr-input"
+                      value={refundPayoutMethodId ?? ''}
+                      onChange={(e) => setRefundPayoutMethodId(e.target.value ? Number(e.target.value) : null)}
+                      disabled={submitting || inputsDisabled}
+                      data-testid="refund-payout-method-select"
+                    >
+                      {refundPayoutMethods.length === 0 && (
+                        <option value="">Sin métodos disponibles</option>
+                      )}
+                      {refundPayoutMethods.map((method) => (
+                        <option key={method.id} value={method.id}>{method.name}</option>
+                      ))}
                     </select>
+                    {!isSingleMode && selectedRefundPayoutMethod?.currency && (
+                      <span className="rr-currency-badge" data-testid="refund-payout-currency">
+                        {selectedRefundPayoutMethod.currency}
+                      </span>
+                    )}
                   </div>
-                ) : isCxcOnly ? (
-                  <div className="sr-banner sr-banner--info">
-                    <span>Imputación íntegra contra la deuda CxC abierta (sin saldo excedente).</span>
-                  </div>
-                ) : null}
-              </div>
+                  {selectedRefundPayoutMethod?.requiresReference === true && (
+                    <div className="rr-payout-field">
+                      <label className="rr-field-label" htmlFor={`${fieldId}-refund-reference`}>
+                        Número de referencia <span className="rr-required">*</span>
+                      </label>
+                      <input
+                        id={`${fieldId}-refund-reference`}
+                        type="text"
+                        className="rr-input"
+                        value={refundReferenceNumber}
+                        onChange={(e) => setRefundReferenceNumber(e.target.value)}
+                        disabled={submitting || inputsDisabled}
+                        maxLength={100}
+                        autoComplete="off"
+                        placeholder="Referencia bancaria"
+                        aria-invalid={payoutValidationError ? 'true' : undefined}
+                        data-testid="refund-reference-input"
+                      />
+                    </div>
+                  )}
+                  {selectedRefundPayoutMethod ? (
+                    <p className="rr-hint" data-testid="refund-payout-status">
+                      {refundPayoutKind(selectedRefundPayoutMethod)} · {refundPayoutStatus(selectedRefundPayoutMethod)}
+                    </p>
+                  ) : (
+                    <p className="rr-hint">No hay métodos habilitados para devoluciones de dinero.</p>
+                  )}
+                  {(refundPreviewBsS != null || refundPreviewUsd != null) && (
+                    <p className="rr-payout-preview" data-testid="refund-payout-preview" aria-live="polite">
+                      Monto a devolver:{' '}
+                      {refundPreviewBsS != null && <span>{localSymbol} {formatNumberEs(refundPreviewBsS)}</span>}
+                      {refundPreviewBsS != null && refundPreviewUsd != null && ' · '}
+                      {refundPreviewUsd != null && <span>$ {formatNumberEs(refundPreviewUsd)}</span>}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
 
-              <div className="form-group mt-3" style={{ marginBottom: 0 }}>
-                <label className="form-label">
-                  Observaciones {requiresNotes ? '(obligatoria)' : '(opcional)'}
+            <div className="rr-field">
+              <div className="rr-field-head">
+                <label className="rr-field-label" htmlFor={`${fieldId}-notes`}>
+                  Observaciones
                 </label>
-                <textarea
-                  className="form-input"
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder={requiresNotes ? 'Detalle obligatorio por merma o motivo Otro...' : 'Detalle opcional de auditoría'}
-                />
+                <span className="rr-optional-pill">{requiresNotes ? 'Obligatoria' : 'Opcional'}</span>
               </div>
+              <textarea
+                id={`${fieldId}-notes`}
+                className="rr-input rr-textarea"
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                disabled={submitting}
+                placeholder={requiresNotes ? 'Detalle obligatorio por merma o motivo Otro...' : 'Detalle opcional de auditoría'}
+              />
             </div>
 
             {needsRegisteredCustomer && (
-              <div className="sr-banner sr-banner--warn">
+              <div className="rr-inline-alert">
                 <span>
                   <strong>CLIENTE GENERAL</strong> no puede acumular Saldo a Favor. Cambie a Cambio por Mercancía o asigne un cliente registrado.
                 </span>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => setIsCustomerPickerOpen(true)}>
-                  <UserPlus size={14} /> Seleccionar / Crear Cliente
+                <button
+                  type="button"
+                  className="rr-inline-btn"
+                  onClick={() => setIsCustomerPickerOpen(true)}
+                >
+                  <UserPlus size={13} aria-hidden="true" /> Seleccionar / Crear Cliente
                 </button>
               </div>
             )}
-
-            {reassignedCustomer && (
-              <div className="sr-banner sr-banner--info">
-                <span>Beneficiario de Nota de Crédito: <strong>{reassignedCustomer.name}</strong> ({reassignedCustomer.cedulaOrRif})</span>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => setReassignedCustomer(null)}>Quitar</button>
-              </div>
-            )}
-
-            {isCashier && (
-              <div className="sr-banner sr-banner--auth">
-                <span><KeyRound size={14} className="inline" /> Como Cajero, al confirmar se solicitará autorización en tiempo real de un Supervisor o Administrador.</span>
-              </div>
-            )}
-
-            {(error || validationError) && (
-              <div className="alert alert-danger" style={{ marginBottom: 0 }}>{error || validationError}</div>
-            )}
-          </div>
-
-          <div className="sr-footer">
-            <div className="sr-footer-actions">
-              <button type="button" className="btn btn-outline" onClick={handleClose} disabled={submitting}>Cancelar</button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={Boolean(validationError) || loading || submitting}
-                onClick={handleConfirm}
-              >
-                {submitting
-                  ? <><Loader2 size={15} className="animate-spin" /> Procesando...</>
-                  : (!isCxcOnly && resolutionType === RETURN_RESOLUTION_TYPES.MerchandiseExchange && hasPositiveCredit
-                    ? 'Ir al POS para Cambio →'
-                    : 'Confirmar Devolución')}
-              </button>
-            </div>
-          </div>
+          </section>
         </div>
+
+        <footer className="rr-footer">
+          <div className="rr-footer-state">
+            <p
+              className={`rr-status rr-status--${footerState.tone}`}
+              role={footerState.tone === 'error' ? 'alert' : 'status'}
+              title={footerState.message}
+            >
+              <span className="rr-status-dot" aria-hidden="true" />
+              <span className="rr-status-text">{footerState.message}</span>
+            </p>
+            {isCashier && (
+              <p className="rr-auth-note">
+                <KeyRound size={11} aria-hidden="true" /> Como Cajero, al confirmar se solicitará autorización en tiempo real de un Supervisor o Administrador.
+              </p>
+            )}
+            {impactSummary && (
+              <p className="rr-impact-summary" data-testid="return-impact-summary">
+                {impactSummary}
+              </p>
+            )}
+          </div>
+          <div className="rr-footer-actions">
+            <button
+              type="button"
+              className="rr-btn rr-btn--cancel"
+              onClick={handleClose}
+              disabled={submitting}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="rr-btn rr-btn--primary"
+              disabled={confirmDisabled}
+              onClick={handleConfirm}
+              title={confirmDisabled && validationError ? validationError : undefined}
+            >
+              {submitting ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" /> Procesando...
+                </>
+              ) : (
+                isExchangeCta ? 'Ir al POS para Cambio →' : 'Confirmar devolución'
+              )}
+            </button>
+          </div>
+        </footer>
       </Modal>
 
       <CustomerModal

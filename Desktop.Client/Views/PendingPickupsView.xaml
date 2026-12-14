@@ -713,7 +713,6 @@
         <!-- 4. SLIDE-OVER DE RETIRO (Reutilizando OrderDetailSlideOverControl) -->
         <shared:OrderDetailSlideOverControl
             Panel.ZIndex="50"
-            DrawerWidth="580"
             IsOpen="{Binding IsDetailOpen}"
             Model="{Binding DetailModel}"
             CloseCommand="{Binding CloseDetailCommand}"
@@ -724,7 +723,7 @@
             <shared:OrderDetailSlideOverControl.OperatorActionContent>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="Copiado"
-                               FontSize="11" FontWeight="SemiBold" Foreground="#15803D"
+                               FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource OdmSuccessTextBrush}"
                                VerticalAlignment="Center" Margin="0,0,6,0"
                                Visibility="{Binding IsPhoneCopied, Converter={StaticResource BoolToVis}}"
                                AutomationProperties.AutomationId="PendingPickups_CopyPhoneFeedback"/>
@@ -739,7 +738,7 @@
             </shared:OrderDetailSlideOverControl.OperatorActionContent>
 
             <shared:OrderDetailSlideOverControl.BannerContent>
-                <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
+                <Border Background="{DynamicResource OdmWarningBgBrush}" BorderBrush="{DynamicResource OdmWarningIconBrush}" BorderThickness="1"
                         CornerRadius="10" Padding="12,10" Margin="0,0,0,12"
                         Visibility="{Binding IsDetailReadOnlyByLock, Converter={StaticResource BoolToVis}}"
                         AutomationProperties.AutomationId="PendingPickups_DetailLockBanner">
@@ -750,19 +749,19 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <materialDesign:PackIcon Grid.Column="0" Kind="LockAlertOutline" Width="18" Height="18"
-                                                 Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                 Foreground="{DynamicResource OdmWarningIconBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock Text="Modo solo lectura · En gestión por otra caja"
-                                       FontSize="12" FontWeight="Bold" Foreground="#92400E"/>
+                                       FontSize="12" FontWeight="Bold" Foreground="{DynamicResource OdmWarningTextBrush}"/>
                             <TextBlock Text="{Binding DetailLockBannerText}"
-                                       FontSize="11.5" Foreground="#78350F" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                       FontSize="11.5" Foreground="{DynamicResource OdmWarningTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                         </StackPanel>
                         <Button Grid.Column="2" Content="Forzar liberación"
                                 Command="{Binding ForceReleaseDetailClaimCommand}"
                                 Visibility="{Binding CanForceReleaseDetail, Converter={StaticResource BoolToVis}}"
                                 Style="{StaticResource EnterpriseSecondaryButtonStyle}"
                                 Height="30" Padding="10,0" Margin="10,0,0,0"
-                                Foreground="#92400E" BorderBrush="#D97706"
+                                Foreground="{DynamicResource OdmWarningTextBrush}" BorderBrush="{DynamicResource OdmWarningIconBrush}"
                                 AutomationProperties.AutomationId="PendingPickups_DetailForceReleaseButton"/>
                     </Grid>
                 </Border>
@@ -771,26 +770,26 @@
             <shared:OrderDetailSlideOverControl.BodyContent>
                 <StackPanel>
                     <!-- Barra de progreso de entrega -->
-                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                    <Border Background="{DynamicResource OdmSurfaceSoftBrush}" BorderBrush="{DynamicResource OdmBorderBrush}" BorderThickness="1"
                             CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
                         <StackPanel>
                             <Grid Margin="0,0,0,8">
                                 <TextBlock Text="Progreso de entrega" FontSize="12" FontWeight="SemiBold"
-                                           Foreground="#475569" VerticalAlignment="Center"/>
+                                           Foreground="{DynamicResource OdmTextSoftBrush}" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding DetailPickup.DeliveryProgressLabel}"
-                                           FontSize="12" FontWeight="Bold" Foreground="#0F172A"
+                                           FontSize="12" FontWeight="Bold" Foreground="{DynamicResource OdmTextBrush}"
                                            HorizontalAlignment="Right" VerticalAlignment="Center"
                                            Typography.NumeralAlignment="Tabular"/>
                             </Grid>
                             <ProgressBar Height="8" Minimum="0" Maximum="100"
                                          Value="{Binding DetailPickup.ProgressPercent, Mode=OneWay}"
-                                         Background="#E2E8F0" BorderThickness="0">
+                                         Background="{DynamicResource OdmBorderBrush}" BorderThickness="0">
                                 <ProgressBar.Style>
                                     <Style TargetType="ProgressBar">
-                                        <Setter Property="Foreground" Value="#6D28D9"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource OdmAccentBrush}"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding DetailPickup.IsPartiallyDelivered}" Value="True">
-                                                <Setter Property="Foreground" Value="#16A34A"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource OdmSuccessIconBrush}"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -802,20 +801,22 @@
                     <!-- Artículos en custodia -->
                     <Grid Margin="0,0,0,8">
                         <TextBlock Text="Artículos en custodia" FontSize="13" FontWeight="Bold"
-                                   Foreground="#0F172A" VerticalAlignment="Center"/>
+                                   Foreground="{DynamicResource OdmTextBrush}" VerticalAlignment="Center"/>
                         <Border HorizontalAlignment="Right" VerticalAlignment="Center"
-                                Background="#F1F5F9" CornerRadius="999" Padding="8,2">
-                            <TextBlock FontSize="10.5" FontWeight="SemiBold" Foreground="#475569">
-                                <Run Text="{Binding DetailPickup.Items.Count, Mode=OneWay}"/>
-                                <Run Text=" ítems"/>
-                            </TextBlock>
+                                Background="{DynamicResource OdmPillBgBrush}"
+                                BorderBrush="{DynamicResource OdmPillBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="999" Padding="10,2">
+                            <TextBlock Text="{Binding DetailItemsCountLabel, Mode=OneWay}"
+                                       FontSize="11" FontWeight="Bold"
+                                       Foreground="{DynamicResource OdmPillTextBrush}"/>
                         </Border>
                     </Grid>
 
-                    <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                    <Border Background="{DynamicResource OdmSurfaceBrush}" BorderBrush="{DynamicResource OdmBorderBrush}" BorderThickness="1"
                             CornerRadius="10" ClipToBounds="True">
                         <StackPanel>
-                            <Border Background="#F8FAFC" Padding="12,8">
+                            <Border Background="{DynamicResource OdmSurfaceSoftBrush}" Padding="12,8">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -835,7 +836,7 @@
                             <ItemsControl ItemsSource="{Binding DetailPickup.Items, Mode=OneWay}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Padding="12,9">
+                                        <Border BorderBrush="{DynamicResource OdmBorderBrush}" BorderThickness="0,1,0,0" Padding="12,9">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
@@ -847,13 +848,13 @@
 
                                                 <TextBlock Grid.Column="0"
                                                            Text="{Binding ProductName}"
-                                                           FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
+                                                           FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource OdmTextBrush}"
                                                            TextWrapping="Wrap" VerticalAlignment="Center"
                                                            Margin="0,0,8,0"/>
 
                                                 <TextBlock Grid.Column="1"
                                                            Text="{Binding QuantityFormatted}"
-                                                           FontSize="11.5" Foreground="#475569"
+                                                           FontSize="11.5" Foreground="{DynamicResource OdmTextSoftBrush}"
                                                            TextAlignment="Center" VerticalAlignment="Center"
                                                            Typography.NumeralAlignment="Tabular"/>
 
@@ -864,10 +865,10 @@
                                                            Typography.NumeralAlignment="Tabular">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="#475569"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource OdmTextSoftBrush}"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding HasDeliveredQuantity}" Value="True">
-                                                                    <Setter Property="Foreground" Value="#15803D"/>
+                                                                    <Setter Property="Foreground" Value="{DynamicResource OdmSuccessTextBrush}"/>
                                                                     <Setter Property="FontWeight" Value="Bold"/>
                                                                 </DataTrigger>
                                                             </Style.Triggers>
@@ -876,15 +877,15 @@
                                                 </TextBlock>
 
                                                 <Grid Grid.Column="3" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                    <Border Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1"
+                                                    <Border Background="{DynamicResource OdmWarningBgBrush}" BorderBrush="{DynamicResource OdmWarningIconBrush}" BorderThickness="1"
                                                             CornerRadius="10" Padding="8,2"
                                                             Visibility="{Binding HasPendingQuantity, Converter={StaticResource BoolToVis}}">
                                                         <TextBlock Text="{Binding PendingQuantityFormatted}"
-                                                                   FontSize="11" FontWeight="Bold" Foreground="#92400E"
+                                                                   FontSize="11" FontWeight="Bold" Foreground="{DynamicResource OdmWarningTextBrush}"
                                                                    Typography.NumeralAlignment="Tabular"/>
                                                     </Border>
                                                     <materialDesign:PackIcon Kind="CheckCircle" Width="16" Height="16"
-                                                                             Foreground="#16A34A"
+                                                                             Foreground="{DynamicResource OdmSuccessIconBrush}"
                                                                              HorizontalAlignment="Center" VerticalAlignment="Center">
                                                         <materialDesign:PackIcon.Style>
                                                             <Style TargetType="materialDesign:PackIcon">
@@ -901,10 +902,10 @@
 
                                                 <StackPanel Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding SubtotalFormatted}"
-                                                               FontSize="12" FontWeight="Bold" Foreground="#0F172A"
+                                                               FontSize="12" FontWeight="Bold" Foreground="{DynamicResource OdmTextBrush}"
                                                                TextAlignment="Right" Typography.NumeralAlignment="Tabular"/>
                                                     <TextBlock Text="{Binding UnitPriceHintFormatted}"
-                                                               FontSize="11" Foreground="#64748B"
+                                                               FontSize="11" Foreground="{DynamicResource OdmTextMutedBrush}"
                                                                TextAlignment="Right" Margin="0,1,0,0"
                                                                Typography.NumeralAlignment="Tabular"
                                                                Visibility="{Binding ShowUnitPriceHint, Converter={StaticResource BoolToVis}}"/>
@@ -920,42 +921,25 @@
             </shared:OrderDetailSlideOverControl.BodyContent>
 
             <shared:OrderDetailSlideOverControl.FooterActions>
-                <Grid HorizontalAlignment="Stretch">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <Button Grid.Column="0"
-                            Content="Cerrar (Esc)"
-                            Command="{Binding CloseDetailCommand}"
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Content="Devolver"
+                            Command="{Binding ReturnDetailPickupCommand}"
+                            Visibility="{Binding CanReturnDetailPickup, Converter={StaticResource BoolToVis}}"
                             Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                            Height="38" Padding="12,0"
-                            Foreground="#475569" BorderBrush="#CBD5E1"
-                            HorizontalAlignment="Left"
-                            AutomationProperties.AutomationId="PendingPickups_DetailCloseButton"/>
-
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="Devolver"
-                                Command="{Binding ReturnDetailPickupCommand}"
-                                Visibility="{Binding CanReturnDetailPickup, Converter={StaticResource BoolToVis}}"
-                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                                Height="38" Padding="14,0" Margin="0,0,8,0"
-                                Foreground="#6D28D9" BorderBrush="#DDD6FE"
-                                AutomationProperties.AutomationId="PendingPickups_ReturnButton"/>
-                        <Button Content="Entrega Parcial"
-                                Command="{Binding DetailPartialDeliveryCommand}"
-                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                                Height="38" Padding="14,0" Margin="0,0,8,0"
-                                AutomationProperties.AutomationId="PendingPickups_ConfirmButton"/>
-                        <Button Content="Entregar Todo (100%)"
-                                Command="{Binding DetailDeliverAllCommand}"
-                                Style="{StaticResource EnterprisePrimaryButtonStyle}"
-                                Height="38" Padding="16,0"
-                                AutomationProperties.AutomationId="PendingPickups_DeliverAllButton"/>
-                    </StackPanel>
-                </Grid>
+                            Height="36" MinWidth="88" Padding="18,0" Margin="0,0,8,0"
+                            Foreground="#6D28D9" BorderBrush="#DDD6FE"
+                            AutomationProperties.AutomationId="PendingPickups_ReturnButton"/>
+                    <Button Content="Entrega Parcial"
+                            Command="{Binding DetailPartialDeliveryCommand}"
+                            Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                            Height="36" MinWidth="96" Padding="18,0" Margin="0,0,8,0"
+                            AutomationProperties.AutomationId="PendingPickups_ConfirmButton"/>
+                    <Button Content="Entregar Todo (100%)"
+                            Command="{Binding DetailDeliverAllCommand}"
+                            Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                            Height="36" MinWidth="128" Padding="20,0"
+                            AutomationProperties.AutomationId="PendingPickups_DeliverAllButton"/>
+                </StackPanel>
             </shared:OrderDetailSlideOverControl.FooterActions>
         </shared:OrderDetailSlideOverControl>
     </Grid>

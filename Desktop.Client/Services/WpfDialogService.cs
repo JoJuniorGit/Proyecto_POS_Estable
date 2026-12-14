@@ -71,30 +71,57 @@ public partial class WpfDialogService : IDialogService
         _dispatcherInvoker = dispatcherInvoker;
     }
 
+    private static bool HasActiveUiDispatcher()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        return dispatcher != null
+            && !dispatcher.HasShutdownStarted
+            && !dispatcher.HasShutdownFinished
+            && dispatcher.Thread.IsAlive;
+    }
+
     public async Task<object?> ShowModalAsync(object content, string? dialogIdentifier = null)
     {
-        if (Application.Current == null)
+        if (!HasActiveUiDispatcher())
         {
-            _logger?.LogWarning("[NO-OP DIALOG SUPPRESSED] Application.Current es nulo en ShowModalAsync.");
+            _logger?.LogWarning("[NO-OP DIALOG SUPPRESSED] Sin Dispatcher UI activo en ShowModalAsync.");
             return null;
         }
 
         using var scope = TrackModal();
-        return await DialogHost.Show(content, dialogIdentifier ?? "RootDialog");
+        return await DialogHost.Show(content, dialogIdentifier ?? RootDialogIdentifier);
     }
 
     public void CloseCurrentModal(object? result = null)
     {
-        DialogHost.CloseDialogCommand.Execute(result, null);
+        if (!HasActiveUiDispatcher())
+        {
+            _logger?.LogWarning("[NO-OP DIALOG SUPPRESSED] Sin Dispatcher UI activo en CloseCurrentModal.");
+            return;
+        }
+
+        try
+        {
+            // Cierre determinista por identificador: el comando enrutado depende del foco y,
+            // al cerrar una ventana de confirmación, el foco puede quedar fuera del DialogHost.
+            DialogHost.Close(RootDialogIdentifier, result);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // Ningún modal abierto (o host todavía no cargado): no hay nada que cerrar.
+            _logger?.LogDebug(ex, "CloseCurrentModal sin DialogHost abierto.");
+        }
     }
+
+    private const string RootDialogIdentifier = "RootDialog";
 
     public bool ShowConfirm(string title, string message)
     {
-        if (Application.Current == null)
+        if (!HasActiveUiDispatcher())
         {
             // Seguridad Extrema / Denegación por Defecto:
-            // Sin contexto UI no es posible obtener confirmación humana del cajero.
-            string logMessage = $"[NO-OP DIALOG SUPPRESSED - ACTION DENIED] Application.Current es nulo en ShowConfirm. Operación denegada automáticamente: {title} - {message}";
+            // Sin contexto UI activo no es posible obtener confirmación humana del cajero.
+            string logMessage = $"[NO-OP DIALOG SUPPRESSED - ACTION DENIED] Sin Dispatcher UI activo en ShowConfirm. Operación denegada automáticamente: {title} - {message}";
             _logger?.LogWarning(logMessage);
             ClientStateLogger.LogWarning(logMessage);
             return false;
@@ -153,9 +180,9 @@ public partial class WpfDialogService : IDialogService
 
     private void ShowNotificationDialog(string title, string message, CustomDialogType type, string methodName)
     {
-        if (Application.Current == null)
+        if (!HasActiveUiDispatcher())
         {
-            string logMessage = $"[NO-OP DIALOG SUPPRESSED] Application.Current es nulo en {methodName}. Diálogo suprimido: {title} - {message}";
+            string logMessage = $"[NO-OP DIALOG SUPPRESSED] Sin Dispatcher UI activo en {methodName}. Diálogo suprimido: {title} - {message}";
             _logger?.LogWarning(logMessage);
             ClientStateLogger.LogWarning(logMessage);
             return;

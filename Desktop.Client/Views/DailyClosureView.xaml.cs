@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
-using Core.Helpers;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 
@@ -44,7 +44,7 @@ public partial class DailyClosureView : UserControl
             return;
         }
 
-        if (!FlexibleDecimalParser.TryParse(raw, out var parsed)) return;
+        if (!DesktopMoneyParser.TryParse(raw, out var parsed)) return;
 
         var formatted = CurrencyDisplay.Number(parsed);
         textBox.Text = formatted;

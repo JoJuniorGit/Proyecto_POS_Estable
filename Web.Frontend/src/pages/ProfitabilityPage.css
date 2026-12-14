@@ -11,14 +11,13 @@
   padding: 16px;
 }
 
-/* WPF subtitle is 12 px (enterprise default is 13.5). */
-:root .profitability-page .ent-page-subtitle {
-  font-size: 12px;
-}
-
-:root .profitability-refresh-btn {
-  width: 36px;
-  height: 36px;
+/* S4: único grupo de exportación de la página; el refresh vive en el Topbar. */
+:root .profitability-export-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 :root .profitability-export-btn {
@@ -105,6 +104,14 @@
   min-width: 0;
 }
 
+/* S6: superficies planas en reposo; los focus rings no se tocan. */
+:root .profitability-page .ent-card,
+:root .profitability-page .ent-table-card,
+:root .profitability-page .ent-kpi-card,
+:root .profitability-page .ent-pagination {
+  box-shadow: none;
+}
+
 :root .profitability-export-status {
   margin: 0;
 }
@@ -127,6 +134,27 @@
 /* ── Headline KPIs ──────────────────────────────────────────── */
 :root .profitability-kpis-headline {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* S6: grilla de 12 columnas; kpiSpanClass decide el ancho de cada card. */
+:root .profitability-kpis {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+
+:root .profitability-kpis .kpi-span-3 {
+  grid-column: span 3;
+}
+
+:root .profitability-kpis .kpi-span-4 {
+  grid-column: span 4;
+}
+
+:root .profitability-kpis .kpi-span-6 {
+  grid-column: span 6;
+}
+
+:root .profitability-kpis .kpi-span-12 {
+  grid-column: span 12;
 }
 
 :root .profitability-kpi {
@@ -158,7 +186,6 @@
 
 :root .profitability-kpi--accrued .ent-kpi-label {
   color: #1D4ED8;
-  opacity: 0.9;
 }
 
 :root .profitability-kpi--accrued .ent-kpi-value {
@@ -168,7 +195,7 @@
 }
 
 :root .profitability-kpi--accrued .profitability-kpi-hint {
-  color: #3B82F6;
+  color: #1D4ED8;
 }
 
 /* Realized card: WPF #ECFDF5 / #A7F3D0 / #047857. */
@@ -183,7 +210,6 @@
 
 :root .profitability-kpi--realized .ent-kpi-label {
   color: #047857;
-  opacity: 0.9;
 }
 
 :root .profitability-kpi--realized .ent-kpi-value {
@@ -193,7 +219,7 @@
 }
 
 :root .profitability-kpi--realized .profitability-kpi-hint {
-  color: #10B981;
+  color: #047857;
 }
 
 /* Detail KPI value colors: WPF "Utilidad bruta" green, expenses amber. */
@@ -212,15 +238,15 @@
 }
 
 :root[data-theme="dark"] .profitability-kpi--accrued .ent-kpi-label {
-  color: #BFDBFE;
+  color: #60A5FA;
 }
 
 :root[data-theme="dark"] .profitability-kpi--accrued .ent-kpi-value {
-  color: #BFDBFE;
+  color: #60A5FA;
 }
 
 :root[data-theme="dark"] .profitability-kpi--accrued .profitability-kpi-hint {
-  color: #93C5FD;
+  color: #60A5FA;
 }
 
 :root[data-theme="dark"] .profitability-kpi--realized {
@@ -229,11 +255,11 @@
 }
 
 :root[data-theme="dark"] .profitability-kpi--realized .ent-kpi-label {
-  color: #A7F3D0;
+  color: #34D399;
 }
 
 :root[data-theme="dark"] .profitability-kpi--realized .ent-kpi-value {
-  color: #A7F3D0;
+  color: #34D399;
 }
 
 :root[data-theme="dark"] .profitability-kpi--realized .profitability-kpi-hint {
@@ -246,6 +272,14 @@
 
 :root[data-theme="dark"] .profitability-kpi--warning .ent-kpi-value {
   color: #FBBF24;
+}
+
+/* S5: el switch activo usa violeta sólido con texto blanco en ambos temas. */
+:root .profitability-view-toggle .ent-tab.is-active {
+  background: #7C3AED;
+  color: #FFFFFF;
+  font-weight: 600;
+  box-shadow: none;
 }
 
 /* ── Coverage banner ───────────────────────────────────────── */
@@ -518,13 +552,31 @@
 }
 
 /* ── Empty state ───────────────────────────────────────────── */
+/* S6: tarjeta plana de 1px alrededor del estado vacío. */
+:root .profitability-empty-card {
+  background: var(--ent-surface);
+  border: 1px solid var(--ent-border);
+  border-radius: var(--ent-radius-card);
+  box-shadow: none;
+  overflow: hidden;
+}
+
 :root .profitability-empty {
   background: var(--ent-surface-muted);
 }
 
 /* ── Responsive ────────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  :root .profitability-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root .profitability-kpis .profitability-kpi {
+    grid-column: span 1;
+  }
+}
+
 @media (max-width: 1024px) {
-  /* `ent-kpi-grid.is-4` already collapses to two columns at this breakpoint. */
   :root .profitability-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -558,7 +610,7 @@
     width: 100%;
   }
 
-  :root .profitability-page .ent-kpi-grid.is-4 {
+  :root .profitability-kpis {
     grid-template-columns: 1fr;
   }
 }

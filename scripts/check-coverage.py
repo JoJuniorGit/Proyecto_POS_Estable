@@ -14,6 +14,13 @@ import sys
 import xml.etree.ElementTree as ET
 
 
+# Exclusiones fuera de TARGETS (no forman parte del dominio .NET medido en coverage.runsettings):
+#   * UpdaterService: binario CLI/self-updater independiente (UpdaterService.csproj), fuera de
+#     las capas de dominio POS; su contrato se verifica mediante pruebas dedicadas
+#     (UpdaterSecurityIntegrationTests, Lote3SecurityUpdaterAndCleanupTests, UpdaterSignatureTests).
+#   * Scripts PowerShell (scripts/*, installer/*, tests/*.ps1): no son ensamblados CLR y no los
+#     instrumenta XPlat Code Coverage / Coverlet; se validan por analisis sintactico/estructural
+#     (p. ej. tests/Test-InstallerIdempotency.ps1 en CI) y pruebas operativas dedicadas.
 TARGETS = {
     "Core": 0.70,
     "Sales.Module": 0.80,

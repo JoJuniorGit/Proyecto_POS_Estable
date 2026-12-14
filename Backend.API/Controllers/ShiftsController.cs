@@ -83,8 +83,10 @@ public class ShiftsController : ControllerBase
                 ActualClosingBalanceUsd: request.ActualClosingBalanceUsd);
 
             var result = await _dailyClosureService.CreateClosureFromCommandAsync(command, cancellationToken);
-            bool isElevated = User.IsInRole(nameof(Core.Entities.UserRole.Admin)) || User.IsInRole(nameof(Core.Entities.UserRole.Manager));
 
+            // Post-cierre: el Reporte Z publica monto sistema y diferencia a cualquier rol.
+            // El cierre ciego aplica solo al formulario previo (el servidor no expone esperados
+            // antes de registrar el cierre).
             var report = new ShiftReportDto
             {
                 ShiftId = result.ClosureId,
@@ -92,20 +94,18 @@ public class ShiftsController : ControllerBase
                 CashierCedula = result.CashierCedula,
                 ClosedAt = result.ClosedAt,
                 ExchangeRate = result.ExchangeRate,
-                // Blind 8.153: esperado y diferencia USD solo para supervisores; el contado
-                // informado por el usuario se conserva siempre.
-                ExpectedClosingBalanceUsd = isElevated ? result.ExpectedClosingBalanceUsd : null,
+                ExpectedClosingBalanceUsd = result.ExpectedClosingBalanceUsd,
                 ActualClosingBalanceUsd = result.ActualClosingBalanceUsd,
-                DifferenceUsd = isElevated ? result.DifferenceUsd : null,
+                DifferenceUsd = result.DifferenceUsd,
                 Details = result.Details.Select(d => new ShiftReportDetailDto
                 {
                     PaymentMethodId = d.PaymentMethodId,
                     PaymentMethodName = d.PaymentMethodName,
                     Currency = d.Currency,
                     DeclaredAmount = d.DeclaredAmount,
-                    SystemAmount = isElevated ? d.SystemAmount : 0m,
-                    Difference = isElevated ? d.Difference : 0m,
-                    Status = isElevated ? d.Status : "Blind"
+                    SystemAmount = d.SystemAmount,
+                    Difference = d.Difference,
+                    Status = d.Status
                 }).ToList()
             };
 
@@ -149,6 +149,32 @@ public class ShiftsController : ControllerBase
         return this.ApiNotFound("No existe ningún cierre de caja registrado todavía.");
     }
 
+    /// <summary>
+    /// Métodos con movimiento en la ventana del turno actual, con el mismo criterio que WPF
+    /// (esperado distinto de cero). Devuelve solo identidad y moneda: el formulario previo al
+    /// cierre sigue ciego y nunca recibe montos esperados.
+    /// </summary>
+    [HttpGet("current/payment-methods")]
+    [Authorize(Roles = "Admin,Manager,Cashier")]
+    public async Task<ActionResult> GetCurrentPaymentMethodsAsync(CancellationToken cancellationToken)
+    {
+        var totals = await _dailyClosureService.GetExpectedTotalsByPaymentMethodAsync(
+            DateTime.UtcNow,
+            cancellationToken);
+
+        var methods = totals
+            .Where(t => t.ExpectedAmountBsS != 0m || (t.ExpectedAmountUsd ?? 0m) != 0m)
+            .Select(t => new ShiftPaymentMethodDto
+            {
+                Id = t.PaymentMethodId,
+                Name = t.PaymentMethodName,
+                Currency = t.PaymentMethodCurrency
+            })
+            .ToList();
+
+        return Ok(methods);
+    }
+
     [HttpGet("{id}/report")]
     [Authorize(Roles = "Admin,Manager,Cashier")]
     public async Task<ActionResult> GetReportByIdAsync(int id, CancellationToken cancellationToken)
@@ -179,15 +205,6 @@ public class ShiftsController : ControllerBase
         }
 
         var details = ShiftReportMapper.MapDetails(closure.Details, closure.ExchangeRate);
-        if (!isElevated)
-        {
-            foreach (var d in details)
-            {
-                d.SystemAmount = 0m;
-                d.Difference = 0m;
-                d.Status = "Blind";
-            }
-        }
 
         string cashierName = closure.UserId ?? "Cajero Activo";
         if (int.TryParse(closure.UserId, out int parsedId))
@@ -203,10 +220,10 @@ public class ShiftsController : ControllerBase
             CashierCedula = closure.Observation ?? "V-00000000",
             ClosedAt = closure.ClosureDate,
             ExchangeRate = closure.ExchangeRate,
-            // Blind 8.153 al releer: el cajero dueno ve su conteo, nunca el esperado/diferencia.
-            ExpectedClosingBalanceUsd = isElevated ? closure.ExpectedClosingBalanceUsd : null,
+            // Post-cierre el Reporte Z publica esperado y diferencia USD a cualquier rol.
+            ExpectedClosingBalanceUsd = closure.ExpectedClosingBalanceUsd,
             ActualClosingBalanceUsd = closure.ActualClosingBalanceUsd,
-            DifferenceUsd = isElevated ? closure.DifferenceUsd : null,
+            DifferenceUsd = closure.DifferenceUsd,
             Details = details
         });
     }

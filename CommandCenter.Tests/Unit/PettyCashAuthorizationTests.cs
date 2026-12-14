@@ -8,6 +8,7 @@ using Backend.API.Controllers;
 using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
@@ -134,8 +135,8 @@ public class PettyCashAuthorizationTests
             // Id=3 y las credenciales habilitan la jerarquia H1 (Manager > umbral -> Admin) y la
             // resolucion local por credenciales.
             Db.Users.AddRange(
-                new User { Id = 2, Cedula = "V-00000002", Name = "Admin Dos", Username = "usuario2", FullName = "Admin Dos", Role = UserRole.Admin, PasswordHash = Core.Security.PasswordHasher.HashPassword(AdminPassword) },
-                new User { Id = 3, Cedula = "V-00000003", Name = "Manager Tres", Username = "usuario3", FullName = "Manager Tres", Role = UserRole.Manager, PasswordHash = Core.Security.PasswordHasher.HashPassword(ManagerPassword) },
+                new User { Id = 2, Cedula = "V-00000002", Name = "Admin Dos", Username = "usuario2", FullName = "Admin Dos", Role = UserRole.Admin, PasswordHash = TestPasswordHashes.GetOrCreate(AdminPassword) },
+                new User { Id = 3, Cedula = "V-00000003", Name = "Manager Tres", Username = "usuario3", FullName = "Manager Tres", Role = UserRole.Manager, PasswordHash = TestPasswordHashes.GetOrCreate(ManagerPassword) },
                 new User { Id = 70, Cedula = "V-00000070", Name = "Cajero 70", Username = "usuario70", FullName = "Cajero 70", Role = UserRole.Cashier },
                 new User { Id = 71, Cedula = "V-00000071", Name = "Cajero 71", Username = "usuario71", FullName = "Cajero 71", Role = UserRole.Cashier });
             Db.SaveChanges();
@@ -234,7 +235,18 @@ public class PettyCashAuthorizationTests
             ResolutionMode = AuthorizationResolutionMode.Remote,
             ResolvedByUserId = resolvedByUserId,
             ResolvedByName = "Admin Uno",
-            ContextJson = "{}",
+            // Audit Round 4 (#6): canonical display JSON (isCancellation:false explicito); el
+            // fixture "{}" ya no pasa el parser fail-closed del egreso de caja chica.
+            ContextJson = Core.Security.PettyCashExpenseCanonicalizer.BuildDisplayJson(
+                sessionId: openSessionId,
+                currency: (int)PettyCashCurrency.BsS,
+                amountBsS: 365.50m,
+                amountUsd: 10.0000m,
+                category: (int)PettyCashCategory.InsumosLimpieza,
+                isCancellation: false,
+                expenseId: null,
+                beneficiary: "Limpieza Total C.A.",
+                concept: "Compra de jabon y cloro"),
             ContextHash = Core.Security.PettyCashExpenseCanonicalizer.ComputeHash(
                 sessionId: openSessionId,
                 currency: (int)PettyCashCurrency.BsS,

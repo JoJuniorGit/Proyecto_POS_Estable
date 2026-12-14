@@ -12,7 +12,6 @@ using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
-using MediatR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -53,7 +52,7 @@ public sealed class SalesReturnUnitTests
         public Mock<IMonetaryProfileService> MonetaryProfile { get; } = new();
         private readonly Dictionary<string, string?> _settingsStore = new();
 
-        public ReturnHarness(int returnWindowDays = 0, bool dualMode = true, bool useInMemorySales = false)
+        public ReturnHarness(int returnWindowDays = 0, bool dualMode = true, bool useInMemorySales = false, ITimeZoneProvider? timeZoneProvider = null)
         {
             if (useInMemorySales)
             {
@@ -66,7 +65,6 @@ public sealed class SalesReturnUnitTests
                 (SalesDb, _salesConnection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
             }
             InventoryDb = TestDatabaseFactory.CreateInventoryDbContext("inv_" + Guid.NewGuid().ToString("N"));
-            InventoryDb.Database.EnsureCreated();
 
             _settingsStore[SettingKeys.Returns.ReturnWindowDays] = returnWindowDays.ToString();
             _settingsStore[SettingKeys.CustomerCredit.AdvanceExpirationDays] = "0";
@@ -108,7 +106,8 @@ public sealed class SalesReturnUnitTests
                 CreditService,
                 Settings.Object,
                 MonetaryProfile.Object,
-                todayRateProvider: rateProvider.Object);
+                todayRateProvider: rateProvider.Object,
+                timeZoneProvider: timeZoneProvider);
 
             var tzProvider = new Core.Services.TimeZoneProvider(Settings.Object);
             ProfitabilityService = new ProfitabilityService(SalesDb, tzProvider, MonetaryProfile.Object, InventoryService);
@@ -161,6 +160,30 @@ public sealed class SalesReturnUnitTests
             SalesDb.Users.Add(admin);
             await SalesDb.SaveChangesAsync();
             return (prod, customer, admin);
+        }
+
+        public async Task<Product> SeedFractionalProductAsync(
+            UnitOfMeasureType unitOfMeasure = UnitOfMeasureType.Kg,
+            decimal stock = 10m,
+            decimal costUsd = 6m,
+            decimal priceUsd = 10m)
+        {
+            int nextProductId = await InventoryDb.Products.AnyAsync()
+                ? await InventoryDb.Products.MaxAsync(p => p.Id) + 1
+                : 1;
+            var prod = new ProductBuilder()
+                .WithId(nextProductId)
+                .WithSku("FRAC-" + Guid.NewGuid().ToString("N")[..5])
+                .WithName("Producto por peso")
+                .WithStock(stock)
+                .WithCostAndMargin(costUsd, 30m)
+                .WithManualRetailPrice(priceUsd)
+                .AsFractional(unitOfMeasure)
+                .Build();
+            prod.PriceBsS = prod.PriceUSD * Rate;
+            InventoryDb.Products.Add(prod);
+            await InventoryDb.SaveChangesAsync();
+            return prod;
         }
 
         public async Task<Sale> SeedCompletedSaleAsync(
@@ -235,6 +258,139 @@ public sealed class SalesReturnUnitTests
             InventoryDb.Dispose();
             _salesConnection.Dispose();
         }
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_PureCustody_ReleasesPendingWithZeroStockImpact()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 0m, isCustody: true);
+
+        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = sale.Items.Single().Id,
+                    CustodyReleasedQty = 3m
+                }
+            }
+        }, admin.Id, admin.Id);
+
+        var line = Assert.Single(res.Items);
+        Assert.Equal(0m, line.GoodConditionQty);
+        Assert.Equal(0m, line.DamagedMermaQty);
+        Assert.Equal(3m, line.CustodyReleasedQty);
+        Assert.Equal(1500m, res.TotalReturnedBsS);
+
+        var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(10m, updatedProd.StockQuantity);
+
+        var custodyMovement = await h.InventoryDb.StockMovements.AsNoTracking()
+            .SingleAsync(m => m.SaleId == sale.Id && m.Reason.Contains("Custodia"));
+        Assert.Equal(0m, custodyMovement.QuantityChange);
+        Assert.Equal(10m, custodyMovement.NewStockLevel);
+        Assert.Equal(3m, (await h.SalesDb.SaleItems.AsNoTracking().SingleAsync(i => i.Id == sale.Items.Single().Id)).ReturnedFromCustodyQuantity);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_MixedDeliveredAndCustody_ConsolidatesOneLineAndOnlyGoodAddsStock()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 5m, deliveredQty: 2m, isCustody: true);
+
+        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
+            Notes = "Mixta: 1 buena, 1 merma y 2 de custodia",
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = sale.Items.Single().Id,
+                    GoodConditionQty = 1m,
+                    DamagedMermaQty = 1m,
+                    CustodyReleasedQty = 2m
+                }
+            }
+        }, admin.Id, admin.Id);
+
+        var line = Assert.Single(res.Items);
+        Assert.Equal(1m, line.GoodConditionQty);
+        Assert.Equal(1m, line.DamagedMermaQty);
+        Assert.Equal(2m, line.CustodyReleasedQty);
+        Assert.Equal(4m, line.TotalReturnedQty);
+
+        var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(11m, updatedProd.StockQuantity);
+        var trackedItem = await h.SalesDb.SaleItems.AsNoTracking().SingleAsync(i => i.Id == sale.Items.Single().Id);
+        Assert.Equal(2m, trackedItem.ReturnedFromCustodyQuantity);
+
+        var movements = await h.InventoryDb.StockMovements.AsNoTracking()
+            .Where(m => m.SaleId == sale.Id)
+            .ToListAsync();
+        var custodyMovement = Assert.Single(movements, m => m.Reason.Contains("Custodia"));
+        Assert.Equal(0m, custodyMovement.QuantityChange);
+        Assert.Equal(11m, custodyMovement.NewStockLevel);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_MermaOnPureCustody_IsRejected()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 0m, isCustody: true);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.DefectiveOrDamaged,
+                Notes = "Intento de merma sobre custodia",
+                Items =
+                {
+                    new SalesReturnLineRequest
+                    {
+                        OriginalOrderItemId = sale.Items.Single().Id,
+                        DamagedMermaQty = 1m
+                    }
+                }
+            }, admin.Id, admin.Id));
+
+        Assert.Contains("No aplica merma a mercancía en custodia", ex.Message);
+        var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(10m, updatedProd.StockQuantity);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_CustodyOverPending_IsRejected()
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 0m, isCustody: true);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                Items =
+                {
+                    new SalesReturnLineRequest
+                    {
+                        OriginalOrderItemId = sale.Items.Single().Id,
+                        CustodyReleasedQty = 4m
+                    }
+                }
+            }, admin.Id, admin.Id));
+
+        Assert.Contains("supera lo pendiente en custodia", ex.Message);
     }
 
     [Fact]
@@ -453,4 +609,225 @@ public sealed class SalesReturnUnitTests
 
         Assert.Contains("no coincide con la tasa", ex.Message);
         Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
-    }}
+    }
+
+    [Fact]
+    public async Task GetReturnableSale_ExposesIsFractionalMatchingAssociatedProduct()
+    {
+        using var h = new ReturnHarness();
+        var (unitProd, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var unitSale = await h.SeedCompletedSaleAsync(cust, admin, unitProd, qty: 2m, deliveredQty: 2m);
+
+        var fractionalProd = await h.SeedFractionalProductAsync(UnitOfMeasureType.Kg, stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var fractionalSale = await h.SeedCompletedSaleAsync(cust, admin, fractionalProd, qty: 1.5m, deliveredQty: 1.5m);
+
+        var unitReturnable = await h.ReturnService.GetReturnableSaleAsync(unitSale.Id);
+        var fractionalReturnable = await h.ReturnService.GetReturnableSaleAsync(fractionalSale.Id);
+
+        var unitItem = Assert.Single(unitReturnable.Items);
+        var fractionalItem = Assert.Single(fractionalReturnable.Items);
+        Assert.True(unitReturnable.IsEligible);
+        Assert.True(fractionalReturnable.IsEligible);
+        Assert.False(unitItem.IsFractional);
+        Assert.True(fractionalItem.IsFractional);
+        Assert.Equal(unitProd.Id, unitItem.ProductId);
+        Assert.Equal(fractionalProd.Id, fractionalItem.ProductId);
+        Assert.Equal(1.5m, fractionalItem.TotalAvailableToReturnQuantity);
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(0.99995)]
+    public async Task ExecuteReturn_FractionalQtyOnUnitProduct_IsRejectedBeforeRoundingAndDoesNotMutate(decimal qty)
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 3m);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                Items =
+                {
+                    new SalesReturnLineRequest
+                    {
+                        OriginalOrderItemId = sale.Items.Single().Id,
+                        GoodConditionQty = qty
+                    }
+                }
+            }, admin.Id, admin.Id));
+
+        // S2: el mensaje exacto se construye con el nombre del producto y se mapea a 400 en el controlador.
+        Assert.Equal($"La cantidad de '{prod.Name}' debe ser un número entero porque se vende por unidad.", ex.Message);
+        Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
+        var unchangedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(10m, unchangedProd.StockQuantity);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ExecuteReturn_FractionalMermaOrCustodyQtyOnUnitProduct_IsRejected(bool fractionalMerma, bool fractionalCustody)
+    {
+        using var h = new ReturnHarness();
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        // Venta parcialmente entregada: deja disponibilidad real tanto para merma (2) como
+        // para custodia (1); así el único rechazo posible es la validación de enteros cruda.
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 2m, isCustody: true);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+            {
+                ResolutionType = SalesReturnResolutionType.StoreCredit,
+                ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+                Items =
+                {
+                    new SalesReturnLineRequest
+                    {
+                        OriginalOrderItemId = sale.Items.Single().Id,
+                        DamagedMermaQty = fractionalMerma ? 0.5m : 0m,
+                        CustodyReleasedQty = fractionalCustody ? 0.5m : 0m
+                    }
+                }
+            }, admin.Id, admin.Id));
+
+        Assert.Equal($"La cantidad de '{prod.Name}' debe ser un número entero porque se vende por unidad.", ex.Message);
+        Assert.Empty(await h.SalesDb.SalesReturns.AsNoTracking().ToListAsync());
+        var unchangedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
+        Assert.Equal(10m, unchangedProd.StockQuantity);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_FractionalQtyOnFractionalProduct_SucceedsWithExactDecimal()
+    {
+        using var h = new ReturnHarness();
+        var (_, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var fractionalProd = await h.SeedFractionalProductAsync(UnitOfMeasureType.Kg, stock: 10m, costUsd: 6m, priceUsd: 10m);
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, fractionalProd, qty: 3m, deliveredQty: 3m);
+
+        var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.StoreCredit,
+            ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = sale.Items.Single().Id,
+                    GoodConditionQty = 0.5m
+                }
+            }
+        }, admin.Id, admin.Id);
+
+        var line = Assert.Single(res.Items);
+        Assert.Equal(0.5m, line.GoodConditionQty);
+        Assert.Equal(0m, line.DamagedMermaQty);
+        Assert.Equal(0m, line.CustodyReleasedQty);
+        // 0,5 de 3 unidades a $10 c/u con tasa histórica 50 => $5 = 250 Bs.S.
+        Assert.Equal(5m, res.TotalReturnedUsd);
+        Assert.Equal(250m, res.TotalReturnedBsS);
+        Assert.Equal(250m, res.CreditNoteGeneratedBsS);
+
+        var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == fractionalProd.Id);
+        Assert.Equal(10.5m, updatedProd.StockQuantity);
+    }
+
+    [Fact]
+    public async Task ExecuteReturn_CreditGraceStatus_UsesStoreTimeZoneAroundMidnight()
+    {
+        // Arrange a fixed-offset store zone whose local date differs from the Venezuela
+        // date right now (ahead when Caracas is past ~06:00, behind otherwise), so the
+        // due instant below discriminates store-zone vs Venezuela grace evaluation.
+        var nowUtc = DateTime.UtcNow;
+        var venezuelaToday = TimeZoneHelper.GetVenezuelaDate(nowUtc);
+        TimeZoneInfo? storeZone = null;
+        DateOnly storeToday = default;
+        foreach (var offsetHours in new[] { 14, 13, 12 })
+        {
+            var candidate = TimeZoneInfo.CreateCustomTimeZone(
+                "Wave2Ahead" + offsetHours + Guid.NewGuid().ToString("N")[..8],
+                TimeSpan.FromHours(offsetHours), "Wave2 Ahead", "Wave2 Ahead");
+            var candidateToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(nowUtc, candidate));
+            if (candidateToday == venezuelaToday.AddDays(1))
+            {
+                storeZone = candidate;
+                storeToday = candidateToday;
+                break;
+            }
+        }
+
+        bool expectedOverdue;
+        DateTime dueDateUtc;
+        if (storeZone != null)
+        {
+            expectedOverdue = true;
+            var storeMidnightUtc = TimeZoneInfo.ConvertTimeToUtc(
+                new DateTime(storeToday.Year, storeToday.Month, storeToday.Day, 0, 0, 0, DateTimeKind.Unspecified), storeZone);
+            dueDateUtc = storeMidnightUtc.AddHours(-1);
+        }
+        else
+        {
+            storeZone = TimeZoneInfo.CreateCustomTimeZone(
+                "Wave2Behind" + Guid.NewGuid().ToString("N")[..8],
+                TimeSpan.FromHours(-12), "Wave2 Behind", "Wave2 Behind");
+            storeToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(nowUtc, storeZone));
+            Assert.Equal(venezuelaToday.AddDays(-1), storeToday);
+            expectedOverdue = false;
+            var storeMidnightUtc = TimeZoneInfo.ConvertTimeToUtc(
+                new DateTime(storeToday.Year, storeToday.Month, storeToday.Day, 0, 0, 0, DateTimeKind.Unspecified), storeZone);
+            dueDateUtc = storeMidnightUtc.AddHours(1);
+        }
+
+        // Arrangement sanity: store-zone evaluation and Venezuela evaluation must disagree.
+        Assert.Equal(expectedOverdue,
+            CreditService.IsOverdueBeyondGrace(dueDateUtc, 0, storeToday, storeZone));
+        Assert.Equal(!expectedOverdue,
+            CreditService.IsOverdueBeyondGrace(dueDateUtc, 0, venezuelaToday));
+
+        var tzProvider = new Mock<ITimeZoneProvider>();
+        tzProvider.Setup(t => t.GetTimeZoneInfoAsync(It.IsAny<CancellationToken>())).ReturnsAsync(storeZone);
+        tzProvider.Setup(t => t.GetTimeZoneIdAsync(It.IsAny<CancellationToken>())).ReturnsAsync(storeZone.Id);
+
+        using var h = new ReturnHarness(timeZoneProvider: tzProvider.Object);
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        cust.CreditGraceDays = 0;
+        await h.SalesDb.SaveChangesAsync();
+        var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 3m);
+
+        var receivable = new Receivable
+        {
+            SaleId = sale.Id,
+            CustomerId = cust.Id,
+            OriginalUSD = 30m,
+            BalanceUSD = 30m,
+            OriginalBsS = 1500m,
+            HistoricalRate = Rate,
+            IssuedAtUtc = sale.Date,
+            DueDateUtc = dueDateUtc,
+            Status = ReceivableStatus.Vigente
+        };
+        h.SalesDb.Receivables.Add(receivable);
+        await h.SalesDb.SaveChangesAsync();
+
+        await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
+        {
+            ResolutionType = SalesReturnResolutionType.CxCDebtReductionOnly,
+            ReasonCategory = SalesReturnReasonCategory.CustomerPurchaseError,
+            Items =
+            {
+                new SalesReturnLineRequest
+                {
+                    OriginalOrderItemId = sale.Items.Single().Id,
+                    GoodConditionQty = 1m
+                }
+            }
+        }, admin.Id, admin.Id);
+
+        h.SalesDb.ChangeTracker.Clear();
+        var persisted = await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.Id == receivable.Id);
+        Assert.Equal(20m, persisted.BalanceUSD);
+        Assert.Equal(expectedOverdue ? ReceivableStatus.Vencida : ReceivableStatus.Parcial, persisted.Status);
+    }
+}

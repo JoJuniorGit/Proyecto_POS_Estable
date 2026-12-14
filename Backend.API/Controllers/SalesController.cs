@@ -12,7 +12,6 @@ using System.Threading.Tasks;
 
 namespace Backend.API.Controllers;
 
-[RequireSecurityStampValidation]
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
@@ -45,21 +44,55 @@ public partial class SalesController : ControllerBase
     // 8.149 (SRE-02): resolutor compartido extraído del método privado histórico.
     private readonly IdempotencyRequestResolver _idempotencyResolver;
     private readonly IManagementClaimService? _claimService;
+    private readonly Core.Interfaces.IManualPricePolicy? _manualPricePolicy;
 
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public SalesController(
-        ISalesService salesService, 
+        ISalesService salesService,
+        Core.Interfaces.ICurrentUserService currentUserService,
+        Core.Interfaces.IIdempotencyService idempotencyService,
+        IAuthorizationCoordinator authorizationCoordinator,
+        ICheckoutCalculationService checkoutCalculationService,
+        IManagementClaimService claimService,
+        Core.Interfaces.IManualPricePolicy manualPricePolicy)
+        : this(
+            salesService,
+            currentUserService,
+            idempotencyService,
+            authorizationCoordinator,
+            checkoutCalculationService,
+            claimService,
+            manualPricePolicy,
+            allowOptionalDependencies: true)
+    {
+        ArgumentNullException.ThrowIfNull(idempotencyService);
+        ArgumentNullException.ThrowIfNull(authorizationCoordinator);
+        ArgumentNullException.ThrowIfNull(checkoutCalculationService);
+        ArgumentNullException.ThrowIfNull(claimService);
+        ArgumentNullException.ThrowIfNull(manualPricePolicy);
+    }
+
+    internal SalesController(
+        ISalesService salesService,
         Core.Interfaces.ICurrentUserService currentUserService,
         Core.Interfaces.IIdempotencyService? idempotencyService = null,
         IAuthorizationCoordinator? authorizationCoordinator = null,
         ICheckoutCalculationService? checkoutCalculationService = null,
-        IManagementClaimService? claimService = null)
+        IManagementClaimService? claimService = null,
+        Core.Interfaces.IManualPricePolicy? manualPricePolicy = null,
+        bool allowOptionalDependencies = true)
     {
+        ArgumentNullException.ThrowIfNull(salesService);
+        ArgumentNullException.ThrowIfNull(currentUserService);
+        _ = allowOptionalDependencies;
+
         _salesService = salesService;
         _currentUserService = currentUserService;
         _idempotencyService = idempotencyService;
         _authorizationCoordinator = authorizationCoordinator;
         _checkoutCalculator = checkoutCalculationService;
         _claimService = claimService;
+        _manualPricePolicy = manualPricePolicy;
         _idempotencyResolver = new IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 
@@ -102,10 +135,10 @@ public partial class SalesController : ControllerBase
         }
         catch (System.Collections.Generic.KeyNotFoundException)
         {
-            return true;
+            return false;
         }
 
-        if (meta == null) return true;
+        if (meta == null) return false;
 
         if (string.Equals(meta.Value.Status, "OnHold", StringComparison.Ordinal)) return true;
 
@@ -120,6 +153,31 @@ public partial class SalesController : ControllerBase
         }
 
         return true;
+    }
+
+    private async Task<bool> IsDirectManualPriceAllowedAsync(CancellationToken cancellationToken)
+    {
+        var role = ResolveActorRole();
+        if (!role.HasValue)
+        {
+            return false;
+        }
+
+        if (_manualPricePolicy is not null)
+        {
+            return await _manualPricePolicy.IsRoleAllowedDirectOverrideAsync(role.Value, cancellationToken);
+        }
+
+        return role.Value is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
+    }
+
+    private Core.Entities.UserRole? ResolveActorRole()
+    {
+        if (User?.IsInRole("Admin") == true) return Core.Entities.UserRole.Admin;
+        if (User?.IsInRole("Manager") == true) return Core.Entities.UserRole.Manager;
+        if (User?.IsInRole("Cashier") == true) return Core.Entities.UserRole.Cashier;
+        if (User?.IsInRole("Driver") == true) return Core.Entities.UserRole.Driver;
+        return _currentUserService.UserRole;
     }
 
     private int? GetActorUserId()
@@ -178,7 +236,7 @@ public partial class SalesController : ControllerBase
             return preResolved.BlockingResult!;
         }
 
-        bool isAuthorized = User.IsInRole("Admin") || User.IsInRole("Manager");
+        bool isAuthorized = await IsDirectManualPriceAllowedAsync(cancellationToken);
         bool hasCustomPrice = request.CustomUnitPriceUsd.HasValue || request.CustomUnitPriceLocal.HasValue;
 
         // Lote 10 (S6): la cantidad se valida ANTES de consumir el token del precio manual, de
@@ -251,7 +309,8 @@ public partial class SalesController : ControllerBase
                 resolved.Key,
                 resolved.PayloadHash,
                 requestPath,
-                consumeAuthorization);
+                consumeAuthorization,
+                request.ReplaceSaleItemId);
 
             if (Response?.Headers != null)
             {
@@ -265,6 +324,16 @@ public partial class SalesController : ControllerBase
             // El token no se pudo reclamar (ajeno, vencido, de otro contexto o ya consumido sin
             // replay HIT): el servicio ya revirtio la transaccion y la aprobacion sigue intacta.
             return this.ApiForbidden(PriceOverrideForbiddenMessage, ManualPriceOverrideExtensions);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            // Reemplazo de una linea inexistente o de otra venta: nada se muto.
+            return this.ApiNotFound(ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            // Reemplazo con producto distinto o payload invalido: nada se muto.
+            return this.ApiBadRequest(ex.Message);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
         {

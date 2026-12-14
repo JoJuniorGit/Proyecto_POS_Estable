@@ -30,10 +30,8 @@ describe('HistoryPage real mount [8.108]', () => {
     assert.ok(html.length > 0, 'rendered HTML must not be empty');
   });
 
-  it('renders the cashier filter and test-sales toggle controls', () => {
+  it('renders the cashier filter without the removed test-sales toggle', () => {
     const html = renderToString(withProviders(<HistoryPage />));
     assert.match(html, /Cajero \(buscador por usuario\)/);
-    assert.match(html, /Ocultar transacciones de prueba/);
-    assert.doesNotMatch(html, /BOT_STRESS_TEST.*checked/);
   });
 });

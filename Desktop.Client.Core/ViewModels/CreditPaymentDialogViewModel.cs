@@ -188,11 +188,36 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
             return due;
         }
 
-        return PricingHelper.ToUSD(typed, TodayRate);
+        return PricingHelper.ToUSD4(typed, TodayRate);
     }
 
-    /// <summary>Equivalente local del abono a la tasa del día (proyección informativa).</summary>
-    public decimal AmountBsS => TodayRate <= 0m ? 0m : PricingHelper.ToBsS(AmountUSD, TodayRate);
+    /// <summary>
+    /// Equivalente local del abono a la tasa del día. La pierna local es la fuente de verdad:
+    /// se usa el monto exacto capturado, sin reconstruirlo desde el USD redondeado.
+    /// </summary>
+    public decimal AmountBsS
+    {
+        get
+        {
+            if (HasMixedPaymentLines)
+            {
+                return Math.Round(MixedPaymentLines.Sum(line => line.AmountLocal > 0m
+                    ? line.AmountLocal
+                    : PricingHelper.ToBsS(line.AmountUsd, TodayRate)), 2, MidpointRounding.AwayFromZero);
+            }
+
+            if (IsInputUsd)
+            {
+                return PricingHelper.ToBsS(AmountUSD, TodayRate);
+            }
+
+            return ParseAmount(AmountText);
+        }
+    }
+
+    /// <summary>Saldo restante local desde los totales locales (S3), no desde el USD redondeado.</summary>
+    public decimal RemainingBsS => Math.Max(0m, Math.Round(
+        PricingHelper.ToBsS(TotalOpenUSD, TodayRate) - AmountBsS, 2, MidpointRounding.AwayFromZero));
 
     public decimal SelectedTotalUSD => OpenReceivables
         .Where(option => option.IsSelected)
@@ -205,21 +230,21 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     public bool IsRemainingZero => AmountUSD > 0m && Math.Abs(AmountUSD - TotalOpenUSD) <= AmountTolerance;
 
-    public string PendingLocalDisplay => FormatLocalFromUsd(TotalOpenUSD);
+    public string PendingLocalDisplay => FormatLocalAmount(PricingHelper.ToBsS(TotalOpenUSD, TodayRate), TotalOpenUSD);
 
     public string PendingUsdDisplay => CurrencyDisplay.FormatPrimary(TotalOpenUSD);
 
-    public string PaymentLocalDisplay => FormatLocalFromUsd(AmountUSD);
+    public string PaymentLocalDisplay => FormatLocalAmount(AmountBsS, AmountUSD);
 
     public string PaymentUsdDisplay => CurrencyDisplay.FormatPrimary(AmountUSD);
 
-    public string RemainingLocalDisplay => FormatLocalFromUsd(RemainingAfterUSD);
+    public string RemainingLocalDisplay => FormatLocalAmount(RemainingBsS, RemainingAfterUSD);
 
     public string RemainingUsdDisplay => CurrencyDisplay.FormatPrimary(RemainingAfterUSD);
 
     /// <summary>Conversión en vivo de la tarjeta de captura, según la moneda del método.</summary>
     public string LiveConversionDisplay => IsInputUsd
-        ? $"≈ {FormatLocalFromUsd(ParseAmount(AmountText))}"
+        ? $"≈ {FormatLocalAmount(PricingHelper.ToBsS(ParseAmount(AmountText), TodayRate), ParseAmount(AmountText))}"
         : $"≈ {CurrencyDisplay.FormatPrimary(AmountUSD)}";
 
     public string? ValidationMessage
@@ -370,6 +395,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
             {
                 CustomerId = CustomerId,
                 AmountUSD = AmountUSD,
+                AmountLocal = IsInputUsd ? 0m : ParseAmount(AmountText),
                 PaymentMethodId = SelectedMethod.Id,
                 ReferenceNumber = string.IsNullOrWhiteSpace(Reference) ? null : Reference.Trim(),
                 ReceivableIds = receivableIds
@@ -380,6 +406,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         {
             request.CustomerId,
             request.AmountUSD,
+            request.AmountLocal,
             request.PaymentMethodId,
             request.ReferenceNumber,
             request.ReceivableIds,
@@ -579,18 +606,18 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     private decimal ConvertTypedToUsd(decimal typed, string currencyCode) =>
         string.Equals(currencyCode, "USD", StringComparison.OrdinalIgnoreCase)
             ? typed
-            : TodayRate > 0m ? PricingHelper.ToUSD(typed, TodayRate) : 0m;
+            : TodayRate > 0m ? PricingHelper.ToUSD4(typed, TodayRate) : 0m;
 
-    private string FormatLocalFromUsd(decimal usd)
+    private string FormatLocalAmount(decimal localAmount, decimal usdAmount)
     {
         if (IsDual)
         {
-            return CurrencyDisplay.FormatSecondary(PricingHelper.ToBsS(usd, TodayRate));
+            return CurrencyDisplay.FormatSecondary(localAmount);
         }
 
         decimal primaryValue = string.Equals(CurrencyDisplay.PrimaryCurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)
-            ? usd
-            : PricingHelper.ToBsS(usd, TodayRate);
+            ? usdAmount
+            : localAmount;
         return CurrencyDisplay.FormatPrimary(primaryValue);
     }
 
@@ -605,6 +632,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(DueUSD));
         OnPropertyChanged(nameof(AmountUSD));
         OnPropertyChanged(nameof(AmountBsS));
+        OnPropertyChanged(nameof(RemainingBsS));
         OnPropertyChanged(nameof(SelectedTotalUSD));
         OnPropertyChanged(nameof(RemainingAfterUSD));
         OnPropertyChanged(nameof(HasPositiveAmount));
@@ -637,33 +665,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         string.Equals(code, "VES", StringComparison.OrdinalIgnoreCase) ? "Bs.S" : code ?? string.Empty;
 
     /// <summary>Acepta el formato configurado del POS y capturas con punto decimal.</summary>
-    private static decimal ParseAmount(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return 0m;
-        }
-
-        string clean = text.Trim();
-        int lastComma = clean.LastIndexOf(',');
-        int lastDot = clean.LastIndexOf('.');
-
-        if (lastComma >= 0 && lastDot >= 0)
-        {
-            clean = lastComma > lastDot
-                ? clean.Replace(".", string.Empty).Replace(',', '.')
-                : clean.Replace(",", string.Empty);
-        }
-        else if (lastComma >= 0)
-        {
-            clean = clean.Replace(".", string.Empty).Replace(',', '.');
-        }
-
-        return decimal.TryParse(clean, System.Globalization.NumberStyles.Number,
-            System.Globalization.CultureInfo.InvariantCulture, out decimal value)
-            ? value
-            : 0m;
-    }
+    private static decimal ParseAmount(string? text) => DesktopMoneyParser.ParseOrZero(text);
 
     public void Dispose()
     {

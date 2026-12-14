@@ -15,6 +15,7 @@ using Core.Helpers;
 using Core.Logging;
 using Desktop.Client.Navigation;
 using Desktop.Client.Services;
+using Desktop.Client.Validation;
 
 namespace Desktop.Client.ViewModels;
 
@@ -532,9 +533,12 @@ public partial class StockCountViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!FlexibleDecimalParser.TryParse(input, out var quantity) || quantity < 0m)
+        string? error = null;
+        if (string.IsNullOrWhiteSpace(input)
+            || !QuantityInputParser.TryParse(input.Trim(), allowDecimals: true, QuantityInputParser.DefaultMaxDecimalPlaces, out var quantity, out error)
+            || quantity < 0m)
         {
-            _dialogService.ShowWarning("Cantidad inválida", "Ingrese una cantidad mayor o igual a cero.");
+            _dialogService.ShowWarning("Cantidad inválida", error ?? "Ingrese una cantidad mayor o igual a cero.");
             return;
         }
 
@@ -757,7 +761,7 @@ public partial class StockCountViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             ClientStateLogger.LogError($"Fallo al cargar sesiones de conteo: {ex.Message}", nameof(StockCountViewModel));
-            ErrorMessage = $"Error al cargar las sesiones: {ex.Message}";
+            ErrorMessage = "No se pudieron cargar las sesiones de conteo. Inténtelo de nuevo.";
         }
         finally
         {
@@ -982,11 +986,20 @@ public partial class StockCountViewModel : ObservableObject, IDisposable
     }
 }
 
-public sealed record StockCountStatusOption(StockCountStatus? Value, string Label);
+public sealed record StockCountStatusOption(StockCountStatus? Value, string Label)
+{
+    public override string ToString() => Label;
+}
 
-public sealed record StockCountScopeOption(StockCountScopeType Value, string Label);
+public sealed record StockCountScopeOption(StockCountScopeType Value, string Label)
+{
+    public override string ToString() => Label;
+}
 
-public sealed record StockCountCategoryOption(int? Id, string Label);
+public sealed record StockCountCategoryOption(int? Id, string Label)
+{
+    public override string ToString() => Label;
+}
 
 /// <summary>Fila del listado de sesiones con displays de estado y alcance.</summary>
 public sealed class StockCountSessionRowViewModel : ObservableObject

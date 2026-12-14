@@ -29,14 +29,13 @@ public sealed class CashAdvanceCommissionSettingsTests
         return new InventoryDbContext(options);
     }
 
-    private static SettingsController CreateController(
+    private static SettingsPricingController CreateController(
         InventoryDbContext db,
         bool canMutateSettings)
     {
         var mockUser = new Mock<ICurrentUserService>();
         mockUser.Setup(user => user.CanMutateSettings).Returns(canMutateSettings);
-        return ControllerFactory.CreateSettingsController(
-            db,
+        return ControllerFactory.CreateSettingsPricingController(
             mockUser.Object,
             new SystemSettingsService(db));
     }

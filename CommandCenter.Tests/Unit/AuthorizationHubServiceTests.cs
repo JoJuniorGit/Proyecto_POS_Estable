@@ -9,10 +9,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Hubs;
 using Backend.API.Services;
+using Core.Common;
 using Desktop.Client.Services;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
-using Sales.Module.DTOs;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -458,6 +458,50 @@ public class AuthorizationHubServiceTests
         Assert.Null(Record.Exception(() => service.Dispose()));
     }
 
+    [Fact]
+    public async Task DisposeAsync_DisposesConnectionSemaphoreAndRemainsIdempotent()
+    {
+        using var httpClient = new HttpClient { BaseAddress = FakeBaseAddress };
+        var service = new AuthorizationHubService(httpClient, enableRealtime: false);
+
+        await service.DisposeAsync();
+
+        Assert.Throws<ObjectDisposedException>(() => service.ConnectionSyncSemaphore.Wait(0));
+        Assert.Null(await Record.ExceptionAsync(async () => await service.DisposeAsync()));
+        Assert.Null(Record.Exception(() => service.Dispose()));
+    }
+
+    [Fact]
+    public async Task Dispose_FollowedByDisposeAsync_DisposesConnectionSemaphoreWithoutThrowing()
+    {
+        using var httpClient = new HttpClient { BaseAddress = FakeBaseAddress };
+        var session = new UserSession();
+        var service = new AuthorizationHubService(httpClient, session, enableRealtime: true);
+
+        Assert.Null(Record.Exception(() => service.Dispose()));
+        Assert.Null(await Record.ExceptionAsync(async () => await service.DisposeAsync()));
+        Assert.Throws<ObjectDisposedException>(() => service.ConnectionSyncSemaphore.Wait(0));
+    }
+
+    [Fact]
+    public async Task DisposeAsync_ConcurrentWithSessionChangesAndForceDisconnect_IsIdempotentAndDoesNotThrow()
+    {
+        using var httpClient = new HttpClient { BaseAddress = FakeBaseAddress };
+        var session = new UserSession { Token = "admin-jwt" };
+        var service = new AuthorizationHubService(httpClient, session, enableRealtime: true);
+
+        var exception = await Record.ExceptionAsync(() => Task.WhenAll(
+            service.DisposeAsync().AsTask(),
+            service.DisposeAsync().AsTask(),
+            Task.Run(() => service.Dispose()),
+            Task.Run(() => session.Logout()),
+            service.StopAfterForceDisconnectAsync()));
+
+        Assert.Null(exception);
+        Assert.Throws<ObjectDisposedException>(() => service.ConnectionSyncSemaphore.Wait(0));
+        Assert.Null(await Record.ExceptionAsync(() => service.StopAfterForceDisconnectAsync()));
+    }
+
     // ── AddItemAsync: header del token de autorizacion ────────────────────
 
     [Fact]
@@ -577,5 +621,123 @@ public class AuthorizationHubServiceTests
             () => Task.FromException(expected));
 
         Assert.Same(expected, stopError);
+    }
+
+    [Fact]
+    public async Task SyncHubConnectionForSessionAsync_OnLogout_StopsActiveConnectionAndClearsToken()
+    {
+        var stopCalls = 0;
+        var startCalls = 0;
+
+        var resultingToken = await AuthorizationHubService.SyncHubConnectionForSessionAsync(
+            HubConnectionState.Connected,
+            connectedToken: "admin-jwt",
+            currentSessionToken: null,
+            stopAsync: () => { stopCalls++; return Task.CompletedTask; },
+            startAsync: () => { startCalls++; return Task.FromResult(true); });
+
+        Assert.Equal(1, stopCalls);
+        Assert.Equal(0, startCalls);
+        Assert.Null(resultingToken);
+    }
+
+    [Fact]
+    public async Task SyncHubConnectionForSessionAsync_OnUserSwitch_StopsOldConnectionAndReconnectsWithNewToken()
+    {
+        var sequence = new List<string>();
+
+        var resultingToken = await AuthorizationHubService.SyncHubConnectionForSessionAsync(
+            HubConnectionState.Connected,
+            connectedToken: "admin-jwt",
+            currentSessionToken: "cashier-jwt",
+            stopAsync: () => { sequence.Add("stop"); return Task.CompletedTask; },
+            startAsync: () => { sequence.Add("start"); return Task.FromResult(true); });
+
+        Assert.Equal(new[] { "stop", "start" }, sequence);
+        Assert.Equal("cashier-jwt", resultingToken);
+    }
+
+    [Fact]
+    public void ShouldUseHubForSession_RejectsStaleTokenAndAllowsMatchingToken()
+    {
+        Assert.False(AuthorizationHubService.ShouldUseHubForSession(
+            HubConnectionState.Connected,
+            connectedToken: "admin-jwt",
+            currentSessionToken: "cashier-jwt",
+            hasSession: true));
+
+        Assert.False(AuthorizationHubService.ShouldUseHubForSession(
+            HubConnectionState.Connected,
+            connectedToken: "admin-jwt",
+            currentSessionToken: null,
+            hasSession: true));
+
+        Assert.True(AuthorizationHubService.ShouldUseHubForSession(
+            HubConnectionState.Connected,
+            connectedToken: "cashier-jwt",
+            currentSessionToken: "cashier-jwt",
+            hasSession: true));
+    }
+
+    [Fact]
+    public async Task StopAfterForceDisconnectAsync_ConcurrentWithSessionLogout_ClearsTokenAndDoesNotThrow()
+    {
+        var session = new UserSession { Token = "admin-jwt" };
+        await using var service = CreateRestOnlyService(new StubHttpMessageHandler("{}"), session);
+
+        var raised = 0;
+        service.ForceDisconnected += (_, _) => Interlocked.Increment(ref raised);
+
+        await Task.WhenAll(
+            service.StopAfterForceDisconnectAsync(),
+            Task.Run(() => session.Logout()),
+            service.StopAfterForceDisconnectAsync());
+
+        Assert.Equal(1, raised);
+        Assert.Null(service.ConnectedToken);
+        Assert.False(service.IsStartInProgress);
+    }
+
+    [Fact]
+    public async Task StartSignalRWithRetryAsync_CancelledDuringRetryDelay_AbortsPromptlyWithoutStaleState()
+    {
+        var session = new UserSession { Token = "admin-jwt" };
+        await using var service = CreateRestOnlyService(new StubHttpMessageHandler("{}"), session);
+
+        var enteredRetryDelay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+
+        var startTask = service.StartSignalRWithRetryAsync(
+            ct =>
+            {
+                attempts++;
+                enteredRetryDelay.TrySetResult();
+                return Task.FromException(new HttpRequestException("offline"));
+            },
+            () => HubConnectionState.Disconnected,
+            retryDelayMs: 30_000);
+
+        await enteredRetryDelay.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(50);
+
+        await service.StopAfterForceDisconnectAsync();
+
+        var started = await startTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(started);
+        Assert.Equal(1, attempts);
+        Assert.Null(service.ConnectedToken);
+        Assert.False(service.IsStartInProgress);
+
+        // Verificar que un nuevo intento tras la revocación no queda bloqueado por _signalRStartInProgress.
+        session.Token = "cashier-jwt";
+        var secondStarted = await service.StartSignalRWithRetryAsync(
+            _ => Task.CompletedTask,
+            () => HubConnectionState.Disconnected,
+            retryDelayMs: 10);
+
+        Assert.True(secondStarted);
+        Assert.Equal("cashier-jwt", service.ConnectedToken);
+        Assert.False(service.IsStartInProgress);
     }
 }

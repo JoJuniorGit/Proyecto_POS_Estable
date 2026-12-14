@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Attributes;
@@ -16,14 +17,12 @@ namespace Backend.API.Controllers;
 public class ReceiptsController : ControllerBase
 {
     private readonly ISalesReceiptService _receiptService;
-    private readonly IReceiptDocumentRenderer _renderer;
     private readonly Core.Interfaces.ICurrentUserService _currentUserService;
     private readonly Core.Interfaces.ISystemSettingsService _settingsService;
 
-    public ReceiptsController(ISalesReceiptService receiptService, IReceiptDocumentRenderer renderer, Core.Interfaces.ICurrentUserService currentUserService, Core.Interfaces.ISystemSettingsService settingsService)
+    public ReceiptsController(ISalesReceiptService receiptService, Core.Interfaces.ICurrentUserService currentUserService, Core.Interfaces.ISystemSettingsService settingsService)
     {
         _receiptService = receiptService;
-        _renderer = renderer;
         _currentUserService = currentUserService;
         _settingsService = settingsService;
     }
@@ -70,8 +69,14 @@ public class ReceiptsController : ControllerBase
             Core.Logging.AppLogger.LogWarn($"No se pudo leer CurrencyFormat al generar recibo #{saleId}: {ex.Message}", nameof(ReceiptsController));
         }
 
-        var document = _renderer.Render(context, MoneyFormat.ParseFormat(currencyFormat));
-        return File(document.Bytes!, "application/pdf", document.FileName);
+        // S8 (22C): el recibo se arma directo con el generador; el renderer solo delegaba en el.
+        var invoice = context.InvoiceNumber.HasValue ? context.InvoiceNumber.Value.ToString("D5") : "PENDIENTE";
+        string fileName = $"Recibo_{invoice}_{context.SaleId}_{context.Date.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}.pdf";
+        var bytes = SaleReceiptPdfGenerator.BuildPdf(
+            context,
+            ReceiptDocumentKind.NonFiscalSaleReceipt,
+            MoneyFormat.ParseFormat(currencyFormat));
+        return File(bytes, "application/pdf", fileName);
     }
 
     /// <summary>

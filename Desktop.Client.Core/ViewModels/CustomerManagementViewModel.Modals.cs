@@ -32,7 +32,7 @@ public partial class CustomerManagementViewModel
     public string CustomerModalTitle => IsEditing ? "Editar Cliente" : "Nuevo Cliente";
 
     public string CustomerModalSubtitle => IsEditing
-        ? "Actualiza los datos fiscales y de contacto"
+        ? "Actualice los datos fiscales y de contacto"
         : "Registra los datos fiscales y de contacto";
 
     [RelayCommand]

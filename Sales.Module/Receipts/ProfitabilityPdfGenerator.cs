@@ -2,7 +2,6 @@ using Sales.Module.DTOs.Profitability;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Text;
 
@@ -529,41 +528,7 @@ public static class ProfitabilityPdfGenerator
         objects.Add($"{fontRegularObject} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj");
         objects.Add($"{fontBoldObject} 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj");
 
-        using var ms = new MemoryStream();
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("%PDF-1.4");
-            writer.Flush();
-        }
-
-        var offsets = new List<long>(objects.Count);
-        foreach (var obj in objects)
-        {
-            offsets.Add(ms.Position);
-            var objBytes = Encoding.ASCII.GetBytes(obj + "\n");
-            ms.Write(objBytes, 0, objBytes.Length);
-        }
-
-        long startXRef = ms.Position;
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("xref");
-            writer.WriteLine($"0 {objects.Count + 1}");
-            writer.WriteLine("0000000000 65535 f ");
-            foreach (var objectOffset in offsets)
-            {
-                writer.WriteLine($"{objectOffset:D10} 00000 n ");
-            }
-
-            writer.WriteLine("trailer");
-            writer.WriteLine($"<< /Size {objects.Count + 1} /Root 1 0 R >>");
-            writer.WriteLine("startxref");
-            writer.WriteLine(startXRef);
-            writer.WriteLine("%%EOF");
-            writer.Flush();
-        }
-
-        return ms.ToArray();
+        return PdfDocumentWriter.Write(objects);
     }
 
     private static void FillRect(StringBuilder sb, float x, float y, float width, float height, string color)

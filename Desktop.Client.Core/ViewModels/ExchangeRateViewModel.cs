@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.Helpers;
+using Desktop.Client.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -193,22 +194,7 @@ public partial class ExchangeRateViewModel : ObservableObject, IDisposable
     }
 
     public static bool TryParseRate(string? text, out decimal rate)
-    {
-        if (FlexibleDecimalParser.TryParse(text, out rate))
-        {
-            return rate > 0;
-        }
-
-        // Fallback para configuraciones regionales que el parser tolerante no cubre.
-        if (!string.IsNullOrWhiteSpace(text)
-            && decimal.TryParse(text.Trim(), NumberStyles.Any, CultureInfo.CurrentCulture, out rate))
-        {
-            return rate > 0;
-        }
-
-        rate = 0m;
-        return false;
-    }
+        => DesktopMoneyParser.TryParse(text, out rate) && rate > 0m;
 
     [RelayCommand]
     private async Task LoadAllAsync()

@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
@@ -306,6 +308,23 @@ public class AuthorizationCoordinatorTests
         Assert.Equal(first.ContextHash, second.ContextHash);
     }
 
+    [Fact]
+    public void Canonicalizer_PreservesFractionalQuantitiesWithoutContextMismatch()
+    {
+        var quarter = AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(Operation(quantity: 0.25m));
+        var half = AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(Operation(quantity: 0.5m));
+        var oneAnd350 = AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(Operation(quantity: 1.350m));
+        var oneAnd35 = AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(Operation(quantity: 1.35m));
+
+        Assert.Matches("^[0-9a-f]{64}$", quarter);
+        Assert.NotEqual(quarter, half);
+        Assert.Equal(oneAnd350, oneAnd35);
+
+        var payload = AuthorizationContextCanonicalizer.BuildManualPriceOverridePayload(
+            Operation(quantity: 1.350m), "Queso Gouda");
+        Assert.Contains("\"quantity\":1.35", payload.ContextJson);
+    }
+
     // ---------------------------------------------------------------- creacion
 
     [Fact]
@@ -342,6 +361,90 @@ public class AuthorizationCoordinatorTests
         Assert.Contains("\"quantity\":2", captured.ContextJson);
 
         notifier.Verify(n => n.NotifyRequestCreatedAsync(created, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ManualPriceOverride_AcceptsFractionalQuantityAndHashesIt()
+    {
+        var service = new Mock<IAuthorizationService>();
+        var notifier = new Mock<IAuthorizationNotifier>();
+        using var db = TestDatabaseFactory.CreateSalesDbContext();
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: CreateInventoryMock().Object);
+
+        CreateAuthorizationRequestDto? captured = null;
+        service.Setup(s => s.CreateAsync(It.IsAny<CreateAuthorizationRequestDto>(), It.IsAny<CancellationToken>()))
+            .Callback<CreateAuthorizationRequestDto, CancellationToken>((dto, _) => captured = dto)
+            .ReturnsAsync(new CreateAuthorizationResult(CreateAuthorizationOutcome.Created, SampleRequest()));
+
+        var result = await coordinator.CreateAsync(Contract(quantity: 0.5m), 70, "Cajero 70", UserRole.Cashier);
+
+        Assert.Equal(CreateAuthorizationOutcome.Created, result.Outcome);
+        Assert.NotNull(captured);
+        Assert.Contains("\"quantity\":0.5", captured!.ContextJson);
+        Assert.Equal(
+            AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(Operation(quantity: 0.5m)),
+            captured.ContextHash);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ManualPriceOverride_EmitsServerBasePricesInDisplayContextOnly()
+    {
+        var service = new Mock<IAuthorizationService>();
+        var notifier = new Mock<IAuthorizationNotifier>();
+        var inventory = new Mock<IInventoryService>();
+        using var db = TestDatabaseFactory.CreateSalesDbContext();
+
+        inventory.Setup(i => i.GetSaleProductByIdAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, CancellationToken _) => new SaleProductInfoDto
+            {
+                Id = id,
+                Name = "Cafe molido",
+                IsActive = true,
+                IsFractional = true,
+                PriceUSD = 5.25m,
+                PriceBsS = 525.75m
+            });
+
+        var coordinator = new AuthorizationCoordinator(
+            service.Object, CreateTokenService(), notifier.Object, db, inventoryService: inventory.Object);
+
+        CreateAuthorizationRequestDto? captured = null;
+        service.Setup(s => s.CreateAsync(It.IsAny<CreateAuthorizationRequestDto>(), It.IsAny<CancellationToken>()))
+            .Callback<CreateAuthorizationRequestDto, CancellationToken>((dto, _) => captured = dto)
+            .ReturnsAsync(new CreateAuthorizationResult(CreateAuthorizationOutcome.Created, SampleRequest()));
+
+        var result = await coordinator.CreateAsync(Contract(), 70, "Cajero 70", UserRole.Cashier);
+
+        Assert.Equal(CreateAuthorizationOutcome.Created, result.Outcome);
+        Assert.NotNull(captured);
+        // El precio base lo resuelve el servidor y solo viaja en el ContextJson de presentacion.
+        Assert.Contains("\"basePriceUsd\":5.25", captured!.ContextJson);
+        Assert.Contains("\"basePriceLocal\":525.75", captured.ContextJson);
+        // El hash canonico no incluye los precios base: el token sigue ligado al mismo payload.
+        Assert.Equal(
+            AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(Operation()),
+            captured.ContextHash);
+    }
+
+    [Fact]
+    public void BuildPayload_BasePricesAreDisplayOnlyAndDoNotAffectHash()
+    {
+        var zero = Operation();
+        var withBasePrices = Operation() with { BasePriceUsd = 5.25m, BasePriceLocal = 525.75m };
+
+        Assert.Equal(
+            AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(zero),
+            AuthorizationContextCanonicalizer.ComputeManualPriceOverrideHash(withBasePrices));
+
+        var payload = AuthorizationContextCanonicalizer.BuildManualPriceOverridePayload(withBasePrices, "Cafe molido");
+        Assert.Contains("\"basePriceUsd\":5.25", payload.ContextJson);
+        Assert.Contains("\"basePriceLocal\":525.75", payload.ContextJson);
+
+        // Un precio base 0 se emite igual: es dato del servidor y la UI decide si lo oculta.
+        var zeroPayload = AuthorizationContextCanonicalizer.BuildManualPriceOverridePayload(zero, "Cafe molido");
+        Assert.Contains("\"basePriceUsd\":0", zeroPayload.ContextJson);
+        Assert.Contains("\"basePriceLocal\":0", zeroPayload.ContextJson);
     }
 
     [Fact]
@@ -550,7 +653,7 @@ public class AuthorizationCoordinatorTests
             Username = "usuario80",
             FullName = "Supervisora Ana",
             Role = UserRole.Admin,
-            PasswordHash = Core.Security.PasswordHasher.HashPassword("SuperClave123!")
+            PasswordHash = TestPasswordHashes.GetOrCreate("SuperClave123!")
         });
         await stack.Db.SaveChangesAsync();
         var created = await stack.Coordinator.CreateAsync(Contract(), 70, "Cajero 70", UserRole.Cashier);

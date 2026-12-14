@@ -2,6 +2,8 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Hubs;
+using Core.Common;
+using Core.DTOs;
 using Core.Entities;
 using Core.Logging;
 using Inventory.Module.Data;
@@ -11,6 +13,30 @@ using Microsoft.Extensions.Logging;
 using Sales.Module.Interfaces;
 
 namespace Backend.API.Services;
+
+public interface IExchangeRateRecalculationState
+{
+    bool IsDirty { get; }
+    void MarkDirty();
+    void ClearDirty();
+}
+
+/// <summary>
+/// Thread-safe singleton state tracking whether held-sale recalculation or SignalR broadcast
+/// failed after persisting an exchange rate, so the next same-rate sync retries propagation.
+/// </summary>
+public sealed class ExchangeRateRecalculationState : IExchangeRateRecalculationState
+{
+    public static readonly ExchangeRateRecalculationState Shared = new();
+
+    private int _isDirty;
+
+    public bool IsDirty => Volatile.Read(ref _isDirty) != 0;
+
+    public void MarkDirty() => Interlocked.Exchange(ref _isDirty, 1);
+
+    public void ClearDirty() => Interlocked.Exchange(ref _isDirty, 0);
+}
 
 public class ExchangeRateWriteService : IExchangeRateWriteService
 {
@@ -22,19 +48,25 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
     private readonly ISalesService? _salesService;
     private readonly IHubContext<ExchangeRateHub>? _hubContext;
     private readonly ILogger<ExchangeRateWriteService>? _logger;
+    private readonly Core.Interfaces.IMonetaryProfileService? _monetaryProfileService;
+    private readonly IExchangeRateRecalculationState _recalculationState;
 
     public ExchangeRateWriteService(
         InventoryDbContext context,
         Core.Interfaces.IInventoryService inventoryService,
         ISalesService? salesService = null,
         IHubContext<ExchangeRateHub>? hubContext = null,
-        ILogger<ExchangeRateWriteService>? logger = null)
+        ILogger<ExchangeRateWriteService>? logger = null,
+        Core.Interfaces.IMonetaryProfileService? monetaryProfileService = null,
+        IExchangeRateRecalculationState? recalculationState = null)
     {
         _context = context;
         _inventoryService = inventoryService;
         _salesService = salesService;
         _hubContext = hubContext;
         _logger = logger;
+        _monetaryProfileService = monetaryProfileService;
+        _recalculationState = recalculationState ?? ExchangeRateRecalculationState.Shared;
     }
 
     public async Task<bool> UpsertTodayRateAsync(decimal roundedRate, CancellationToken cancellationToken = default)
@@ -57,6 +89,17 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
         CancellationToken cancellationToken = default)
     {
         roundedRate = Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(roundedRate);
+
+        // S4: this service exclusively writes the USD/VES (BCV) history; under any other profile
+        // the write is a clean no-op (no persistence, recalculation or broadcast).
+        if (!await IsBcvProfileAsync(cancellationToken))
+        {
+            _logger?.LogInformation(
+                "[BCV Rate] Escritura omitida: el perfil monetario activo no es Dual USD/VES (fecha {Date}, tasa {Rate}).",
+                effectiveDate,
+                roundedRate);
+            return new ExchangeRateWriteResult(ExchangeRateWriteOutcome.Unchanged, effectiveDate, roundedRate);
+        }
 
         if (roundedRate <= 0m || roundedRate >= 1_000_000m)
         {
@@ -115,7 +158,7 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
                     return new ExchangeRateWriteResult(
                         ExchangeRateWriteOutcome.SpikeRejected,
                         effectiveDate,
-                        previousRate.Value,
+                        roundedRate,
                         previousRate);
                 }
             }
@@ -145,6 +188,15 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
 
         if (!changed)
         {
+            if (_recalculationState.IsDirty && await ContributesToActiveRateAsync(effectiveDate, today, cancellationToken))
+            {
+                _logger?.LogInformation(
+                    "[BCV Rate] Reintentando recálculo de ventas en espera y difusión SignalR pendiente para {Date} (tasa {Rate}).",
+                    effectiveDate,
+                    roundedRate);
+                await PropagateActiveRateAsync(roundedRate, cancellationToken);
+            }
+
             return new ExchangeRateWriteResult(
                 ExchangeRateWriteOutcome.Unchanged,
                 effectiveDate,
@@ -155,6 +207,27 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
         await _context.SaveChangesAsync(cancellationToken);
 
         if (await ContributesToActiveRateAsync(effectiveDate, today, cancellationToken))
+        {
+            await PropagateActiveRateAsync(roundedRate, cancellationToken);
+        }
+
+        _logger?.LogInformation(
+            "[BCV Rate] Tasa {Rate} persistida para {Date} (manual={Manual}, antes manual={WasManual}).",
+            roundedRate,
+            effectiveDate,
+            isManualOverride,
+            wasManual);
+
+        return new ExchangeRateWriteResult(
+            ExchangeRateWriteOutcome.Updated,
+            effectiveDate,
+            roundedRate,
+            previousRate);
+    }
+
+    private async Task PropagateActiveRateAsync(decimal roundedRate, CancellationToken cancellationToken)
+    {
+        try
         {
             _inventoryService.InvalidateTodayExchangeRateCache();
 
@@ -176,20 +249,27 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
                     await nonDriverGroup.SendAsync("OnHoldSalesUpdated", cancellationToken);
                 }
             }
+
+            _recalculationState.ClearDirty();
+        }
+        catch
+        {
+            _recalculationState.MarkDirty();
+            throw;
+        }
+    }
+
+    private async Task<bool> IsBcvProfileAsync(CancellationToken cancellationToken)
+    {
+        if (_monetaryProfileService is null)
+        {
+            return true;
         }
 
-        _logger?.LogInformation(
-            "[BCV Rate] Tasa {Rate} persistida para {Date} (manual={Manual}, antes manual={WasManual}).",
-            roundedRate,
-            effectiveDate,
-            isManualOverride,
-            wasManual);
-
-        return new ExchangeRateWriteResult(
-            ExchangeRateWriteOutcome.Updated,
-            effectiveDate,
-            roundedRate,
-            previousRate);
+        var profile = await _monetaryProfileService.GetAsync(cancellationToken);
+        return profile.Mode == MonetaryMode.Dual
+            && string.Equals(CurrencyCodeNormalizer.NormalizeToIso(profile.PrimaryCurrencyCode), "USD", StringComparison.Ordinal)
+            && string.Equals(CurrencyCodeNormalizer.NormalizeToIso(profile.SecondaryCurrencyCode), "VES", StringComparison.Ordinal);
     }
 
     private async Task<bool> ContributesToActiveRateAsync(
@@ -233,7 +313,7 @@ public static class ExchangeRateResolver
         if (record != null && record.Rate > 0)
             return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(record.Rate);
 
-        var activeSession = await cashDrawerService.GetActiveSessionAsync(cancellationToken);
+        var activeSession = await cashDrawerService.GetActiveSessionHeaderAsync(cancellationToken);
         if (activeSession != null && activeSession.OpeningExchangeRate > 0)
             return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(activeSession.OpeningExchangeRate);
 

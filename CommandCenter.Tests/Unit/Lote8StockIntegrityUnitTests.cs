@@ -271,7 +271,7 @@ public sealed class Lote8StockIntegrityUnitTests
     }
 
     [Fact]
-    public async Task LinkingVariantOrConvertingHeaderWithOwnStockOrReservation_ThrowsInvalidOperationException()
+    public async Task LinkingVariantOrConvertingHeaderWithOwnStock_ThrowsInvalidOperationException()
     {
         var (context, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
         await using var connScope = connection;
@@ -285,20 +285,13 @@ public sealed class Lote8StockIntegrityUnitTests
         sharedParent.IsStockShared = true;
 
         var stockedCandidate = CreateFractionalProduct("L8-LINK-STK", stock: 4m);
-        var reservedCandidate = CreateFractionalProduct("L8-LINK-RSV", stock: 0m);
-        reservedCandidate.ReservedQuantity = 2m;
         var headerCandidate = CreateFractionalProduct("L8-HDR-STK", stock: 5m);
-        var updateToSharedCandidate = CreateFractionalProduct("L8-UPD-RES", stock: 0m);
-        updateToSharedCandidate.ReservedQuantity = 1m;
 
-        context.Products.AddRange(sharedParent, stockedCandidate, reservedCandidate, headerCandidate, updateToSharedCandidate);
+        context.Products.AddRange(sharedParent, stockedCandidate, headerCandidate);
         await context.SaveChangesAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.LinkVariantsBatchAsync(sharedParent.Id, new List<int> { stockedCandidate.Id }));
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.LinkVariantsBatchAsync(sharedParent.Id, new List<int> { reservedCandidate.Id }));
 
         var headerUpdateDto = new UpdateProductDto
         {
@@ -315,22 +308,6 @@ public sealed class Lote8StockIntegrityUnitTests
         };
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.UpdateProductFromDtoAsync(headerCandidate.Id, headerUpdateDto));
-
-        var linkViaUpdateDto = new UpdateProductDto
-        {
-            Id = updateToSharedCandidate.Id,
-            Name = updateToSharedCandidate.Name,
-            SKU = updateToSharedCandidate.SKU,
-            CostPriceUSD = 5m,
-            ProfitMarginRetail = 25m,
-            PriceRetailUSD = 6.25m,
-            PriceUSD = 6.25m,
-            IsActive = true,
-            ParentProductId = sharedParent.Id,
-            ConversionFactor = 1m
-        };
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.UpdateProductFromDtoAsync(updateToSharedCandidate.Id, linkViaUpdateDto));
     }
 
     [Fact]
@@ -369,7 +346,7 @@ public sealed class Lote8StockIntegrityUnitTests
             });
 
         var handler = new InventorySaleMadeEventHandler(inventoryMock.Object, context);
-        await handler.Handle(
+        await handler.HandleAsync(
             new SaleMadeEvent(777, DateTime.UtcNow, new[] { new SaleItemSnapshot(product.Id, 2m) }),
             CancellationToken.None);
 
@@ -378,7 +355,7 @@ public sealed class Lote8StockIntegrityUnitTests
     }
 
     [Fact]
-    public async Task ConversionFactorAndNonFractionalAndReservationGuards_EnforceExactInvariants()
+    public async Task ConversionFactorAndNonFractionalGuards_EnforceExactInvariants()
     {
         var (context, connection) = TestDatabaseFactory.CreateSqliteInventoryDbContext();
         await using var connScope = connection;
@@ -411,7 +388,7 @@ public sealed class Lote8StockIntegrityUnitTests
         Assert.Throws<InvalidOperationException>(() =>
             InventoryService.ApplyConversion(0.0001m, 0.0001m, isDeduction: true));
 
-        // !IsFractional rechaza decimales en AdjustStockAsync, StockCount y ReserveStockAsync.
+        // !IsFractional rejects decimal quantities in AdjustStockAsync, StockCount and bulk import.
         await Assert.ThrowsAsync<ArgumentException>(() =>
             inventory.AdjustStockAsync(integerProd.Id, 1.5m, "Fraccional indebido"));
 
@@ -420,8 +397,6 @@ public sealed class Lote8StockIntegrityUnitTests
             stockCount.ScanAsync(countSession.Id, new ScanStockCountRequestDto("L8-INT-ONLY", 1.5m)));
         await Assert.ThrowsAsync<ArgumentException>(() =>
             stockCount.SetCountedQuantityAsync(countSession.Id, integerProd.Id, new SetCountedQuantityRequestDto(2.5m)));
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            inventory.ReserveStockAsync(integerProd.Id, 1.5m, TimeSpan.FromMinutes(10)));
         await Assert.ThrowsAsync<ArgumentException>(() =>
             inventory.BulkImportProductsAsync(new[]
             {
@@ -433,30 +408,5 @@ public sealed class Lote8StockIntegrityUnitTests
                     UnitOfMeasure = "Und"
                 }
             }, overwriteMerge: false));
-
-        // ReserveStockAsync rechaza qty <= 0.
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            inventory.ReserveStockAsync(integerProd.Id, 0m, TimeSpan.FromMinutes(10)));
-
-        // Reserva expirada es rechazada.
-        int expiredId = await inventory.ReserveStockAsync(integerProd.Id, 2m, TimeSpan.FromMinutes(10));
-        var expiredEntity = await context.StockReservations.SingleAsync(r => r.Id == expiredId);
-        expiredEntity.ExpiryDate = DateTime.UtcNow.AddMinutes(-1);
-        await context.SaveChangesAsync();
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            inventory.ConfirmReservationAsync(expiredId, "Expired pickup"));
-
-        // Reserva vigente confirma con UnitCostUSD, OriginType, ReasonCode y UserId.
-        int validId = await inventory.ReserveStockAsync(integerProd.Id, 2m, TimeSpan.FromMinutes(10));
-        await inventory.ConfirmReservationAsync(validId, "Valid pickup");
-
-        var movement = await context.StockMovements.AsNoTracking()
-            .SingleAsync(m => m.ProductId == integerProd.Id);
-        Assert.Equal(-2m, movement.QuantityChange);
-        Assert.Equal(4.50m, movement.UnitCostUSD);
-        Assert.Equal(StockMovementOriginType.System, movement.OriginType);
-        Assert.Equal(StockMovementReason.Sale, movement.ReasonCode);
-        Assert.Equal("cashier-res-1", movement.UserId);
     }
 }

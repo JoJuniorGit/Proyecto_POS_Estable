@@ -1,20 +1,21 @@
+﻿# =====================================================================
+# backup-postgres.ps1 — Backup MANUAL / bajo demanda de PostgreSQL
 # =====================================================================
-# backup-postgres.ps1 — Backup automático de la base de datos del POS
-# =====================================================================
-# 8.27-A4: continuidad operativa para instalaciones en clientes. Crea un
-# volcado PostgreSQL en formato custom (pg_dump -Fc) con compresión máxima,
-# retención por días y registro de auditoría. NO recibe credenciales por
-# línea de comandos: las lee de BackendAPI\secrets.json (el mismo archivo
-# protegido con ACL que escribe Configure-PosService.ps1 / setup.iss).
+# Utilidad CLI para respaldos puntuales (ej. previo a mantenimiento o
+# limpieza de datos). NO debe registrarse como tarea programada: los
+# respaldos automáticos programados los gestiona únicamente Backend.API
+# (DatabaseBackupBackgroundService -> C:\ProgramData\CommandCenterPOS\Backups,
+# retención de 90 días, historial BD+JSONL, verificación semanal y estado
+# en /api/health/details).
 #
-# Uso:
+# Lee credenciales de BackendAPI\secrets.json (ACL restrictiva) sin
+# exponerlas por línea de comandos y guarda los volcados manuales en un
+# directorio separado (por defecto C:\Backups\CommandCenter) para no
+# interferir con la retención administrada por el servicio.
+#
+# Uso manual:
 #   powershell -ExecutionPolicy Bypass -File backup-postgres.ps1
 #   powershell -File backup-postgres.ps1 -BackupDir "D:\Backups" -RetentionDays 21
-#
-# Tarea programada sugerida (ejecución diaria 03:00 como SYSTEM):
-#   schtasks /Create /TN "Sistema POS - Backup PostgreSQL" /SC DAILY /ST 03:00 ^
-#     /RU SYSTEM /RL HIGHEST ^
-#     /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\Program Files (x86)\Sistema POS Administrador\tools\backup-postgres.ps1\"" /F
 # =====================================================================
 
 [CmdletBinding()]
@@ -66,20 +67,26 @@ if ([string]::IsNullOrWhiteSpace($ConnectionString)) {
 # ---------------------------------------------------------------------
 # 2. Parseo seguro de la cadena de conexión
 # ---------------------------------------------------------------------
-function Get-SecretPart([string]$connString, [string]$name) {
-    foreach ($part in $connString -split ';') {
-        if ($part -match "^$([regex]::Escape($name))\s*=\s*(.*)$") {
-            return $Matches[1].Trim()
-        }
+# DbConnectionStringBuilder (en vez de dividir por ';'): las contraseñas con ';'
+# entrecomillados no se truncan y las claves se resuelven sin ambigüedad.
+# El builder genérico no tiene ctor(string) (solo () y (Boolean)) y PowerShell
+# intercepta la asignación de propiedades en tipos IDictionary, por eso la
+# ConnectionString se fija por reflexión.
+$csBuilder = New-Object System.Data.Common.DbConnectionStringBuilder
+$csBuilder.GetType().GetProperty("ConnectionString").SetValue($csBuilder, $ConnectionString)
+
+function Get-SecretPart([System.Data.Common.DbConnectionStringBuilder]$builder, [string]$name) {
+    if ($builder.ContainsKey($name)) {
+        return [string]$builder[$name]
     }
     return ""
 }
 
-$csHost = Get-SecretPart $ConnectionString "Host"
-$csPort = Get-SecretPart $ConnectionString "Port"
-$csDb   = Get-SecretPart $ConnectionString "Database"
-$csUser = Get-SecretPart $ConnectionString "Username"
-$csPass = Get-SecretPart $ConnectionString "Password"
+$csHost = Get-SecretPart $csBuilder "Host"
+$csPort = Get-SecretPart $csBuilder "Port"
+$csDb   = Get-SecretPart $csBuilder "Database"
+$csUser = Get-SecretPart $csBuilder "Username"
+$csPass = Get-SecretPart $csBuilder "Password"
 
 if ([string]::IsNullOrWhiteSpace($csHost) -or [string]::IsNullOrWhiteSpace($csDb)) {
     throw "La cadena de conexión no contiene Host o Database."
@@ -123,7 +130,7 @@ if (-not (Test-Path -LiteralPath $BackupDir)) {
         Set-Acl -Path $BackupDir -AclObject $acl
         Write-Log "ACL restrictiva aplicada a $BackupDir (SYSTEM/Administradores)."
     } catch {
-        Write-Log "Aviso al aplicar ACL sobre $BackupDir: $($_.Exception.Message)" "WARN"
+        Write-Log "Aviso al aplicar ACL sobre ${BackupDir}: $($_.Exception.Message)" "WARN"
     }
 }
 $stamp = Get-Date -Format "yyyyMMdd_HHmmss"
@@ -135,9 +142,11 @@ Write-Log "Destino: $dumpFile"
 $previousPgPassword = $env:PGPASSWORD
 try {
     $env:PGPASSWORD = $csPass
+    $portArg = "5432"
+    if (-not [string]::IsNullOrWhiteSpace($csPort)) { $portArg = $csPort }
     $args = @(
         "-h", $csHost,
-        "-p", $([string]::IsNullOrWhiteSpace($csPort) ? "5432" : $csPort),
+        "-p", $portArg,
         "-U", $csUser,
         "-d", $csDb,
         "-F", "c",
@@ -145,9 +154,9 @@ try {
         "-Z", "9",
         "-f", $dumpFile
     )
-    $proc = Start-Process -FilePath $PgDumpPath -ArgumentList $args -Wait -PassThru -NoNewWindow
-    if ($proc.ExitCode -ne 0) {
-        throw "pg_dump falló con código $($proc.ExitCode). No se creó el archivo. La base de datos queda intacta."
+    & $PgDumpPath @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "pg_dump falló con código $LASTEXITCODE. No se creó el archivo. La base de datos queda intacta."
     }
 
     $size = (Get-Item -LiteralPath $dumpFile).Length

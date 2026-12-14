@@ -73,7 +73,10 @@ describe('RegisterPage — perfil monetario [8.211-T4b2b2a]', () => {
 
     assert.match(html, /EFECTIVO ESPERADO EN CAJA/);
     assert.match(html, /COP/);
-    assert.match(html, /Tasa Actual: COP [\d.,]+ \/ USD/);
+    assert.match(html, /USD/);
+    assert.match(html, /\$ 0,00/);
+    // La tasa repetida salió del cuerpo: el shell vive en el Topbar.
+    assert.doesNotMatch(html, /Tasa Actual/);
   });
 
   it('2. Single COP hides the USD equivalence, the USD column and the rate', () => {

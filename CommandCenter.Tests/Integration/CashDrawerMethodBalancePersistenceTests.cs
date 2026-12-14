@@ -62,7 +62,7 @@ public class CashDrawerMethodBalancePersistenceTests
     }
 
     [Fact]
-    public async Task OpenSession_WithTwoMethodsForLocalCurrency_WithoutBreakdown_IsRejected()
+    public async Task OpenSession_WithTwoMethodsForLocalCurrency_WithoutBreakdown_StartsAmbiguousBucketsAtZero()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
@@ -79,11 +79,23 @@ public class CashDrawerMethodBalancePersistenceTests
 
         var service = new CashDrawerService(context, DualProfile().Object);
 
-        var exception = await Assert.ThrowsAsync<ArgumentException>(
-            () => service.OpenSessionAsync(100m, 50m, openingBalanceUsd: 20m));
+        // Lote 14A (S5): auto-open without an explicit breakdown cannot attribute the local
+        // aggregate across 2+ cash methods, so every ambiguous bucket starts at zero instead of
+        // rejecting the session with an ArgumentException.
+        var session = await service.OpenSessionAsync(100m, 50m, openingBalanceUsd: 20m);
 
-        Assert.Contains("desglose", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.False(await context.CashDrawerSessions.AnyAsync());
+        var rows = await context.CashDrawerSessionMethodBalances
+            .AsNoTracking()
+            .Where(row => row.CashDrawerSessionId == session.Id)
+            .OrderBy(row => row.PaymentMethodId)
+            .ToListAsync();
+
+        Assert.Equal(3, rows.Count);
+        Assert.Equal(20m, rows.Single(row => row.PaymentMethodId == 1).OpeningAmount);
+        Assert.Equal(0m, rows.Single(row => row.PaymentMethodId == 2).OpeningAmount);
+        Assert.Equal(0m, rows.Single(row => row.PaymentMethodId == 60).OpeningAmount);
+        Assert.Equal(100m, session.OpeningBalanceLocal);
+        Assert.Equal(20m, session.OpeningBalanceUsd);
     }
 
     [Fact]
@@ -160,6 +172,75 @@ public class CashDrawerMethodBalancePersistenceTests
             .ToListAsync();
 
         Assert.Equal(110m, reopenedRows.Single(row => row.PaymentMethodId == 2).OpeningAmount);
+        Assert.Equal(20m, reopenedRows.Single(row => row.PaymentMethodId == 1).OpeningAmount);
+    }
+
+    [Fact]
+    public async Task RolloverSessionAfterClosureAsync_NewActiveCashMethodMidShift_StartsAtZero()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+        var service = new CashDrawerService(context, DualProfile().Object);
+        var session = await service.OpenSessionAsync(100m, 50m, openingBalanceUsd: 20m);
+
+        // A second local cash method is enabled mid-shift; it has no row in the closing session.
+        context.PaymentMethods.Add(new PaymentMethod
+        {
+            Id = 61,
+            Name = "Efectivo Bs.S caja 2",
+            IsCash = true,
+            IsActive = true,
+            Currency = "Bs.S",
+            DisplayOrder = 7
+        });
+        await context.SaveChangesAsync();
+
+        await service.RolloverSessionAfterClosureAsync(50m);
+
+        var reopened = await context.CashDrawerSessions
+            .AsNoTracking()
+            .SingleAsync(candidate => candidate.Status == CashDrawerStatus.Open);
+        var reopenedRows = await context.CashDrawerSessionMethodBalances
+            .AsNoTracking()
+            .Where(row => row.CashDrawerSessionId == reopened.Id)
+            .ToListAsync();
+
+        Assert.Equal(3, reopenedRows.Count);
+        Assert.Equal(100m, reopenedRows.Single(row => row.PaymentMethodId == 2).OpeningAmount);
+        Assert.Equal(20m, reopenedRows.Single(row => row.PaymentMethodId == 1).OpeningAmount);
+        Assert.Equal(0m, reopenedRows.Single(row => row.PaymentMethodId == 61).OpeningAmount);
+    }
+
+    [Fact]
+    public async Task RolloverSessionAfterClosureAsync_LegacySessionWithoutMethodRows_OpensWithoutException()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+        var service = new CashDrawerService(context, DualProfile().Object);
+
+        // Legacy session shape: an open session with no per-method rows at all.
+        context.CashDrawerSessions.Add(new CashDrawerSession
+        {
+            OpenedAt = DateTime.UtcNow,
+            Status = CashDrawerStatus.Open,
+            OpeningBalanceLocal = 100m,
+            OpeningBalanceUsd = 20m,
+            OpeningExchangeRate = 50m
+        });
+        await context.SaveChangesAsync();
+
+        await service.RolloverSessionAfterClosureAsync(50m);
+
+        var reopened = await context.CashDrawerSessions
+            .AsNoTracking()
+            .SingleAsync(candidate => candidate.Status == CashDrawerStatus.Open);
+        var reopenedRows = await context.CashDrawerSessionMethodBalances
+            .AsNoTracking()
+            .Where(row => row.CashDrawerSessionId == reopened.Id)
+            .ToListAsync();
+
+        Assert.Equal(2, reopenedRows.Count);
+        Assert.Equal(100m, reopenedRows.Single(row => row.PaymentMethodId == 2).OpeningAmount);
         Assert.Equal(20m, reopenedRows.Single(row => row.PaymentMethodId == 1).OpeningAmount);
     }
 }

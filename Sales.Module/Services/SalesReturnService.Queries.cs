@@ -30,7 +30,8 @@ public partial class SalesReturnService
         var deadlineUtc = await ComputeReturnWindowDeadlineUtcAsync(sale.Date, windowDays, cancellationToken);
         bool withinWindow = !deadlineUtc.HasValue || DateTime.UtcNow <= deadlineUtc.Value;
 
-        var (deliveredReturned, _) = await LoadCumulativeReturnedQuantitiesAsync(saleId, cancellationToken);
+        decimal effectiveRate = sale.AppliedRate > 0m ? sale.AppliedRate : 1m;
+        var cumulativeReturns = await LoadCumulativeReturnedQuantitiesAsync(saleId, effectiveRate, cancellationToken);
         var receivable = await _context.Receivables
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.SaleId == saleId, cancellationToken);
@@ -46,7 +47,7 @@ public partial class SalesReturnService
             bool isCashAdvance = products.TryGetValue(item.ProductId, out var prod) && prod.IsCashAdvance;
             bool isFractional = prod?.IsFractional ?? false;
 
-            decimal alreadyReturnedDelivered = deliveredReturned.GetValueOrDefault(item.Id);
+            decimal alreadyReturnedDelivered = cumulativeReturns.DeliveredReturned.GetValueOrDefault(item.Id);
             var (effectiveDelivered, availableCustody) = GetEffectiveDeliveredAndCustodyQuantities(sale, item);
             decimal availableDelivered = Math.Max(0m, effectiveDelivered - alreadyReturnedDelivered);
             decimal totalAvailable = isCashAdvance ? 0m : Math.Round(availableCustody + availableDelivered, 3, MidpointRounding.AwayFromZero);
@@ -126,6 +127,7 @@ public partial class SalesReturnService
             IsWithinReturnWindow = withinWindow,
             IsEligible = ineligibilityReason == null,
             IneligibilityReason = ineligibilityReason,
+            CanRefundMoney = ineligibilityReason == null && openDebtUsd <= BalanceToleranceUsd,
             Items = itemDtos,
             PreviousReturns = previousReturns.ToList()
         };
@@ -151,7 +153,8 @@ public partial class SalesReturnService
             throw new InvalidOperationException("No se puede devolver una factura anulada.");
         }
 
-        var (deliveredReturned, _) = await LoadCumulativeReturnedQuantitiesAsync(saleId, cancellationToken);
+        decimal effectiveRate = sale.AppliedRate > 0m ? sale.AppliedRate : 1m;
+        var cumulativeReturns = await LoadCumulativeReturnedQuantitiesAsync(saleId, effectiveRate, cancellationToken);
         var receivable = await _context.Receivables
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.SaleId == saleId, cancellationToken);
@@ -160,8 +163,25 @@ public partial class SalesReturnService
             ? await _context.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.ReassignCustomerId.Value, cancellationToken)
             : sale.Customer;
 
-        var computed = ComputeReturnImpact(sale, receivable, deliveredReturned, request.Items);
+        var computed = ComputeReturnImpact(sale, receivable, cumulativeReturns, request.Items);
         bool isGeneral = customerForValidation == null || !CustomerCreditService.IsCustomerEligibleForAdvance(customerForValidation);
+
+        // Money Refund Wave 1: money refund is eligible only on a 100%-paid sale (no open
+        // debt BEFORE the return). With pending debt the eligible refund is zero.
+        bool canRefundMoney = computed.OpenDebtBeforeUsd <= BalanceToleranceUsd;
+
+        RefundPayoutSelection? payoutSelection = request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            && request.RefundPayoutMethodId.HasValue
+            ? await ResolveRefundPayoutSelectionAsync(
+                request.RefundPayoutMethodId.Value,
+                request.RefundReferenceNumber,
+                cancellationToken,
+                requireReferenceWhenMethodRequires: false)
+            : null;
+
+        var cashPlan = canRefundMoney && request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            ? await ResolveCashRefundPlanAsync(sale, receivable, computed.ExcessUsd, cancellationToken)
+            : null;
 
         return new SalesReturnPreviewDto
         {
@@ -177,6 +197,16 @@ public partial class SalesReturnService
             ReceivableSettled = computed.OpenDebtBeforeUsd > BalanceToleranceUsd && computed.OpenDebtAfterUsd == 0m,
             AvailableCreditBsS = computed.AvailableCreditBsS,
             AvailableCreditUsd = computed.ExcessUsd,
+            EligibleCashRefundUsd = cashPlan?.RefundUsd ?? 0m,
+            EligibleCashRefundBsS = cashPlan?.RefundBsS ?? 0m,
+            CanRefundMoney = canRefundMoney,
+            RefundPayoutMethodId = payoutSelection?.MethodId ?? request.RefundPayoutMethodId,
+            RefundPayoutMethodName = payoutSelection?.MethodName,
+            RefundCurrencyCode = payoutSelection?.CurrencyCode,
+            RefundReferenceNumber = payoutSelection?.ReferenceNumber,
+            RefundedUsd = cashPlan?.RefundUsd ?? 0m,
+            RefundedLocal = cashPlan?.RefundBsS ?? 0m,
+            RefundIsPhysicalCash = payoutSelection?.IsPhysicalCash,
             TotalGoodConditionUnits = computed.TotalGoodUnits,
             TotalDamagedMermaUnits = computed.TotalDamagedUnits,
             TotalCustodyReleasedUnits = computed.TotalCustodyUnits,
@@ -225,7 +255,11 @@ public partial class SalesReturnService
             return null;
         }
 
-        return BuildResultDto(entity, entity.OriginalOrder, entity.ExchangeOrder, entity.CreditLot, entity.Receivable, newPocketBalance: null, isReplay: false);
+        var cashRefund = entity.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+            ? await LoadCashRefundInfoAsync(entity.OriginalOrderId, entity.ReturnNumber, cancellationToken)
+            : null;
+
+        return BuildResultDto(entity, entity.OriginalOrder, entity.ExchangeOrder, entity.CreditLot, entity.Receivable, newPocketBalance: null, isReplay: false, cashRefund);
     }
 
     private sealed record ComputedReturnImpact(
@@ -244,7 +278,7 @@ public partial class SalesReturnService
     private static ComputedReturnImpact ComputeReturnImpact(
         Sale sale,
         Receivable? receivable,
-        Dictionary<int, decimal> cumulativeDeliveredReturned,
+        CumulativeReturnSummary cumulativeReturns,
         IReadOnlyList<SalesReturnLineRequest> requestedLines)
     {
         if (requestedLines == null || requestedLines.Count == 0)
@@ -293,7 +327,7 @@ public partial class SalesReturnService
             }
 
             var (effectiveDelivered, availCustody) = GetEffectiveDeliveredAndCustodyQuantities(sale, saleItem);
-            decimal alreadyDeliveredReturned = cumulativeDeliveredReturned.GetValueOrDefault(saleItem.Id);
+            decimal alreadyDeliveredReturned = cumulativeReturns.DeliveredReturned.GetValueOrDefault(saleItem.Id);
             decimal availDelivered = Math.Max(0m, effectiveDelivered - alreadyDeliveredReturned);
 
             if (custody > availCustody)
@@ -301,12 +335,26 @@ public partial class SalesReturnService
                 throw new ArgumentException($"La cantidad devuelta en custodia para '{saleItem.ProductName}' ({custody:G29}) supera lo pendiente en custodia ({availCustody:G29}).");
             }
 
+            if (availDelivered <= 0m && damaged > 0m)
+            {
+                throw new ArgumentException($"No aplica merma a mercancía en custodia ('{saleItem.ProductName}').");
+            }
+
             if (good + damaged > availDelivered)
             {
                 throw new ArgumentException($"La cantidad devuelta entregada para '{saleItem.ProductName}' ({good + damaged:G29}) supera lo disponible ({availDelivered:G29}).");
             }
 
-            var (lineBsS, lineUsd, unitBsS, unitUsd) = CalculateHistoricalLineValue(sale, saleItem, totalQty);
+            decimal alreadyReturnedTotal = cumulativeReturns.TotalReturnedQty.GetValueOrDefault(saleItem.Id);
+            decimal alreadyCreditedBsS = cumulativeReturns.CreditedBsS.GetValueOrDefault(saleItem.Id);
+            decimal alreadyCreditedUsd = cumulativeReturns.CreditedUsd.GetValueOrDefault(saleItem.Id);
+            var (lineBsS, lineUsd, unitBsS, unitUsd) = CalculateHistoricalLineValue(
+                sale,
+                saleItem,
+                totalQty,
+                alreadyReturnedTotal,
+                alreadyCreditedBsS,
+                alreadyCreditedUsd);
             totalReturnedBsS = PricingCalculator.RoundToDigital(totalReturnedBsS + lineBsS);
             totalReturnedUsd = Math.Round(totalReturnedUsd + lineUsd, 4, MidpointRounding.AwayFromZero);
             totalGood += good;
@@ -399,7 +447,8 @@ public partial class SalesReturnService
         CustomerCreditLot? lot,
         Receivable? receivable,
         decimal? newPocketBalance,
-        bool isReplay)
+        bool isReplay,
+        CashRefundInfo? cashRefund = null)
     {
         return new SalesReturnResultDto
         {
@@ -420,6 +469,17 @@ public partial class SalesReturnService
             CxcDebtReducedUsd = entity.CxcDebtReducedUsd,
             OpenDebtAfterUsd = receivable?.BalanceUSD ?? 0m,
             CreditNoteGeneratedBsS = entity.CreditNoteGeneratedBsS,
+            CashRefundedUsd = entity.RefundedUsd != 0m ? entity.RefundedUsd : cashRefund?.RefundedUsd ?? 0m,
+            CashRefundedBsS = entity.RefundedLocal != 0m ? entity.RefundedLocal : cashRefund?.RefundedBsS ?? 0m,
+            CashRefundRate = entity.RefundRate ?? cashRefund?.Rate,
+            CashTransactionId = entity.RefundCashTransactionId ?? cashRefund?.TransactionId,
+            RefundPayoutMethodId = entity.RefundPayoutMethodId ?? cashRefund?.PaymentMethodId,
+            RefundPayoutMethodName = entity.RefundPayoutMethodName,
+            RefundCurrencyCode = entity.RefundCurrencyCode ?? cashRefund?.CurrencyCode,
+            RefundReferenceNumber = entity.RefundReferenceNumber ?? cashRefund?.ReferenceNumber,
+            RefundedUsd = entity.RefundedUsd != 0m ? entity.RefundedUsd : cashRefund?.RefundedUsd ?? 0m,
+            RefundedLocal = entity.RefundedLocal != 0m ? entity.RefundedLocal : cashRefund?.RefundedBsS ?? 0m,
+            RefundIsPhysicalCash = entity.RefundIsPhysicalCash ?? (cashRefund is null ? null : cashRefund.IsPhysicalCash),
             CreditLotId = entity.CreditLotId,
             CreditLotReceiptNumber = lot?.ReceiptNumber,
             NewCustomerLocalPocketBalance = newPocketBalance,

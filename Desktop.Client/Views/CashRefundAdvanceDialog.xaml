@@ -3,125 +3,679 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
         xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:CashRefundAdvanceViewModel}"
-        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
+        TextElement.Foreground="#0F172A"
         TextElement.FontSize="13"
-        Background="{DynamicResource MaterialDesignPaper}"
+        Background="#FFFFFF"
         FontFamily="{DynamicResource MaterialDesignFont}"
-        Title="Devolución en Efectivo de Anticipo"
-        Height="590" Width="560"
+        Title="Devolución en efectivo de anticipo"
+        Width="560"
+        SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
 
     <Window.InputBindings>
         <KeyBinding Key="Escape" Command="{Binding CancelCommand}"/>
     </Window.InputBindings>
 
-    <Grid Margin="24">
+    <Window.Resources>
+        <Style x:Key="RefundAmountBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1.2"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="#6D28D9"/>
+                    <Setter Property="BorderThickness" Value="2"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="RefundAmountTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="CaretBrush" Value="#0F172A"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        </Style>
+
+        <Style x:Key="RefundReasonTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1.2"/>
+            <Setter Property="Foreground" Value="#0F172A"/>
+            <Setter Property="CaretBrush" Value="#0F172A"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Height" Value="76"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="ReasonBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Margin="{TemplateBinding Padding}"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="ReasonBorder" Property="BorderBrush" Value="#6D28D9"/>
+                                <Setter TargetName="ReasonBorder" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="RefundTonalButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="Background" Value="#F5F3FF"/>
+            <Setter Property="BorderBrush" Value="#C4B5FD"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#5B21B6"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="TonalBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TonalBorder" Property="Background" Value="#EDE9FE"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="TonalBorder" Property="Background" Value="#DDD6FE"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="RefundFooterSecondaryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="18,0"/>
+            <Setter Property="Background" Value="#FFFFFF"/>
+            <Setter Property="BorderBrush" Value="#94A3B8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#334155"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="CancelBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CancelBorder" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="CancelBorder" Property="Background" Value="#E2E8F0"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="RefundFooterPrimaryButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="20,0"/>
+            <Setter Property="Background" Value="#6D28D9"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ConfirmBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ConfirmBorder" Property="Background" Value="#5B21B6"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ConfirmBorder" Property="Background" Value="#4C1D95"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ConfirmBorder" Property="Background" Value="#E2E8F0"/>
+                                <Setter TargetName="ConfirmBorder" Property="BorderBrush" Value="#CBD5E1"/>
+                                <Setter TargetName="ConfirmBorder" Property="BorderThickness" Value="1"/>
+                                <Setter Property="Foreground" Value="#94A3B8"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#FFF7ED" BorderBrush="#FED7AA" BorderThickness="1"
-                CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
-            <StackPanel>
-                <TextBlock Text="Retiro / Devolución en Efectivo de Anticipo" FontSize="17" FontWeight="Bold" Foreground="#9A3412"/>
-                <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,4,0,0">
-                    <Run Text="{Binding Detail.CustomerName, Mode=OneWay}"/>
-                    <Run Text=" · "/>
-                    <Run Text="{Binding Detail.CedulaOrRif, Mode=OneWay}"/>
-                </TextBlock>
-                <TextBlock Text="{Binding AuthorizationNotice}" FontSize="11.5" Foreground="#C2410C" Margin="0,4,0,0" TextWrapping="Wrap"/>
-            </StackPanel>
-        </Border>
-
-        <StackPanel Grid.Row="1">
-            <Grid Margin="0,0,0,10">
+        <!-- Encabezado fijo -->
+        <Border Grid.Row="0"
+                Background="#FFFFFF"
+                BorderBrush="#E2E8F0"
+                BorderThickness="0,0,0,1"
+                Padding="20,14">
+            <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="12"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0">
-                    <TextBlock Text="Bolsillo de origen" FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
-                    <ComboBox ItemsSource="{Binding CurrencyOptions}"
-                              SelectedItem="{Binding SelectedCurrency, Mode=TwoWay}"
-                              DisplayMemberPath="Label"
-                              Style="{StaticResource MaterialDesignOutlinedComboBox}" Padding="10,6"/>
-                    <TextBlock FontSize="11.5" Foreground="#059669" FontWeight="Bold" Margin="0,4,0,0">
-                        <Run Text="Disponible: "/>
-                        <Run Text="{Binding AvailablePocketDisplay, Mode=OneWay}"/>
-                    </TextBlock>
-                </StackPanel>
 
-                <StackPanel Grid.Column="2">
-                    <TextBlock Text="Método físico de egreso (Caja)" FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
-                    <ComboBox ItemsSource="{Binding FilteredCashMethods}"
-                              SelectedItem="{Binding SelectedCashMethod, Mode=TwoWay}"
-                              DisplayMemberPath="Name"
-                              Style="{StaticResource MaterialDesignOutlinedComboBox}" Padding="10,6"/>
+                <Border Width="36" Height="36"
+                        CornerRadius="9"
+                        Background="#FFFBEB"
+                        BorderBrush="#FDE68A"
+                        BorderThickness="1"
+                        VerticalAlignment="Center">
+                    <materialDesign:PackIcon Kind="CashMinus"
+                                             Width="19" Height="19"
+                                             Foreground="#B45309"
+                                             HorizontalAlignment="Center"
+                                             VerticalAlignment="Center"/>
+                </Border>
+
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock Text="Devolución en efectivo de anticipo"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               Foreground="#0F172A"
+                               TextTrimming="CharacterEllipsis"/>
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="8"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding Detail.CustomerName}"
+                                   ToolTip="{Binding Detail.CustomerName}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"/>
+                        <Border Grid.Column="2"
+                                Height="22"
+                                CornerRadius="11"
+                                Padding="8,0"
+                                Background="#F1F5F9"
+                                BorderBrush="#CBD5E1"
+                                BorderThickness="1"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding Detail.CedulaOrRif, Converter={StaticResource StringToVisibilityConverter}}">
+                            <TextBlock Text="{Binding Detail.CedulaOrRif}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="#475569"
+                                       Typography.NumeralAlignment="Tabular"
+                                       VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
                 </StackPanel>
             </Grid>
+        </Border>
 
-            <Grid Margin="0,6,0,12">
+        <!-- Banda KPI de bolsillo en vivo -->
+        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14,20,10">
+            <Border Background="#FFFFFF"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="16,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="DISPONIBLE EN BOLSILLO"
+                                   FontSize="10.5"
+                                   FontWeight="Bold"
+                                   Foreground="#64748B"/>
+                        <TextBlock Text="{Binding AvailablePocketDisplay}"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="#0F172A"
+                                   Margin="0,3,0,0"
+                                   Typography.NumeralAlignment="Tabular"/>
+                    </StackPanel>
+
+                    <Border Grid.Column="1"
+                            CornerRadius="11"
+                            Padding="10,4"
+                            Margin="12,0"
+                            BorderThickness="1"
+                            VerticalAlignment="Center">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#F1F5F9"/>
+                                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding AmountPillState}" Value="Valid">
+                                        <Setter Property="Background" Value="#FFFBEB"/>
+                                        <Setter Property="BorderBrush" Value="#FCD34D"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding AmountPillState}" Value="Exceeds">
+                                        <Setter Property="Background" Value="#FEF2F2"/>
+                                        <Setter Property="BorderBrush" Value="#FECACA"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding AmountPillDisplay}"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#64748B"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AmountPillState}" Value="Valid">
+                                            <Setter Property="Foreground" Value="#B45309"/>
+                                            <Setter Property="FontWeight" Value="Bold"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding AmountPillState}" Value="Exceeds">
+                                            <Setter Property="Foreground" Value="#B91C1C"/>
+                                            <Setter Property="FontWeight" Value="Bold"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <TextBlock Text="SALDO RESTANTE"
+                                   FontSize="10.5"
+                                   FontWeight="Bold"
+                                   Foreground="#64748B"
+                                   HorizontalAlignment="Right"/>
+                        <TextBlock Text="{Binding RemainingPocketDisplay}"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Margin="0,3,0,0"
+                                   HorizontalAlignment="Right"
+                                   Typography.NumeralAlignment="Tabular">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#047857"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RemainingPocketState}" Value="Exceeds">
+                                            <Setter Property="Foreground" Value="#DC2626"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Border>
+
+        <!-- Formulario -->
+        <Border Grid.Row="2"
+                Margin="20,0,20,12"
+                Background="#FFFFFF"
+                BorderBrush="#E2E8F0"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="16,14">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Bolsillo de origen"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155"
+                                   Margin="0,0,0,5"/>
+                        <ComboBox ItemsSource="{Binding CurrencyOptions}"
+                                  SelectedItem="{Binding SelectedCurrency, Mode=TwoWay}"
+                                  DisplayMemberPath="Label"
+                                  Style="{StaticResource EnterpriseComboBoxStyle}"
+                                  Height="38"
+                                  VerticalContentAlignment="Center"
+                                  FocusVisualStyle="{x:Null}"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Método físico de egreso (Caja)"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155"
+                                   Margin="0,0,0,5"/>
+                        <ComboBox ItemsSource="{Binding FilteredCashMethods}"
+                                  SelectedItem="{Binding SelectedCashMethod, Mode=TwoWay}"
+                                  DisplayMemberPath="Name"
+                                  Style="{StaticResource EnterpriseComboBoxStyle}"
+                                  Height="38"
+                                  VerticalContentAlignment="Center"
+                                  FocusVisualStyle="{x:Null}"/>
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Margin="0,14,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155">
+                            <Run Text="Monto a devolver en efectivo"/>
+                            <Run Text=" *" Foreground="#DC2626"/>
+                        </TextBlock>
+                        <TextBlock Grid.Column="1"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="#047857"
+                                   Typography.NumeralAlignment="Tabular">
+                            <Run Text="Máx: "/>
+                            <Run Text="{Binding AvailablePocketDisplay, Mode=OneWay}"/>
+                        </TextBlock>
+                    </Grid>
+
+                    <Grid Margin="0,5,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Height="40" Style="{StaticResource RefundAmountBorderStyle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0"
+                                        MinWidth="48"
+                                        Padding="10,0"
+                                        Background="#F8FAFC"
+                                        BorderBrush="#CBD5E1"
+                                        BorderThickness="0,0,1,0"
+                                        CornerRadius="8,0,0,8">
+                                    <TextBlock Text="{Binding CurrencySymbol}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="#475569"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+
+                                <Grid Grid.Column="1">
+                                    <TextBox Text="{Binding AmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             behaviors:DecimalCentsBehavior.IsEnabled="True"
+                                             AutomationProperties.AutomationId="CashRefundAdvance_AmountInput"
+                                             Style="{StaticResource RefundAmountTextBoxStyle}"
+                                             HorizontalContentAlignment="Left"
+                                             VerticalContentAlignment="Center"
+                                             Typography.NumeralAlignment="Tabular"
+                                             FocusVisualStyle="{x:Null}"/>
+                                    <TextBlock Text="0,00"
+                                               IsHitTestVisible="False"
+                                               VerticalAlignment="Center"
+                                               Margin="11,0,0,0"
+                                               FontSize="16"
+                                               Foreground="#94A3B8">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding AmountText}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <Button Grid.Column="2"
+                                Content="Todo el bolsillo"
+                                Command="{Binding FillFullPocketBalanceCommand}"
+                                Style="{StaticResource RefundTonalButtonStyle}"
+                                FocusVisualStyle="{x:Null}"/>
+                    </Grid>
+                </StackPanel>
+
+                <StackPanel Margin="0,14,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#334155">
+                            <Run Text="Motivo de devolución"/>
+                            <Run Text=" *" Foreground="#DC2626"/>
+                        </TextBlock>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding ReasonLengthHint}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#64748B"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ReasonHintState}" Value="BelowMinimum">
+                                            <Setter Property="Foreground" Value="#B45309"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding ReasonHintState}" Value="Valid">
+                                            <Setter Property="Foreground" Value="#047857"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+
+                    <Grid Margin="0,5,0,0">
+                        <TextBox Text="{Binding Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.AutomationId="CashRefundAdvance_ReasonInput"
+                                 Style="{StaticResource RefundReasonTextBoxStyle}"
+                                 FocusVisualStyle="{x:Null}"/>
+                        <TextBlock Text="Ej. Cliente solicita reintegro del saldo a favor en efectivo (mín. 5 caracteres)..."
+                                   IsHitTestVisible="False"
+                                   Margin="12,9,12,0"
+                                   VerticalAlignment="Top"
+                                   FontSize="12.5"
+                                   Foreground="#94A3B8"
+                                   TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Reason}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </StackPanel>
+
+                <Border Margin="0,12,0,0"
+                        CornerRadius="8"
+                        Padding="10,8"
+                        Background="#FFFBEB"
+                        BorderBrush="#FDE68A"
+                        BorderThickness="1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Kind="ShieldAlert"
+                                                 Width="14" Height="14"
+                                                 Foreground="#B45309"
+                                                 VerticalAlignment="Top"
+                                                 Margin="0,1,8,0"/>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding AuthorizationNotice}"
+                                   FontSize="11.5"
+                                   FontWeight="Medium"
+                                   Foreground="#92400E"
+                                   TextWrapping="Wrap"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <!-- Pie anclado -->
+        <Border Grid.Row="3"
+                Background="#FFFFFF"
+                BorderBrush="#E2E8F0"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0">
-                    <TextBlock Text="Monto a devolver en efectivo" FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
-                    <Border BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Background="#FFFFFF" Height="42">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding CurrencySymbol}" FontWeight="Bold" Foreground="#475569" VerticalAlignment="Center" Margin="10,0,6,0"/>
-                            <TextBox Grid.Column="1"
-                                     Text="{Binding AmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     behaviors:DecimalCentsBehavior.IsEnabled="True"
-                                     AutomationProperties.AutomationId="CashRefundAdvance_AmountInput"
-                                     BorderThickness="0" Background="Transparent"
-                                     FontSize="15" FontWeight="Bold" HorizontalContentAlignment="Right" VerticalContentAlignment="Center" Padding="0,0,10,0"/>
-                        </Grid>
-                    </Border>
-                </StackPanel>
-                <Button Grid.Column="1" Content="Todo el bolsillo" VerticalAlignment="Bottom" Height="42" Margin="10,0,0,0"
-                        Command="{Binding FillFullPocketBalanceCommand}"
-                        Style="{StaticResource EnterpriseSecondaryButtonStyle}"/>
+
+                <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <materialDesign:PackIcon Width="15" Height="15"
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,6,0">
+                        <materialDesign:PackIcon.Style>
+                            <Style TargetType="materialDesign:PackIcon">
+                                <Setter Property="Kind" Value="InformationOutline"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding FooterStatusState}" Value="Error">
+                                        <Setter Property="Kind" Value="AlertCircleOutline"/>
+                                        <Setter Property="Foreground" Value="#B91C1C"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding FooterStatusState}" Value="Ready">
+                                        <Setter Property="Kind" Value="CheckCircle"/>
+                                        <Setter Property="Foreground" Value="#059669"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </materialDesign:PackIcon.Style>
+                    </materialDesign:PackIcon>
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding FooterStatusText}"
+                               ToolTip="{Binding FooterStatusText}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontSize" Value="12"/>
+                                <Setter Property="Foreground" Value="#64748B"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding FooterStatusState}" Value="Error">
+                                        <Setter Property="Foreground" Value="#B91C1C"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding FooterStatusState}" Value="Ready">
+                                        <Setter Property="Foreground" Value="#047857"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+
+                <Button Grid.Column="1"
+                        Content="Cancelar"
+                        Command="{Binding CancelCommand}"
+                        Style="{StaticResource RefundFooterSecondaryButtonStyle}"
+                        FocusVisualStyle="{x:Null}"
+                        Margin="0,0,10,0"/>
+                <Button Grid.Column="2"
+                        Content="Confirmar retiro"
+                        Command="{Binding ConfirmCommand}"
+                        IsEnabled="{Binding CanConfirm}"
+                        AutomationProperties.AutomationId="CashRefundAdvance_ConfirmButton"
+                        Style="{StaticResource RefundFooterPrimaryButtonStyle}"
+                        FocusVisualStyle="{x:Null}"/>
             </Grid>
-
-            <TextBlock Text="Motivo obligatorio de devolución (mín. 5 caracteres)" FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,0,0,4"/>
-            <TextBox Text="{Binding Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                     AutomationProperties.AutomationId="CashRefundAdvance_ReasonInput"
-                     AcceptsReturn="True" TextWrapping="Wrap" Height="74"
-                     BorderBrush="#CBD5E1" BorderThickness="1" Padding="10,8" Margin="0,0,0,10"/>
-
-            <Border Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibilityConverter}}"
-                    Background="#FEF2F2" BorderBrush="#FCA5A5" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
-                <TextBlock Text="{Binding ErrorMessage}" Foreground="#991B1B" FontSize="12" TextWrapping="Wrap"/>
-            </Border>
-            <TextBlock Text="{Binding ValidationMessage}"
-                       Visibility="{Binding ValidationMessage, Converter={StaticResource StringToVisibilityConverter}}"
-                       Foreground="#B45309" FontSize="11.5"/>
-        </StackPanel>
-
-        <Grid Grid.Row="2" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Button Grid.Column="1" Content="Cancelar" Command="{Binding CancelCommand}"
-                    Style="{StaticResource EnterpriseSecondaryButtonStyle}" Margin="0,0,10,0"/>
-            <Button Grid.Column="2" Content="Confirmar Retiro" Command="{Binding ConfirmCommand}"
-                    IsEnabled="{Binding CanConfirm}"
-                    AutomationProperties.AutomationId="CashRefundAdvance_ConfirmButton"
-                    Style="{StaticResource EnterprisePrimaryButtonStyle}"/>
-        </Grid>
+        </Border>
     </Grid>
 </Window>

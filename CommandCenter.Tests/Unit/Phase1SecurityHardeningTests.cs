@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Backend.API.Controllers;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
 using Microsoft.AspNetCore.Http;
@@ -12,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Sales.Module.Data;
 using Sales.Module.Services;
+using PasswordHasher = Core.Security.PasswordHasher;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -56,7 +58,7 @@ public class Phase1SecurityHardeningTests
             Cedula = "V-20000000",
             Name = "Cajero Uno",
             Role = UserRole.Cashier,
-            PasswordHash = PasswordHasher.HashPassword("CorrectPass123!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("CorrectPass123!"),
             IsActive = true,
             AccessFailedCount = 0,
             LockoutEndUtc = null
@@ -122,7 +124,7 @@ public class Phase1SecurityHardeningTests
             Cedula = "V-20000001",
             Name = "Cajero Dos",
             Role = UserRole.Cashier,
-            PasswordHash = PasswordHasher.HashPassword("CurrentPass123!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("CurrentPass123!"),
             IsActive = true,
             AccessFailedCount = 3, // Had 3 failed attempts
             LockoutEndUtc = null
@@ -160,7 +162,7 @@ public class Phase1SecurityHardeningTests
             Cedula = "V-20000002",
             Name = "Cajero Bloqueado",
             Role = UserRole.Cashier,
-            PasswordHash = PasswordHasher.HashPassword("Pass123!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("Pass123!"),
             IsActive = true,
             AccessFailedCount = 5,
             LockoutEndUtc = DateTime.UtcNow.AddMinutes(15)
@@ -192,7 +194,7 @@ public class Phase1SecurityHardeningTests
             Cedula = "V-11111111",
             Name = "Ex Administrador",
             Role = UserRole.Admin,
-            PasswordHash = PasswordHasher.HashPassword("Secret123!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("Secret123!"),
             IsActive = false, // Dismissed by business owner
             SecurityStamp = Guid.NewGuid().ToString("N")
         };
@@ -203,7 +205,7 @@ public class Phase1SecurityHardeningTests
             Cedula = "V-22222222",
             Name = "Admin Activo",
             Role = UserRole.Admin,
-            PasswordHash = PasswordHasher.HashPassword("Secret123!"),
+            PasswordHash = TestPasswordHashes.GetOrCreate("Secret123!"),
             IsActive = true,
             SecurityStamp = Guid.NewGuid().ToString("N")
         };

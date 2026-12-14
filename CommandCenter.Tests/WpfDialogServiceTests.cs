@@ -6,6 +6,8 @@ using Xunit;
 
 namespace CommandCenter.Tests;
 
+[Collection(WpfUiSerialCollection.Name)]
+[Trait("Lane", "WpfUi")]
 public class WpfDialogServiceTests
 {
     // Helper: creates WpfDialogService with a null ISalesService stub (safe for UI-suppressed tests)
@@ -94,5 +96,44 @@ public class WpfDialogServiceTests
         });
 
         Assert.Null(exception);
+    }
+
+    [Fact]
+    public void CloseCurrentModal_WithoutApplication_IsANoOp()
+    {
+        var dialogService = CreateService(new ClientStateService());
+
+        var exception = Record.Exception(() => dialogService.CloseCurrentModal("result"));
+
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void CloseCurrentModal_ClosesByIdentifierInsteadOfDependingOnFocus()
+    {
+        var source = File.ReadAllText(ResolveServiceFile());
+
+        // El comando enrutado con target nulo resuelve desde Keyboard.FocusedElement; al cerrar
+        // la ventana de confirmación el foco puede quedar fuera del DialogHost y el cobro no cierra.
+        Assert.Contains("DialogHost.Close(RootDialogIdentifier, result)", source, StringComparison.Ordinal);
+        Assert.Contains("private const string RootDialogIdentifier = \"RootDialog\";", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("CloseDialogCommand.Execute(result, null)", source, StringComparison.Ordinal);
+    }
+
+    private static string ResolveServiceFile()
+    {
+        var current = new DirectoryInfo(AppContext.BaseDirectory);
+        while (current is not null)
+        {
+            var candidate = Path.Combine(current.FullName, "Desktop.Client", "Services", "WpfDialogService.cs");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            current = current.Parent;
+        }
+
+        throw new FileNotFoundException("No se encontró Desktop.Client/Services/WpfDialogService.cs.");
     }
 }

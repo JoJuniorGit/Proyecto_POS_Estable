@@ -105,6 +105,11 @@ public partial class SalesService
                 throw new ArgumentException(EmptyDeliveryItemsMessage);
             }
 
+            if (items.Any(item => decimal.Round(item.Quantity, 3) != item.Quantity))
+            {
+                throw new ArgumentException("La cantidad a entregar no puede tener más de 3 decimales.");
+            }
+
             var requestedItemIds = new HashSet<int>();
             var requestedItems = new List<(SaleItem Item, decimal Quantity)>(items.Count);
             foreach (var requestedItem in items)

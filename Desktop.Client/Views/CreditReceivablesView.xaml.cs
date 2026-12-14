@@ -12,7 +12,10 @@ public partial class CreditReceivablesView : UserControl
         InitializeComponent();
     }
 
-    private void MoreActionsButton_Click(object sender, RoutedEventArgs e)
+    private void MoreActionsButton_Click(object sender, RoutedEventArgs e) =>
+        OpenButtonContextMenu(sender, e);
+
+    private static void OpenButtonContextMenu(object sender, RoutedEventArgs e)
     {
         if (sender is Button { ContextMenu: not null } button)
         {

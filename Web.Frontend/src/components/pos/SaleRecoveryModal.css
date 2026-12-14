@@ -1,27 +1,152 @@
+/* SaleRecoveryModal.css - Modal de recuperación de venta en curso (claro/oscuro) */
+
 .srm-container {
   max-width: 460px;
+  width: 92%;
+  padding: 24px;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 16px;
   overflow: auto;
-  text-align: center;
-  background-color: var(--bg-surface);
-  border-color: var(--border);
-  color: var(--text-primary);
+  background-color: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 16px;
+  color: #0F172A;
+  box-shadow: 0 20px 45px rgba(15, 23, 42, 0.16);
+}
+
+[data-theme="dark"] .srm-container {
+  background-color: #151C2C;
+  border-color: #2A354B;
+  color: #F8FAFC;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+}
+
+.srm-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.srm-icon-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #D97706;
+}
+
+[data-theme="dark"] .srm-icon-badge {
+  background-color: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #FBBF24;
 }
 
 .srm-title {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 17.5px;
   font-weight: 700;
-  color: var(--text-primary);
+  line-height: 1.25;
+  color: inherit;
+}
+
+.srm-summary-card {
+  border-radius: 12px;
+  border: 1px solid #E2E8F0;
+  background-color: #F8FAFC;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+[data-theme="dark"] .srm-summary-card {
+  border-color: #2A354B;
+  background-color: #182032;
+}
+
+.srm-summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+}
+
+.srm-summary-label {
+  color: #64748B;
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .srm-summary-label {
+  color: #94A3B8;
+}
+
+.srm-summary-value {
+  color: #0F172A;
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+[data-theme="dark"] .srm-summary-value {
+  color: #F8FAFC;
+}
+
+.srm-summary-total-row {
+  padding-top: 8px;
+  border-top: 1px solid #E2E8F0;
+}
+
+[data-theme="dark"] .srm-summary-total-row {
+  border-top-color: #2A354B;
+}
+
+.srm-total-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.srm-total-usd {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+[data-theme="dark"] .srm-total-usd {
+  color: #F8FAFC;
+}
+
+.srm-total-bss {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748B;
+}
+
+[data-theme="dark"] .srm-total-bss {
+  color: #94A3B8;
+}
+
+.srm-tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 .srm-detail {
   margin: 0;
-  font-size: 0.95rem;
-  line-height: 1.5;
-  color: var(--text-muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #64748B;
+}
+
+[data-theme="dark"] .srm-detail {
+  color: #94A3B8;
 }
 
 .srm-alert {
@@ -31,15 +156,61 @@
 
 .srm-actions {
   display: flex;
-  gap: 0.75rem;
-  justify-content: center;
+  gap: 10px;
+  justify-content: space-between;
 }
 
-.srm-actions .btn {
-  min-width: 150px;
+.srm-btn-discard {
+  flex: 1;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border: 1px solid #E2E8F0;
+  background: transparent;
+  color: #0F172A;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.srm-actions .btn-primary {
-  background-color: var(--color-primary, var(--accent-primary));
-  color: var(--text-on-accent);
+.srm-btn-discard:hover:not(:disabled) {
+  background-color: #FEF2F2;
+  border-color: #FECACA;
+  color: #DC2626;
+}
+
+[data-theme="dark"] .srm-btn-discard {
+  border-color: #2A354B;
+  color: #F8FAFC;
+}
+
+[data-theme="dark"] .srm-btn-discard:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #F87171;
+}
+
+.srm-btn-recover {
+  flex: 1;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border: none;
+  background-color: #7C3AED;
+  color: #FFFFFF;
+}
+
+.srm-btn-recover:hover:not(:disabled) {
+  background-color: #6D28D9;
+}
+
+.srm-btn-recover:active:not(:disabled) {
+  background-color: #5B21B6;
+}
+
+.srm-btn-recover:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }

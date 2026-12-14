@@ -1,12 +1,15 @@
 using Core.DTOs;
 using Core.Helpers;
+using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -20,9 +23,13 @@ internal sealed class SalesHistoryService
 {
     private readonly SalesDbContext _context;
 
-    public SalesHistoryService(SalesDbContext context)
+    // Optional store time zone; direct test compositions without it keep the Venezuela fallback.
+    private readonly ITimeZoneProvider? _timeZoneProvider;
+
+    public SalesHistoryService(SalesDbContext context, ITimeZoneProvider? timeZoneProvider = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
+        _timeZoneProvider = timeZoneProvider;
     }
 
     public async Task<IEnumerable<PendingPickupDto>> GetPendingPickupsAsync(
@@ -126,36 +133,152 @@ internal sealed class SalesHistoryService
             query = query.Where(s => s.CashierId == cashierId.Value);
         }
 
+        return ApplySearchFilter(query, search, includeCashier: false);
+    }
+
+    private IQueryable<Sale> ApplySearchFilter(IQueryable<Sale> query, string? search, bool includeCashier)
+    {
         if (string.IsNullOrWhiteSpace(search))
         {
             return query;
         }
 
         var term = search.Trim();
-        bool isNumericTerm = int.TryParse(term, out var invoiceMatch);
-        var lowered = term.ToLower();
+        var textPredicate = BuildTextSearchPredicate(term, includeCashier);
 
+        if (!TryParseInvoicePrefix(term, out var invoicePrefix))
+        {
+            return query.Where(textPredicate);
+        }
+
+        var ranges = BuildInvoicePrefixRanges(invoicePrefix);
+        if (ranges.Count == 0)
+        {
+            return query.Where(textPredicate);
+        }
+
+        var parameter = textPredicate.Parameters[0];
+        var invoiceProperty = Expression.Property(parameter, nameof(Sale.InvoiceNumber));
+        Expression combinedBody = textPredicate.Body;
+
+        foreach (var (min, max) in ranges)
+        {
+            Expression rangePredicate = min == max
+                ? Expression.Equal(
+                    invoiceProperty,
+                    Expression.Constant((int?)min, typeof(int?)))
+                : Expression.AndAlso(
+                    Expression.GreaterThanOrEqual(
+                        invoiceProperty,
+                        Expression.Constant((int?)min, typeof(int?))),
+                    Expression.LessThanOrEqual(
+                        invoiceProperty,
+                        Expression.Constant((int?)max, typeof(int?))));
+
+            combinedBody = Expression.OrElse(combinedBody, rangePredicate);
+        }
+
+        return query.Where(Expression.Lambda<Func<Sale, bool>>(combinedBody, parameter));
+    }
+
+    private Expression<Func<Sale, bool>> BuildTextSearchPredicate(string term, bool includeCashier)
+    {
         // Npgsql keeps ILIKE (pg_trgm); InMemory/SQLite cannot translate it, so the test
         // harness uses the lowercased Contains equivalent (same pattern as SalesCustomerService).
         if (_context.Database.IsNpgsql())
         {
-            var pattern = ToLikePattern(term);
-            return query.Where(s =>
-                (isNumericTerm && s.InvoiceNumber == invoiceMatch)
-                || (s.InvoiceNumber != null && s.InvoiceNumber.Value.ToString().Contains(term))
-                || (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern))
+            var pattern = LikePattern.ToLikePattern(term);
+            if (includeCashier)
+            {
+                return s =>
+                    (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern))
+                    || (s.CustomerCedula != null && EF.Functions.ILike(s.CustomerCedula, pattern))
+                    || (s.Customer != null && EF.Functions.ILike(s.Customer.Name, pattern))
+                    || (s.Customer != null && EF.Functions.ILike(s.Customer.CedulaOrRif, pattern))
+                    || (s.Cashier != null
+                        && ((s.Cashier.Name != null && EF.Functions.ILike(s.Cashier.Name, pattern))
+                            || (s.Cashier.FullName != null && EF.Functions.ILike(s.Cashier.FullName, pattern))
+                            || (s.Cashier.Cedula != null && EF.Functions.ILike(s.Cashier.Cedula, pattern))));
+            }
+
+            return s =>
+                (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern))
                 || (s.CustomerCedula != null && EF.Functions.ILike(s.CustomerCedula, pattern))
                 || (s.Customer != null && EF.Functions.ILike(s.Customer.Name, pattern))
-                || (s.Customer != null && EF.Functions.ILike(s.Customer.CedulaOrRif, pattern)));
+                || (s.Customer != null && EF.Functions.ILike(s.Customer.CedulaOrRif, pattern));
         }
 
-        return query.Where(s =>
-            (isNumericTerm && s.InvoiceNumber == invoiceMatch)
-            || (s.InvoiceNumber != null && s.InvoiceNumber.Value.ToString().Contains(term))
-            || (s.CustomerName != null && s.CustomerName.ToLower().Contains(lowered))
+        var lowered = term.ToLower();
+        if (includeCashier)
+        {
+            return s =>
+                (s.CustomerName != null && s.CustomerName.ToLower().Contains(lowered))
+                || (s.CustomerCedula != null && s.CustomerCedula.ToLower().Contains(lowered))
+                || (s.Customer != null && s.Customer.Name.ToLower().Contains(lowered))
+                || (s.Customer != null && s.Customer.CedulaOrRif.ToLower().Contains(lowered))
+                || (s.Cashier != null
+                    && ((s.Cashier.Name != null && s.Cashier.Name.ToLower().Contains(lowered))
+                        || (s.Cashier.FullName != null && s.Cashier.FullName.ToLower().Contains(lowered))
+                        || (s.Cashier.Cedula != null && s.Cashier.Cedula.ToLower().Contains(lowered))));
+        }
+
+        return s =>
+            (s.CustomerName != null && s.CustomerName.ToLower().Contains(lowered))
             || (s.CustomerCedula != null && s.CustomerCedula.ToLower().Contains(lowered))
             || (s.Customer != null && s.Customer.Name.ToLower().Contains(lowered))
-            || (s.Customer != null && s.Customer.CedulaOrRif.ToLower().Contains(lowered)));
+            || (s.Customer != null && s.Customer.CedulaOrRif.ToLower().Contains(lowered));
+    }
+
+    internal static bool TryParseInvoicePrefix(string term, out int prefix)
+    {
+        prefix = 0;
+        if (string.IsNullOrEmpty(term))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < term.Length; i++)
+        {
+            if (!char.IsAsciiDigit(term[i]))
+            {
+                return false;
+            }
+        }
+
+        return int.TryParse(term, NumberStyles.None, CultureInfo.InvariantCulture, out prefix);
+    }
+
+    internal static List<(int Min, int Max)> BuildInvoicePrefixRanges(int prefix)
+    {
+        var ranges = new List<(int Min, int Max)>();
+        if (prefix < 0)
+        {
+            return ranges;
+        }
+
+        if (prefix == 0)
+        {
+            ranges.Add((0, 0));
+            return ranges;
+        }
+
+        long min = prefix;
+        long max = prefix;
+        while (min <= int.MaxValue)
+        {
+            int clampedMax = max >= int.MaxValue ? int.MaxValue : (int)max;
+            ranges.Add(((int)min, clampedMax));
+
+            if (min > int.MaxValue / 10)
+            {
+                break;
+            }
+
+            min *= 10;
+            max = max * 10 + 9;
+        }
+
+        return ranges;
     }
 
     private static IQueryable<Sale> ApplyPendingPickupStatusFilter(IQueryable<Sale> query, string? status)
@@ -206,6 +329,7 @@ internal sealed class SalesHistoryService
         DateTime? startDate,
         DateTime? endDate,
         string? search = null,
+        string? saleCondition = null,
         int? cashierId = null,
         CancellationToken cancellationToken = default)
     {
@@ -221,38 +345,44 @@ internal sealed class SalesHistoryService
             query = query.Where(s => s.CashierId == cashierId.Value);
         }
 
+        query = ApplySaleConditionFilter(query, saleCondition);
+
         // La columna Date es "timestamp with time zone" (UTC): Npgsql rechaza parámetros
         // DateTime con Kind != Utc. Se utiliza TimeZoneHelper.GetUtcRange para convertir las
-        // fechas calendario locales de Venezuela (UTC-4) a límites exactos UTC de inicio y fin
-        // inclusivo del día, garantizando que las ventas nocturnas se incluyan correctamente.
+        // fechas calendario locales (zona configurada del comercio; fallback Venezuela UTC-4) a
+        // límites exactos UTC de inicio y fin inclusivo del día, garantizando que las ventas
+        // nocturnas se incluyan correctamente.
         bool shouldDefaultEndDate = startDate.HasValue && !endDate.HasValue;
-        var (startUtc, endExclusiveUtc) = TimeZoneHelper.GetUtcRange(startDate, endDate, defaultEndDateToToday: shouldDefaultEndDate);
+        TimeZoneInfo timeZone = _timeZoneProvider is null
+            ? TimeZoneHelper.GetVenezuelaTimeZone()
+            : await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+
+        DateTime? effectiveEndDate = endDate;
+        if (shouldDefaultEndDate)
+        {
+            var nowUtc = DateTime.UtcNow;
+            effectiveEndDate = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, timeZone).Date;
+        }
+
+        var (startUtc, endExclusiveUtc) = TimeZoneHelper.GetUtcRange(
+            startDate,
+            effectiveEndDate,
+            timeZone,
+            defaultEndDateToToday: false);
 
         if (startUtc.HasValue) query = query.Where(s => s.Date >= startUtc.Value);
         if (endExclusiveUtc.HasValue) query = query.Where(s => s.Date < endExclusiveUtc.Value);
 
-        // Búsqueda multicampo: ILIKE para explotar pg_trgm, con comodines escapados.
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            var pattern = ToLikePattern(term);
-            var isNumericTerm = int.TryParse(term, out var invoiceMatch);
-
-            query = query.Where(s =>
-                (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern)) ||
-                (s.CustomerCedula != null && EF.Functions.ILike(s.CustomerCedula, pattern)) ||
-                (s.Cashier != null &&
-                 ((s.Cashier.Name != null && EF.Functions.ILike(s.Cashier.Name, pattern)) ||
-                  (s.Cashier.FullName != null && EF.Functions.ILike(s.Cashier.FullName, pattern)) ||
-                  (s.Cashier.Cedula != null && EF.Functions.ILike(s.Cashier.Cedula, pattern)))) ||
-                (s.InvoiceNumber != null && s.InvoiceNumber.Value.ToString().Contains(term)) ||
-                (isNumericTerm && s.InvoiceNumber == invoiceMatch));
-        }
+        // Búsqueda multicampo: ILIKE/Contains para texto y rangos acotados para InvoiceNumber
+        // (aprovecha IX_Sales_InvoiceNumber sin casts ni ToString().Contains()).
+        query = ApplySearchFilter(query, search, includeCashier: true);
 
         int totalCount = await query.CountAsync(cancellationToken);
 
         var items = await query
             .OrderByDescending(s => s.Date)
+            // Lote 20: desempate estable para que Skip/Take no repita ni omita ventas del mismo día.
+            .ThenByDescending(s => s.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(s => new SaleHistoryDto
@@ -274,8 +404,20 @@ internal sealed class SalesHistoryService
             .ToListAsync(cancellationToken);
 
         var saleIds = items.Select(s => s.Id).ToList();
+        foreach (var dto in items)
+        {
+            // DateLocal uses the store zone resolved for this request, not a hardcoded UTC-4.
+            dto.DateLocal = ToStoreLocal(dto.Date, timeZone);
+        }
+
         if (saleIds.Count > 0)
         {
+            var receivablesBySale = await _context.Receivables
+                .AsNoTracking()
+                .Where(r => saleIds.Contains(r.SaleId) && r.Status != ReceivableStatus.Anulada)
+                .Select(r => new { r.SaleId, r.Status, r.BalanceUSD, r.HistoricalRate })
+                .ToDictionaryAsync(x => x.SaleId, cancellationToken);
+
             var returnAggs = await _context.SalesReturns
                 .AsNoTracking()
                 .Where(r => saleIds.Contains(r.OriginalOrderId))
@@ -309,6 +451,11 @@ internal sealed class SalesHistoryService
 
             foreach (var dto in items)
             {
+                if (receivablesBySale.TryGetValue(dto.Id, out var receivable))
+                {
+                    ApplyCreditFields(dto, receivable.Status, receivable.BalanceUSD, receivable.HistoricalRate);
+                }
+
                 if (returnAggs.TryGetValue(dto.Id, out var agg))
                 {
                     dto.SalesReturnsCount = agg.Count;
@@ -342,7 +489,7 @@ internal sealed class SalesHistoryService
 
         if (sale == null) throw new KeyNotFoundException($"Sale {saleId} not found.");
 
-        var dto = MapToHistoryDetail(sale);
+        var dto = await MapToHistoryDetailAsync(sale, cancellationToken);
 
         var returns = await _context.SalesReturns
             .AsNoTracking()
@@ -368,6 +515,78 @@ internal sealed class SalesHistoryService
 
         return dto;
     }
+
+    /// <summary>
+    /// Async variant used by callers that already materialized a Sale (detail and
+    /// ConfirmPickup): applies the configured store zone to DateLocal.
+    /// </summary>
+    internal async Task<SaleHistoryDto> MapToHistoryDetailAsync(Sale sale, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(sale);
+        var dto = MapToHistoryDetail(sale);
+        TimeZoneInfo timeZone = _timeZoneProvider is null
+            ? TimeZoneHelper.GetVenezuelaTimeZone()
+            : await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+        dto.DateLocal = ToStoreLocal(dto.Date, timeZone);
+
+        // La condición de crédito forma parte del detalle de historial: la obligación CxC no
+        // anulada define la marca y su saldo vivo se proyecta con la tasa congelada.
+        var receivable = await _context.Receivables
+            .AsNoTracking()
+            .Where(r => r.SaleId == sale.Id && r.Status != ReceivableStatus.Anulada)
+            .Select(r => new { r.Status, r.BalanceUSD, r.HistoricalRate })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (receivable != null)
+        {
+            ApplyCreditFields(dto, receivable.Status, receivable.BalanceUSD, receivable.HistoricalRate);
+        }
+
+        return dto;
+    }
+
+    /// <summary>
+    /// S2: condición de venta resuelta en servidor. `credit` = existe obligación CxC no anulada
+    /// (la marca sobrevive al pago de la deuda); `cash` = su negación. Vacío o desconocido =
+    /// todas, para conservar el contrato tolerante de los clientes existentes.
+    /// </summary>
+    private IQueryable<Sale> ApplySaleConditionFilter(IQueryable<Sale> query, string? saleCondition)
+    {
+        string condition = (saleCondition ?? string.Empty).Trim();
+
+        if (string.Equals(condition, "credit", StringComparison.OrdinalIgnoreCase))
+        {
+            return query.Where(s => _context.Receivables
+                .Any(r => r.SaleId == s.Id && r.Status != ReceivableStatus.Anulada));
+        }
+
+        if (string.Equals(condition, "cash", StringComparison.OrdinalIgnoreCase))
+        {
+            return query.Where(s => !_context.Receivables
+                .Any(r => r.SaleId == s.Id && r.Status != ReceivableStatus.Anulada));
+        }
+
+        return query;
+    }
+
+    private static void ApplyCreditFields(
+        SaleHistoryDto dto,
+        ReceivableStatus status,
+        decimal balanceUsd,
+        decimal historicalRate)
+    {
+        dto.IsCredit = true;
+        dto.CreditStatus = NormalizeCreditStatus(status);
+        dto.CreditBalanceUSD = balanceUsd;
+        dto.CreditBalanceBsS = Math.Round(balanceUsd * historicalRate, 2, MidpointRounding.AwayFromZero);
+    }
+
+    private static string NormalizeCreditStatus(ReceivableStatus status) => status switch
+    {
+        ReceivableStatus.Pagada => "Saldada",
+        ReceivableStatus.Parcial => "Parcial",
+        _ => "Pendiente"
+    };
 
     // 8.9-M17: mapeo único a SaleHistoryDto para que ConfirmPickup y el detalle produzcan
     // exactamente el mismo DTO.
@@ -411,13 +630,6 @@ internal sealed class SalesHistoryService
         };
     }
 
-    // 8.9-M11: patrón para ILIKE "%term%" con los comodines LIKE del usuario escapados.
-    private static string ToLikePattern(string term)
-    {
-        var escaped = term
-            .Replace("\\", "\\\\")
-            .Replace("%", "\\%")
-            .Replace("_", "\\_");
-        return $"%{escaped}%";
-    }
+    private static DateTime ToStoreLocal(DateTime value, TimeZoneInfo timeZone) =>
+        value.Kind == DateTimeKind.Utc ? TimeZoneInfo.ConvertTimeFromUtc(value, timeZone) : value;
 }

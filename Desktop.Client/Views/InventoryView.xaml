@@ -27,6 +27,45 @@
         <helpers:BindingProxy x:Key="Proxy" Data="{Binding}" />
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <converters:CurrencyMultiplierConverter x:Key="CurrencyMultiplierConverter" />
+
+        <!-- Sub-navegacion de Inventario: pastilla activa blanca con borde sobre riel blanco. -->
+        <Style x:Key="InventorySectionTabStyle" TargetType="Button">
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="16,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#475569"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="SectionTabBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="SectionTabBorder" Property="Background" Value="#F1F5F9"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         
         <!-- Enterprise Subtle Drop Shadow -->
         <DropShadowEffect x:Key="EnterpriseCardShadow"
@@ -47,10 +86,70 @@
     <Grid Margin="12,10,12,10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
+
+        <!-- Sub-navegacion: el catalogo y el informe de salud comparten el modulo de Inventario. -->
+        <Border Grid.Row="0"
+                Background="#FFFFFF"
+                BorderBrush="#E2E8F0"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="5"
+                HorizontalAlignment="Left"
+                Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="Catálogo"
+                        Command="{Binding ShowCatalogCommand}"
+                        AutomationProperties.AutomationId="Inventory_CatalogTabButton">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource InventorySectionTabStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCatalogSectionActive}" Value="True">
+                                    <Setter Property="Background" Value="#FFFFFF"/>
+                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                    <Setter Property="Foreground" Value="#5B21B6"/>
+                                    <Setter Property="FontWeight" Value="Bold"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button Content="Salud de inventario"
+                        Command="{Binding OpenInventoryHealthCommand}"
+                        AutomationProperties.AutomationId="Inventory_HealthButton"
+                        Visibility="{Binding CanUseInventoryHealth, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        Margin="4,0,0,0">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource InventorySectionTabStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsHealthSectionActive}" Value="True">
+                                    <Setter Property="Background" Value="#FFFFFF"/>
+                                    <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                    <Setter Property="Foreground" Value="#5B21B6"/>
+                                    <Setter Property="FontWeight" Value="Bold"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+        </Border>
+
+        <!-- El cuerpo del catálogo scrollea con la vista: la grilla crece con todas las filas
+             de la página (25) en lugar de mostrar un scroll interno propio. -->
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False"
+                      Visibility="{Binding IsCatalogSectionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
                 <!-- Cabecera estándar -->
         <Grid Grid.Row="0" Margin="0,0,0,12">
@@ -181,7 +280,7 @@
                     <!-- 8.179-T2 (S4): filtro por categoría (incluye subárbol); "Todas" = sin filtro -->
                     <ComboBox ItemsSource="{Binding CategoryFilterOptions}"
                               SelectedItem="{Binding SelectedCategoryFilter, Mode=TwoWay}"
-                              DisplayMemberPath="Path"
+                              DisplayMemberPath="Path" materialDesign:HintAssist.Hint="Todas las categorías"
                               AutomationProperties.AutomationId="Inventory_CategoryFilterCombo"
                               Style="{StaticResource EnterpriseComboBoxStyle}"
                               Height="40"
@@ -197,26 +296,6 @@
                 
                 <!-- 3. Acciones del catálogo a la derecha — compactas para no recortarse -->
                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
-                    <!-- Paso 15: informe ejecutivo de rotacion y stock muerto -->
-                    <Button Command="{Binding OpenInventoryHealthCommand}"
-                            AutomationProperties.AutomationId="Inventory_HealthButton"
-                            Background="#FFFFFF"
-                            BorderBrush="#CBD5E1"
-                            BorderThickness="1"
-                            Foreground="#475569"
-                            Visibility="{Binding CanUseInventoryHealth, Converter={StaticResource BooleanToVisibilityConverter}}"
-                            ToolTipService.InitialShowDelay="150"
-                            ToolTipService.BetweenShowDelay="50"
-                            ToolTipService.ShowDuration="8000"
-                            ToolTip="Salud de inventario: rotacion, stock muerto y capital inmovilizado"
-                            Width="38"
-                            Height="38"
-                            Padding="0"
-                            Margin="0,0,8,0"
-                            materialDesign:ButtonAssist.CornerRadius="6">
-                        <materialDesign:PackIcon Kind="ChartBoxOutline" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Button>
-
                     <!-- Actualizar: solo icono -->
                     <Button Command="{Binding RefreshCommand}"
                             AutomationProperties.AutomationId="Inventory_RefreshButton"
@@ -377,9 +456,6 @@
                         <!-- CTA completa, anclada a la columna derecha Auto -->
                         <Button Command="{Binding OpenBulkPriceEditCommand}"
                                 AutomationProperties.AutomationId="Inventory_BulkPriceEditButton"
-                                Background="#6D28D9"
-                                BorderBrush="#6D28D9"
-                                Foreground="#FFFFFF"
                                 Height="34"
                                 Padding="14,0"
                                 materialDesign:ButtonAssist.CornerRadius="6"
@@ -387,9 +463,24 @@
                                 ToolTipService.BetweenShowDelay="50"
                                 ToolTipService.ShowDuration="8000"
                                 ToolTip="Abrir edición masiva de precios para los productos seleccionados (Ctrl+E)">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource MaterialDesignRaisedButton}">
+                                    <Setter Property="Background" Value="#6D28D9"/>
+                                    <Setter Property="BorderBrush" Value="#6D28D9"/>
+                                    <Setter Property="Foreground" Value="#FFFFFF"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="1"/>
+                                            <Setter Property="Background" Value="#CBD5E1"/>
+                                            <Setter Property="BorderBrush" Value="#94A3B8"/>
+                                            <Setter Property="Foreground" Value="#0F172A"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <materialDesign:PackIcon Kind="CurrencyUsd" Width="16" Height="16" Margin="0,0,6,0" Foreground="#FFFFFF"/>
-                                <TextBlock Text="Editar precios" FontWeight="Bold" VerticalAlignment="Center" Foreground="#FFFFFF"/>
+                                <materialDesign:PackIcon Kind="CurrencyUsd" Width="16" Height="16" Margin="0,0,6,0"/>
+                                <TextBlock Text="Editar precios" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -927,7 +1018,7 @@
                         </DataGridTemplateColumn>
 
                         <!-- 8. Acciones: repetición rápida + Kebab Menu ⋮ -->
-                        <DataGridTemplateColumn Header="ACCIONES" HeaderStyle="{StaticResource CenterAlignedHeader}" Width="95" MinWidth="95">
+                        <DataGridTemplateColumn Header="" HeaderStyle="{StaticResource CenterAlignedHeader}" Width="95" MinWidth="95">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -1173,6 +1264,15 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
+        </Grid>
+        </Grid>
+        </ScrollViewer>
+
+        <!-- Subseccion embebida: el host conserva el DataContext del catalogo (InventoryViewModel)
+             y solo la vista hija recibe el ViewModel de salud. -->
+        <Grid Grid.Row="1"
+              Visibility="{Binding IsHealthSectionActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <local:InventoryHealthView DataContext="{Binding InventoryHealth}"/>
         </Grid>
     </Grid>
 </UserControl>

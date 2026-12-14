@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Text;
 using Core.Helpers;
@@ -49,40 +48,7 @@ public static class DeliveryNotePdfGenerator
                 $"{contentObjectNumber} 0 obj\n<< /Length {contentBytes.Length} >>\nstream\n{content}\nendstream\nendobj");
         }
 
-        using var stream = new MemoryStream();
-        using (var writer = new StreamWriter(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("%PDF-1.4");
-            writer.Flush();
-        }
-
-        var offsets = new List<long>();
-        foreach (var pdfObject in objects)
-        {
-            offsets.Add(stream.Position);
-            byte[] objectBytes = Encoding.ASCII.GetBytes(pdfObject + "\n");
-            stream.Write(objectBytes, 0, objectBytes.Length);
-        }
-
-        long startXRef = stream.Position;
-        using (var writer = new StreamWriter(stream, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("xref");
-            writer.WriteLine($"0 {objects.Count + 1}");
-            writer.WriteLine("0000000000 65535 f ");
-            foreach (var offset in offsets)
-            {
-                writer.WriteLine($"{offset:D10} 00000 n ");
-            }
-            writer.WriteLine("trailer");
-            writer.WriteLine($"<< /Size {objects.Count + 1} /Root 1 0 R >>");
-            writer.WriteLine("startxref");
-            writer.WriteLine(startXRef);
-            writer.WriteLine("%%EOF");
-            writer.Flush();
-        }
-
-        return stream.ToArray();
+        return PdfDocumentWriter.Write(objects);
     }
 
     private static IReadOnlyList<string> BuildContent(
@@ -231,80 +197,12 @@ public static class DeliveryNotePdfGenerator
         WriteLeft(sb, $"Comprobante no fiscal - Pagina {pageNumber}", 40, 35, "/F1 8 Tf", "0.5 0.5 0.5 rg");
     }
 
+    // Audit Round 4 (#4): shared Td layout; this generator's fallback font size stays 8.
     private static void WriteLeft(StringBuilder sb, string text, float x, float y, string font, string color)
-    {
-        sb.AppendLine("BT");
-        sb.AppendLine(font);
-        sb.AppendLine(color);
-        sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0:0.##} {1:0.##} Td", x, y));
-        sb.AppendLine($"({Escape(text)}) Tj");
-        sb.AppendLine("ET");
-    }
+        => PdfTextLayout.WriteLeft(sb, text, x, y, font, color);
 
     private static void WriteRight(StringBuilder sb, string text, float rightX, float y, string font, string color)
-    {
-        float left = rightX - Measure(text, font);
-        sb.AppendLine("BT");
-        sb.AppendLine(font);
-        sb.AppendLine(color);
-        sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0:0.##} {1:0.##} Td", left, y));
-        sb.AppendLine($"({Escape(text)}) Tj");
-        sb.AppendLine("ET");
-    }
-
-    private static float Measure(string text, string font)
-    {
-        float size = font switch
-        {
-            var value when value.Contains("16 Tf") => 16f,
-            var value when value.Contains("9 Tf") => 9f,
-            var value when value.Contains("8.5 Tf") => 8.5f,
-            _ => 8f
-        };
-        float scale = size / 1000f;
-        float total = 0f;
-        foreach (char character in text)
-        {
-            if (character >= '0' && character <= '9') total += 556f * scale;
-            else if (character == ' ') total += 278f * scale;
-            else if (character == '.' || character == ',' || character == ':') total += 278f * scale;
-            else if (char.IsUpper(character)) total += 667f * scale;
-            else total += 500f * scale;
-        }
-        return total;
-    }
-
-    private static string Escape(string text)
-    {
-        if (string.IsNullOrEmpty(text)) return string.Empty;
-        var sb = new StringBuilder();
-        foreach (char character in text)
-        {
-            switch (character)
-            {
-                case '(': sb.Append(@"\("); break;
-                case ')': sb.Append(@"\)"); break;
-                case '\\': sb.Append(@"\\"); break;
-                case 'á': sb.Append(@"\341"); break;
-                case 'é': sb.Append(@"\351"); break;
-                case 'í': sb.Append(@"\355"); break;
-                case 'ó': sb.Append(@"\363"); break;
-                case 'ú': sb.Append(@"\372"); break;
-                case 'ñ': sb.Append(@"\361"); break;
-                case 'Ñ': sb.Append(@"\321"); break;
-                case 'Á': sb.Append(@"\301"); break;
-                case 'É': sb.Append(@"\311"); break;
-                case 'Í': sb.Append(@"\315"); break;
-                case 'Ó': sb.Append(@"\323"); break;
-                case 'Ú': sb.Append(@"\332"); break;
-                default:
-                    if (character < 128) sb.Append(character);
-                    else sb.Append(PdfTextEscape.EncodeChar(character));
-                    break;
-            }
-        }
-        return sb.ToString();
-    }
+        => PdfTextLayout.WriteRight(sb, text, rightX, y, font, color, defaultFontSize: 8f);
 }
 
 

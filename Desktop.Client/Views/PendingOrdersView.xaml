@@ -482,7 +482,8 @@
                                                      Foreground="#334155" VerticalAlignment="Center"
                                                      Margin="10,0,4,0"/>
                             <Grid Grid.Column="1">
-                                <TextBox AutomationProperties.AutomationId="PendingOrders_SearchInput"
+                                <TextBox x:Name="SearchBox"
+                                         AutomationProperties.AutomationId="PendingOrders_SearchInput"
                                          Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                          BorderThickness="0" Background="Transparent"
                                          VerticalContentAlignment="Center" FontSize="14"
@@ -559,6 +560,7 @@
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Ellipse Width="8" Height="8" Fill="#059669" Margin="0,0,6,0"
                                      VerticalAlignment="Center"/>
+                            <TextBlock Text="Tasa:" FontSize="13" FontWeight="SemiBold" Foreground="#065F46" Margin="0,0,4,0" VerticalAlignment="Center"/>
                             <TextBlock Text="{Binding ExchangeRateDisplay, Mode=OneWay}"
                                        FontSize="14" FontWeight="Bold" Foreground="#064E3B"
                                        VerticalAlignment="Center"
@@ -607,7 +609,7 @@
                               HorizontalGridLinesBrush="#E2E8F0"
                               VerticalGridLinesBrush="Transparent"
                               HeadersVisibility="Column"
-                              ColumnHeaderHeight="44"
+                              ColumnHeaderHeight="44" MinHeight="240"
                               ColumnHeaderStyle="{StaticResource PendingColumnHeaderStyle}"
                               RowStyle="{StaticResource PendingRowStyle}"
                               CellStyle="{StaticResource PendingCellStyle}"
@@ -859,24 +861,36 @@
                                  Foreground="#6D28D9" BorderThickness="0"
                                  Visibility="{Binding IsDetailBusy, Converter={StaticResource BoolToVis}}"
                                  Margin="0,0,12,0" VerticalAlignment="Center"/>
-                    <Button Content="Anular"
-                            Command="{Binding DetailCancelCommand}"
+                    <Button Command="{Binding DetailCancelCommand}"
                             ToolTip="{Binding DetailCancelToolTip}"
                             Style="{StaticResource PendingDiscreetDangerButtonStyle}"
-                            Height="32" Padding="14,0" Margin="0,0,8,0"
-                            AutomationProperties.AutomationId="OrderDetail_Cancel"/>
-                    <Button Content="Editar"
-                            Command="{Binding DetailEditCommand}"
+                            Height="36" MinWidth="88" Padding="18,0" Margin="0,0,8,0"
+                            AutomationProperties.AutomationId="OrderDetail_Cancel">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="TrashCanOutline" Width="15" Height="15" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="Anular" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding DetailEditCommand}"
                             ToolTip="{Binding DetailEditToolTip}"
                             Style="{StaticResource PendingSecondaryButtonStyle}"
-                            Height="32" Padding="14,0" Margin="0,0,8,0"
-                            AutomationProperties.AutomationId="OrderDetail_Edit"/>
-                    <Button Content="Cobrar"
-                            Command="{Binding DetailCheckoutCommand}"
+                            Height="36" MinWidth="88" Padding="18,0" Margin="0,0,8,0"
+                            AutomationProperties.AutomationId="OrderDetail_Edit">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="PencilOutline" Width="15" Height="15" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="Editar" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding DetailCheckoutCommand}"
                             ToolTip="{Binding DetailCheckoutToolTip}"
                             Style="{StaticResource PendingPrimaryButtonStyle}"
-                            Height="32" Padding="16,0"
-                            AutomationProperties.AutomationId="OrderDetail_Checkout"/>
+                            Height="36" MinWidth="96" Padding="20,0"
+                            AutomationProperties.AutomationId="OrderDetail_Checkout">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="CheckCircleOutline" Width="15" Height="15" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="Cobrar" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </shared:OrderDetailSlideOverControl.FooterActions>
         </shared:OrderDetailSlideOverControl>

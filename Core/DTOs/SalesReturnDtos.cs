@@ -18,7 +18,8 @@ public enum SalesReturnResolutionType
 {
     StoreCredit = 0,
     MerchandiseExchange = 1,
-    CxCDebtReductionOnly = 2
+    CxCDebtReductionOnly = 2,
+    CxCDebtReductionWithCashRefund = 3
 }
 
 public sealed class ReturnableSaleItemDto
@@ -34,6 +35,14 @@ public sealed class ReturnableSaleItemDto
     public decimal AlreadyReturnedGoodOrMermaQuantity { get; set; }
     public decimal AvailableDeliveredQuantity { get; set; }
     public decimal AvailableCustodyQuantity { get; set; }
+
+    /// <summary>
+    /// Alias explícitos del contrato de lectura: cantidades devolvibles por origen. Se mantienen
+    /// las propiedades históricas para compatibilidad con clientes ya desplegados.
+    /// </summary>
+    public decimal DeliveredAvailableQty => AvailableDeliveredQuantity;
+    public decimal CustodyAvailableQty => AvailableCustodyQuantity;
+
     public decimal TotalAvailableToReturnQuantity { get; set; }
     public decimal OriginalUnitPriceBsS { get; set; }
     public decimal OriginalUnitPriceUsd { get; set; }
@@ -65,6 +74,7 @@ public sealed class ReturnableSaleDto
     public bool IsWithinReturnWindow { get; set; }
     public bool IsEligible { get; set; }
     public string? IneligibilityReason { get; set; }
+    public bool CanRefundMoney { get; set; }
     public List<ReturnableSaleItemDto> Items { get; set; } = new();
     public List<SalesReturnSummaryDto> PreviousReturns { get; set; } = new();
 }
@@ -83,6 +93,11 @@ public sealed class PreviewSalesReturnRequest
 {
     public int? ReassignCustomerId { get; set; }
     public SalesReturnResolutionType ResolutionType { get; set; } = SalesReturnResolutionType.StoreCredit;
+    public int? RefundPayoutMethodId { get; set; }
+
+    [MaxLength(100)]
+    public string? RefundReferenceNumber { get; set; }
+
     public List<SalesReturnLineRequest> Items { get; set; } = new();
 }
 
@@ -122,6 +137,11 @@ public sealed class CreateSalesReturnRequest
     public string? Notes { get; set; }
 
     public int? ReassignCustomerId { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+
+    [MaxLength(100)]
+    public string? RefundReferenceNumber { get; set; }
+
     public List<SalesReturnLineRequest> Items { get; set; } = new();
     public ReturnExchangeOrderRequest? ExchangeOrder { get; set; }
 
@@ -162,6 +182,16 @@ public sealed class SalesReturnPreviewDto
     public bool ReceivableSettled { get; set; }
     public decimal AvailableCreditBsS { get; set; }
     public decimal AvailableCreditUsd { get; set; }
+    public decimal EligibleCashRefundUsd { get; set; }
+    public decimal EligibleCashRefundBsS { get; set; }
+    public bool CanRefundMoney { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+    public string? RefundPayoutMethodName { get; set; }
+    public string? RefundCurrencyCode { get; set; }
+    public string? RefundReferenceNumber { get; set; }
+    public decimal RefundedUsd { get; set; }
+    public decimal RefundedLocal { get; set; }
+    public bool? RefundIsPhysicalCash { get; set; }
     public decimal TotalGoodConditionUnits { get; set; }
     public decimal TotalDamagedMermaUnits { get; set; }
     public decimal TotalCustodyReleasedUnits { get; set; }
@@ -188,6 +218,17 @@ public sealed class SalesReturnResultDto
     public decimal CxcDebtReducedUsd { get; set; }
     public decimal OpenDebtAfterUsd { get; set; }
     public decimal CreditNoteGeneratedBsS { get; set; }
+    public decimal CashRefundedUsd { get; set; }
+    public decimal CashRefundedBsS { get; set; }
+    public decimal? CashRefundRate { get; set; }
+    public int? CashTransactionId { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+    public string? RefundPayoutMethodName { get; set; }
+    public string? RefundCurrencyCode { get; set; }
+    public string? RefundReferenceNumber { get; set; }
+    public decimal RefundedUsd { get; set; }
+    public decimal RefundedLocal { get; set; }
+    public bool? RefundIsPhysicalCash { get; set; }
     public int? CreditLotId { get; set; }
     public string? CreditLotReceiptNumber { get; set; }
     public decimal? NewCustomerLocalPocketBalance { get; set; }
@@ -216,6 +257,13 @@ public sealed class SalesReturnSummaryDto
     public decimal TotalReturnedUsd { get; set; }
     public decimal CxcDebtReducedUsd { get; set; }
     public decimal CreditNoteGeneratedBsS { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+    public string? RefundPayoutMethodName { get; set; }
+    public string? RefundCurrencyCode { get; set; }
+    public string? RefundReferenceNumber { get; set; }
+    public decimal RefundedUsd { get; set; }
+    public decimal RefundedLocal { get; set; }
+    public bool? RefundIsPhysicalCash { get; set; }
     public int? ExchangeOrderId { get; set; }
     public int? ExchangeInvoiceNumber { get; set; }
     public string CreatedByUserName { get; set; } = string.Empty;
@@ -245,6 +293,15 @@ public sealed class SalesReturnTicketDto
     public decimal TotalReturnedUsd { get; set; }
     public decimal CxcDebtReducedUsd { get; set; }
     public decimal CreditNoteGeneratedBsS { get; set; }
+    public decimal CashRefundedUsd { get; set; }
+    public decimal CashRefundedBsS { get; set; }
+    public int? RefundPayoutMethodId { get; set; }
+    public string? RefundPayoutMethodName { get; set; }
+    public string? RefundCurrencyCode { get; set; }
+    public string? RefundReferenceNumber { get; set; }
+    public decimal RefundedUsd { get; set; }
+    public decimal RefundedLocal { get; set; }
+    public bool? RefundIsPhysicalCash { get; set; }
     public string? CreditLotReceiptNumber { get; set; }
     public decimal? PocketVesBalanceAfter { get; set; }
     public string LocalCurrencyCode { get; set; } = "VES";

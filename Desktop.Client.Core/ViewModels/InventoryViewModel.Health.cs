@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Desktop.Client.Messages;
@@ -15,6 +16,21 @@ public partial class InventoryViewModel
         _inventoryRotationService != null &&
         (UserSession == null || UserSession.CanMutateCatalog);
 
+    // Subseccion embebida: el estado vive en el ViewModel del catalogo para no tocar la navegacion
+    // de MainWindow. El informe se crea una sola vez y conserva sus datos entre activaciones.
+    [ObservableProperty]
+    private bool _isHealthSectionActive;
+
+    public bool IsCatalogSectionActive => !IsHealthSectionActive;
+
+    [ObservableProperty]
+    private InventoryHealthViewModel? _inventoryHealth;
+
+    partial void OnIsHealthSectionActiveChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsCatalogSectionActive));
+    }
+
     [RelayCommand(CanExecute = nameof(CanUseInventoryHealth))]
     private async Task OpenInventoryHealth()
     {
@@ -28,26 +44,37 @@ public partial class InventoryViewModel
             return;
         }
 
-        var viewModel = new InventoryHealthViewModel(
-            _inventoryRotationService,
-            _productService,
-            _categoryService,
-            _dialogService,
-            _settingsService,
-            UserSession,
-            _dispatcherInvoker);
+        IsHealthSectionActive = true;
 
-        // El dialogo abre de inmediato y muestra su estado de carga; no bloqueamos la apertura
-        // esperando el HTTP del reporte.
-        _ = viewModel.EnsureLoadedAsync();
-        var applied = _dialogService.ShowInventoryHealthDialog(viewModel);
-        viewModel.Dispose();
+        if (InventoryHealth == null)
+        {
+            InventoryHealth = new InventoryHealthViewModel(
+                _inventoryRotationService,
+                _productService,
+                _categoryService,
+                _dialogService,
+                _settingsService,
+                UserSession,
+                _dispatcherInvoker);
+            InventoryHealth.RequestClose = () => IsHealthSectionActive = false;
+        }
 
-        if (!applied)
+        // EnsureLoadedAsync es idempotente: la primera activacion carga y las posteriores muestran
+        // lo cacheado; el refresco explicito queda en el comando Actualizar del informe.
+        await InventoryHealth.EnsureLoadedAsync();
+    }
+
+    [RelayCommand]
+    private async Task ShowCatalog()
+    {
+        IsHealthSectionActive = false;
+
+        if (InventoryHealth?.ConsumeAppliedPriceChanges() != true)
         {
             return;
         }
 
+        // Mismo cierre que el modal anterior: la promocion aplicada invalida el catalogo visible.
         ResetSelection();
         await LoadDataAsync(false, targetPage: CurrentPage > 0 ? CurrentPage : 1);
         WeakReferenceMessenger.Default.Send(new CatalogUpdatedMessage());

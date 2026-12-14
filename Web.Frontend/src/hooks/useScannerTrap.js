@@ -2,19 +2,42 @@ import { useEffect, useRef } from 'react';
 import { isValidBarcode } from '../utils/barcodeValidator';
 
 /**
+ * LOTE 22C (S6): compuerta pura de la pistola. `enabled=false` (checkout o confirmación local
+ * abiertos) descarta la ráfaga y limpia el buffer; los inputs editables que no son el buscador
+ * POS también se ignoran. Exportada para probar el gating sin DOM.
+ * @param {{ enabled?: boolean, isInput?: boolean, isPosSearch?: boolean }} state
+ * @returns {{ armed: boolean, reset: boolean }}
+ */
+export function resolveScannerTrapGate({ enabled = true, isInput = false, isPosSearch = false } = {}) {
+  if (!enabled) return { armed: false, reset: true };
+  if (isInput && !isPosSearch) return { armed: false, reset: true };
+  return { armed: true, reset: false };
+}
+
+/**
  * Hook para captura global no intrusiva de pistolas lectoras de código de barras físicas (USB / Bluetooth HID).
  * Discrimina entre ráfagas ultrarrápidas de escáner (<= 60ms entre teclas) y tipeo humano.
  * @param {(code: string) => void | Promise<void>} onScan - Callback al detectar un código válido.
  * @param {number} [maxInterKeyIntervalMs=60] - Umbral máximo entre caracteres.
+ * @param {{ enabled?: boolean }} [options] - `enabled=false` ignora ráfagas mientras hay un diálogo.
  */
-export function useScannerTrap(onScan, maxInterKeyIntervalMs = 60) {
+export function useScannerTrap(onScan, maxInterKeyIntervalMs = 60, { enabled = true } = {}) {
   const onScanRef = useRef(onScan);
   const bufferRef = useRef('');
   const lastKeyTimeRef = useRef(0);
+  const enabledRef = useRef(enabled);
 
   useEffect(() => {
     onScanRef.current = onScan;
   }, [onScan]);
+
+  useEffect(() => {
+    enabledRef.current = enabled;
+    if (!enabled) {
+      bufferRef.current = '';
+      lastKeyTimeRef.current = 0;
+    }
+  }, [enabled]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -29,12 +52,16 @@ export function useScannerTrap(onScan, maxInterKeyIntervalMs = 60) {
       // (por ejemplo: notas, nombre de cliente, monto manual) que no sea el buscador POS,
       // no interceptamos la entrada.
       const target = e.target;
-      const isInput = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+      const isInput = (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement)
+        || (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement);
       const isPosSearch = target?.classList?.contains('pos-search-input') || target?.getAttribute('data-scanner-trap') === 'true';
 
-      if (isInput && !isPosSearch) {
-        bufferRef.current = '';
-        lastKeyTimeRef.current = 0;
+      const gate = resolveScannerTrapGate({ enabled: enabledRef.current, isInput, isPosSearch });
+      if (!gate.armed) {
+        if (gate.reset) {
+          bufferRef.current = '';
+          lastKeyTimeRef.current = 0;
+        }
         return;
       }
 

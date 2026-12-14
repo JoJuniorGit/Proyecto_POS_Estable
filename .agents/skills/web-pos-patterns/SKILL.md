@@ -1,183 +1,32 @@
 ---
 name: web-pos-patterns
 description: >-
-  Standardizes React 19 + Vite web client patterns for the POS application. Covers POS keyboard hotkey gating
-  (usePosHotkeys), real-time monetary formatting (useAtmKeypad), network reconnect polling, modal isolation,
-  and Vanilla CSS design tokens (var(--bg-surface), var(--text-primary), var(--border), var(--bg-hover))
-  aligned with Desktop Material Design. Activate this skill when building or editing React components,
-  web checkout modals, ATM numeric keypads, or touch/mobile responsive views.
+  Router for the React 19 + Vite web client. Design rules are not duplicated here: read DESIGN.md
+  for tokens, typography, pills and components, and PRODUCT.md for product truth and the POS
+  hotkey map. Activate when editing Web.Frontend components, styles, checkout modals or POS
+  interactions; load those two files before writing.
 ---
 
-# Web POS Patterns & React Standards Guide
+# Web client — source pointers
 
-> **Referencia de código:** Este skill supplementa `docs/coding-guidelines-web.md`. Léelo antes de escribir código React.
+This skill no longer owns design rules. The old token block (blue `--primary`, radii 10/16), the
+pill geometry/palette and the hotkey table were removed so they cannot conflict with the canonical
+sources. Do not reintroduce them.
 
-This skill governs the web client development in `React 19 + Vite + Vanilla CSS Custom Properties`, ensuring instant responsiveness, touchscreen compatibility, and 100% behavioral parity with the Desktop WPF application.
+## Read before editing web UI
 
----
+1. `DESIGN.md` — visual system: colors, typography, layout, shapes, components, pills, dark rules.
+2. `PRODUCT.md` — product truth, operating context and the POS hotkey map.
+3. `Web.Frontend/src/styles/tokens.css` — the CSS custom properties actually implemented.
+   Tokens `--radius-md: 10px` and `--radius-lg: 16px` are legacy; new surfaces use the scale in
+   `DESIGN.md`.
 
-## 1. POS Hotkey Hook with Modal Gating (`usePosHotkeys.js`)
+## Implementation patterns
 
-**Rule**: Global hotkeys must be suppressed when typing inside inputs/textareas and gated when modal dialogs are open:
+No code snippets are duplicated here. Use the real modules:
 
-```javascript
-import { useEffect } from 'react';
+- POS hotkeys and gating: `Web.Frontend/src/hooks/usePosHotkeys.js`.
+- Money parsing and formatting: `Web.Frontend/src/utils/formatters.js`.
 
-/**
- * Hook global de atajos de teclado POS con gating de modales y protección de inputs.
- */
-export function usePosHotkeys({
-  onCheckout,
-  onFocusSearch,
-  onHoldOrder,
-  onClearSale,
-  isModalOpen = false,
-  onCloseModal
-}) {
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      const isInputFocused = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-
-      // ESC: Cierra el modal activo si existe, de lo contrario no propaga
-      if (e.key === 'Escape') {
-        if (isModalOpen && onCloseModal) {
-          e.preventDefault();
-          onCloseModal();
-          return;
-        }
-      }
-
-      // Si hay un modal abierto, bloquear atajos globales de fondo
-      if (isModalOpen) return;
-
-      // F1: Cobrar / Checkout
-      if (e.key === 'F1') {
-        e.preventDefault();
-        onCheckout?.();
-      }
-      // F2: Enfocar buscador
-      else if (e.key === 'F2') {
-        e.preventDefault();
-        onFocusSearch?.();
-      }
-      // F4: Poner pedido en espera
-      else if (e.key === 'F4') {
-        e.preventDefault();
-        onHoldOrder?.();
-      }
-      // F8: Limpiar venta
-      else if (e.key === 'F8' && !isInputFocused) {
-        e.preventDefault();
-        onClearSale?.();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [onCheckout, onFocusSearch, onHoldOrder, onClearSale, isModalOpen, onCloseModal]);
-}
-```
-
----
-
-## 2. ATM Numeric Keypad Hook (`useAtmKeypad.js`)
-
-For high-speed cash entry where typing digits fills from cents to units (e.g. typing `1`, `0`, `0` produces `1.00`):
-
-```javascript
-import { useState, useCallback } from 'react';
-
-export function useAtmKeypad(initialValue = 0) {
-  const [cents, setCents] = useState(Math.round(initialValue * 100));
-
-  const appendDigit = useCallback((digit) => {
-    setCents((prev) => {
-      const next = prev * 10 + digit;
-      return next <= 99999999 ? next : prev; // Limit max amount
-    });
-  }, []);
-
-  const backspace = useCallback(() => {
-    setCents((prev) => Math.floor(prev / 10));
-  }, []);
-
-  const clear = useCallback(() => {
-    setCents(0);
-  }, []);
-
-  const amount = cents / 100;
-  const formatted = amount.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-  return { amount, formatted, appendDigit, backspace, clear };
-}
-```
-
----
-
-## 3. Vanilla CSS Design Tokens (WPF Material Parity)
-
-* **Strict Rule**: Never introduce Tailwind or third-party CSS utility libraries. Use the project's native CSS custom properties defined in `Web.Frontend/src/index.css`:
-
-```css
-/* Tokens Oficiales Extraídos de WPF Desktop */
-:root {
-  --bg-primary: #F8FAFC;
-  --bg-surface: #FFFFFF;
-  --bg-hover: #F1F5F9;
-  --border: #CBD5E1;
-  --text-primary: #0F172A;
-  --text-muted: #64748B;
-  --primary: #2563EB;
-  --primary-hover: #1D4ED8;
-  --success: #16A34A;
-  --warning: #D97706;
-  --danger: #DC2626;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
-}
-
-/* Ejemplo de Tarjeta de Componente */
-.pos-card {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-  padding: 16px;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.pos-card:hover {
-  background-color: var(--bg-hover);
-}
-```
-
----
-
-## 4. Network Reconnect & Health Polling
-
-Handle backend reconnection cleanly without full page refreshes:
-
-```javascript
-import { useEffect, useState } from 'react';
-
-export function useNetworkStatus(checkIntervalMs = 5000) {
-  const [isOnline, setIsOnline] = useState(true);
-
-  useEffect(() => {
-    const checkHealth = async () => {
-      try {
-        const res = await fetch('/api/health', { method: 'GET', cache: 'no-store' });
-        setIsOnline(res.ok);
-      } catch {
-        setIsOnline(false);
-      }
-    };
-
-    const interval = setInterval(checkHealth, checkIntervalMs);
-    return () => clearInterval(interval);
-  }, [checkIntervalMs]);
-
-  return { isOnline };
-}
-```
+If code and documentation disagree, the code is observed behavior and `DESIGN.md` is the intended
+system. Report the drift instead of inventing a third rule.

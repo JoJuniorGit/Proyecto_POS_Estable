@@ -34,7 +34,19 @@ public class DailyClosureDto
 
     public decimal? DifferenceUsd { get; set; }
 
+    /// <summary>
+    /// #2: true si el servidor guardó los comprobantes; false si todos los intentos fallaron;
+    /// null = desconocido (replay idempotente de un cierre ya registrado).
+    /// </summary>
+    public bool? ReceiptSaved { get; set; }
+
     public List<ClosureDetailDto> Details { get; set; } = new();
+
+    /// <summary>
+    /// Wave 2 Money Refund: electronic refunds of the shift (assumed Wave 1 JSON property
+    /// "electronicRefunds"). Null/empty on today's backend keeps the audit section hidden.
+    /// </summary>
+    public List<ElectronicRefundClientDto> ElectronicRefunds { get; set; } = new();
 }
 
 public class ClosureDetailDto

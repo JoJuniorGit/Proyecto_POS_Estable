@@ -2,7 +2,6 @@ using Core.Diagnostics;
 using Core.Logging;
 using Backend.API.Services;
 using Backend.API.Startup;
-using DotNetEnv;
 using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
 
@@ -104,6 +103,9 @@ try
         httpPort,
         httpsPort));
 
+    // 15C/S6: huella del certificado TLS activo para el pinning por QR/emparejamiento.
+    builder.Services.AddSingleton(new Backend.API.Services.TlsCertificateInfo(httpsCert));
+
     if (reverseProxyEnabled)
     {
         AppLogger.LogStart($"HTTPS delegado al reverse proxy en el puerto {reverseProxyPort}; Kestrel escucha solo en loopback:{httpPort}.");
@@ -131,33 +133,6 @@ try
     // Enable Windows Service integration (allows sc.exe to manage service natively without Error 1053)
     builder.Host.UseWindowsService();
 
-    // 8.29-B4: carga de .env SOLO en Desarrollo. En Producción/Stage no se recorre el
-    // directorio base en busca de .env: evita que un .env residual de un publish/build
-    // viejos (o una carpeta de trabajo) inyecte conexiones/secretos en producción.
-    if (builder.Environment.IsDevelopment())
-    {
-        try
-        {
-            var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
-            while (dir != null)
-            {
-                var envCandidate = Path.Combine(dir.FullName, ".env");
-                if (File.Exists(envCandidate))
-                {
-                    Env.Load(envCandidate);
-                    break;
-                }
-                dir = dir.Parent;
-            }
-        }
-        catch (Exception ex)
-        {
-            // 8B-B4 / CLEAN-03 (8.158): no dejar el catch vacío; el .env es opcional en Desarrollo
-            // (appsettings ya cargó), así que se registra el aviso sin abortar el arranque.
-            AppLogger.LogWarn($"No se pudo recorrer el directorio base en busca de configuracion: {ex.Message}", "Backend.API.Program.DotEnvBootstrap");
-        }
-    }
-
     // Prioritize Connection String from appsettings.json / appsettings.Production.json
     var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
     var dbPasswordEnv = Environment.GetEnvironmentVariable("DB_PASSWORD");
@@ -170,6 +145,8 @@ try
             csb.Password = dbPasswordEnv;
         }
         connectionString = csb.ToString();
+        // Propagar la cadena resuelta (con DB_PASSWORD) a IConfiguration para servicios como DatabaseBackupService.
+        builder.Configuration["ConnectionStrings:DefaultConnection"] = connectionString;
         AppLogger.LogStart($"DB Connection configured: Host={csb.Host};Port={csb.Port};Database={csb.Database};Username={csb.Username}");
     }
 
@@ -199,7 +176,7 @@ try
     StartupTimeline.Mark("Backend.DatabaseInit.Start");
     if (!deferDatabaseInitialization)
     {
-        if (!await Backend.API.Startup.DatabaseInitializer.InitializeAsync(app, connectionString))
+        if (!await Backend.API.Startup.DatabaseInitializer.InitializeAsync(app, connectionString, app.Environment))
         {
             return; // NO seguir arrancando: evita servir peticiones con estado inconsistente
         }
@@ -221,7 +198,7 @@ try
 
     try
     {
-        if (!await Backend.API.Startup.DatabaseInitializer.InitializeAsync(app, connectionString))
+        if (!await Backend.API.Startup.DatabaseInitializer.InitializeAsync(app, connectionString, app.Environment))
         {
             StartupReadiness.MarkFailed(new InvalidOperationException("La inicialización de base de datos falló."));
             await app.StopAsync();

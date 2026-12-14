@@ -49,7 +49,8 @@ public class Lote13BResilienceTests
 
         var product = new ProductQuickInfoDto { Id = 42, Name = "Harina PAN", SKU = "123", IsActive = true };
         pos.SelectedSuggestion = product;
-        dialog.Setup(d => d.ShowManualPriceDialog(Rate)).Returns(new ManualPriceDialogResult(10m, 500m));
+        dialog.Setup(d => d.ShowManualPriceDialog(Rate, It.IsAny<ProductQuickInfoDto?>(), null))
+            .Returns(new ManualPriceDialogResult(10m, 500m));
         dialog.Setup(d => d.ShowAuthorizationWaitAsync(It.IsAny<AuthorizationRequestContext>(), It.IsAny<Func<string, Task>>()))
             .Returns<AuthorizationRequestContext, Func<string, Task>>(async (_, retry) =>
             {
@@ -65,6 +66,88 @@ public class Lote13BResilienceTests
         Assert.Equal(handler.Requests[0].IdempotencyKey, handler.Requests[1].IdempotencyKey);
         Assert.Equal("token-1", handler.Requests[1].AuthorizationToken);
         Assert.Single(pos.Cart.CurrentSale!.Items);
+    }
+
+    [Fact]
+    public async Task PosViewModel_ManualPriceReplaceRetrySendsSameKeyAndReplaceSaleItemId()
+    {
+        var handler = new SequencedHandler(
+            first: _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                Content = new StringContent(
+                    "{\"authorizationRequired\":true,\"authorizationAction\":\"ManualPriceOverride\",\"detail\":\"Requiere autorizaci�n\"}",
+                    Encoding.UTF8,
+                    "application/json")
+            }),
+            second: _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"id\":1,\"status\":\"Pending\",\"appliedRate\":50,\"totalUSD\":10,\"totalBsS\":500,\"items\":[{\"id\":7,\"productId\":42,\"productName\":\"Harina PAN\",\"quantity\":1,\"unitPrice\":10,\"unitPriceBsS\":500,\"isCustomPrice\":true}]}",
+                    Encoding.UTF8,
+                    "application/json")
+            }));
+
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
+        var sales = new SalesService(client);
+        var products = new Mock<IProductService>();
+        products.Setup(p => p.GetByIdAsync(42)).ReturnsAsync(new ProductDto
+        {
+            Id = 42,
+            Name = "Harina PAN",
+            SKU = "123",
+            PriceUSD = 12m,
+            PriceRetailUSD = 12m,
+            PriceBsS = 480m,
+            IsActive = true
+        });
+        var (pos, dialog) = CreatePos(sales, products);
+
+        pos.Cart.CurrentSale = new SaleDto
+        {
+            Id = 1,
+            Status = "Pending",
+            AppliedRate = Rate,
+            TotalUSD = 10m,
+            TotalBsS = 500m,
+            Items = new List<SaleItemDto>
+            {
+                new()
+                {
+                    Id = 7,
+                    ProductId = 42,
+                    ProductName = "Harina PAN",
+                    Quantity = 1m,
+                    UnitPrice = 10m,
+                    UnitPriceBsS = 500m,
+                    Subtotal = 10m,
+                    SubtotalBsS = 500m
+                }
+            }
+        };
+        pos.Cart.SelectedSaleItem = pos.Cart.CartItems.Single();
+
+        dialog.Setup(d => d.ShowManualPriceDialog(
+                Rate,
+                It.Is<ProductQuickInfoDto>(p => p.Id == 42 && p.PriceUSD == 12m),
+                1m))
+            .Returns(new ManualPriceDialogResult(10m, 500m, 1m));
+        dialog.Setup(d => d.ShowAuthorizationWaitAsync(It.IsAny<AuthorizationRequestContext>(), It.IsAny<Func<string, Task>>()))
+            .Returns<AuthorizationRequestContext, Func<string, Task>>(async (_, retry) =>
+            {
+                await retry("token-1");
+                return new AuthorizationWaitResult(AuthorizationWaitOutcome.Granted);
+            });
+
+        await pos.AddManualPriceSuggestionCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.False(string.IsNullOrWhiteSpace(handler.Requests[0].IdempotencyKey));
+        Assert.Equal(handler.Requests[0].IdempotencyKey, handler.Requests[1].IdempotencyKey);
+        Assert.Contains("\"replaceSaleItemId\":7", handler.Requests[0].Body);
+        Assert.Contains("\"replaceSaleItemId\":7", handler.Requests[1].Body);
+        Assert.Equal("token-1", handler.Requests[1].AuthorizationToken);
+        Assert.Single(pos.Cart.CurrentSale!.Items);
+        Assert.Equal(7, pos.Cart.SelectedSaleItem?.Id);
     }
 
     [Fact]
@@ -213,24 +296,23 @@ public class Lote13BResilienceTests
         health.Verify(h => h.StartPolling(), Times.Never);
     }
 
-    private static (PosViewModel Pos, Mock<IDialogService> Dialog) CreatePos(SalesService sales)
+    private static (PosViewModel Pos, Mock<IDialogService> Dialog) CreatePos(SalesService sales, Mock<IProductService>? productService = null)
     {
-        var productService = new Mock<IProductService>();
+        productService ??= new Mock<IProductService>();
         var paymentService = new Mock<IPaymentService>();
         var rateService = new Mock<IExchangeRateService>();
         rateService.SetupGet(r => r.CurrentRate).Returns(Rate);
         var dialog = new Mock<IDialogService>();
-        var cart = new CartViewModel(sales, rateService.Object)
+        var cart = new CartViewModel(sales, rateService.Object);
+        WeakReferenceMessenger.Default.UnregisterAll(cart);
+        cart.CurrentSale = new SaleDto
         {
-            CurrentSale = new SaleDto
-            {
-                Id = 1,
-                Status = "Draft",
-                TotalUSD = 10m,
-                TotalBsS = 500m,
-                AppliedRate = Rate,
-                Items = new List<SaleItemDto>()
-            }
+            Id = 1,
+            Status = "Draft",
+            TotalUSD = 10m,
+            TotalBsS = 500m,
+            AppliedRate = Rate,
+            Items = new List<SaleItemDto>()
         };
 
         var pos = new PosViewModel(
@@ -262,7 +344,7 @@ public class Lote13BResilienceTests
 
         public List<CapturedRequest> Requests { get; } = new();
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string? key = request.Headers.TryGetValues("Idempotency-Key", out var keys)
                 ? keys.FirstOrDefault()
@@ -270,12 +352,16 @@ public class Lote13BResilienceTests
             string? token = request.Headers.TryGetValues("X-Authorization-Token", out var tokens)
                 ? tokens.FirstOrDefault()
                 : null;
+            string? body = request.Content is null
+                ? null
+                : await request.Content.ReadAsStringAsync(cancellationToken);
             Requests.Add(new CapturedRequest(
                 request.RequestUri?.AbsolutePath ?? string.Empty,
                 key,
-                token));
+                token,
+                body));
 
-            return Requests.Count == 1 ? _first(request) : _second(request);
+            return Requests.Count == 1 ? await _first(request) : await _second(request);
         }
     }
 
@@ -319,5 +405,5 @@ public class Lote13BResilienceTests
         }
     }
 
-    private sealed record CapturedRequest(string Path, string? IdempotencyKey, string? AuthorizationToken);
+    private sealed record CapturedRequest(string Path, string? IdempotencyKey, string? AuthorizationToken, string? Body);
 }

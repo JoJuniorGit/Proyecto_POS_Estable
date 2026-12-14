@@ -11,11 +11,19 @@
   padding: 1.75rem 1.5rem;
   text-align: center;
   border-radius: 12px;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.35), 0 10px 10px -5px rgba(0, 0, 0, 0.2);
-  border: 1px solid var(--border);
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
+  box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.2), 0 10px 10px -5px rgba(15, 23, 42, 0.08);
+  border: 1px solid #E2E8F0;
+  background-color: #FFFFFF;
+  color: #0F172A;
+  font-variant-numeric: tabular-nums;
   margin: auto;
+}
+
+[data-theme="dark"] .cfm-container {
+  border-color: #2A354B;
+  background-color: #182032;
+  color: #F8FAFC;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.48);
 }
 
 .cfm-icon-row {
@@ -33,20 +41,54 @@
   justify-content: center;
 }
 
+.cfm-icon-circle--danger {
+  background-color: #FEE2E2;
+  color: #DC2626;
+}
+
+[data-theme="dark"] .cfm-icon-circle--danger {
+  background-color: rgba(220, 38, 38, 0.16);
+  color: #F87171;
+}
+
+.cfm-icon-circle--warning {
+  background-color: #FEF3C7;
+  color: #B45309;
+}
+
+[data-theme="dark"] .cfm-icon-circle--warning {
+  background-color: rgba(217, 119, 6, 0.16);
+  color: #FBBF24;
+}
+
+.cfm-icon-circle--primary {
+  background-color: #EDE9FE;
+  color: #6D28D9;
+}
+
+[data-theme="dark"] .cfm-icon-circle--primary {
+  background-color: rgba(124, 58, 237, 0.18);
+  color: #C4B5FD;
+}
+
 .cfm-title {
   font-size: 1.25rem;
   font-weight: 700;
   margin-bottom: 0.6rem;
-  color: var(--text-primary);
+  color: inherit;
   text-align: center;
 }
 
 .cfm-message {
   font-size: 0.95rem;
   line-height: 1.45;
-  color: var(--text-secondary, var(--text-muted));
+  color: #64748B;
   margin-bottom: 1.75rem;
   padding: 0 0.5rem;
+}
+
+[data-theme="dark"] .cfm-message {
+  color: #94A3B8;
 }
 
 .cfm-btn {
@@ -56,9 +98,81 @@
   font-size: 0.95rem;
   border-radius: 8px;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cfm-btn:focus {
+  outline: none;
+}
+
+.cfm-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 2px;
+}
+
+.cfm-btn-cancel {
+  background-color: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #334155;
+}
+
+.cfm-btn-cancel:hover:not(:disabled) {
+  background-color: #F8FAFC;
+  border-color: #94A3B8;
+  color: #0F172A;
+}
+
+[data-theme="dark"] .cfm-btn-cancel {
+  background-color: #1E293B;
+  border-color: #334155;
+  color: #E2E8F0;
+}
+
+[data-theme="dark"] .cfm-btn-cancel:hover:not(:disabled) {
+  background-color: #243047;
+  border-color: #475569;
+  color: #F8FAFC;
 }
 
 .cfm-btn-confirm {
-  color: #ffffff;
+  color: #FFFFFF;
+  font-weight: 600;
   border: none;
+  box-shadow: none;
+}
+
+.cfm-btn-confirm--danger {
+  background-color: #DC2626;
+}
+
+.cfm-btn-confirm--danger:hover:not(:disabled) {
+  background-color: #B91C1C;
+}
+
+.cfm-btn-confirm--danger:active:not(:disabled) {
+  background-color: #991B1B;
+}
+
+.cfm-btn-confirm--primary {
+  background-color: var(--btn-solid, #7C3AED);
+}
+
+.cfm-btn-confirm--primary:hover:not(:disabled) {
+  background-color: var(--btn-solid-hover, #6D28D9);
+}
+
+.cfm-btn-confirm--primary:active:not(:disabled) {
+  background-color: var(--btn-solid-active, #5B21B6);
+}
+
+.cfm-btn-confirm--warning {
+  background-color: #B45309;
+}
+
+.cfm-btn-confirm--warning:hover:not(:disabled) {
+  background-color: #92400E;
+}
+
+.cfm-btn-confirm--warning:active:not(:disabled) {
+  background-color: #78350F;
 }

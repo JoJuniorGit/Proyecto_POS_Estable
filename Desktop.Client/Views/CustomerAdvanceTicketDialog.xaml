@@ -3,57 +3,155 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:CustomerAdvanceTicketViewModel}"
-        Background="{DynamicResource MaterialDesignPaper}"
+        Background="#F1F5F9"
         FontFamily="{DynamicResource MaterialDesignFont}"
-        Title="Comprobante de Anticipo"
-        Height="640" Width="460"
+        TextElement.Foreground="#0F172A"
+        Title="Recibo de anticipo"
+        Width="500" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
 
     <Window.InputBindings>
         <KeyBinding Key="Escape" Command="{Binding CloseCommand}"/>
     </Window.InputBindings>
 
-    <Grid Margin="22">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,12">
+        <!-- Cabecera fija -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="9"
+                        Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1"
+                        VerticalAlignment="Center" Margin="0,0,12,0">
+                    <materialDesign:PackIcon Kind="ReceiptTextCheckOutline" Width="19" Height="19"
+                                             Foreground="#047857"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Recibo de anticipo" FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
+                    <TextBlock Text="Comprobante de saldo a favor registrado." FontSize="12"
+                               Foreground="#64748B" Margin="0,1,0,0"/>
+                </StackPanel>
+
+                <Border Grid.Column="2" Height="26" CornerRadius="13" Padding="10,0"
+                        Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1"
+                        VerticalAlignment="Center" Margin="10,0,0,0">
+                    <TextBlock Text="{Binding Ticket.ReceiptNumber}" FontSize="12" FontWeight="Bold"
+                               Foreground="#047857" Typography.NumeralAlignment="Tabular"
+                               VerticalAlignment="Center"/>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Cuerpo -->
+        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14">
             <StackPanel>
-                <TextBlock Text="RECIBO DE ANTICIPO DE CLIENTE" FontSize="11" FontWeight="Bold" Foreground="#065F46"/>
-                <TextBlock Text="{Binding Ticket.ReceiptNumber}" FontSize="20" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,0"/>
-                <TextBlock Text="{Binding Ticket.CustomerName}" FontSize="13" FontWeight="SemiBold" Foreground="#334155" Margin="0,4,0,0"/>
-                <TextBlock Text="{Binding AmountDisplay}" FontSize="18" FontWeight="Bold" Foreground="#047857" Margin="0,6,0,0"/>
+                <!-- Cliente y monto -->
+                <Border Background="#FFFFFF" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="10" Padding="16,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Ticket.CustomerName}" FontSize="14" FontWeight="Bold"
+                                       Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Ticket.CustomerCedulaOrRif}" FontSize="11.5"
+                                       Foreground="#64748B" Margin="0,2,0,0"
+                                       Typography.NumeralAlignment="Tabular" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Ticket.CustomerCedulaOrRif}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding Ticket.CreatedAtLocalFormatted}" FontSize="11.5"
+                                       Foreground="#64748B" Margin="0,1,0,0"
+                                       Typography.NumeralAlignment="Tabular">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Ticket.CreatedAtLocalFormatted}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+
+                        <TextBlock Grid.Column="1" Text="{Binding AmountDisplay}" FontSize="20"
+                                   FontWeight="Bold" Foreground="#047857"
+                                   VerticalAlignment="Center" Margin="12,0,0,0"
+                                   Typography.NumeralAlignment="Tabular"/>
+                    </Grid>
+                </Border>
+
+                <!-- Detalle del comprobante -->
+                <Border Margin="0,10,0,0" Background="#FFFFFF" BorderBrush="#E2E8F0"
+                        BorderThickness="1" CornerRadius="10" Padding="14,12">
+                    <ScrollViewer MaxHeight="340"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="False" FocusVisualStyle="{x:Null}">
+                                  
+    <ScrollViewer.Resources>
+                                  
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
+                                  
+    </ScrollViewer.Resources>
+                        <TextBlock Text="{Binding ThermalPreviewText}"
+                                   FontFamily="Consolas" FontSize="12.5" Foreground="#1E293B"
+                                   TextWrapping="Wrap" LineHeight="17" LineStackingStrategy="BlockLineHeight"
+                                   Typography.NumeralAlignment="Tabular"/>
+                    </ScrollViewer>
+                </Border>
+
+                <!-- Nota legal -->
+                <TextBlock Text="{Binding Ticket.LegalNotice}" Margin="0,10,0,0"
+                           FontSize="11.5" Foreground="#64748B"
+                           TextWrapping="Wrap" TextAlignment="Center"/>
             </StackPanel>
         </Border>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
-                    <TextBox Text="{Binding ThermalPreviewText, Mode=OneWay}"
-                             IsReadOnly="True" BorderThickness="0" Background="Transparent"
-                             FontFamily="Consolas" FontSize="12" Foreground="#1E293B"
-                             TextWrapping="Wrap"/>
-                </Border>
-                <TextBlock Text="{Binding Ticket.LegalNotice}" FontSize="11" Foreground="#64748B" TextWrapping="Wrap" TextAlignment="Center"/>
+        <!-- Pie fijo -->
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Cerrar" Command="{Binding CloseCommand}"
+                        Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                        Foreground="#334155" FocusVisualStyle="{x:Null}" Margin="0,0,10,0"/>
+                <Button Content="Descargar / Abrir PDF" Command="{Binding OpenPdfCommand}"
+                        Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                        FocusVisualStyle="{x:Null}"/>
             </StackPanel>
-        </ScrollViewer>
-
-        <Grid Grid.Row="2" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Button Grid.Column="1" Content="Descargar / Abrir PDF" Command="{Binding OpenPdfCommand}"
-                    Style="{StaticResource EnterprisePrimaryButtonStyle}" Margin="0,0,10,0"/>
-            <Button Grid.Column="2" Content="Cerrar" Command="{Binding CloseCommand}"
-                    Style="{StaticResource EnterpriseSecondaryButtonStyle}"/>
-        </Grid>
+        </Border>
     </Grid>
 </Window>

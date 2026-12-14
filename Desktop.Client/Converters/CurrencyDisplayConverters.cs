@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
+using Core.DTOs;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.Converters;
@@ -25,11 +26,32 @@ public sealed class LocalAmountConverter : IValueConverter
         => throw new NotSupportedException("Currency amounts are display-only.");
 }
 
+/// <summary>
+/// Local display amount for a product suggestion: the server-projected effective Bs.S when
+/// present, otherwise the persisted snapshot. Presentation-only; the pricing policy stays in
+/// the viewmodel/service that produced the DTO.
+/// </summary>
+public sealed class SuggestionLocalPriceConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is not ProductQuickInfoDto product)
+        {
+            return string.Empty;
+        }
+
+        decimal amount = product.EffectivePriceBsS > 0m ? product.EffectivePriceBsS : product.PriceBsS;
+        return CurrencyDisplay.FormatSecondary(amount);
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException("Currency amounts are display-only.");
+}
+
 /// <summary>Formats a local amount without its currency symbol, for table cells whose
 /// header already declares the currency.</summary>
 public sealed class LocalNumberConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+{    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         => CurrencyAmountValue.TryGetDecimal(value, out var amount)
             ? CurrencyDisplay.Number(amount)
             : string.Empty;

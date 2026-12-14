@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Desktop.Client.Helpers;
 using Desktop.Client.Presentation;
 using Desktop.Client.Services;
 
@@ -21,6 +22,7 @@ public partial class CreditReceivablesViewModel
 {
     private int _advancesLoadGeneration;
     private int _advanceDrawerGeneration;
+    private readonly IdempotentAttemptKey _voidAdvanceAttempt = new();
 
     public ObservableCollection<CustomerCreditSummaryItemDto> CustomerAdvances { get; } = new();
     public ObservableCollection<CustomerCreditLotDto> AdvanceDrawerLots { get; } = new();
@@ -410,11 +412,18 @@ public partial class CreditReceivablesViewModel
 
         try
         {
+            string trimmedReason = reason.Trim();
+            string signature = IdempotentAttemptSignature.Build(new
+            {
+                LotId = lot.Id,
+                Reason = trimmedReason
+            });
             var result = await _customerCreditService.VoidAdvanceAsync(lot.Id, new VoidCustomerAdvanceRequest
             {
-                Reason = reason.Trim(),
-                IdempotencyKey = Guid.NewGuid().ToString("N")
+                Reason = trimmedReason,
+                IdempotencyKey = _voidAdvanceAttempt.GetOrCreate(signature)
             });
+            _voidAdvanceAttempt.Reset();
 
             SuccessMessage = result.RevertedInOriginalShift
                 ? $"Anticipo {lot.ReceiptNumber} anulado en el turno de caja original."
@@ -428,6 +437,7 @@ public partial class CreditReceivablesViewModel
         }
         catch (Exception ex)
         {
+            _voidAdvanceAttempt.ResetIfConfirmedRejection(ex);
             _dialogService.ShowError("Anular Anticipo", ex.Message);
         }
     }

@@ -8,6 +8,7 @@ using Desktop.Client.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Moq;
+using PasswordHasher = Core.Security.PasswordHasher;
 using Sales.Module.Data;
 using Sales.Module.Services;
 using System;
@@ -286,7 +287,7 @@ public class UserPasswordAndStockFormattingTests
         // State when selecting a user (Editing)
         vm.SelectedUser = new UserDto { Id = 1, Cedula = "V-12345678", Name = "Test User" };
         Assert.True(vm.IsEditing);
-        Assert.Equal("Contraseña (Dejar en blanco para conservar actual)", vm.PasswordHint);
+        Assert.Equal("Contraseña (Deje en blanco para conservar la actual)", vm.PasswordHint);
         Assert.Empty(vm.Password);
 
         // State when clicking NewUser command
@@ -422,7 +423,7 @@ public class UserPasswordAndStockFormattingTests
         await context.SaveChangesAsync();
 
         var mockTokenService = new Mock<ITokenService>();
-        mockTokenService.Setup(t => t.GenerateToken(It.IsAny<User>(), It.IsAny<string>())).Returns("fake-jwt-token");
+        mockTokenService.Setup(t => t.GenerateToken(It.IsAny<User>())).Returns("fake-jwt-token");
 
         var authController = new AuthController(new AuthService(context), mockTokenService.Object);
 

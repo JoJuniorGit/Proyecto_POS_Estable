@@ -3,8 +3,9 @@ name: wpf-performance-and-ui
 description: >-
   Standardizes WPF MVVM desktop patterns, UI thread management with Dispatcher.BeginInvoke, DataGrid column
   binding via the BindingProxy Freezable pattern, memory leak prevention (IDisposable, WeakReferenceMessenger),
-  and POS keyboard hotkey standards with modal isolation. Activate this skill when building or editing XAML views,
-  WPF viewmodels, keyboard shortcuts, DataGrid layouts, or resolving UI freezing and memory leaks.
+  POS keyboard hotkey standards with modal isolation, and the shared settings stadium-pill standard. Activate this
+  skill when building or editing XAML views, WPF viewmodels, keyboard shortcuts, DataGrid layouts, settings pills,
+  or resolving UI freezing and memory leaks.
 ---
 
 # WPF Performance, MVVM & UI Polishing Guide
@@ -183,17 +184,13 @@ private void UserControl_PreviewKeyDown(object sender, KeyEventArgs e)
 
 ## 6. POS Keyboard Hotkey Standards & Modal Gating
 
-| Key | Standard Action | Modal Gating Guard |
-| :--- | :--- | :--- |
-| `F1` | Checkout / Cobrar | Suppressed when modal is open |
-| `F2` | Focus Search Input | Suppressed when modal is open |
-| `F3` | Change / Pick Customer | Suppressed when modal is open |
-| `F4` | Hold Order (En Espera) | Suppressed when modal is open |
-| `F5` | Sync BCV Rate / Catalog | Suppressed when modal is open |
-| `F7` | Toggle Price List (Retail/Wholesale) | Allowed outside modals |
-| `F8` | Cancel / Clear Current Sale | Prompt confirmation |
-| `ESC` | Hierarchy: Close Top Modal -> Clear Search | Closes active dialog first |
-| `+` / `-` / `Supr` | Modify Quantity / Remove Item | **Suppressed when focused in TextBox/Input** |
+**Canonical map:** `PRODUCT.md` → Operating Context (F1–F8, ESC, +/−/Supr). Do not duplicate it here.
+
+This skill only owns the WPF implementation:
+
+- `PosView.xaml` declares F1, F3, F4, F5, F7 and F8 as `KeyBinding` commands.
+- F2 (focus buscador) and F6 (precio manual) live in `PosView.xaml.cs` `PreviewKeyDown`.
+- With a modal open, global shortcuts are suppressed and ESC closes the top dialog first. Use `Dispatcher.BeginInvoke` for focus (see §4).
 
 ---
 
@@ -206,7 +203,39 @@ private void UserControl_PreviewKeyDown(object sender, KeyEventArgs e)
 
 ---
 
-## 8. Self-Evaluation Test Suite
+## 8. Settings Pill Standard (Stadium Geometry)
+
+**Rule**: Every status, type, or currency pill in system configuration (`SettingsView.xaml`) must use the shared styles in `Desktop.Client/Views/SettingsStyles.xaml`. Never inline a new pill geometry or reintroduce `CornerRadius="999"`.
+
+### Geometry
+
+- `SettingsPillStyle` (Border): `Height="26"`, `CornerRadius="13"` (exactly `Height / 2`), `BorderThickness="1"`, `Padding="12,0"`, centered, `SnapsToDevicePixels="True"`.
+- `SettingsPillTextStyle` (TextBlock): `FontSize="11.5"`, `FontWeight="Bold"`, centered, `LineStackingStrategy="BlockLineHeight"`.
+- WPF renders a flattened oval when `CornerRadius > Height / 2`; `13` is the maximum for a 26px pill.
+- Compose state variants with `BasedOn="{StaticResource SettingsPillStyle}"` and `BasedOn="{StaticResource SettingsPillTextStyle}"`; do not duplicate geometry.
+- Optional status dot: `Ellipse Width="6" Height="6" Margin="0,0,6,0" VerticalAlignment="Center"`.
+
+### Semantic palette
+
+| Meaning | Background | Border | Text | Dot |
+| :--- | :--- | :--- | :--- | :--- |
+| Completada / EFECTIVO | `#DCFCE7` | `#BBF7D0` | `#15803D` | `#16A34A` |
+| No completada | `#FEF2F2` | `#FECACA` | `#B91C1C` | `#DC2626` |
+| En curso / Bs.S | `#F5F3FF` | `#DDD6FE` | `#6D28D9` | `#7C3AED` |
+| USD | `#EFF6FF` | `#BFDBFE` | `#1D4ED8` | — |
+| Neutral | `#F1F5F9` | `#CBD5E1` | `#64748B` | — |
+
+### Table alignment
+
+- `ESTADO` and `ACCIÓN` headers align centered with their cell content.
+- `DETALLE` header aligns right, matching the right-aligned content and its 12px margin.
+- `FECHA Y HORA` and `TIPO` remain left-aligned with the same 12px inset.
+
+**Contract test**: `SettingsPaymentsUiTests.PaymentMethodPills_UseTheSharedStadiumGeometryAndPalette` guards the shared style, palette, and the absence of `CornerRadius="999"` in `SettingsView.xaml`.
+
+---
+
+## 9. Self-Evaluation Test Suite
 
 Run WPF ViewModel and UI unit tests:
 ```powershell

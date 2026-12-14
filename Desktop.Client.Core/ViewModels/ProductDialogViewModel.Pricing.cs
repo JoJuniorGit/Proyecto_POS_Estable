@@ -61,10 +61,25 @@ public partial class ProductDialogViewModel
     private bool _isUpdatingPrices;
 
     public bool IsInheritingPricing => SelectedParentProduct != null && SelectedParentProduct.Id > 0 && !SelectedParentProduct.HasIndependentPricing;
-    public bool ShowPricingInputs => !IsCashAdvance && !(IsGroupHeader && HasIndependentPricing);
+    public bool ShowPricingInputs => IsVariantMode
+        ? !VariantContext!.InheritPrices
+        : !IsCashAdvance && !(IsGroupHeader && HasIndependentPricing);
     public bool ShowIndependentPricingNotice => !IsCashAdvance && IsGroupHeader && HasIndependentPricing;
-    public bool CanEditPricing => !IsInheritingPricing && !(IsGroupHeader && HasIndependentPricing);
-    public bool CanEditWholesale => HasWholesale && !IsInheritingPricing && !(IsGroupHeader && HasIndependentPricing);
+    public bool CanEditPricing => IsVariantMode
+        ? !VariantContext!.InheritPrices
+        : !IsInheritingPricing && !(IsGroupHeader && HasIndependentPricing);
+    public bool CanEditWholesale => IsVariantMode
+        ? HasWholesale && !VariantContext!.InheritPrices
+        : HasWholesale && !IsInheritingPricing && !(IsGroupHeader && HasIndependentPricing);
+
+    // Frente 1: tarjeta de solo lectura con los precios heredados. La conversión Bs.S es
+    // exclusivamente de presentación (mismo techo fiscal 8.104 del resto del diálogo).
+    public decimal VariantInheritedRetailBsS => VariantContext is null
+        ? 0m
+        : Desktop.Client.Helpers.PricingHelper.ToBsSCeiling(VariantContext.ParentRetailPrice, _exchangeRateService.CurrentRate);
+    public decimal VariantInheritedWholesaleBsS => VariantContext is null
+        ? 0m
+        : Desktop.Client.Helpers.PricingHelper.ToBsSCeiling(VariantContext.ParentWholesalePrice, _exchangeRateService.CurrentRate);
 
     // Snapshot fields for restoring manual pricing when switching back to "Ninguno"
     private decimal _origCostPriceUSD;

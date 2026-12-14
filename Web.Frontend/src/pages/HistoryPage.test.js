@@ -170,4 +170,47 @@ describe('HistoryPage — perfil monetario [8.211-T4b2b2a]', () => {
     assert.doesNotMatch(html, /Historial de Ventas/);
     assert.doesNotMatch(html, /Total Bs\.S/);
   });
+
+  it('9. projects the credit condition and snapshot balance into the detail model', () => {
+    const sale = {
+      id: 5,
+      invoiceNumber: 302,
+      date: '2026-12-10T15:00:00.000Z',
+      totalBsS: 500,
+      totalUSD: 10,
+      appliedRate: 50,
+      status: 'Completed',
+    };
+    const detail = {
+      ...sale,
+      isCredit: true,
+      creditStatus: 'Parcial',
+      creditBalanceUSD: 3.5,
+      creditBalanceBsS: 175,
+    };
+
+    const model = buildHistoryDetailModel(sale, detail);
+
+    assert.equal(model.creditBadgeLabel, 'Crédito');
+    assert.equal(model.creditStatusLabel, 'Parcial');
+    assert.equal(model.creditBalanceLocal, 175);
+    assert.equal(model.creditBalancePrimary, 3.5);
+
+    const cashModel = buildHistoryDetailModel(sale, { ...sale, isCredit: false });
+    assert.equal(cashModel.creditBadgeLabel, null);
+    assert.equal(cashModel.creditStatusLabel, null);
+  });
+
+  it('10. keeps the sale condition filter wired to the server and the compact credit pill', () => {
+    assert.match(source, /id="hist-sale-condition"/);
+    assert.match(source, /<option value="all">Todas<\/option>/);
+    assert.match(source, /<option value="cash">Contado<\/option>/);
+    assert.match(source, /<option value="credit">Crédito<\/option>/);
+    assert.match(source, /hist-credit-pill/);
+    assert.match(source, /setSaleCondition\('all'\)/);
+    assert.match(
+      source,
+      /getSalesHistory\(currentPage, PAGE_SIZE, startDate, endDate, debouncedSearch, controller\.signal, saleCondition\)/,
+    );
+  });
 });

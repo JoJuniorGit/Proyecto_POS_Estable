@@ -8,6 +8,7 @@
              xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
              xmlns:controls="clr-namespace:Desktop.Client.Controls"
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
+             xmlns:conv="clr-namespace:Desktop.Client.Converters"
              mc:Ignorable="d"
              d:DesignHeight="760" d:DesignWidth="1180"
              d:DataContext="{d:DesignInstance Type=vm:ExchangeRateViewModel}"
@@ -15,6 +16,7 @@
 
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <conv:RegistroPluralConverter x:Key="RegistroPluralConverter"/>
 
         <DropShadowEffect x:Key="EnterpriseCardShadow"
                           Color="#000000"
@@ -146,7 +148,7 @@
                                        AutomationProperties.AutomationId="ExchangeRate_Title"
                                        Style="{StaticResource EnterpriseViewTitleStyle}"/>
                             <Border Background="#EDE9FE" BorderBrush="#C4B5FD" BorderThickness="1"
-                                    CornerRadius="999" Padding="10,3" Margin="10,0,0,0"
+                                    CornerRadius="11" Padding="10,3" Margin="10,0,0,0"
                                     VerticalAlignment="Center"
                                     Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
                                 <TextBlock Text="Modo Híbrido" FontSize="10.5" FontWeight="SemiBold"
@@ -219,7 +221,7 @@
         </Border>
 
         <!-- Top card: current rate + manual update -->
-        <Border Grid.Row="1" Style="{StaticResource EnterpriseCardStyle}" Margin="0,0,0,16"
+        <Border Grid.Row="1" Style="{StaticResource EnterpriseCardStyle}" Margin="0,0,0,16" Padding="20,16"
                 Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -244,7 +246,7 @@
                              FontSize="18" FontWeight="SemiBold" Foreground="#64748B"/>
                     </TextBlock>
                     <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                        <Border Width="8" Height="8" CornerRadius="999"
+                        <Border Width="8" Height="8" CornerRadius="4"
                                 Background="{Binding LastUpdatedDotColor}"
                                 VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <TextBlock Text="{Binding LastUpdatedStatusText}"
@@ -370,7 +372,7 @@
                         CornerRadius="12,12,0,0" Padding="20,14">
                     <DockPanel LastChildFill="True">
                         <TextBlock DockPanel.Dock="Right"
-                                   Text="{Binding HistoryTotalCount, StringFormat={}{0} registros}"
+                                   Text="{Binding HistoryTotalCount, Mode=OneWay, Converter={StaticResource RegistroPluralConverter}}"
                                    Style="{StaticResource EnterprisePaginationCountTextStyle}"/>
                         <TextBlock Text="Historial de Tasas" Style="{StaticResource EnterpriseSectionTitleStyle}" VerticalAlignment="Center"/>
                     </DockPanel>
@@ -430,7 +432,7 @@
                                 <DataTemplate>
                                     <Border Background="{Binding StatusBackground}"
                                             BorderBrush="#CBD5E1" BorderThickness="1"
-                                            CornerRadius="999" Padding="10,3"
+                                            CornerRadius="12" Padding="10,3"
                                             HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding StatusLabel}"
                                                    Foreground="{Binding StatusForeground}"
@@ -468,7 +470,7 @@
                             <Run Text="{Binding HistoryVisibleCount, Mode=OneWay}" FontWeight="Bold"/>
                             <Run Text=" de "/>
                             <Run Text="{Binding HistoryTotalCount, Mode=OneWay}" FontWeight="Bold"/>
-                            <Run Text=" registros · Página "/>
+                            <Run Text="{Binding HistoryTotalCount, Mode=OneWay, Converter={StaticResource RegistroPluralConverter}, ConverterParameter=noun}"/><Run Text=" · Página "/>
                             <Run Text="{Binding HistoryPage, Mode=OneWay}" FontWeight="Bold"/>
                             <Run Text=" de "/>
                             <Run Text="{Binding HistoryTotalPages, Mode=OneWay}" FontWeight="Bold"/>

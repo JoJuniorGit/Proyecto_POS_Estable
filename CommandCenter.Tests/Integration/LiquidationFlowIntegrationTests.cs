@@ -7,7 +7,6 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Events;
 using Core.Interfaces;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Sales.Module.Data;
@@ -48,7 +47,7 @@ public class LiquidationFlowIntegrationTests
         inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(301)).ReturnsAsync(product);
 
-        var mediatorMock = new Mock<IMediator>();
+        var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerService = new CashDrawerService(salesContext);
         var settingsMock = new Mock<ISystemSettingsService>();
 
@@ -84,7 +83,7 @@ public class LiquidationFlowIntegrationTests
 
         var holdSale = await salesContext.Sales.FindAsync(saleDto.Id);
         Assert.Equal(SaleStatus.OnHold, holdSale!.Status);
-        mediatorMock.Verify(m => m.Publish(It.IsAny<SaleMadeEvent>(), default), Times.Never);
+        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
 
         // 4. Liquidate remaining $40.00 USD (Punto de Venta $40.00 = 2000 Bs.S)
         var finalPayments = new List<PaymentInfo>
@@ -106,6 +105,6 @@ public class LiquidationFlowIntegrationTests
         Assert.Equal(60.00m, finalizedSale.TotalUSD);
 
         // 6. Assert Stock Deduction occurred exactly once upon 100% liquidation
-        mediatorMock.Verify(m => m.Publish(It.Is<SaleMadeEvent>(e => e.SaleId == saleDto.Id), default), Times.Once);
+        mediatorMock.Verify(m => m.DispatchAsync(It.Is<SaleMadeEvent>(e => e.SaleId == saleDto.Id), default), Times.Once);
     }
 }

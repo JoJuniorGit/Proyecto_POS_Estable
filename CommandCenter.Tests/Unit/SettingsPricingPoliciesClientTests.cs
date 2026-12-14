@@ -34,8 +34,8 @@ public class SettingsPricingPoliciesClientTests
             request,
             HttpMethod.Put,
             "/api/settings/pricing-policies",
-            typeof(SettingsController),
-            nameof(SettingsController.SetPricingPoliciesAsync));
+            typeof(SettingsPricingController),
+            nameof(SettingsPricingController.SetPricingPoliciesAsync));
 
         Assert.False(string.IsNullOrWhiteSpace(request.Body), "El PUT de políticas debe llevar body.");
         using var document = JsonDocument.Parse(request.Body!);

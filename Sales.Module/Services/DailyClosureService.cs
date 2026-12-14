@@ -1,5 +1,6 @@
 using Core.DTOs;
 using Core.Entities;
+using Core.Helpers;
 using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -40,6 +41,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     // compiling. Null preserves the legacy BCV/Bs.S closure behavior.
     private readonly IMonetaryProfileService? _monetaryProfileService;
     private readonly ICurrencyRateService? _currencyRateService;
+    // Lote 14C: store time zone for closure windows and receipts; optional to preserve the
+    // historical direct test compositions, with the Venezuela helper as fallback.
+    private readonly ITimeZoneProvider? _timeZoneProvider;
 
     // 8.143: settings opcional para que los comprobantes de cierre honren CurrencyFormat; DI lo resuelve solo.
     public DailyClosureService(
@@ -48,7 +52,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         ICashDrawerService cashDrawerService,
         ISystemSettingsService? systemSettingsService = null,
         IMonetaryProfileService? monetaryProfileService = null,
-        ICurrencyRateService? currencyRateService = null)
+        ICurrencyRateService? currencyRateService = null,
+        ITimeZoneProvider? timeZoneProvider = null)
     {
         _context = context;
         _rateProvider = rateProvider;
@@ -56,6 +61,32 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         _systemSettingsService = systemSettingsService;
         _monetaryProfileService = monetaryProfileService;
         _currencyRateService = currencyRateService;
+        _timeZoneProvider = timeZoneProvider;
+    }
+
+    /// <summary>
+    /// Zona horaria del comercio con fallback a Venezuela ante provider ausente o fallido:
+    /// un comprobante no debe abortar por un setting de zona corrupto.
+    /// </summary>
+    private async Task<TimeZoneInfo> ResolveClosureTimeZoneAsync(CancellationToken cancellationToken)
+    {
+        if (_timeZoneProvider is null)
+        {
+            return TimeZoneHelper.GetVenezuelaTimeZone();
+        }
+
+        try
+        {
+            return await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return TimeZoneHelper.GetVenezuelaTimeZone();
+        }
     }
 
     /// <summary>
@@ -186,6 +217,31 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             if (adv.AmountUsd == 0m && adv.AmountLocal != 0m)
             {
                 methodsWithMissingNativeUsd.Add(adv.PaymentMethodId);
+            }
+        }
+
+        // Money Refund Wave 1 (2A): electronic refund payouts net against their own
+        // (non-cash) payment method, in a branch mutually exclusive with the physical ledger
+        // below. They never fall into the unattributed first-cash-method bucket.
+        var electronicRefundMovements = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(ct => !ct.IsPhysicalCash
+                && ct.Source == CashTransactionSource.CreditRefund
+                && ct.PaymentMethodId != null
+                && ct.TransactionTime >= startUtc
+                && ct.TransactionTime < endUtc)
+            .Select(ct => new { ct.Type, ct.AmountLocal, ct.AmountUsd, PaymentMethodId = ct.PaymentMethodId!.Value })
+            .ToListAsync(cancellationToken);
+
+        foreach (var refund in electronicRefundMovements)
+        {
+            decimal signedLocal = refund.Type == CashTransactionType.Expense ? -refund.AmountLocal : refund.AmountLocal;
+            decimal signedUsd = refund.Type == CashTransactionType.Expense ? -refund.AmountUsd : refund.AmountUsd;
+            expectedByMethod[refund.PaymentMethodId] = expectedByMethod.GetValueOrDefault(refund.PaymentMethodId) + signedLocal;
+            expectedUsdByMethod[refund.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(refund.PaymentMethodId) + signedUsd;
+            if (refund.AmountUsd == 0m && refund.AmountLocal != 0m)
+            {
+                methodsWithMissingNativeUsd.Add(refund.PaymentMethodId);
             }
         }
 
@@ -394,7 +450,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
             dateUtc,
             activeSession?.OpenedAt,
-            lastClosure?.ClosureDate);
+            lastClosure?.ClosureDate,
+            await ResolveClosureTimeZoneAsync(cancellationToken));
 
         // Quick win 8.188: la sesion abierta es la que el cierre cierra; su Id queda persistido
         // como ancla exacta del renglon OPEX al releer el cierre.
@@ -408,7 +465,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
         var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
         var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
-        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary);
+        var electronicRefunds = await BuildPersistedClosureElectronicRefundsAsync(closure, cancellationToken);
+        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary, electronicRefunds);
     }
 
     private async Task<DailyClosure?> LoadClosureEntityAsync(int id, CancellationToken cancellationToken = default)
@@ -439,7 +497,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
         var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
         var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
-        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary);
+        var electronicRefunds = await BuildPersistedClosureElectronicRefundsAsync(closure, cancellationToken);
+        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary, electronicRefunds);
     }
 
     /// <summary>
@@ -476,7 +535,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
             closure.ClosureDate,
             activeSessionOpenedAtUtc: null,
-            previousClosureDate);
+            previousClosureDate,
+            await ResolveClosureTimeZoneAsync(cancellationToken));
 
         bool endInclusive = closure.ClosureDate < endUtc;
         var effectiveEndUtc = endInclusive ? closure.ClosureDate : endUtc;
@@ -693,6 +753,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 resolvedRate.CalculationRate,
                 localCurrency);
 
+            // Lote 20: el rollover recibe el arqueo declarado en la moneda nativa de cada método.
+            // Evita reconstruir el USD dividiendo por el snapshot de tasa y el faltante fantasma.
+            var declaredNativeAmounts = reportDetails
+                .GroupBy(detail => detail.PaymentMethodId)
+                .ToDictionary(group => group.Key, group => group.First().DeclaredAmount);
+
             var resolvedUser = await ResolveUserDetailsAsync(command.UserId, cancellationToken);
 
             var dailyClosure = new DailyClosure
@@ -717,7 +783,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 pettyCashWindowStartUtc,
                 pettyCashWindowEndUtc,
                 cancellationToken);
-            await _cashDrawerService.RolloverSessionAfterClosureAsync(resolvedRate.SnapshotRate, cancellationToken);
+            // Lote 20: el rollover lee el cierre recién persistido y abre la caja siguiente con
+            // el efectivo contado por método, liquidando el faltante/sobrante en esta sesión.
+            await _cashDrawerService.RolloverSessionAfterClosureAsync(
+                resolvedRate.SnapshotRate,
+                declaredNativeAmounts,
+                cancellationToken);
 
             var result = new CloseShiftResult(
                 savedClosure.Id,
@@ -757,7 +828,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             }
 
             // 8.7-B5: los comprobantes se escriben DESPUÉS del commit, fuera de la transacción Serializable.
-            await WriteClosedClosureReceiptsAsync(savedClosure, resolvedUser.Role, cancellationToken);
+            // #2: el resultado de la escritura se informa al cliente, pero nunca revierte el cierre.
+            bool receiptsSaved = await WriteClosedClosureReceiptsAsync(savedClosure, resolvedUser.Role, cancellationToken);
+            result = result with { ReceiptSaved = receiptsSaved };
 
             return result;
         }
@@ -826,11 +899,19 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             pettyCashWindowStartUtc,
             pettyCashWindowEndUtc,
             cancellationToken);
+        var electronicRefunds = await BuildElectronicRefundsAsync(
+            pettyCashWindowStartUtc,
+            pettyCashWindowEndUtc,
+            cancellationToken);
 
-        return ShiftReportMapper.MapClosure(persisted, pettyCashSummary, creditSummary);
+        return ShiftReportMapper.MapClosure(
+            persisted,
+            pettyCashSummary,
+            creditSummary,
+            electronicRefunds.Count > 0 ? electronicRefunds : null);
     }
 
-    private async Task<CustomerCreditClosureSummaryDto?> BuildPersistedClosureCustomerCreditSummaryAsync(
+    private async Task<(DateTime StartUtc, DateTime EffectiveEndUtc, bool EndInclusive)> ResolvePersistedClosureWindowAsync(
         DailyClosure closure,
         CancellationToken cancellationToken)
     {
@@ -845,12 +926,67 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
             closure.ClosureDate,
             activeSessionOpenedAtUtc: null,
-            previousClosureDate);
+            previousClosureDate,
+            await ResolveClosureTimeZoneAsync(cancellationToken));
 
         bool endInclusive = closure.ClosureDate < endUtc;
         var effectiveEndUtc = endInclusive ? closure.ClosureDate : endUtc;
+        return (startUtc, effectiveEndUtc, endInclusive);
+    }
 
+    private async Task<CustomerCreditClosureSummaryDto?> BuildPersistedClosureCustomerCreditSummaryAsync(
+        DailyClosure closure,
+        CancellationToken cancellationToken)
+    {
+        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
         return await BuildCustomerCreditSummaryAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
+    }
+
+    private async Task<IReadOnlyList<ElectronicRefundClosureDto>?> BuildPersistedClosureElectronicRefundsAsync(
+        DailyClosure closure,
+        CancellationToken cancellationToken)
+    {
+        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
+        var refunds = await BuildElectronicRefundsAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
+        return refunds.Count > 0 ? refunds : null;
+    }
+
+    // Money Refund Wave 1 (2A): dedicated electronic-refunds audit surface for the window,
+    // read from the persisted SalesReturn payout snapshot (never parsed from Description).
+    private async Task<IReadOnlyList<ElectronicRefundClosureDto>> BuildElectronicRefundsAsync(
+        DateTime startUtc,
+        DateTime endUtc,
+        CancellationToken cancellationToken,
+        bool endInclusive = false)
+    {
+        var returns = await _context.SalesReturns
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(r => r.OriginalOrder)
+            .Include(r => r.CreatedByUser)
+            .Include(r => r.AuthorizedByUser)
+            .Where(r => r.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
+                && r.RefundIsPhysicalCash == false
+                && r.CreatedAtUtc >= startUtc
+                && (endInclusive ? r.CreatedAtUtc <= endUtc : r.CreatedAtUtc < endUtc))
+            .OrderBy(r => r.CreatedAtUtc)
+            .ThenBy(r => r.Id)
+            .ToListAsync(cancellationToken);
+
+        return returns
+            .Select(r => new ElectronicRefundClosureDto(
+                r.ReturnNumber,
+                r.OriginalOrderId,
+                r.OriginalOrder?.InvoiceNumber,
+                r.CreatedAtUtc,
+                r.RefundPayoutMethodName,
+                r.RefundCurrencyCode,
+                r.RefundReferenceNumber,
+                r.RefundedUsd,
+                r.RefundedLocal,
+                r.CreatedByUser?.Name ?? (r.CreatedByUserId.HasValue ? $"Usuario #{r.CreatedByUserId.Value}" : "Sistema"),
+                r.AuthorizedByUser?.Name ?? (r.AuthorizedByUserId.HasValue ? $"Usuario #{r.AuthorizedByUserId.Value}" : null)))
+            .ToList();
     }
 
     private async Task<CustomerCreditClosureSummaryDto?> BuildCustomerCreditSummaryAsync(

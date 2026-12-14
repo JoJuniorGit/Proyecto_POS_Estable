@@ -47,7 +47,7 @@ public partial class PartialDeliveryDialogViewModel : ObservableObject, IDisposa
         get
         {
             if (HasInvalidLine) return "Revisa las cantidades marcadas";
-            if (TotalToDeliver <= 0m) return "Ingresa al menos una cantidad para entregar";
+            if (TotalToDeliver <= 0m) return "Indique al menos una cantidad para entregar";
 
             var unitLabel = TotalPending == 1m ? "unidad" : "unidades";
             var summary = $"Entregando {FormatQuantity(TotalToDeliver)} de " +

@@ -1,6 +1,8 @@
 // 8.150 (T7, design D7): maquina de estados pura del flujo de espera web.
 // Sin dependencias de React ni del DOM para que `node --test` la ejercite directo.
 
+import { bsToUsd, ceilToTwoDecimals } from '../utils/money.js';
+
 export const AUTHORIZATION_PHASES = Object.freeze({
   IDLE: 'idle',
   WAITING: 'waiting',
@@ -155,6 +157,95 @@ export function isAuthorizationPending(state) {
   return Boolean(state) && state.phase === AUTHORIZATION_PHASES.WAITING && state.requestId != null;
 }
 
+function isPositiveMoney(value) {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function isManualPriceAuthorizationContext(context) {
+  if (!context || typeof context !== 'object') return false;
+  const action = context.actionType;
+  if (action === 'ManualPriceOverride' || Number(action) === 1) return true;
+  return action == null && (
+    context.customUnitPriceUsd != null
+    || context.customUnitPriceLocal != null
+    || context.newPriceUsd != null
+    || context.newPriceLocal != null
+  );
+}
+
+/**
+ * Normaliza el precio base y el precio solicitado del override manual a las dos monedas.
+ * La moneda faltante se deriva con la tasa vigente y la misma precision del flujo de precio
+ * manual (USD 4 decimales contables, Bs.S techo comercial a 2). Sin dato valido el campo queda
+ * en null: el modal nunca recibe NaN, undefined ni un 0,00 inventado.
+ */
+export function deriveManualPriceAuthorizationPrices({
+  basePriceUsd = null,
+  basePriceLocal = null,
+  newPriceUsd = null,
+  newPriceLocal = null,
+  customUnitPriceUsd = null,
+  customUnitPriceLocal = null,
+  exchangeRate = null,
+} = {}) {
+  const rate = isPositiveMoney(exchangeRate);
+  let baseUsd = isPositiveMoney(basePriceUsd);
+  let baseLocal = isPositiveMoney(basePriceLocal);
+  const explicitNewUsd = isPositiveMoney(newPriceUsd);
+  const explicitNewLocal = isPositiveMoney(newPriceLocal);
+  // Un precio nuevo explícito manda sobre el legacy: si solo llega un lado, el otro se deriva
+  // de la tasa y no se reutiliza el customUnitPriceLocal/Usd que pueda estar desalineado.
+  const hasExplicitNewPrice = explicitNewUsd != null || explicitNewLocal != null;
+  let nextUsd = hasExplicitNewPrice ? explicitNewUsd : isPositiveMoney(customUnitPriceUsd);
+  let nextLocal = hasExplicitNewPrice ? explicitNewLocal : isPositiveMoney(customUnitPriceLocal);
+
+  if (rate != null) {
+    if (baseUsd != null && baseLocal == null) baseLocal = ceilToTwoDecimals(baseUsd * rate);
+    else if (baseLocal != null && baseUsd == null) baseUsd = bsToUsd(baseLocal, rate);
+    if (nextUsd != null && nextLocal == null) nextLocal = ceilToTwoDecimals(nextUsd * rate);
+    else if (nextLocal != null && nextUsd == null) nextUsd = bsToUsd(nextLocal, rate);
+  }
+
+  return {
+    basePriceUsd: baseUsd,
+    basePriceLocal: baseLocal,
+    newPriceUsd: nextUsd,
+    newPriceLocal: nextLocal,
+    exchangeRate: rate,
+  };
+}
+
+/**
+ * Amplia (sin reemplazar) el contexto del override manual con la comparativa opcional.
+ * `details` permite al modal aportar el producto y los precios ya calculados; el provider lo
+ * llama sin detalles para normalizar cualquier llamador. Las acciones no manuales se devuelven
+ * intactas para no alterar caja chica, credito, devoluciones ni sus contratos.
+ */
+export function normalizeManualPriceAuthorizationContext(context, details = {}) {
+  if (!isManualPriceAuthorizationContext(context)) return context;
+
+  const product = details?.product && typeof details.product === 'object' ? details.product : null;
+  const productName = context.productName || product?.name || null;
+  const sku = (typeof product?.sku === 'string' && product.sku.trim())
+    ? product.sku.trim()
+    : (typeof context.sku === 'string' && context.sku.trim() ? context.sku.trim() : null);
+  const prices = deriveManualPriceAuthorizationPrices({
+    basePriceUsd: details.basePriceUsd ?? context.basePriceUsd,
+    basePriceLocal: details.basePriceLocal ?? context.basePriceLocal,
+    newPriceUsd: details.newPriceUsd ?? context.newPriceUsd,
+    newPriceLocal: details.newPriceLocal ?? context.newPriceLocal,
+    customUnitPriceUsd: context.customUnitPriceUsd,
+    customUnitPriceLocal: context.customUnitPriceLocal,
+    exchangeRate: details.exchangeRate ?? context.exchangeRate,
+  });
+
+  const normalized = { ...context, ...prices };
+  if (productName != null) normalized.productName = productName;
+  if (sku != null) normalized.sku = sku;
+  return normalized;
+}
+
 export function getRemainingSeconds(expiresAt, now = Date.now()) {
   if (!expiresAt) return 0;
   const target = new Date(expiresAt).getTime();
@@ -172,13 +263,14 @@ export function isAuthorizationExpired(expiresAt, now = Date.now()) {
 
 // Residual 3 (8.188, S4): fallback REST del flujo de espera. Sin socket vivo el push de
 // resolucion nunca llega a la terminal solicitante; el sondeo del estado recupera la resolucion
-// (y el token del solicitante) sin depender del reconnect. 2s: latencia perceptible minima.
-export const AUTHORIZATION_STATUS_POLL_INTERVAL_MS = 2000;
+// (y el token del solicitante) sin depender del reconnect. 1s: la aprobacion se refleja casi al
+// instante aun cuando el push se pierde o el socket queda half-open.
+export const AUTHORIZATION_STATUS_POLL_INTERVAL_MS = 1000;
 
 /**
  * Poller inyectable del estado de la solicitud (GET /api/authorizations/{id}) mientras la espera
- * esta viva y el socket del hub no esta conectado. El provider lo arranca/para segun la fase;
- * con el socket vivo manda el push de SignalR y no se sondea.
+ * esta viva. El push de SignalR sigue siendo la via primaria; el provider lo usa como safety net
+ * tambien con el socket conectado (1s) para que un push perdido o half-open no espere al reconnect.
  */
 export function createAuthorizationStatusPoller({
   intervalMs = AUTHORIZATION_STATUS_POLL_INTERVAL_MS,

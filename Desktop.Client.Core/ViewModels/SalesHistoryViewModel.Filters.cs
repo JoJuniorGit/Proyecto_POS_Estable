@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.Input;
+using Core.Common;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -73,6 +74,29 @@ public partial class SalesHistoryViewModel
         get => _hideTestTransactions || !string.IsNullOrWhiteSpace(_cashierFilterText);
     }
 
+    /// <summary>Condiciones de venta homologadas con Web/Backend (valores de contrato).</summary>
+    public IReadOnlyList<SaleConditionOption> SaleConditionOptions { get; } = new[]
+    {
+        new SaleConditionOption("all", "Todas"),
+        new SaleConditionOption("cash", "Contado"),
+        new SaleConditionOption("credit", "Crédito"),
+    };
+
+    private string _saleConditionValue = "all";
+    /// <summary>Condición de venta del filtro principal; se resuelve en servidor.</summary>
+    public string SaleConditionValue
+    {
+        get => _saleConditionValue;
+        set
+        {
+            if (SetProperty(ref _saleConditionValue, string.IsNullOrWhiteSpace(value) ? "all" : value))
+            {
+                CurrentPage = 1;
+                LoadHistoryAsync().SafeFireAndForget("SalesHistoryViewModel.SaleConditionChanged");
+            }
+        }
+    }
+
     [RelayCommand]
     private void OpenFilterFlyout()
     {
@@ -116,6 +140,8 @@ public partial class SalesHistoryViewModel
         DraftCashierFilterText = string.Empty;
         DraftHideTestTransactions = false;
         IsFilterFlyoutOpen = false;
+        _saleConditionValue = "all";
+        OnPropertyChanged(nameof(SaleConditionValue));
 
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate().ToDateTime(TimeOnly.MinValue);
         _startDate = today;
@@ -177,3 +203,6 @@ public partial class SalesHistoryViewModel
         NotifyInvoiceNavigationCanExecute();
     }
 }
+
+/// <summary>Opción del filtro Condición del historial (valor de contrato + etiqueta es-VE).</summary>
+public sealed record SaleConditionOption(string Value, string Label);

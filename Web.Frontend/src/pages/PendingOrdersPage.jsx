@@ -11,7 +11,7 @@ import EnterprisePagination from '../components/ui/enterprise/EnterprisePaginati
 import PendingOrderDesktopRow from '../components/pending/PendingOrderDesktopRow';
 import PendingOrderMobileCard from '../components/pending/PendingOrderMobileCard';
 import OrderDetailModal from '../components/shared/OrderDetailModal';
-import { effectiveTotalUsd } from '../utils/formatters';
+import { effectiveTotalUsd, formatDate, formatTime } from '../utils/formatters';
 import { resolveUnitOfMeasureLabel } from '../utils/unitOfMeasure';
 import { useTopbarConfig } from '../context/TopbarContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
@@ -41,6 +41,26 @@ export function resolvePendingOrdersCurrencyLabels(profile) {
 }
 
 /**
+ * Total visible de pedidos: nunca 0 cuando la página trajo filas aunque el servidor/proxy
+ * omita X-Total-Count.
+ * @param {unknown} totalCount
+ * @param {number} visibleCount
+ * @returns {number}
+ */
+export function resolvePendingCount(totalCount, visibleCount = 0) {
+  const total = Number(totalCount);
+  if (Number.isFinite(total) && total > 0) return Math.floor(total);
+  const visible = Number(visibleCount);
+  return Number.isFinite(visible) && visible > 0 ? Math.floor(visible) : 0;
+}
+
+/** Pluralización del contador: 1 pedido / {n} pedidos. */
+export function formatPendingCountLabel(count) {
+  const normalized = Math.max(0, Math.floor(Number(count) || 0));
+  return normalized === 1 ? '1 pedido' : `${normalized} pedidos`;
+}
+
+/**
  * Proyección pura del pedido guardado para el detalle. Mantiene el mismo contrato que
  * `OrderDetailProjection.FromPendingSale` de WPF.
  */
@@ -49,7 +69,7 @@ export function buildPendingDetailModel(sale, exchangeRate) {
 
   return {
     title: `Pedido #${sale.id}`,
-    subtitle: `Guardado: ${new Date(sale.date).toLocaleDateString()} · ${new Date(sale.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+    subtitle: `Guardado: ${formatDate(sale.date)} · ${formatTime(sale.date)}`,
     statusLabel: 'En espera',
     statusTone: 'info',
     customerName: sale.customerName || sale.customer?.name || 'Consumidor Final',
@@ -92,6 +112,24 @@ export default function PendingOrdersPage() {
       <PendingOrdersPageContent />
     </RoleGuard>
   );
+}
+
+/**
+ * 14B/S3: normalización del abono parcial en paridad con CheckoutModal. Conserva la moneda del
+ * saldo a favor (`customerCreditCurrency`) y el monto primario (`amountUSD`) que aporta el modal.
+ * @param {Array<object>} paymentList
+ * @param {number} exchangeRate
+ * @returns {Array<object>}
+ */
+export function buildPendingAbonoPayments(paymentList, exchangeRate) {
+  return (paymentList || []).map((p) => ({
+    paymentMethodId: p.paymentMethodId,
+    ...(p.customerCreditCurrency ? { customerCreditCurrency: p.customerCreditCurrency } : {}),
+    amountUSD: p.amountUSD ?? p.amount ?? 0,
+    amountBsS: p.amountBsS || p.amountLocal,
+    exchangeRate,
+    referenceNumber: p.referenceNumber || null,
+  }));
 }
 
 function PendingOrdersPageContent() {
@@ -146,7 +184,11 @@ function PendingOrdersPageContent() {
       });
       if (requestId !== requestIdRef.current) return;
 
-      const pagination = resolvePaginationState(total, currentPage, pageSize);
+      const pagination = resolvePaginationState(
+        resolvePendingCount(total, items?.length || 0),
+        currentPage,
+        pageSize,
+      );
       setTotalCount(pagination.totalCount);
       setTotalPages(pagination.totalPages);
 
@@ -335,6 +377,7 @@ function PendingOrdersPageContent() {
 
   const pageTotalLocal = sales.reduce((acc, sale) => acc + (Number(sale.totalBsS) || 0), 0);
   const pageTotalPrimary = sales.reduce((acc, sale) => acc + effectiveTotalUsd(sale), 0);
+  const displayedCount = resolvePendingCount(totalCount, sales.length);
   const hasActiveSearch = Boolean(appliedSearch || searchQuery.trim());
   const showInitialLoading = loading && sales.length === 0;
   const showEmptyState = !loading && sales.length === 0 && !error;
@@ -373,10 +416,11 @@ function PendingOrdersPageContent() {
     <EnterprisePagination
       currentPage={currentPage}
       totalPages={totalPages}
-      totalCount={totalCount}
+      totalCount={displayedCount}
       onPageChange={handlePageChange}
       loading={loading}
       itemLabel="pedidos"
+      itemLabelSingular="pedido"
       pageSize={pageSize}
     />
   );
@@ -455,13 +499,18 @@ function PendingOrdersPageContent() {
       </div>
 
       <span className="ent-pill is-accent ppo-count-pill">
-        En espera: <strong>{totalCount}</strong>
+        En espera: <strong>{formatPendingCountLabel(displayedCount)}</strong>
       </span>
 
       <span className="ent-pill ppo-page-total-pill">
         <span className="ppo-page-total-label">Total de esta página:</span>
         <strong className="ppo-page-total-value">{formatSecondary(pageTotalLocal)}</strong>
-        {isDual && <span className="ppo-page-total-secondary">{formatPrimary(pageTotalPrimary)}</span>}
+        {isDual && (
+          <>
+            <span className="ppo-page-total-sep" aria-hidden="true">·</span>
+            <span className="ppo-page-total-secondary">{formatPrimary(pageTotalPrimary)}</span>
+          </>
+        )}
       </span>
     </>
   );
@@ -601,12 +650,7 @@ function PendingOrdersPageContent() {
                   });
                 }
               } else {
-                const normalizedPayments = paymentList.map((p) => ({
-                  paymentMethodId: p.paymentMethodId,
-                  amountBsS: p.amountBsS || p.amountLocal,
-                  exchangeRate: exchangeRate,
-                  referenceNumber: p.referenceNumber || null,
-                }));
+                const normalizedPayments = buildPendingAbonoPayments(paymentList, exchangeRate);
                 const abonoSignature = JSON.stringify({
                   saleId: targetSaleId,
                   exchangeRate,

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -22,7 +23,7 @@ public partial class StockKardexService : IStockKardexService
     public const int DefaultPageSize = 25;
     public const int MaxPageSize = 200;
     public const int MaxExportDateRangeDays = 366;
-    public const int MaxExportRows = 50_000;
+    public const int MaxExportRows = Core.Constants.ExportLimits.MaxRows;
     public const int MaxPostClassificationRows = 25_000;
 
     internal const string CompanyLegalNameKey = "CompanyLegalName";
@@ -58,7 +59,7 @@ public partial class StockKardexService : IStockKardexService
         CancellationToken cancellationToken = default)
     {
         filter ??= new StockKardexFilterDto();
-        page = Math.Max(1, page);
+        page = Math.Clamp(page, 1, 100_000);
         pageSize = pageSize <= 0 ? DefaultPageSize : Math.Clamp(pageSize, 1, MaxPageSize);
 
         var query = ApplySqlFilters(BuildUnionQuery(), filter);
@@ -80,14 +81,52 @@ public partial class StockKardexService : IStockKardexService
             return new PagedResultDto<StockKardexRowDto>(pageItems, totalCount, page * pageSize < totalCount);
         }
 
-        // Fase 2 (documentada): el motivo/origen EFECTIVO puede requerir la derivación heurística
-        // desde el texto libre (keywords, acentos, prefijos y sufijos), que no es traducible a SQL
-        // de forma fiable ni paritaria entre InMemory y Npgsql. Con esos filtros activos se
-        // materializa la unión ya acotada por SQL y se filtra/pagina en memoria; sin ellos,
-        // Count/Skip/Take siguen siendo 100% server-side.
-        var classified = await LoadClassifiedRowsAsync(query, filter, cancellationToken);
-        var classifiedPage = classified.Skip((page - 1) * pageSize).Take(pageSize).ToList();
-        return new PagedResultDto<StockKardexRowDto>(classifiedPage, classified.Count, page * pageSize < classified.Count);
+        // Fase 2 (híbrida): los movimientos con campos persistidos se filtran y paginan en SQL;
+        // solo las filas sin clasificación persistida para el eje filtrado pasan por la heurística
+        // C# (acotada por MaxPostClassificationRows).
+        var (classifiedQuery, legacyQuery) = SplitClassificationQueries(query, filter);
+        var matchedLegacy = await LoadLegacyClassifiedRowsAsync(legacyQuery, filter, cancellationToken);
+
+        if (matchedLegacy.Count == 0)
+        {
+            var totalCount = await classifiedQuery.CountAsync(cancellationToken);
+            var pageItems = await OrderQuery(classifiedQuery)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
+
+            await PopulateProductInfoAsync(pageItems, cancellationToken);
+            foreach (var row in pageItems)
+            {
+                FinalizeRow(row);
+            }
+
+            return new PagedResultDto<StockKardexRowDto>(pageItems, totalCount, page * pageSize < totalCount);
+        }
+
+        var classifiedCount = await classifiedQuery.CountAsync(cancellationToken);
+        var combinedCount = classifiedCount + matchedLegacy.Count;
+        int skip = (page - 1) * pageSize;
+        if (skip >= combinedCount)
+        {
+            return new PagedResultDto<StockKardexRowDto>(Array.Empty<StockKardexRowDto>(), combinedCount, false);
+        }
+
+        var sqlRows = await OrderQuery(classifiedQuery)
+            .Take(page * pageSize)
+            .ToListAsync(cancellationToken);
+        foreach (var row in sqlRows)
+        {
+            FinalizeRow(row);
+        }
+
+        var combinedPage = OrderRows(sqlRows.Concat(matchedLegacy))
+            .Skip(skip)
+            .Take(pageSize)
+            .ToList();
+        await PopulateProductInfoAsync(combinedPage, cancellationToken);
+
+        return new PagedResultDto<StockKardexRowDto>(combinedPage, combinedCount, page * pageSize < combinedCount);
     }
 
     public async Task<StockKardexSummaryDto> GetSummaryAsync(
@@ -96,53 +135,60 @@ public partial class StockKardexService : IStockKardexService
     {
         filter ??= new StockKardexFilterDto();
 
+        var query = ApplySqlFilters(BuildUnionQuery(), filter);
         if (!RequiresPostClassification(filter))
         {
-            return await ComputeSqlSummaryAsync(filter, cancellationToken);
+            return await ComputeSqlSummaryAsync(query, cancellationToken);
         }
 
-        var query = ApplySqlFilters(BuildUnionQuery(), filter);
-        var rows = await LoadClassifiedRowsAsync(query, filter, cancellationToken);
+        var (classifiedQuery, legacyQuery) = SplitClassificationQueries(query, filter);
+        var matchedLegacy = await LoadLegacyClassifiedRowsAsync(legacyQuery, filter, cancellationToken);
+        var sqlSummary = await ComputeSqlSummaryAsync(classifiedQuery, cancellationToken);
 
-        long unvalued = 0;
-        decimal netVolume = 0m;
-        decimal entries = 0m;
-        decimal losses = 0m;
-
-        foreach (var row in rows)
+        if (matchedLegacy.Count == 0)
         {
-            netVolume += row.QuantityChange;
+            return sqlSummary;
+        }
+
+        long legacyUnvalued = 0;
+        decimal legacyNetVolume = 0m;
+        decimal legacyEntries = 0m;
+        decimal legacyLosses = 0m;
+
+        foreach (var row in matchedLegacy)
+        {
+            legacyNetVolume += row.QuantityChange;
 
             if (!row.UnitCostUSD.HasValue)
             {
-                unvalued++;
+                legacyUnvalued++;
                 continue;
             }
 
             // TotalValueUSD ya viene redondeado por fila (2 decimales AwayFromZero): el KPI es
             // consistente con la suma de los valores que la UI muestra por movimiento.
             var value = row.TotalValueUSD ?? 0m;
-            if (row.QuantityChange > 0)
+            if (row.QuantityChange > 0m)
             {
-                entries += value;
+                legacyEntries += value;
             }
-            else if (row.QuantityChange < 0)
+            else if (row.QuantityChange < 0m)
             {
-                losses += Math.Abs(value);
+                legacyLosses += Math.Abs(value);
             }
         }
 
-        entries = Math.Round(entries, 2, MidpointRounding.AwayFromZero);
-        losses = Math.Round(losses, 2, MidpointRounding.AwayFromZero);
+        var entries = Math.Round(sqlSummary.EntriesValueUsd + legacyEntries, 2, MidpointRounding.AwayFromZero);
+        var losses = Math.Round(sqlSummary.LossesValueUsd + legacyLosses, 2, MidpointRounding.AwayFromZero);
 
         return new StockKardexSummaryDto
         {
-            TotalMovements = rows.Count,
-            NetVolume = netVolume,
+            TotalMovements = sqlSummary.TotalMovements + matchedLegacy.Count,
+            NetVolume = sqlSummary.NetVolume + legacyNetVolume,
             EntriesValueUsd = entries,
             LossesValueUsd = losses,
             NetValueUsd = entries - losses,
-            UnvaluedMovements = unvalued
+            UnvaluedMovements = sqlSummary.UnvaluedMovements + legacyUnvalued
         };
     }
 
@@ -163,10 +209,9 @@ public partial class StockKardexService : IStockKardexService
     }
 
     private async Task<StockKardexSummaryDto> ComputeSqlSummaryAsync(
-        StockKardexFilterDto filter,
+        IQueryable<StockKardexRowDto> query,
         CancellationToken cancellationToken)
     {
-        var query = ApplySqlFilters(BuildUnionQuery(), filter);
         long totalMovements = 0;
         long unvalued = 0;
         decimal netVolume = 0m;
@@ -334,7 +379,70 @@ public partial class StockKardexService : IStockKardexService
             query = query.Where(r => r.QuantityChange < 0);
         }
 
+        // Mantener filas null del eje filtrado para el fallback heurístico C#; las no nulas se
+        // filtran directo en SQL para evitar materializar movimientos ya clasificados.
+        if (filter.OriginTypes is { Count: > 0 })
+        {
+            var origins = filter.OriginTypes.Distinct().ToList();
+            query = query.Where(BuildNullableEnumPredicate(r => r.OriginType, origins));
+        }
+
+        if (filter.ReasonCodes is { Count: > 0 })
+        {
+            var reasons = filter.ReasonCodes.Distinct().ToList();
+            query = query.Where(BuildNullableEnumPredicate(r => r.ReasonCode, reasons));
+        }
+
         return query;
+    }
+
+    private static Expression<Func<StockKardexRowDto, bool>> BuildNullableEnumPredicate<TEnum>(
+        Expression<Func<StockKardexRowDto, TEnum?>> selector,
+        IReadOnlyList<TEnum> allowedValues)
+        where TEnum : struct, Enum
+    {
+        var parameter = selector.Parameters[0];
+        Expression body = Expression.Equal(
+            selector.Body,
+            Expression.Constant(null, typeof(TEnum?)));
+
+        foreach (var value in allowedValues)
+        {
+            body = Expression.OrElse(
+                body,
+                Expression.Equal(selector.Body, Expression.Constant((TEnum?)value, typeof(TEnum?))));
+        }
+
+        return Expression.Lambda<Func<StockKardexRowDto, bool>>(body, parameter);
+    }
+
+    private static (IQueryable<StockKardexRowDto> SqlClassified, IQueryable<StockKardexRowDto> LegacyFallback) SplitClassificationQueries(
+        IQueryable<StockKardexRowDto> query,
+        StockKardexFilterDto filter)
+    {
+        bool filterOrigin = filter.OriginTypes is { Count: > 0 };
+        bool filterReason = filter.ReasonCodes is { Count: > 0 };
+
+        if (filterOrigin && filterReason)
+        {
+            return (
+                query.Where(r => r.OriginType != null && r.ReasonCode != null),
+                query.Where(r => r.OriginType == null || r.ReasonCode == null)
+            );
+        }
+
+        if (filterOrigin)
+        {
+            return (
+                query.Where(r => r.OriginType != null),
+                query.Where(r => r.OriginType == null)
+            );
+        }
+
+        return (
+            query.Where(r => r.ReasonCode != null),
+            query.Where(r => r.ReasonCode == null)
+        );
     }
 
     private static bool RequiresPostClassification(StockKardexFilterDto filter) =>
@@ -363,23 +471,26 @@ public partial class StockKardexService : IStockKardexService
         return rows;
     }
 
-    private async Task<List<StockKardexRowDto>> LoadClassifiedRowsAsync(
-        IQueryable<StockKardexRowDto> query,
+    private async Task<List<StockKardexRowDto>> LoadLegacyClassifiedRowsAsync(
+        IQueryable<StockKardexRowDto> legacyQuery,
         StockKardexFilterDto filter,
         CancellationToken cancellationToken)
     {
         ValidateDateWindow(filter);
-        var count = await query.CountAsync(cancellationToken);
-        if (count > MaxPostClassificationRows)
+        var legacyCount = await legacyQuery.CountAsync(cancellationToken);
+        if (legacyCount > MaxPostClassificationRows)
         {
             throw new ArgumentException(
                 $"La consulta filtrada por motivo/origen excede el máximo permitido ({MaxPostClassificationRows:N0} movimientos). Acote el rango de fechas.",
                 nameof(filter));
         }
 
-        var rows = await query.ToListAsync(cancellationToken);
-        await PopulateProductInfoAsync(rows, cancellationToken);
+        if (legacyCount == 0)
+        {
+            return new List<StockKardexRowDto>();
+        }
 
+        var rows = await legacyQuery.ToListAsync(cancellationToken);
         var matches = new List<StockKardexRowDto>(rows.Count);
         foreach (var row in rows)
         {
@@ -390,7 +501,35 @@ public partial class StockKardexService : IStockKardexService
             }
         }
 
-        return OrderRows(matches);
+        return matches;
+    }
+
+    private async Task<List<StockKardexRowDto>> LoadClassifiedRowsAsync(
+        IQueryable<StockKardexRowDto> query,
+        StockKardexFilterDto filter,
+        CancellationToken cancellationToken)
+    {
+        ValidateDateWindow(filter);
+        var (classifiedQuery, legacyQuery) = SplitClassificationQueries(query, filter);
+        var matchedLegacy = await LoadLegacyClassifiedRowsAsync(legacyQuery, filter, cancellationToken);
+
+        var classifiedCount = await classifiedQuery.CountAsync(cancellationToken);
+        if (classifiedCount + matchedLegacy.Count > MaxExportRows)
+        {
+            throw new ArgumentException(
+                $"La exportación excede el máximo permitido ({MaxExportRows:N0} filas). Acote el rango de fechas.",
+                nameof(filter));
+        }
+
+        var classifiedRows = await OrderQuery(classifiedQuery).ToListAsync(cancellationToken);
+        foreach (var row in classifiedRows)
+        {
+            FinalizeRow(row);
+        }
+
+        var allRows = OrderRows(classifiedRows.Concat(matchedLegacy));
+        await PopulateProductInfoAsync(allRows, cancellationToken);
+        return allRows;
     }
 
     private static bool MatchesEffectiveClassification(StockKardexRowDto row, StockKardexFilterDto filter)

@@ -18,6 +18,7 @@ public partial class ProductDialogViewModel
     [NotifyPropertyChangedFor(nameof(ShowStockInputs))]
     [NotifyPropertyChangedFor(nameof(ShowConversionFactorInput))]
     [NotifyPropertyChangedFor(nameof(ShowManageVariantsButton))]
+    [NotifyPropertyChangedFor(nameof(ShowGroupHeaderSaveHint))]
     [NotifyPropertyChangedFor(nameof(ShowPricingInputs))]
     [NotifyPropertyChangedFor(nameof(ShowIndependentPricingNotice))]
     [NotifyPropertyChangedFor(nameof(CanEditPricing))]
@@ -69,12 +70,25 @@ public partial class ProductDialogViewModel
     public bool IsVariant => SelectedParentProduct != null && SelectedParentProduct.Id > 0;
     public bool CanEditStockShared => IsCreateMode && IsGroupHeader && !IsCashAdvance;
     public bool CanEditIndependentPricing => IsCreateMode && IsGroupHeader && !IsCashAdvance;
-    public bool ShowManageVariantsButton => IsEditMode && IsGroupHeader;
-    public bool CanEditFractional => !IsCashAdvance && !IsGroupHeader && !IsInheritingPricing;
-    public bool CanEditGroupHeader => !IsCashAdvance && (SelectedParentProduct == null || SelectedParentProduct.Id == 0) && !HasActiveVariants;
-    public bool CanSelectParentProduct => !HasActiveVariants && !IsCashAdvance;
-    public bool ShowStockInputs => !IsCashAdvance && (!IsGroupHeader || (IsGroupHeader && IsStockShared)) && !(SelectedParentProduct != null && SelectedParentProduct.Id > 0 && SelectedParentProduct.IsStockShared);
+    public bool ShowManageVariantsButton => IsEditMode && IsGroupHeader && !IsVariantMode
+        && _initialProduct?.IsGroupHeader == true;
+    // El botón de variantes exige que el agrupador ya esté persistido: abrir el gestor sobre
+    // banderas sin guardar permite operaciones que el backend rechaza por invariantes.
+    public bool ShowGroupHeaderSaveHint => IsEditMode && IsGroupHeader && !IsVariantMode
+        && _initialProduct?.IsGroupHeader == false;
+    public bool CanEditFractional => !IsVariantMode && !IsCashAdvance && !IsGroupHeader && !IsInheritingPricing;
+    public bool CanEditGroupHeader => !IsVariantMode && !IsCashAdvance && (SelectedParentProduct == null || SelectedParentProduct.Id == 0) && !HasActiveVariants;
+    public bool CanSelectParentProduct => !IsVariantMode && !HasActiveVariants && !IsCashAdvance;
+    public bool ShowStockInputs => IsVariantMode
+        ? !VariantContext!.ShareStock
+        : !IsCashAdvance && (!IsGroupHeader || (IsGroupHeader && IsStockShared)) && !(SelectedParentProduct != null && SelectedParentProduct.Id > 0 && SelectedParentProduct.IsStockShared);
     public bool ShowConversionFactorInput => !IsCashAdvance && !IsGroupHeader && SelectedParentProduct != null && SelectedParentProduct.Id > 0 && SelectedParentProduct.IsStockShared;
+
+    // Frente 1: el modo variante reemplaza los controles de configuración del padre por tarjetas
+    // de solo lectura (precios heredados y aviso de stock compartido).
+    public bool ShowParentConfigurationControls => !IsVariantMode;
+    public bool ShowVariantInheritedPriceCard => IsVariantMode && VariantContext!.InheritPrices;
+    public bool ShowVariantSharedStockNotice => IsVariantMode && VariantContext!.ShareStock;
 
     public string GroupHeaderToolTip => HasActiveVariants 
         ? $"Este producto es un grupo con {ActiveVariantsCount} variante(s) asociada(s). No puede convertirse en producto independiente; elimine o desvincule primero las variantes."
@@ -159,6 +173,7 @@ public partial class ProductDialogViewModel
         OnPropertyChanged(nameof(CanEditIndependentPricing));
         OnPropertyChanged(nameof(ShowStockInputs));
         OnPropertyChanged(nameof(ShowManageVariantsButton));
+        OnPropertyChanged(nameof(ShowGroupHeaderSaveHint));
 
         if (value)
         {
@@ -237,7 +252,13 @@ public partial class ProductDialogViewModel
     [RelayCommand]
     private async Task ManageVariantsAsync()
     {
-        if (_initialProduct == null || !IsGroupHeader || _dialogService == null) return;
+        if (_initialProduct == null || _dialogService == null) return;
+        if (!IsGroupHeader || !_initialProduct.IsGroupHeader)
+        {
+            _dialogService.ShowInfo("Información",
+                "Guarde el producto como agrupador antes de administrar sus variantes.");
+            return;
+        }
         var parentDto = new ProductDto
         {
             Id = _initialProduct.Id,
@@ -255,6 +276,8 @@ public partial class ProductDialogViewModel
             MinWholesaleQuantity = MinWholesaleQuantity,
             IsFractional = IsFractional,
             UnitOfMeasure = UnitOfMeasureType,
+            Categories = CategoryOptions.Where(o => o.IsSelected).Select(o => new CategoryRefDto(o.Id, o.Name)).ToList(),
+            LowStockThreshold = LowStockThreshold,
         };
         await _dialogService.ShowVariantManagementDialogAsync(parentDto);
         await LoadMetadataAsync();

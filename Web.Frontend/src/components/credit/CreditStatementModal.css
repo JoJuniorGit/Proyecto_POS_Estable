@@ -1,0 +1,246 @@
+/*
+ * Estado de cuenta CxC — capa propia del modal `18-credit-statement`.
+ * `credit.css` es compartido por la cartera y los abonos: acá solo se agrega el shell
+ * de superficie única (header/footer anclados) y los overrides scoped del statement.
+ */
+
+/* ── Superficie única ── */
+.csm-modal.modal-container {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  overflow: hidden !important;
+  border: 1px solid #E2E8F0;
+  border-radius: 16px;
+  background: #FFFFFF;
+  color: #0F172A;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="dark"] .csm-modal.modal-container {
+  border-color: #2A354B;
+  background: #151C2C;
+  color: #F8FAFC;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+/* ── Cabecera full-width ── */
+.csm-modal .modal-header {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 14px 56px 14px 20px;
+  border-bottom: 1px solid #E2E8F0;
+  background: transparent;
+}
+
+:root[data-theme="dark"] .csm-modal .modal-header {
+  border-bottom-color: #2A354B;
+}
+
+.csm-modal .modal-header--rich .modal-close-btn {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.csm-modal .modal-header-badge--primary {
+  background: #EDE9FE;
+  color: #6D28D9;
+}
+
+:root[data-theme="dark"] .csm-modal .modal-header-badge--primary {
+  background: rgba(124, 58, 237, 0.2);
+  color: #C4B5FD;
+}
+
+.csm-modal .modal-title {
+  font-size: 18px;
+  color: inherit;
+}
+
+.csm-modal .modal-header-pill {
+  border-color: #E2E8F0;
+  background: #F8FAFC;
+  color: #475569;
+}
+
+:root[data-theme="dark"] .csm-modal .modal-header-pill {
+  border-color: #2A354B;
+  background: #1E293B;
+  color: #CBD5E1;
+}
+
+/* ── Cuerpo con scroll propio ── */
+.csm-modal .modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px;
+  gap: 14px;
+}
+
+/* ── Pie anclado ── */
+.csm-modal .modal-footer {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 14px 20px;
+  border-top: 1px solid #E2E8F0;
+  background: transparent;
+  justify-content: flex-end;
+}
+
+:root[data-theme="dark"] .csm-modal .modal-footer {
+  border-top-color: #2A354B;
+}
+
+.csm-modal .modal-footer .regmod-btn--secondary {
+  border-color: #CBD5E1;
+  background: #FFFFFF;
+  color: #334155;
+}
+
+.csm-modal .modal-footer .regmod-btn--secondary:hover:not(:disabled) {
+  background: #F1F5F9;
+}
+
+:root[data-theme="dark"] .csm-modal .modal-footer .regmod-btn--secondary {
+  border-color: #334155;
+  background: #1E293B;
+  color: #E2E8F0;
+}
+
+:root[data-theme="dark"] .csm-modal .modal-footer .regmod-btn--secondary:hover:not(:disabled) {
+  background: #283144;
+}
+
+/* ── Saldo y tasa ── */
+.csm-modal .credit-amount-preview {
+  border-color: #E2E8F0;
+  background: #F8FAFC;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-amount-preview {
+  border-color: #2A354B;
+  background: #182032;
+}
+
+.csm-modal .credit-amount-preview strong,
+.csm-modal .credit-statement-rate {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── KPIs: 2 columnas en móvil, 3 desde 640px ── */
+.csm-modal .credit-profile-grid--strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 0;
+}
+
+@media (min-width: 640px) {
+  .csm-modal .credit-profile-grid--strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.csm-modal .credit-profile-stat {
+  border-color: #E2E8F0;
+  background: #FFFFFF;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-profile-stat {
+  border-color: #2A354B;
+  background: #182032;
+}
+
+.csm-modal .credit-profile-stat-label {
+  color: #64748B;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-profile-stat-label {
+  color: #94A3B8;
+}
+
+.csm-modal .credit-profile-stat-value {
+  color: #0F172A;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-profile-stat-value {
+  color: #F8FAFC;
+}
+
+.csm-modal .credit-profile-stat-value--active {
+  color: #047857;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-profile-stat-value--active {
+  color: #34D399;
+}
+
+.csm-modal .credit-profile-stat-value--overdue {
+  color: #DC2626;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-profile-stat-value--overdue {
+  color: #F87171;
+}
+
+/* ── Tablas del estado de cuenta ── */
+.csm-modal .credit-statement-section {
+  margin-top: 4px;
+}
+
+.csm-modal .credit-statement-section h4 {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: inherit;
+}
+
+.csm-modal .credit-table-wrap {
+  display: block;
+  border-color: #E2E8F0;
+  background: #FFFFFF;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-table-wrap {
+  border-color: #2A354B;
+  background: #151C2C;
+}
+
+.csm-modal .credit-table {
+  min-width: 560px;
+}
+
+.csm-modal .credit-table thead th {
+  border-bottom-color: #E2E8F0;
+  color: #64748B;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-table thead th {
+  border-bottom-color: #2A354B;
+  color: #94A3B8;
+}
+
+.csm-modal .credit-table tbody td {
+  border-bottom-color: #E2E8F0;
+  color: #0F172A;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-table tbody td {
+  border-bottom-color: #2A354B;
+  color: #F8FAFC;
+}
+
+.csm-modal .credit-table tbody tr:hover {
+  background: #F8FAFC;
+}
+
+:root[data-theme="dark"] .csm-modal .credit-table tbody tr:hover {
+  background: #182032;
+}
+
+/* Aviso de carga / error dentro del cuerpo scrolleable. */
+.csm-modal .credit-state {
+  padding: 40px 16px;
+}

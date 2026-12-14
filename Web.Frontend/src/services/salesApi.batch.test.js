@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
-import { addPaymentsBatchToHoldSale, addPaymentToHoldSale } from './salesApi.js';
+import { addPaymentsBatchToHoldSale } from './salesApi.js';
 
 describe('salesApi addPaymentsBatchToHoldSale (atomic batch)', () => {
   let originalFetch;
@@ -48,35 +48,5 @@ describe('salesApi addPaymentsBatchToHoldSale (atomic batch)', () => {
 
     const key = global.__lastFetch.config.headers['Idempotency-Key'];
     assert.ok(key && key.length > 0, 'debe existir un Idempotency-Key');
-  });
-});
-
-describe('salesApi addPaymentToHoldSale (single, legacy contract intacto)', () => {
-  let originalFetch;
-
-  beforeEach(() => {
-    originalFetch = global.fetch;
-    global.fetch = async (url, config) => {
-      global.__lastFetch = { url, config };
-      return {
-        ok: true,
-        status: 200,
-        statusText: 'OK',
-        headers: { get: () => 'application/json' },
-        text: async () => JSON.stringify({ id: 7 }),
-        json: async () => ({ id: 7 }),
-      };
-    };
-  });
-
-  afterEach(() => {
-    global.fetch = originalFetch;
-    delete global.__lastFetch;
-  });
-
-  it('3. Sigue usando el endpoint singular /payments', async () => {
-    await addPaymentToHoldSale(7, { paymentMethodId: 1, amountBsS: 150, exchangeRate: 50 }, 'key-singular');
-    assert.ok(global.__lastFetch.url.includes('/api/sales/7/payments'));
-    assert.ok(!global.__lastFetch.url.includes('/batch'));
   });
 });

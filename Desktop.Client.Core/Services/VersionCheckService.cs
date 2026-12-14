@@ -40,6 +40,7 @@ public class VersionCheckService : IVersionCheckService
             {
                 result.IsCompatible = false;
                 result.ErrorMessage = "Su versión de cliente es obsoleta y el servidor requiere una actualización obligatoria.";
+                await ApplyUpgradePayloadAsync(response, result);
                 return result;
             }
 
@@ -71,5 +72,36 @@ public class VersionCheckService : IVersionCheckService
         }
 
         return result;
+    }
+
+    // 15B/S9: el 426 trae el minimo y la URL de actualizacion; un cuerpo ausente o invalido no
+    // debe tumbar el arranque, solo conserva los defaults del contrato.
+    private static async Task ApplyUpgradePayloadAsync(HttpResponseMessage response, VersionCheckResult result)
+    {
+        try
+        {
+            var content = await response.Content.ReadFromJsonAsync<JsonElement>();
+            if (content.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            if (content.TryGetProperty("minimumClientVersion", out var minVerProp)
+                && minVerProp.ValueKind == JsonValueKind.String
+                && minVerProp.GetString() is { Length: > 0 } minVersion)
+            {
+                result.MinimumClientVersion = minVersion;
+            }
+
+            if (content.TryGetProperty("updateServerUrl", out var updateUrlProp)
+                && updateUrlProp.ValueKind == JsonValueKind.String)
+            {
+                result.UpdateServerUrl = updateUrlProp.GetString() ?? string.Empty;
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException or HttpRequestException)
+        {
+            // Body opcional: se mantiene el mensaje fijo del 426.
+        }
     }
 }

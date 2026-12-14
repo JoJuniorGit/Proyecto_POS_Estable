@@ -125,3 +125,85 @@
   padding: 5px 14px;
   font-size: 0.8rem;
 }
+/* Variante compacta (cabecera del checkout): chip + popover de búsqueda. */
+:root .csc-card--compact {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+:root .csc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 330px;
+  height: 28px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
+  background: #F1F5F9;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .csc-chip {
+  border-color: #334155;
+  background: #111827;
+  color: #E2E8F0;
+}
+
+:root .csc-chip--warn {
+  border-color: #D97706;
+}
+
+:root .csc-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+:root .csc-chip-btn {
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6D28D9;
+  cursor: pointer;
+}
+
+:root[data-theme="dark"] .csc-chip-btn {
+  color: #C4B5FD;
+}
+
+:root .csc-chip-btn:hover:not(:disabled) {
+  background: rgba(124, 58, 237, 0.14);
+}
+
+:root .csc-chip-btn:focus-visible {
+  outline: 2px solid #7C3AED;
+  outline-offset: 1px;
+}
+
+:root .csc-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 20;
+  width: min(380px, 86vw);
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.2);
+}
+
+:root[data-theme="dark"] .csc-popover {
+  border-color: #2A354B;
+  background: #182032;
+}

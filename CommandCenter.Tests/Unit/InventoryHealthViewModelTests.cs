@@ -81,12 +81,14 @@ public class InventoryHealthViewModelTests
         vm.SelectedRotationClassOption = vm.RotationClassOptions.Single(option => option.Value == "DeadStock");
         vm.SearchText = "queso";
 
+        Assert.Equal("Ventana 60 días · Stock muerto ≥ 45 días", vm.FilterSummary);
+
         await vm.LoadAsync();
 
         Assert.Equal(1, vm.Summary.DeadStockCount);
         Assert.True(vm.HasDeadStock);
         Assert.Single(vm.Products);
-        Assert.Equal("Pagina 1 de 1 (1 productos)", vm.PageSummary);
+        Assert.Equal("Página 1 de 1 (1 productos)", vm.PageSummary);
 
         rotation.Verify(service => service.GetReportAsync(
             It.Is<InventoryRotationFilterDto>(filter =>
@@ -96,6 +98,25 @@ public class InventoryHealthViewModelTests
                 && filter.SearchText == "queso"
                 && filter.RotationClass == InventoryRotationClass.DeadStock),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void ChangingSalesWindowDays_RaisesFilterSummaryNotification()
+    {
+        var vm = CreateVm(new Mock<IInventoryRotationService>());
+        var changedProperties = new List<string>();
+
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (!string.IsNullOrEmpty(args.PropertyName))
+            {
+                changedProperties.Add(args.PropertyName);
+            }
+        };
+
+        vm.SalesWindowDays = 60;
+
+        Assert.Contains(nameof(InventoryHealthViewModel.FilterSummary), changedProperties);
     }
 
     [Fact]

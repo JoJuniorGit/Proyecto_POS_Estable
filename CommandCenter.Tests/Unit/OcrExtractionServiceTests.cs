@@ -403,10 +403,74 @@ public class OcrExtractionServiceTests
         Assert.Equal(1, engine.Calls);
     }
 
+    [Fact]
+    public async Task ExtractAsync_WhenAnotherExtractionIsRunning_SecondCallFailsFastWithOcrBusyException()
+    {
+        // Audit Round 2 (#6): the whole-extraction gate is shared across service instances
+        // (DI singleton in production); a second overlapping extraction must fail fast with
+        // OcrBusyException instead of queueing behind the engine or running concurrently.
+        var gate = new OcrExtractionGate();
+        var engine = new BlockingStubOcrEngine();
+        var first = CreateService(engine, gate);
+        var second = CreateService(new StubOcrEngine(_ => Page([.. GenericHeader(), .. DataRow("Café", "2", "4,50", 130)])), gate);
+
+        var running = first.ExtractAsync(new OcrExtractionRequestDto(CreatePng(), "factura.png", null, null));
+        await engine.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var exception = await Assert.ThrowsAsync<OcrBusyException>(() =>
+            second.ExtractAsync(new OcrExtractionRequestDto(CreatePng(), "factura.png", null, null)));
+
+        Assert.Equal("Servicio OCR ocupado, intente nuevamente.", exception.Message);
+
+        engine.Release.TrySetResult();
+        var result = await running.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Single(result.Lines);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_AfterGateIsReleased_SubsequentCallSucceeds()
+    {
+        var gate = new OcrExtractionGate();
+        var engine = new StubOcrEngine(_ => Page([.. GenericHeader(), .. DataRow("Café", "2", "4,50", 130)]));
+        var service = CreateService(engine, gate);
+
+        var lease = await gate.AcquireAsync(CancellationToken.None);
+        await Assert.ThrowsAsync<OcrBusyException>(() =>
+            service.ExtractAsync(new OcrExtractionRequestDto(CreatePng(), "factura.png", null, null)));
+        lease.Dispose();
+
+        var result = await service.ExtractAsync(new OcrExtractionRequestDto(CreatePng(), "factura.png", null, null));
+
+        Assert.Single(result.Lines);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_WhenCancelledWhileRunning_ReleasesGateForSubsequentCall()
+    {
+        var gate = new OcrExtractionGate();
+        var engine = new BlockingStubOcrEngine();
+        var service = CreateService(engine, gate);
+
+        using var cts = new CancellationTokenSource();
+        var running = service.ExtractAsync(new OcrExtractionRequestDto(CreatePng(), "factura.png", null, null), cts.Token);
+        await engine.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+
+        var fast = CreateService(new StubOcrEngine(_ => Page([.. GenericHeader(), .. DataRow("Café", "2", "4,50", 130)])), gate);
+        var result = await fast.ExtractAsync(new OcrExtractionRequestDto(CreatePng(), "factura.png", null, null));
+        Assert.Single(result.Lines);
+    }
+
     private OcrExtractionService CreateService(IOcrEngine engine)
+        // Isolated gate per service instance: parallel tests never contend with each other.
+        => CreateService(engine, new OcrExtractionGate());
+
+    private OcrExtractionService CreateService(IOcrEngine engine, IOcrExtractionGate gate)
     {
         var documentDecoder = new DocumentPageDecoder(new ImagePageDecoder(_preprocessor), new PdfPageDecoder(72));
-        return new OcrExtractionService(documentDecoder, _preprocessor, engine, new InvoiceTableParser());
+        return new OcrExtractionService(documentDecoder, _preprocessor, engine, new InvoiceTableParser(), gate);
     }
 
     private byte[] CreatePng(int width = 120, int height = 60)
@@ -434,6 +498,29 @@ public class OcrExtractionServiceTests
             ArgumentNullException.ThrowIfNull(image);
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(_pageFactory(_calls++));
+        }
+    }
+
+    /// <summary>Stub whose first recognition blocks until released, simulating a long extraction.</summary>
+    private sealed class BlockingStubOcrEngine : IOcrEngine
+    {
+        private int _calls;
+
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<OcrPage> RecognizeAsync(OcrImage image, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(image);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                Entered.TrySetResult();
+                await Release.Task.WaitAsync(cancellationToken);
+            }
+
+            return Page([.. GenericHeader(), .. DataRow("Café", "2", "4,50", 130)]);
         }
     }
 

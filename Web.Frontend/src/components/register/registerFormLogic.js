@@ -10,6 +10,8 @@ import {
   symbolForCode,
 } from '../../utils/monetaryProfile';
 import { CashTransactionSource } from '../../constants/cashTransactionSource';
+import { bsToUsd, roundBs, roundUsd, roundUsd4 } from '../../utils/money';
+import { parseAmount, parseDecimalStrict } from '../../utils/formatters';
 
 /**
  * T5 (Paso 13 / 8.188): lógica pura de presentación de los formularios de caja en el POS web.
@@ -179,8 +181,7 @@ export function buildCashDrawerSessionSummary(profile = {}, session = {}, transa
     if (code === primaryCode) {
       const usd = Number(transaction?.amountUsd);
       if (Number.isFinite(usd) && usd !== 0) return usd;
-      const rate = Number(transaction?.exchangeRate) || 0;
-      return rate > 0 ? (Number(transaction?.amountLocal) || 0) / rate : 0;
+      return bsToUsd(transaction?.amountLocal, transaction?.exchangeRate);
     }
 
     return 0;
@@ -223,16 +224,31 @@ export function requiresPettyCashCancellationAuthorization(role) {
   return role !== 'Admin';
 }
 
-/** Redondeo fiscal AwayFromZero (Math.round ya es half-up para valores no negativos). */
+/** Redondeo fiscal AwayFromZero, precision-safe (2dp/4dp delegan en money.js). */
 export function roundHalfAwayFromZero(value, decimals) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return 0;
+  if (decimals === 2) return roundUsd(numeric);
+  if (decimals === 4) return roundUsd4(numeric);
   const factor = 10 ** decimals;
-  return Math.round(numeric * factor) / factor;
+  if (numeric === 0) return 0;
+  const rounded = (Math.sign(numeric) * Math.round(Number((Math.abs(numeric) * factor).toPrecision(12)))) / factor;
+  return rounded === 0 ? 0 : rounded;
 }
 
 function isBlank(value) {
   return value === null || value === undefined || (typeof value === 'string' && value.trim().length === 0);
+}
+
+/**
+ * Guard de presentación del CTA de ingreso/retiro (S1/S2): el monto debe ser finito y > 0,
+ * entero cuando la moneda local lo exige, y el concepto no puede quedar vacío.
+ */
+export function isCashTransactionDraftValid({ amountText, reason, requiresIntegerCash = false } = {}) {
+  const amount = parseAmount(amountText, { mode: 'decimal' });
+  if (!Number.isFinite(amount) || amount <= 0) return false;
+  if (requiresIntegerCash && !Number.isInteger(amount)) return false;
+  return typeof reason === 'string' && reason.trim().length > 0;
 }
 
 /**
@@ -250,15 +266,15 @@ export function computePettyCashEquivalent({ currency, amount, exchangeRate } = 
 
   if (Number(currency) === PettyCashCurrency.Usd) {
     return {
-      bsS: roundHalfAwayFromZero(nominal * rate, 2),
+      bsS: roundBs(nominal * rate),
       usd: roundHalfAwayFromZero(nominal, 4),
       hasRate: true,
     };
   }
 
   return {
-    bsS: roundHalfAwayFromZero(nominal, 2),
-    usd: roundHalfAwayFromZero(nominal / rate, 4),
+    bsS: roundBs(nominal),
+    usd: bsToUsd(nominal, rate),
     hasRate: true,
   };
 }
@@ -288,6 +304,22 @@ export function validatePettyCashDraft(draft = {}) {
   if (referenceText.length > 100) return 'La referencia no puede exceder 100 caracteres.';
 
   return null;
+}
+
+/**
+ * Guard de presentación del CTA de caja chica (S3): misma categoría tipificada de
+ * `validatePettyCashDraft` más los cuatro campos obligatorios no vacíos.
+ */
+export function isPettyCashExpenseDraftComplete({ amount, category, concept, beneficiary, referenceNumber } = {}) {
+  if (!(Number(amount) > 0)) return false;
+
+  const categoryNumber = isBlank(category) ? Number.NaN : Number(category);
+  const categoryValid = Number.isInteger(categoryNumber)
+    && PETTY_CASH_CATEGORY_OPTIONS.some((option) => option.value === categoryNumber);
+  if (!categoryValid) return false;
+
+  return [concept, beneficiary, referenceNumber]
+    .every((value) => typeof value === 'string' && value.trim().length > 0);
 }
 
 /** Validación espejo de la anulación (S5): motivo obligatorio, máximo 500. */
@@ -395,11 +427,9 @@ export function validateCashDrawerCloseDraft({
     return `Ingrese un conteo válido de efectivo ${localCurrencyLabel} (mayor o igual a cero).`;
   }
 
-  if (!isBlank(actualClosingBalanceUsd)) {
-    const usd = Number(actualClosingBalanceUsd);
-    if (!Number.isFinite(usd) || usd < 0) {
-      return `Ingrese un conteo válido de efectivo ${usdCurrencyLabel} (mayor o igual a cero) o déjelo vacío.`;
-    }
+  const usd = parseDecimalStrict(actualClosingBalanceUsd);
+  if (usd !== null && (!Number.isFinite(usd) || usd < 0)) {
+    return `Ingrese un conteo válido de efectivo ${usdCurrencyLabel} (mayor o igual a cero) o déjelo vacío.`;
   }
 
   return null;
@@ -411,13 +441,13 @@ export function buildCashDrawerClosePayload({
   actualClosingBalanceUsd,
   currentExchangeRate,
 } = {}) {
-  const rawUsd = actualClosingBalanceUsd;
-  const hasUsd = !isBlank(rawUsd) && Number.isFinite(Number(rawUsd));
+  const parsedUsd = parseDecimalStrict(actualClosingBalanceUsd);
+  const hasUsd = parsedUsd !== null && Number.isFinite(parsedUsd) && parsedUsd >= 0;
 
   return {
     actualClosingBalanceLocal: Number(actualClosingBalanceLocal) || 0,
     currentExchangeRate: Number(currentExchangeRate) || 0,
-    actualClosingBalanceUsd: hasUsd ? Number(rawUsd) : null,
+    actualClosingBalanceUsd: hasUsd ? parsedUsd : null,
   };
 }
 

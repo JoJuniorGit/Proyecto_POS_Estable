@@ -4,10 +4,16 @@
 # Verifica:
 #   1. Analisis sintactico y de parametros de Configure-PosService.ps1.
 #   2. Verificacion estructural de installer\setup.iss.
-#   3. Ejecucion idempotente en dos pasadas consecutivas (si se ejecuta elevado):
+#   3. Ejecucion idempotente en dos pasadas consecutivas (solo con -Live -Confirm YES y elevado):
 #      - Cero reglas duplicadas de firewall (exactamente 2 reglas: TCP 5000 y 5001).
 #      - Persistencia y preservacion de variables en AppEnvironmentExtra de NSSM.
 # =====================================================================
+
+[CmdletBinding()]
+param(
+    [switch]$Live,
+    [string]$Confirm = ""
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -49,14 +55,26 @@ foreach ($snippet in $requiredSnippets) {
 Write-Host "OK: setup.iss incluye Configure-PosService.ps1 y el llamado a ConfigureServiceWithPowerShell." -ForegroundColor Green
 
 
-Write-Host "`n=== [TEST 3] Validacion de ejecucion e Idempotencia ===" -ForegroundColor Cyan
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-
-if (-not $isAdmin) {
-    Write-Host "[AVISO] La prueba de ejecucion de firewall y servicio requiere elevacion de Administrador." -ForegroundColor Yellow
-    Write-Host "Para ejecutar la prueba completa de idempotencia en vivo, inicie PowerShell como Administrador." -ForegroundColor Yellow
+if (-not $Live) {
+    Write-Host "`n=== [TEST 3] Validacion de ejecucion e Idempotencia (OMITIDA) ===" -ForegroundColor Yellow
+    Write-Host "[SKIP] La prueba en vivo de firewall, NSSM y secrets.json ([TEST 3]) se omite salvo que se especifique -Live." -ForegroundColor Yellow
     Write-Host "Sintaxis y estructura del instalador verificadas con exito." -ForegroundColor Green
     exit 0
+}
+
+Write-Host "`n=== [TEST 3] Validacion de ejecucion e Idempotencia (-Live) ===" -ForegroundColor Cyan
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+
+if ($Confirm -ne "YES" -or -not $isAdmin) {
+    $missing = @()
+    if ($Confirm -ne "YES") {
+        $missing += "-Confirm YES"
+    }
+    if (-not $isAdmin) {
+        $missing += "elevacion de Administrador"
+    }
+    Write-Host ("[ERROR] El modo -Live modifica reglas de firewall, servicio NSSM y secrets.json; requiere {0}." -f ($missing -join " y ")) -ForegroundColor Red
+    exit 1
 }
 
 Write-Host "Ejecutando PASADA 1 de Configure-PosService.ps1..." -ForegroundColor White

@@ -13,11 +13,89 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="ManagementEditorStyles.xaml"/>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVis"/>
             <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter"/>
             <converters:PrimaryAmountConverter x:Key="PrimaryAmountConverter"/>
             <converters:InverseBooleanConverter x:Key="InverseBoolConverter"/>
+
+            <Style x:Key="CustomerCreditExpanderStyle" TargetType="Expander">
+                <Setter Property="Background" Value="#F8FAFC"/>
+                <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Expander">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="10" SnapsToDevicePixels="True">
+                                <DockPanel>
+                                    <ToggleButton DockPanel.Dock="Top"
+                                                  Content="{TemplateBinding Header}"
+                                                  Width="Auto" Height="Auto"
+                                                  FocusVisualStyle="{x:Null}"
+                                                  Cursor="Hand"
+                                                  IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Border x:Name="HeaderSurface" Background="Transparent"
+                                                        CornerRadius="9" Padding="14,10">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Path x:Name="Chevron"
+                                                              Data="M 0,0 L 5,5 L 10,0"
+                                                              Stroke="#64748B" StrokeThickness="1.5"
+                                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                                              StrokeLineJoin="Round"
+                                                              Width="12" Height="7" Stretch="Uniform"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                              RenderTransformOrigin="0.5,0.5">
+                                                            <Path.RenderTransform>
+                                                                <RotateTransform Angle="0"/>
+                                                            </Path.RenderTransform>
+                                                        </Path>
+                                                        <ContentPresenter Grid.Column="1" Margin="10,0,0,0"
+                                                                          VerticalAlignment="Center"
+                                                                          Content="{TemplateBinding Content}"
+                                                                          ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                                                    </Grid>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="HeaderSurface" Property="Background" Value="#F1F5F9"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsChecked" Value="True">
+                                                        <Setter TargetName="HeaderSurface" Property="CornerRadius" Value="9,9,0,0"/>
+                                                        <Setter TargetName="Chevron" Property="RenderTransform">
+                                                            <Setter.Value>
+                                                                <RotateTransform Angle="180"/>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                    </ToggleButton>
+                                    <ContentPresenter x:Name="ExpandSite"
+                                                      Visibility="Collapsed"
+                                                      Margin="14,0,14,14"
+                                                      ContentSource="Content"/>
+                                </DockPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsExpanded" Value="True">
+                                    <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -29,11 +107,6 @@
     <Border Width="480" MaxHeight="720"
             Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
             CornerRadius="14" SnapsToDevicePixels="True">
-        <Border.Effect>
-            <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="4"
-                              Direction="270" Opacity="0.06"/>
-        </Border.Effect>
-
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -71,7 +144,10 @@
             </Border>
 
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="24,20">
+                <ScrollViewer.Resources>
+                    <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
+                </ScrollViewer.Resources>
+                <StackPanel Margin="24,20,24,28">
 
                     <TextBlock Text="Cédula o RIF *" Style="{StaticResource ModalFieldLabelStyle}"/>
                     <Border Style="{StaticResource ModalFieldFrameStyle}" Margin="0,0,0,4"
@@ -260,13 +336,14 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <Separator Margin="0,18,0,10" Visibility="{Binding CanViewCreditProfile, Converter={StaticResource BoolToVis}}"/>
-
                     <Expander AutomationProperties.AutomationId="Customers_CreditProfilePanel"
-                              Header="Perfil Crediticio"
-                              IsExpanded="False"
+                              IsExpanded="True"
                               Visibility="{Binding CanViewCreditProfile, Converter={StaticResource BoolToVis}}"
-                              Margin="0,0,0,8">
+                              Margin="0,18,0,8"
+                              Style="{StaticResource CustomerCreditExpanderStyle}">
+                        <Expander.Header>
+                            <TextBlock Text="Perfil Crediticio" FontSize="13" FontWeight="SemiBold" Foreground="#334155"/>
+                        </Expander.Header>
                         <StackPanel Margin="0,10,0,0">
                             <TextBlock Text="Consultando perfil crediticio..."
                                        Visibility="{Binding IsCreditProfileLoading, Converter={StaticResource BoolToVis}}"
@@ -352,7 +429,7 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
                                             <TextBlock Text="UTILIZACIÓN" FontSize="10" FontWeight="Bold" Foreground="#64748B"/>
-                                            <TextBlock Text="{Binding CreditProfile.UtilizationPercent, StringFormat='{}{0:N2}%', FallbackValue='—'}"
+                                            <TextBlock Text="{Binding CreditProfile.UtilizationPercent, StringFormat='{}{0:N2}%', ConverterCulture='es-VE', FallbackValue='—'}"
                                                        AutomationProperties.AutomationId="Customers_CreditUtilization"
                                                        FontSize="15" FontWeight="Bold" Foreground="#0F172A"/>
                                         </StackPanel>
@@ -419,12 +496,16 @@
 
             <Border Grid.Row="2" Style="{StaticResource ModalErrorBannerStyle}"
                     Visibility="{Binding HasCustomerModalError, Converter={StaticResource BoolToVis}}">
-                <StackPanel Orientation="Horizontal">
-                    <materialDesign:PackIcon Kind="AlertCircleOutline" Width="18" Height="18"
-                                             Foreground="#B91C1C" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBlock Text="{Binding CustomerModalError}" Foreground="#991B1B" FontSize="12"
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <materialDesign:PackIcon Grid.Column="0" Kind="AlertCircleOutline" Width="18" Height="18"
+                                             Foreground="#B91C1C" VerticalAlignment="Top" Margin="0,1,8,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding CustomerModalError}" Foreground="#991B1B" FontSize="12"
                                TextWrapping="Wrap" VerticalAlignment="Center"/>
-                </StackPanel>
+                </Grid>
             </Border>
 
             <Border Grid.Row="3" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0"

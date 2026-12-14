@@ -35,6 +35,7 @@ import RoleGuard from '../navigation/RoleGuard';
 import BarcodeScannerModal from '../components/pos/BarcodeScannerModal';
 import { useTopbarConfig } from '../context/TopbarContext';
 import ConfirmModal from '../components/ui/ConfirmModal';
+import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import ProductPickerModal from '../components/stockcount/ProductPickerModal';
 import { formatDate, formatQuantity, formatTime, formatUSD } from '../utils/formatters';
 import { resolveUserFacingError } from '../utils/userFacingError';
@@ -64,12 +65,15 @@ const STATUS_NAME_TO_CODE = Object.freeze({
 });
 
 const STATUS_FILTERS = Object.freeze([
-  { value: '', label: 'Todas' },
+  { value: '', label: 'Todos los estados' },
   { value: 'Open', label: 'Abiertas' },
   { value: 'Closed', label: 'Cerradas' },
   { value: 'Applied', label: 'Aplicadas' },
   { value: 'Cancelled', label: 'Canceladas' },
 ]);
+
+/** Paginación estándar del sistema (misma densidad que Catálogo/Historial). */
+export const PAGE_SIZE = 25;
 
 /** El backend serializa `StockCountStatus` como numérico (0=Open … 3=Cancelled); tolera nombres. */
 export function getStatusMeta(status) {
@@ -96,6 +100,12 @@ export function buildStatusMeta(session) {
 export function canManageStockCount(role) {
   const normalized = normalizeRole(role);
   return normalized === 'Admin' || normalized === 'Manager';
+}
+
+/** Plural exacto de la lista: `1 sesión`, `0 sesiones`, `{n} sesiones`. */
+export function formatSessionsCount(count) {
+  const total = Number(count) || 0;
+  return total === 1 ? '1 sesión' : `${total} sesiones`;
 }
 
 export function formatSignedQuantity(value) {
@@ -192,6 +202,8 @@ function StockCountPageContent() {
   const [sessionsError, setSessionsError] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [sessionSearch, setSessionSearch] = useState('');
+  const [sessionPage, setSessionPage] = useState(1);
+  const [itemsPage, setItemsPage] = useState(1);
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [items, setItems] = useState([]);
@@ -231,6 +243,36 @@ function StockCountPageContent() {
     if (!normalizedSessionSearch) return list;
     return list.filter((session) => String(session?.name || '').toLowerCase().includes(normalizedSessionSearch));
   }, [sessions, normalizedSessionSearch]);
+
+  // Paginación estándar del sistema: sesiones e ítems contados, 25 por página.
+  const sessionTotalPages = Math.ceil(visibleSessions.length / PAGE_SIZE) || 1;
+  const pagedSessions = useMemo(
+    () => visibleSessions.slice((sessionPage - 1) * PAGE_SIZE, sessionPage * PAGE_SIZE),
+    [visibleSessions, sessionPage]
+  );
+  const itemsTotalPages = Math.ceil(items.length / PAGE_SIZE) || 1;
+  const pagedItems = useMemo(
+    () => items.slice((itemsPage - 1) * PAGE_SIZE, itemsPage * PAGE_SIZE),
+    [items, itemsPage]
+  );
+
+  // Filtrar/buscar vuelve a la primera página; si el listado mengua, la página se recorta.
+  useEffect(() => {
+    setSessionPage(1);
+  }, [statusFilter, normalizedSessionSearch]);
+
+  useEffect(() => {
+    if (sessionPage > sessionTotalPages) setSessionPage(sessionTotalPages);
+  }, [sessionPage, sessionTotalPages]);
+
+  // Cada sesión arranca en la primera página de ítems del detalle.
+  useEffect(() => {
+    setItemsPage(1);
+  }, [selectedSessionId]);
+
+  useEffect(() => {
+    if (itemsPage > itemsTotalPages) setItemsPage(itemsTotalPages);
+  }, [itemsPage, itemsTotalPages]);
 
   const loadSessions = useCallback(async (filter) => {
     setSessionsLoading(true);
@@ -798,7 +840,7 @@ function StockCountPageContent() {
               <div>
                 <h3>Sesiones de conteo</h3>
               </div>
-              <span className="ent-pill sc-count-pill">{visibleSessions.length} sesiones</span>
+              <span className="ent-pill sc-count-pill">{formatSessionsCount(visibleSessions.length)}</span>
             </div>
 
             {sessionsLoading && sessions.length === 0 ? (
@@ -816,8 +858,8 @@ function StockCountPageContent() {
                 </p>
                 <p className="ent-empty-subtitle">
                   {statusFilter
-                    ? 'Cambia el filtro de estado o crea una nueva sesión para iniciar el conteo.'
-                    : 'Crea una nueva sesión para iniciar el conteo ciego por escáner.'}
+                    ? 'Cambie el filtro de estado o cree una nueva sesión para iniciar el conteo.'
+                    : 'Cree una nueva sesión para iniciar el conteo ciego por escáner.'}
                 </p>
               </div>
             ) : visibleSessions.length === 0 && !sessionsError ? (
@@ -826,7 +868,7 @@ function StockCountPageContent() {
                   <Search size={26} />
                 </span>
                 <p className="ent-empty-title">Sin coincidencias</p>
-                <p className="ent-empty-subtitle">Prueba con otro nombre o limpia la búsqueda.</p>
+                <p className="ent-empty-subtitle">Pruebe con otro nombre o limpie la búsqueda.</p>
                 <div className="ent-empty-actions">
                   <button
                     type="button"
@@ -847,11 +889,11 @@ function StockCountPageContent() {
                       <th>Estado</th>
                       <th className="is-right">Ítems</th>
                       <th>Creada</th>
-                      <th className="is-right">Acciones</th>
+                      <th className="is-right" />
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleSessions.map((session) => {
+                    {pagedSessions.map((session) => {
                       const meta = buildStatusMeta(session);
                       const scope = resolveStockCountScopeDisplay(session);
                       return (
@@ -909,13 +951,16 @@ function StockCountPageContent() {
               </div>
             )}
 
-            <div className="ent-pagination sc-table-footer">
-              <div className="ent-pagination-info">
-                <span className="ent-pagination-count">
-                  Mostrando <strong>{visibleSessions.length}</strong> sesiones
-                </span>
-              </div>
-            </div>
+            <EnterprisePagination
+              currentPage={sessionPage}
+              totalPages={sessionTotalPages}
+              totalCount={visibleSessions.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setSessionPage}
+              loading={sessionsLoading}
+              itemLabel="sesiones"
+              itemLabelSingular="sesión"
+            />
           </section>
         </>
       ) : (
@@ -982,7 +1027,7 @@ function StockCountPageContent() {
                     ref={manualInputRef}
                     type="text"
                     className="ent-input sc-scan-input"
-                    placeholder="Escanea o escribe el SKU / código de barras y presiona Enter"
+                    placeholder="Escanee o escriba el SKU / código de barras y presione Enter"
                     value={manualCode}
                     onChange={(e) => setManualCode(e.target.value)}
                     aria-label="Código de producto a contar"
@@ -1010,7 +1055,7 @@ function StockCountPageContent() {
                       <ScanLine size={26} />
                     </span>
                     <p className="ent-empty-title">Aún no hay ítems contados</p>
-                    <p className="ent-empty-subtitle">Escanea o escribe un código para comenzar el conteo.</p>
+                    <p className="ent-empty-subtitle">Escanee o escriba un código para comenzar el conteo.</p>
                   </div>
                 ) : (
                   <div className="ent-table-scroll">
@@ -1021,11 +1066,11 @@ function StockCountPageContent() {
                           <th>Producto</th>
                           <th className="is-right">Contado</th>
                           <th>Actualizado</th>
-                          <th className="is-right">Acciones</th>
+                          <th className="is-right" />
                         </tr>
                       </thead>
                       <tbody>
-                        {items.map((item) => {
+                        {pagedItems.map((item) => {
                           const busy = itemPendingId === item.productId;
                           const isOpen = selectedSession?.status === 0;
                           return (
@@ -1085,6 +1130,18 @@ function StockCountPageContent() {
                     </table>
                   </div>
                 )}
+
+                {/* Pie estándar del sistema, también visible con 0 ítems. */}
+                <EnterprisePagination
+                  currentPage={itemsPage}
+                  totalPages={itemsTotalPages}
+                  totalCount={items.length}
+                  pageSize={PAGE_SIZE}
+                  onPageChange={setItemsPage}
+                  loading={detailLoading}
+                  itemLabel="ítems"
+                  itemLabelSingular="ítem"
+                />
               </section>
 
               {selectedSession && selectedSession.status !== 0 && (

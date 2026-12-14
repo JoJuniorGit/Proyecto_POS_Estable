@@ -15,62 +15,128 @@ public enum CustomDialogType
 
 public partial class CustomDialogWindow : Window
 {
-    public CustomDialogWindow(string title, string message, CustomDialogType dialogType)
+    // "Anulación" se incluye además de "Anular" porque la galería y los confirm reales usan el
+    // sustantivo ("Confirmar anulación"), que no contiene la subcadena del verbo.
+    private static readonly string[] DestructiveConfirmKeywords = { "Anular", "Anulación", "Eliminar", "Descartar" };
+
+    private bool _focusNoOnLoad;
+
+    public CustomDialogWindow(string title, string message, CustomDialogType dialogType, bool isDestructive = false)
     {
         InitializeComponent();
         DataContext = new { Title = title, Message = message };
 
         ConfigureWindowOwner();
-        ConfigureDialog(dialogType);
+        ConfigureDialog(title, dialogType, isDestructive);
+        Loaded += OnLoaded;
     }
+
+    /// <summary>Indica si el diálogo se renderiza con la variante destructiva (badge rojo y CTA de peligro).</summary>
+    public bool IsDestructive { get; private set; }
 
     private void ConfigureWindowOwner()
     {
-        if (Application.Current != null && Application.Current.MainWindow != null && Application.Current.MainWindow.IsVisible)
+        // Application.Current es estático por proceso: si otro huésped (tests, host secundario)
+        // lo creó en un hilo distinto, leer MainWindow lanza VerifyAccess. El owner solo aplica
+        // cuando este hilo tiene acceso al dispatcher de la aplicación.
+        var application = Application.Current;
+        if (application != null
+            && application.Dispatcher.CheckAccess()
+            && application.MainWindow is { IsVisible: true } mainWindow)
         {
-            Owner = Application.Current.MainWindow;
+            Owner = mainWindow;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            return;
         }
-        else
-        {
-            WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        }
+
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
     }
 
-    private void ConfigureDialog(CustomDialogType dialogType)
+    private void ConfigureDialog(string title, CustomDialogType dialogType, bool isDestructive)
     {
+        IsDestructive = ResolveDestructive(title, dialogType, isDestructive);
+
         // Hook de automatización E2E: permite detectar diálogos de error por tipo sin acoplarse al título.
         System.Windows.Automation.AutomationProperties.SetAutomationId(this, $"CustomDialogWindow_{dialogType}");
 
         switch (dialogType)
         {
             case CustomDialogType.Confirm:
-                DialogIcon.Kind = PackIconKind.HelpCircleOutline;
-                DialogIcon.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3B82F6"));
+                if (IsDestructive)
+                {
+                    ApplyBadge("#FEF2F2", "#FECACA", PackIconKind.AlertCircleOutline, "#DC2626");
+                    BtnYes.Style = (Style)FindResource("DialogDangerButtonStyle");
+                    _focusNoOnLoad = true;
+                }
+                else
+                {
+                    ApplyBadge("#F5F3FF", "#DDD6FE", PackIconKind.HelpCircleOutline, "#6D28D9");
+                }
+
                 BtnYes.Content = "Sí";
+                BtnYes.MinWidth = 96;
+                BtnNo.MinWidth = 96;
                 BtnNo.Visibility = Visibility.Visible;
                 break;
 
             case CustomDialogType.Info:
-                DialogIcon.Kind = PackIconKind.InformationOutline;
-                DialogIcon.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#10B981"));
-                BtnYes.Content = "Aceptar";
-                BtnNo.Visibility = Visibility.Collapsed;
+                ApplyBadge("#EFF6FF", "#BFDBFE", PackIconKind.InformationOutline, "#2563EB");
+                ConfigureSingleAction();
                 break;
 
             case CustomDialogType.Warning:
-                DialogIcon.Kind = PackIconKind.AlertCircleOutline;
-                DialogIcon.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B"));
-                BtnYes.Content = "Aceptar";
-                BtnNo.Visibility = Visibility.Collapsed;
+                ApplyBadge("#FFFBEB", "#FDE68A", PackIconKind.AlertCircleOutline, "#D97706");
+                ConfigureSingleAction();
                 break;
 
             case CustomDialogType.Error:
-                DialogIcon.Kind = PackIconKind.CloseCircleOutline;
-                DialogIcon.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EF4444"));
-                BtnYes.Content = "Aceptar";
-                BtnNo.Visibility = Visibility.Collapsed;
+                ApplyBadge("#FEF2F2", "#FECACA", PackIconKind.AlertCircleOutline, "#DC2626");
+                ConfigureSingleAction();
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Regla explícita de peligro: <see cref="CustomDialogType.Error"/> siempre es destructivo y una
+    /// confirmación lo es por el flag <c>isDestructive</c> o por título (Anular/Eliminar/Descartar,
+    /// sin distinguir mayúsculas), de modo que ningún llamador existente debe cambiar.
+    /// </summary>
+    private static bool ResolveDestructive(string title, CustomDialogType dialogType, bool isDestructive)
+    {
+        if (isDestructive || dialogType == CustomDialogType.Error)
+        {
+            return true;
+        }
+
+        return dialogType == CustomDialogType.Confirm
+            && title is not null
+            && Array.Exists(DestructiveConfirmKeywords, keyword => title.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void ApplyBadge(string background, string border, PackIconKind kind, string foreground)
+    {
+        DialogBadge.Background = CreateBrush(background);
+        DialogBadge.BorderBrush = CreateBrush(border);
+        DialogIcon.Kind = kind;
+        DialogIcon.Foreground = CreateBrush(foreground);
+    }
+
+    private static SolidColorBrush CreateBrush(string hex)
+        => new((Color)ColorConverter.ConvertFromString(hex));
+
+    private void ConfigureSingleAction()
+    {
+        BtnYes.Content = "Aceptar";
+        BtnYes.MinWidth = 104;
+        BtnNo.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_focusNoOnLoad)
+        {
+            _focusNoOnLoad = false;
+            BtnNo.Focus();
         }
     }
 

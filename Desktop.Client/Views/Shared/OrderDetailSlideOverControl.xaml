@@ -18,24 +18,54 @@
 
             <BooleanToVisibilityConverter x:Key="SharedBoolToVisibility"/>
             <converters:StringToVisibilityConverter x:Key="SharedStringToVisibility"/>
+            <converters:UppercaseTextConverter x:Key="SharedUppercaseText"/>
+
+            <!-- Paleta por defecto (clara); el code-behind la reemplaza según ThemeVariant. -->
+            <SolidColorBrush x:Key="OdmBackdropBrush" Color="#4D0F172A"/>
+            <SolidColorBrush x:Key="OdmSurfaceBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="OdmSurfaceSoftBrush" Color="#F8FAFC"/>
+            <SolidColorBrush x:Key="OdmSurfaceMutedBrush" Color="#F1F5F9"/>
+            <SolidColorBrush x:Key="OdmBorderBrush" Color="#E2E8F0"/>
+            <SolidColorBrush x:Key="OdmTextBrush" Color="#0F172A"/>
+            <SolidColorBrush x:Key="OdmTextSoftBrush" Color="#334155"/>
+            <SolidColorBrush x:Key="OdmTextMutedBrush" Color="#64748B"/>
+            <SolidColorBrush x:Key="OdmAccentBrush" Color="#7C3AED"/>
+            <SolidColorBrush x:Key="OdmAccentSoftBrush" Color="#EDE9FE"/>
+            <SolidColorBrush x:Key="OdmAccentBorderBrush" Color="#DDD6FE"/>
+            <SolidColorBrush x:Key="OdmPillBgBrush" Color="#F1F5F9"/>
+            <SolidColorBrush x:Key="OdmPillBorderBrush" Color="#E2E8F0"/>
+            <SolidColorBrush x:Key="OdmPillTextBrush" Color="#475569"/>
+            <SolidColorBrush x:Key="OdmSuccessBgBrush" Color="#DCFCE7"/>
+            <SolidColorBrush x:Key="OdmSuccessBorderBrush" Color="#BBF7D0"/>
+            <SolidColorBrush x:Key="OdmSuccessTextBrush" Color="#15803D"/>
+            <SolidColorBrush x:Key="OdmSuccessIconBrush" Color="#16A34A"/>
+            <SolidColorBrush x:Key="OdmWarningBgBrush" Color="#FEF3C7"/>
+            <SolidColorBrush x:Key="OdmWarningBorderBrush" Color="#FDE68A"/>
+            <SolidColorBrush x:Key="OdmWarningTextBrush" Color="#92400E"/>
+            <SolidColorBrush x:Key="OdmWarningIconBrush" Color="#D97706"/>
+            <SolidColorBrush x:Key="OdmDangerBgBrush" Color="#FEE2E2"/>
+            <SolidColorBrush x:Key="OdmDangerBorderBrush" Color="#FECACA"/>
+            <SolidColorBrush x:Key="OdmDangerTextBrush" Color="#B91C1C"/>
+            <SolidColorBrush x:Key="OdmDangerIconBrush" Color="#DC2626"/>
+            <SolidColorBrush x:Key="OdmCreditBgBrush" Color="#E0F2FE"/>
+            <SolidColorBrush x:Key="OdmCreditBorderBrush" Color="#7DD3FC"/>
+            <SolidColorBrush x:Key="OdmCreditTextBrush" Color="#075985"/>
+            <SolidColorBrush x:Key="OdmReturnBgBrush" Color="#F5F3FF"/>
+            <SolidColorBrush x:Key="OdmReturnBorderBrush" Color="#DDD6FE"/>
+            <SolidColorBrush x:Key="OdmReturnTextBrush" Color="#5B21B6"/>
+            <SolidColorBrush x:Key="OdmSecondaryBgBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="OdmSecondaryBorderBrush" Color="#CBD5E1"/>
+            <SolidColorBrush x:Key="OdmSecondaryTextBrush" Color="#334155"/>
 
             <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
 
-            <!-- Sombra lateral suave exclusiva del slide-over. -->
-            <DropShadowEffect x:Key="DrawerShadow"
-                              Color="#0F172A"
-                              BlurRadius="24"
-                              ShadowDepth="4"
-                              Direction="180"
-                              Opacity="0.14"/>
-
             <Style x:Key="DrawerIconButtonStyle" TargetType="Button">
-                <Setter Property="Background" Value="transparent"/>
-                <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource OdmBorderBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="Foreground" Value="#475569"/>
-                <Setter Property="Width" Value="30"/>
-                <Setter Property="Height" Value="30"/>
+                <Setter Property="Foreground" Value="{DynamicResource OdmTextSoftBrush}"/>
+                <Setter Property="Width" Value="32"/>
+                <Setter Property="Height" Value="32"/>
                 <Setter Property="Padding" Value="0"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -46,17 +76,18 @@
                                     Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}"
-                                    CornerRadius="7"
+                                    CornerRadius="8"
                                     SnapsToDevicePixels="True">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="IconChrome" Property="Background" Value="#E2E8F0"/>
-                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                    <Setter TargetName="IconChrome" Property="Background" Value="{DynamicResource OdmAccentSoftBrush}"/>
+                                    <Setter TargetName="IconChrome" Property="BorderBrush" Value="{DynamicResource OdmAccentBrush}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource OdmAccentBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="IconChrome" Property="Background" Value="#CBD5E1"/>
+                                    <Setter TargetName="IconChrome" Property="Background" Value="{DynamicResource OdmSurfaceMutedBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
                                     <Setter Property="Opacity" Value="0.4"/>
@@ -71,8 +102,48 @@
             <Style x:Key="DrawerCaptionStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="10.5"/>
                 <Setter Property="FontWeight" Value="Bold"/>
-                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="Foreground" Value="{DynamicResource OdmTextMutedBrush}"/>
                 <Setter Property="TextOptions.TextFormattingMode" Value="Ideal"/>
+            </Style>
+
+            <!-- Botón neutro del pie; el CTA contextual lo aporta cada vista. -->
+            <Style x:Key="DrawerSecondaryButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="{DynamicResource OdmSecondaryBgBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource OdmSecondaryBorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="{DynamicResource OdmSecondaryTextBrush}"/>
+                <Setter Property="Height" Value="36"/>
+                <Setter Property="MinWidth" Value="88"/>
+                <Setter Property="Padding" Value="20,0"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Chrome"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource OdmSurfaceMutedBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource OdmBorderBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.45"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -89,23 +160,29 @@
             </Style>
         </Grid.Style>
 
-        <!-- Backdrop clickeable (30% opacidad) -->
-        <Border Background="#4D0F172A"
+        <!-- Backdrop clickeable -->
+        <Border Background="{DynamicResource OdmBackdropBrush}"
                 MouseLeftButtonDown="Backdrop_MouseLeftButtonDown"/>
 
-        <!-- Panel derecho -->
+        <!-- Panel modal centrado plano (sin sombra): ancho Web y altura SIEMPRE fija
+             (MinHeight = MaxHeight = 85% del viewport, SyncModalConstraints); la lista scrollea adentro. -->
         <Border x:Name="DrawerPanel"
                 Width="{Binding DrawerWidth, ElementName=Root}"
-                MaxWidth="720"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Stretch"
-                Background="#FFFFFF"
-                BorderBrush="#E2E8F0"
-                BorderThickness="1,0,0,0"
-                Effect="{StaticResource DrawerShadow}"
+                MinWidth="640"
+                MinHeight="653"
+                MaxHeight="653"
+                Margin="24"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="{DynamicResource OdmSurfaceBrush}"
+                BorderBrush="{DynamicResource OdmBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                ClipToBounds="True"
+                SnapsToDevicePixels="True"
                 AutomationProperties.AutomationId="OrderDetail_SlideOver">
             <Border.RenderTransform>
-                <TranslateTransform X="0"/>
+                <TranslateTransform Y="0"/>
             </Border.RenderTransform>
             <Border.Style>
                 <Style TargetType="Border">
@@ -114,8 +191,10 @@
                             <DataTrigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
-                                                         From="48" To="0" Duration="0:0:0.18">
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.18"/>
+                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                         From="10" To="0" Duration="0:0:0.18">
                                             <DoubleAnimation.EasingFunction>
                                                 <CubicEase EasingMode="EaseOut"/>
                                             </DoubleAnimation.EasingFunction>
@@ -135,12 +214,13 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- BANDA 1: CABECERA FIJA -->
+                <!-- CABECERA -->
                 <Border Grid.Row="0"
-                        Background="#F8FAFC"
-                        BorderBrush="#E2E8F0"
+                        Background="{DynamicResource OdmSurfaceBrush}"
+                        BorderBrush="{DynamicResource OdmBorderBrush}"
                         BorderThickness="0,0,0,1"
-                        Padding="24,18">
+                        CornerRadius="14,14,0,0"
+                        Padding="22,16">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
@@ -148,19 +228,20 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
 
-                        <Border Grid.Column="0" Width="36" Height="36" CornerRadius="9"
-                                Background="#EDE9FE" VerticalAlignment="Top">
+                        <Border Grid.Column="0" Width="34" Height="34" CornerRadius="10"
+                                Background="{DynamicResource OdmAccentSoftBrush}" VerticalAlignment="Top">
                             <materialDesign:PackIcon Kind="ReceiptText" Width="19" Height="19"
-                                                     Foreground="#6D28D9"
+                                                     Foreground="{DynamicResource OdmAccentBrush}"
                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
 
                         <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding Model.Title, ElementName=Root, Mode=OneWay}"
-                                           FontSize="18" FontWeight="Bold" Foreground="#0F172A"
-                                           VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis"/>
+                                           FontSize="18" FontWeight="Bold" Foreground="{DynamicResource OdmTextBrush}"
+                                           VerticalAlignment="Center" MaxWidth="320"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding Model.Title, ElementName=Root, Mode=OneWay}"/>
                                 <ContentControl Content="{Binding Model, ElementName=Root}"
                                                 Margin="10,0,0,0"
                                                 VerticalAlignment="Center"
@@ -168,8 +249,8 @@
                                     <ContentControl.ContentTemplate>
                                         <DataTemplate>
                                             <Border x:Name="PillBorder"
-                                                    Background="#F1F5F9"
-                                                    BorderBrush="#E2E8F0"
+                                                    Background="{DynamicResource OdmPillBgBrush}"
+                                                    BorderBrush="{DynamicResource OdmPillBorderBrush}"
                                                     BorderThickness="1"
                                                     Height="24"
                                                     CornerRadius="12"
@@ -180,64 +261,82 @@
                                                     <materialDesign:PackIcon x:Name="PillIcon"
                                                                              Kind="ClockOutline"
                                                                              Width="12" Height="12"
-                                                                             Foreground="#475569"
+                                                                             Foreground="{DynamicResource OdmPillTextBrush}"
                                                                              VerticalAlignment="Center"
                                                                              Margin="0,0,5,0"/>
                                                     <TextBlock x:Name="PillText"
                                                                Text="{Binding StatusLabel}"
                                                                FontSize="11"
                                                                FontWeight="Bold"
-                                                               Foreground="#475569"
+                                                               Foreground="{DynamicResource OdmPillTextBrush}"
                                                                VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Border>
                                             <DataTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding StatusTone}"
                                                              Value="{x:Static presentation:OrderDetailStatusTone.Success}">
-                                                    <Setter TargetName="PillBorder" Property="Background" Value="#DCFCE7"/>
-                                                    <Setter TargetName="PillBorder" Property="BorderBrush" Value="#BBF7D0"/>
+                                                    <Setter TargetName="PillBorder" Property="Background" Value="{DynamicResource OdmSuccessBgBrush}"/>
+                                                    <Setter TargetName="PillBorder" Property="BorderBrush" Value="{DynamicResource OdmSuccessBorderBrush}"/>
                                                     <Setter TargetName="PillIcon" Property="Kind" Value="CheckCircle"/>
-                                                    <Setter TargetName="PillIcon" Property="Foreground" Value="#16A34A"/>
-                                                    <Setter TargetName="PillText" Property="Foreground" Value="#15803D"/>
+                                                    <Setter TargetName="PillIcon" Property="Foreground" Value="{DynamicResource OdmSuccessIconBrush}"/>
+                                                    <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource OdmSuccessTextBrush}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding StatusTone}"
                                                              Value="{x:Static presentation:OrderDetailStatusTone.Warning}">
-                                                    <Setter TargetName="PillBorder" Property="Background" Value="#FEF3C7"/>
-                                                    <Setter TargetName="PillBorder" Property="BorderBrush" Value="#FDE68A"/>
+                                                    <Setter TargetName="PillBorder" Property="Background" Value="{DynamicResource OdmWarningBgBrush}"/>
+                                                    <Setter TargetName="PillBorder" Property="BorderBrush" Value="{DynamicResource OdmWarningBorderBrush}"/>
                                                     <Setter TargetName="PillIcon" Property="Kind" Value="ClockOutline"/>
-                                                    <Setter TargetName="PillIcon" Property="Foreground" Value="#D97706"/>
-                                                    <Setter TargetName="PillText" Property="Foreground" Value="#92400E"/>
+                                                    <Setter TargetName="PillIcon" Property="Foreground" Value="{DynamicResource OdmWarningIconBrush}"/>
+                                                    <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource OdmWarningTextBrush}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding StatusTone}"
                                                              Value="{x:Static presentation:OrderDetailStatusTone.Info}">
-                                                    <Setter TargetName="PillBorder" Property="Background" Value="#EDE9FE"/>
-                                                    <Setter TargetName="PillBorder" Property="BorderBrush" Value="#DDD6FE"/>
+                                                    <Setter TargetName="PillBorder" Property="Background" Value="{DynamicResource OdmAccentSoftBrush}"/>
+                                                    <Setter TargetName="PillBorder" Property="BorderBrush" Value="{DynamicResource OdmAccentBorderBrush}"/>
                                                     <Setter TargetName="PillIcon" Property="Kind" Value="ClockOutline"/>
-                                                    <Setter TargetName="PillIcon" Property="Foreground" Value="#6D28D9"/>
-                                                    <Setter TargetName="PillText" Property="Foreground" Value="#5B21B6"/>
+                                                    <Setter TargetName="PillIcon" Property="Foreground" Value="{DynamicResource OdmAccentBrush}"/>
+                                                    <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource OdmReturnTextBrush}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding StatusTone}"
                                                              Value="{x:Static presentation:OrderDetailStatusTone.Danger}">
-                                                    <Setter TargetName="PillBorder" Property="Background" Value="#FEE2E2"/>
-                                                    <Setter TargetName="PillBorder" Property="BorderBrush" Value="#FECACA"/>
+                                                    <Setter TargetName="PillBorder" Property="Background" Value="{DynamicResource OdmDangerBgBrush}"/>
+                                                    <Setter TargetName="PillBorder" Property="BorderBrush" Value="{DynamicResource OdmDangerBorderBrush}"/>
                                                     <Setter TargetName="PillIcon" Property="Kind" Value="CloseCircle"/>
-                                                    <Setter TargetName="PillIcon" Property="Foreground" Value="#DC2626"/>
-                                                    <Setter TargetName="PillText" Property="Foreground" Value="#B91C1C"/>
+                                                    <Setter TargetName="PillIcon" Property="Foreground" Value="{DynamicResource OdmDangerIconBrush}"/>
+                                                    <Setter TargetName="PillText" Property="Foreground" Value="{DynamicResource OdmDangerTextBrush}"/>
                                                 </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
                                     </ContentControl.ContentTemplate>
                                 </ContentControl>
-                                <Border Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="1"
+                                <Border Background="{DynamicResource OdmAccentSoftBrush}"
+                                        BorderBrush="{DynamicResource OdmAccentBorderBrush}" BorderThickness="1"
                                         Height="24" CornerRadius="12" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center"
                                         Visibility="{Binding Model.HasReturnBadge, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
                                     <TextBlock Text="{Binding Model.ReturnBadgeLabel, ElementName=Root, Mode=OneWay}"
-                                               FontSize="11" FontWeight="Bold" Foreground="#6D28D9" VerticalAlignment="Center"/>
+                                               FontSize="11" FontWeight="Bold"
+                                               Foreground="{DynamicResource OdmAccentBrush}" VerticalAlignment="Center"/>
                                 </Border>
-                            </StackPanel>
+                                <!-- Condición de crédito: cian de alto contraste, sin sombras. -->
+                                <Border Background="{DynamicResource OdmCreditBgBrush}"
+                                        BorderBrush="{DynamicResource OdmCreditBorderBrush}" BorderThickness="1"
+                                        Height="24" CornerRadius="12" Padding="10,0" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="OrderDetail_CreditBadge"
+                                        Visibility="{Binding Model.HasCreditBadge, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
+                                    <TextBlock Text="{Binding Model.CreditBadgeLabel, ElementName=Root, Mode=OneWay}"
+                                               FontSize="11" FontWeight="Bold"
+                                               Foreground="{DynamicResource OdmCreditTextBrush}" VerticalAlignment="Center"/>
+                                </Border>
+                            </WrapPanel>
                             <TextBlock Text="{Binding Model.Subtitle, ElementName=Root, Mode=OneWay}"
-                                       FontSize="12" Foreground="#64748B" Margin="0,4,0,0"
+                                       FontSize="12" Foreground="{DynamicResource OdmTextMutedBrush}" Margin="0,4,0,0"
                                        TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Model.CreditSummaryLabel, ElementName=Root, Mode=OneWay}"
+                                       FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource OdmCreditTextBrush}" Margin="0,3,0,0"
+                                       Typography.NumeralAlignment="Tabular"
+                                       TextTrimming="CharacterEllipsis"
+                                       Visibility="{Binding Model.HasCreditSummary, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}"/>
                         </StackPanel>
 
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
@@ -258,7 +357,6 @@
                             </Button>
                             <Button Command="{Binding CloseCommand, ElementName=Root}"
                                     Style="{StaticResource DrawerIconButtonStyle}"
-                                    Width="32" Height="32"
                                     Margin="8,0,0,0"
                                     AutomationProperties.AutomationId="OrderDetail_Close"
                                     ToolTip="Cerrar detalle (Esc)">
@@ -268,39 +366,39 @@
                     </Grid>
                 </Border>
 
-                <!-- BANDA 2: CUERPO DESPLAZABLE -->
+                <!-- CUERPO DESPLAZABLE -->
                 <ScrollViewer Grid.Row="1"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
-                              Padding="24,18">
+                              Padding="22,16">
                     <StackPanel>
                         <ContentPresenter x:Name="BannerPresenter"
                                           Content="{Binding BannerContent, ElementName=Root}"/>
                         <StackPanel Margin="0,0,0,8"
                                     Visibility="{Binding Model.IsLoading, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
                             <StackPanel Orientation="Horizontal">
-                                <ProgressBar IsIndeterminate="True" Foreground="#6D28D9"
+                                <ProgressBar IsIndeterminate="True" Foreground="{DynamicResource OdmAccentBrush}"
                                              Width="50" Height="4" VerticalAlignment="Center"/>
                                 <TextBlock Text="{Binding Model.LoadingMessage, ElementName=Root, Mode=OneWay}"
                                            Margin="8,0,0,0" FontSize="12"
-                                           VerticalAlignment="Center" Foreground="#64748B"/>
+                                           VerticalAlignment="Center" Foreground="{DynamicResource OdmTextMutedBrush}"/>
                             </StackPanel>
                         </StackPanel>
 
                         <TextBlock Text="{Binding Model.ErrorMessage, ElementName=Root, Mode=OneWay}"
-                                   Foreground="#B91C1C"
+                                   Foreground="{DynamicResource OdmDangerTextBrush}"
                                    FontSize="12"
                                    Margin="0,0,0,8"
                                    TextWrapping="Wrap"
                                    Visibility="{Binding Model.ErrorMessage, ElementName=Root, Converter={StaticResource SharedStringToVisibility}}"/>
 
                         <!-- Metadatos -->
-                        <Border Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
+                        <Border Background="{DynamicResource OdmSurfaceBrush}"
+                                BorderBrush="{DynamicResource OdmBorderBrush}"
                                 BorderThickness="1"
-                                CornerRadius="10"
-                                Padding="14,12"
-                                Margin="0,0,0,16">
+                                CornerRadius="12"
+                                Padding="16,12"
+                                Margin="0,0,0,14">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -308,23 +406,29 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
 
-                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0">
                                     <TextBlock Text="CLIENTE" Style="{StaticResource DrawerCaptionStyle}"/>
                                     <TextBlock Text="{Binding Model.CustomerName, ElementName=Root, Mode=OneWay}"
-                                               FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"
-                                               Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                               FontSize="13.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource OdmTextBrush}"
+                                               Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Model.CustomerName, ElementName=Root, Mode=OneWay}"/>
                                     <TextBlock Text="{Binding Model.CustomerDocument, ElementName=Root, Mode=OneWay}"
-                                               FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0"
+                                               FontSize="11.5" Foreground="{DynamicResource OdmTextMutedBrush}" Margin="0,2,0,0"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Model.CustomerDocument, ElementName=Root, Mode=OneWay}"
                                                Visibility="{Binding Model.CustomerDocument, ElementName=Root, Converter={StaticResource SharedStringToVisibility}}"/>
                                     <TextBlock Text="{Binding Model.CustomerPhone, ElementName=Root, Mode=OneWay}"
-                                               FontSize="11.5" Foreground="#64748B" Margin="0,1,0,0"
+                                               FontSize="11.5" Foreground="{DynamicResource OdmTextMutedBrush}" Margin="0,1,0,0"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Model.CustomerPhone, ElementName=Root, Mode=OneWay}"
                                                Visibility="{Binding Model.CustomerPhone, ElementName=Root, Converter={StaticResource SharedStringToVisibility}}"/>
                                 </StackPanel>
 
-                                <Border Grid.Column="1" Background="#E2E8F0" Margin="0,2,0,2"/>
+                                <Border Grid.Column="1" Background="{DynamicResource OdmBorderBrush}" Margin="0,2,0,2"/>
 
-                                <StackPanel Grid.Column="2" Margin="12,0,0,0">
-                                    <TextBlock Text="{Binding Model.OperatorLabel, ElementName=Root, Mode=OneWay}"
+                                <StackPanel Grid.Column="2" Margin="16,0,0,0">
+                                    <TextBlock Text="{Binding Model.OperatorLabel, ElementName=Root, Mode=OneWay, Converter={StaticResource SharedUppercaseText}}"
                                                Style="{StaticResource DrawerCaptionStyle}"/>
                                     <Grid Margin="0,3,0,0">
                                         <Grid.ColumnDefinitions>
@@ -333,9 +437,11 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Grid.Column="0"
                                                    Text="{Binding Model.OperatorName, ElementName=Root, Mode=OneWay}"
-                                                   FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"
+                                                   FontSize="13.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource OdmTextBrush}"
                                                    VerticalAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis"/>
+                                                   TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding Model.OperatorName, ElementName=Root, Mode=OneWay}"/>
                                         <ContentPresenter Grid.Column="1"
                                                           x:Name="OperatorActionPresenter"
                                                           Content="{Binding OperatorActionContent, ElementName=Root}"
@@ -357,7 +463,7 @@
                             </Grid>
                         </Border>
 
-                        <!-- Cuerpo especializado opcional (cuando BodyContent != null) -->
+                        <!-- Cuerpo especializado opcional (custodia / cartera) -->
                         <ContentPresenter x:Name="CustomBodyPresenter"
                                           Content="{Binding BodyContent, ElementName=Root}">
                             <ContentPresenter.Style>
@@ -371,7 +477,7 @@
                             </ContentPresenter.Style>
                         </ContentPresenter>
 
-                        <!-- Cuerpo estándar (Ventas / Pedidos Guardados cuando BodyContent == null) -->
+                        <!-- Cuerpo estándar -->
                         <StackPanel x:Name="DefaultBodyPanel">
                             <StackPanel.Style>
                                 <Style TargetType="StackPanel">
@@ -383,302 +489,317 @@
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
-                        <!-- Artículos -->
-                        <Grid Margin="0,0,0,8">
-                            <TextBlock Text="Artículos" FontSize="13" FontWeight="Bold"
-                                       Foreground="#0F172A" VerticalAlignment="Center"/>
-                            <Border HorizontalAlignment="Right" VerticalAlignment="Center"
-                                    Background="#F1F5F9" CornerRadius="999" Padding="8,2">
-                                <TextBlock FontSize="10.5" FontWeight="SemiBold" Foreground="#475569">
-                                    <Run Text="{Binding Model.Items.Count, ElementName=Root, Mode=OneWay}"/>
-                                    <Run Text=" ítems"/>
-                                </TextBlock>
-                            </Border>
-                        </Grid>
 
-                        <Border Background="#FFFFFF"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                ClipToBounds="True">
-                            <StackPanel>
-                                <Border Background="#F8FAFC" Padding="12,8">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="56"/>
-                                            <ColumnDefinition Width="110"/>
-                                            <ColumnDefinition Width="115"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="PRODUCTO" Style="{StaticResource DrawerCaptionStyle}"/>
-                                        <TextBlock Grid.Column="1" Text="CANT." Style="{StaticResource DrawerCaptionStyle}"
-                                                   TextAlignment="Center"/>
-                                        <TextBlock Grid.Column="2" Text="P. UNIT." Style="{StaticResource DrawerCaptionStyle}"
-                                                   TextAlignment="Right"/>
-                                        <TextBlock Grid.Column="3" Text="SUBTOTAL" Style="{StaticResource DrawerCaptionStyle}"
-                                                   TextAlignment="Right"/>
-                                    </Grid>
+                            <!-- Artículos -->
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="Artículos" FontSize="14" FontWeight="Bold"
+                                           Foreground="{DynamicResource OdmTextBrush}" VerticalAlignment="Center"/>
+                                <Border HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Background="{DynamicResource OdmPillBgBrush}"
+                                        BorderBrush="{DynamicResource OdmPillBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10" Padding="10,2">
+                                    <TextBlock Text="{Binding Model.ItemsCountLabel, ElementName=Root, Mode=OneWay}"
+                                               FontSize="11" FontWeight="Bold"
+                                               Foreground="{DynamicResource OdmPillTextBrush}"
+                                               Typography.NumeralAlignment="Tabular"/>
                                 </Border>
+                            </Grid>
 
-                                <ItemsControl ItemsSource="{Binding Model.Items, ElementName=Root, Mode=OneWay}">
+                            <Border Background="{DynamicResource OdmSurfaceBrush}"
+                                    BorderBrush="{DynamicResource OdmBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    ClipToBounds="True">
+                                <StackPanel>
+                                    <Border Background="{DynamicResource OdmSurfaceSoftBrush}" Padding="12,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="56"/>
+                                                <ColumnDefinition Width="110"/>
+                                                <ColumnDefinition Width="115"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="PRODUCTO" Style="{StaticResource DrawerCaptionStyle}"/>
+                                            <TextBlock Grid.Column="1" Text="CANT." Style="{StaticResource DrawerCaptionStyle}"
+                                                       TextAlignment="Center"/>
+                                            <TextBlock Grid.Column="2" Text="P. UNIT." Style="{StaticResource DrawerCaptionStyle}"
+                                                       TextAlignment="Right"/>
+                                            <TextBlock Grid.Column="3" Text="SUBTOTAL" Style="{StaticResource DrawerCaptionStyle}"
+                                                       TextAlignment="Right"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <ItemsControl ItemsSource="{Binding Model.Items, ElementName=Root, Mode=OneWay}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="{DynamicResource OdmBorderBrush}" BorderThickness="0,1,0,0" Padding="12,8">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="56"/>
+                                                            <ColumnDefinition Width="110"/>
+                                                            <ColumnDefinition Width="115"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="{Binding ProductName}"
+                                                                   FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource OdmTextBrush}"
+                                                                   TextWrapping="Wrap" VerticalAlignment="Center"
+                                                                   Margin="0,0,8,0"/>
+                                                        <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding QuantityFormatted}"
+                                                                       FontSize="11.5" Foreground="{DynamicResource OdmTextSoftBrush}"
+                                                                       VerticalAlignment="Center"
+                                                                       Typography.NumeralAlignment="Tabular"/>
+                                                            <TextBlock Text="{Binding UnitLabel}"
+                                                                       FontSize="10.5" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource OdmTextMutedBrush}"
+                                                                       VerticalAlignment="Center" Margin="3,0,0,0"
+                                                                       Visibility="{Binding UnitLabel, Converter={StaticResource SharedStringToVisibility}}"/>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="2"
+                                                                   Text="{Binding UnitPriceFormatted}" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding UnitPriceFormatted}"
+                                                                   FontSize="11.5" Foreground="{DynamicResource OdmTextMutedBrush}"
+                                                                   TextAlignment="Right"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="0,0,8,0"
+                                                                   Typography.NumeralAlignment="Tabular"/>
+                                                        <TextBlock Grid.Column="3"
+                                                                   Text="{Binding SubtotalFormatted}" TextTrimming="CharacterEllipsis"
+                                                                   FontSize="12" FontWeight="Bold"
+                                                                   Foreground="{DynamicResource OdmTextBrush}"
+                                                                   TextAlignment="Right"
+                                                                   VerticalAlignment="Center"
+                                                                   Typography.NumeralAlignment="Tabular"/>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Desglose de pagos (solo con registros) -->
+                            <StackPanel x:Name="PaymentsSection" Margin="0,14,0,0">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Model.ShowPaymentsSection, ElementName=Root}" Value="True"/>
+                                                    <Condition Binding="{Binding Model.HasPayments, ElementName=Root}" Value="True"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+
+                                <TextBlock Text="Desglose de pagos" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource OdmTextBrush}" Margin="0,0,0,8"/>
+
+                                <Border Background="{DynamicResource OdmSurfaceBrush}"
+                                        BorderBrush="{DynamicResource OdmBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        ClipToBounds="True">
+                                    <ItemsControl ItemsSource="{Binding Model.Payments, ElementName=Root, Mode=OneWay}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="{DynamicResource OdmBorderBrush}"
+                                                        BorderThickness="0,1,0,0"
+                                                        Padding="12,8">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                            <TextBlock Text="{Binding MethodName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding MethodName}"
+                                                                       FontSize="12" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource OdmTextBrush}"/>
+                                                            <Border Background="{DynamicResource OdmAccentSoftBrush}"
+                                                                    CornerRadius="10"
+                                                                    Padding="8,1"
+                                                                    Margin="0,3,0,0"
+                                                                    HorizontalAlignment="Left"
+                                                                    Visibility="{Binding Reference, Converter={StaticResource SharedStringToVisibility}}">
+                                                                <TextBlock Text="{Binding Reference, StringFormat={}Ref: {0}}"
+                                                                           FontSize="10.5" FontWeight="SemiBold"
+                                                                           Foreground="{DynamicResource OdmAccentBrush}"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="1"
+                                                                   Text="{Binding AmountFormatted}"
+                                                                   FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource OdmTextBrush}"
+                                                                   VerticalAlignment="Center"
+                                                                   Typography.NumeralAlignment="Tabular"/>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Trazabilidad de Devoluciones / Notas de Crédito -->
+                            <StackPanel Margin="0,14,0,0"
+                                        Visibility="{Binding Model.HasReturns, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
+                                <TextBlock Text="Devoluciones y Notas de Crédito" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource OdmReturnTextBrush}" Margin="0,0,0,8"/>
+                                <ItemsControl ItemsSource="{Binding Model.Returns, ElementName=Root, Mode=OneWay}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Padding="12,8">
+                                            <Border Background="{DynamicResource OdmReturnBgBrush}"
+                                                    BorderBrush="{DynamicResource OdmReturnBorderBrush}" BorderThickness="1"
+                                                    CornerRadius="10" Padding="12,9" Margin="0,0,0,6">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="56"/>
-                                                        <ColumnDefinition Width="110"/>
-                                                        <ColumnDefinition Width="115"/>
+                                                        <ColumnDefinition Width="Auto"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
-                                                        <TextBlock Text="{Binding ProductName}"
-                                                                   FontSize="12" FontWeight="SemiBold"
-                                                                   Foreground="#0F172A"
-                                                                   TextWrapping="Wrap"/>
-                                                        <TextBlock Text="{Binding UnitLabel}"
-                                                                   FontSize="10.5" Foreground="#94A3B8"
-                                                                   Margin="0,1,0,0"
-                                                                   Visibility="{Binding UnitLabel, Converter={StaticResource SharedStringToVisibility}}"/>
+                                                    <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding ReturnNumber}" FontSize="12" FontWeight="Bold"
+                                                                       Foreground="{DynamicResource OdmReturnTextBrush}"/>
+                                                            <TextBlock Text=" · " FontSize="12"
+                                                                       Foreground="{DynamicResource OdmTextMutedBrush}"/>
+                                                            <TextBlock Text="{Binding ResolutionLabel}" FontSize="11.5" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource OdmTextSoftBrush}"/>
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding DateFormatted}" FontSize="10.5"
+                                                                   Foreground="{DynamicResource OdmTextMutedBrush}" Margin="0,2,0,0"/>
+                                                        <Border Background="{DynamicResource OdmSuccessBgBrush}" CornerRadius="10"
+                                                                Padding="8,2" Margin="0,4,0,0" HorizontalAlignment="Left"
+                                                                Visibility="{Binding HasExchangeBadge, Converter={StaticResource SharedBoolToVisibility}}">
+                                                            <TextBlock Text="{Binding ExchangeBadge}" FontSize="10" FontWeight="Bold"
+                                                                       Foreground="{DynamicResource OdmSuccessTextBrush}"/>
+                                                        </Border>
                                                     </StackPanel>
-                                                    <TextBlock Grid.Column="1"
-                                                               Text="{Binding QuantityFormatted}"
-                                                               FontSize="11.5" Foreground="#475569"
-                                                               TextAlignment="Center"
-                                                               VerticalAlignment="Center"
-                                                               Typography.NumeralAlignment="Tabular"/>
-                                                    <TextBlock Grid.Column="2"
-                                                               Text="{Binding UnitPriceFormatted}"
-                                                               ToolTip="{Binding UnitPriceFormatted}"
-                                                               FontSize="11.5" Foreground="#64748B"
-                                                               TextAlignment="Right"
-                                                               TextTrimming="None"
-                                                               VerticalAlignment="Center"
-                                                               Margin="0,0,8,0"
-                                                               Typography.NumeralAlignment="Tabular"/>
-                                                    <TextBlock Grid.Column="3"
-                                                               Text="{Binding SubtotalFormatted}"
-                                                               FontSize="11.5" FontWeight="SemiBold"
-                                                               Foreground="#0F172A"
-                                                               TextAlignment="Right"
-                                                               VerticalAlignment="Center"
-                                                               Typography.NumeralAlignment="Tabular"/>
+                                                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding TotalReturnedFormatted}" FontSize="12" FontWeight="Bold"
+                                                                   Foreground="{DynamicResource OdmTextBrush}"
+                                                                   HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
+                                                        <Button Content="Ver Comprobante"
+                                                                Command="{Binding OpenReturnReceiptCommand, ElementName=Root}"
+                                                                CommandParameter="{Binding ReturnId}"
+                                                                Style="{StaticResource DrawerSecondaryButtonStyle}"
+                                                                Height="24" Padding="8,0" FontSize="10.5"
+                                                                Margin="0,4,0,0" HorizontalAlignment="Right"/>
+                                                    </StackPanel>
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
-                        </Border>
 
-                        <!-- Desglose de pagos -->
-                        <StackPanel>
-                            <StackPanel.Style>
-                                <Style TargetType="StackPanel">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <MultiDataTrigger>
-                                            <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding Model.ShowPaymentsSection, ElementName=Root}" Value="True"/>
-                                                <Condition Binding="{Binding Model.HasPayments, ElementName=Root}" Value="True"/>
-                                            </MultiDataTrigger.Conditions>
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </MultiDataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </StackPanel.Style>
-
-                            <TextBlock Text="Desglose de pagos" FontSize="13" FontWeight="Bold"
-                                       Foreground="#0F172A" Margin="0,16,0,8"/>
-
-                            <ItemsControl ItemsSource="{Binding Model.Payments, ElementName=Root, Mode=OneWay}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="#F8FAFC"
-                                                BorderBrush="#E2E8F0"
-                                                BorderThickness="1"
-                                                CornerRadius="8"
-                                                Padding="12,8"
-                                                Margin="0,0,0,6">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-
-                                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                                    <TextBlock Text="{Binding MethodName}"
-                                                               FontSize="12" FontWeight="SemiBold"
-                                                               Foreground="#0F172A"/>
-                                                    <Border Background="#EDE9FE"
-                                                            CornerRadius="999"
-                                                            Padding="8,2"
-                                                            Margin="0,4,0,0"
-                                                            HorizontalAlignment="Left"
-                                                            Visibility="{Binding Reference, Converter={StaticResource SharedStringToVisibility}}">
-                                                        <TextBlock Text="{Binding Reference, StringFormat={}Ref: {0}}"
-                                                                   FontSize="10.5" FontWeight="SemiBold"
-                                                                   Foreground="#6D28D9"/>
-                                                    </Border>
-                                                </StackPanel>
-
-                                                <TextBlock Grid.Column="1"
-                                                           Text="{Binding AmountFormatted}"
-                                                           FontSize="12" FontWeight="SemiBold"
-                                                           Foreground="#0F172A"
-                                                           VerticalAlignment="Center"
-                                                           Typography.NumeralAlignment="Tabular"/>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-
-                        <!-- Trazabilidad de Devoluciones / Notas de Crédito DEV-XXXXX -->
-                        <StackPanel Visibility="{Binding Model.HasReturns, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
-                            <TextBlock Text="Devoluciones y Notas de Crédito" FontSize="13" FontWeight="Bold"
-                                       Foreground="#5B21B6" Margin="0,16,0,8"/>
-                            <ItemsControl ItemsSource="{Binding Model.Returns, ElementName=Root, Mode=OneWay}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="#F5F3FF" BorderBrush="#DDD6FE" BorderThickness="1"
-                                                CornerRadius="8" Padding="12,8" Margin="0,0,0,6">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding ReturnNumber}" FontSize="12" FontWeight="Bold" Foreground="#5B21B6"/>
-                                                        <TextBlock Text=" · " FontSize="12" Foreground="#94A3B8"/>
-                                                        <TextBlock Text="{Binding ResolutionLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="#334155"/>
-                                                    </StackPanel>
-                                                    <TextBlock Text="{Binding DateFormatted}" FontSize="10.5" Foreground="#64748B" Margin="0,2,0,0"/>
-                                                    <Border Background="#DCFCE7" CornerRadius="999" Padding="8,2" Margin="0,4,0,0" HorizontalAlignment="Left"
-                                                            Visibility="{Binding HasExchangeBadge, Converter={StaticResource SharedBoolToVisibility}}">
-                                                        <TextBlock Text="{Binding ExchangeBadge}" FontSize="10" FontWeight="Bold" Foreground="#15803D"/>
-                                                    </Border>
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding TotalReturnedFormatted}" FontSize="12" FontWeight="Bold" Foreground="#0F172A"
-                                                               HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"/>
-                                                    <Button Content="Ver Comprobante"
-                                                            Command="{Binding OpenReturnReceiptCommand, ElementName=Root}"
-                                                            CommandParameter="{Binding ReturnId}"
-                                                            Style="{StaticResource SettingsSecondaryButtonStyle}"
-                                                            Height="24" Padding="8,0" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Right"/>
-                                                </StackPanel>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-
-                        <!-- Observaciones -->
-                        <Border Background="#F8FAFC"
-                                BorderBrush="#E2E8F0"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="12,9"
-                                Margin="0,12,0,0"
-                                Visibility="{Binding Model.HasNotes, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
-                            <StackPanel>
-                                <TextBlock Text="OBSERVACIONES" Style="{StaticResource DrawerCaptionStyle}"/>
-                                <TextBlock Text="{Binding Model.Notes, ElementName=Root, Mode=OneWay}"
-                                           FontSize="11.5" Foreground="#475569"
-                                           Margin="0,3,0,0" TextWrapping="Wrap"/>
-                            </StackPanel>
-                        </Border>
+                            <!-- Observaciones -->
+                            <Border Background="{DynamicResource OdmSurfaceSoftBrush}"
+                                    BorderBrush="{DynamicResource OdmBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="12,9"
+                                    Margin="0,12,0,0"
+                                    Visibility="{Binding Model.HasNotes, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
+                                <StackPanel>
+                                    <TextBlock Text="OBSERVACIONES" Style="{StaticResource DrawerCaptionStyle}"/>
+                                    <TextBlock Text="{Binding Model.Notes, ElementName=Root, Mode=OneWay}"
+                                               FontSize="11.5" Foreground="{DynamicResource OdmTextSoftBrush}"
+                                               Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- BANDA 3: PIE FINANCIERO FIJO -->
+                <!-- PIE COMPACTO -->
                 <Border Grid.Row="2"
-                        Background="#F8FAFC"
-                        BorderBrush="#E2E8F0"
+                        Background="{DynamicResource OdmSurfaceBrush}"
+                        BorderBrush="{DynamicResource OdmBorderBrush}"
                         BorderThickness="0,1,0,0"
-                        Padding="24,16">
+                        CornerRadius="0,0,14,14"
+                        Padding="22,14">
                     <StackPanel>
-                        <Grid x:Name="SummaryRow"
-                              Margin="0,0,0,4"
-                              Visibility="{Binding Model.HasSummary, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
-                            <TextBlock Text="{Binding Model.SummaryLabel, ElementName=Root, Mode=OneWay}"
-                                       FontSize="12" Foreground="#64748B"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding Model.SummaryValue, ElementName=Root, Mode=OneWay}"
-                                       HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="#0F172A" VerticalAlignment="Center"
-                                       Typography.NumeralAlignment="Tabular"/>
-                        </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
 
-                        <Grid x:Name="RateRow">
-                            <Grid.Style>
-                                <Style TargetType="Grid">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Style.Triggers>
-                                        <MultiDataTrigger>
-                                            <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding Model.IsDualCurrency, ElementName=Root}" Value="True"/>
-                                                <Condition Binding="{Binding Model.ShowRateRow, ElementName=Root}" Value="True"/>
-                                            </MultiDataTrigger.Conditions>
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </MultiDataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Grid.Style>
-                            <TextBlock Text="{Binding Model.RateLabel, ElementName=Root, Mode=OneWay}"
-                                       FontSize="12" Foreground="#64748B"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding Model.RateFormatted, ElementName=Root, Mode=OneWay}"
-                                       HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="#475569" VerticalAlignment="Center"
-                                       Typography.NumeralAlignment="Tabular"/>
-                        </Grid>
+                            <Grid Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Model.PrimaryTotalLabel, ElementName=Root, Mode=OneWay}"
+                                           FontSize="14" FontWeight="Bold"
+                                           Foreground="{DynamicResource OdmTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="SummaryRow"
+                                           Grid.Column="1"
+                                           Text="{Binding Model.FooterMetadataLabel, ElementName=Root, Mode=OneWay}"
+                                           ToolTip="{Binding Model.FooterMetadataLabel, ElementName=Root, Mode=OneWay}"
+                                           FontSize="11.5" Foreground="{DynamicResource OdmTextMutedBrush}"
+                                           Margin="10,0,0,0" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Visibility="{Binding Model.HasFooterMetadata, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}"/>
+                            </Grid>
 
-                        <Grid x:Name="SecondaryTotalRow"
-                              Margin="0,4,0,0"
-                              Visibility="{Binding Model.IsDualCurrency, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}">
-                            <TextBlock Text="{Binding Model.SecondaryTotalLabel, ElementName=Root, Mode=OneWay}"
-                                       FontSize="12" Foreground="#64748B"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding Model.SecondaryTotalFormatted, ElementName=Root, Mode=OneWay}"
-                                       HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="#475569" VerticalAlignment="Center"
-                                       Typography.NumeralAlignment="Tabular"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="SecondaryTotalRow"
+                                           Text="{Binding Model.SecondaryTotalFormatted, ElementName=Root, Mode=OneWay}"
+                                           FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource OdmTextMutedBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,10,0"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Visibility="{Binding Model.IsDualCurrency, ElementName=Root, Converter={StaticResource SharedBoolToVisibility}}"/>
+                                <TextBlock x:Name="PrimaryTotalText"
+                                           Text="{Binding Model.PrimaryTotalFormatted, ElementName=Root, Mode=OneWay}"
+                                           FontSize="20" FontWeight="Bold"
+                                           Foreground="{DynamicResource OdmAccentBrush}"
+                                           VerticalAlignment="Center"
+                                           Typography.NumeralAlignment="Tabular"/>
+                            </StackPanel>
                         </Grid>
-
-                        <Border Height="1" Background="#E2E8F0" Margin="0,10"/>
 
                         <Grid>
-                            <TextBlock Text="{Binding Model.PrimaryTotalLabel, ElementName=Root, Mode=OneWay}"
-                                       FontSize="13" FontWeight="Bold"
-                                       Foreground="#0F172A" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding Model.PrimaryTotalFormatted, ElementName=Root, Mode=OneWay}"
-                                       HorizontalAlignment="Right"
-                                       FontSize="20" FontWeight="Bold"
-                                       Foreground="#6D28D9"
-                                       VerticalAlignment="Center"
-                                       Typography.NumeralAlignment="Tabular"/>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="FooterHint"
+                                       Grid.Column="0"
+                                       Text="Esc para cerrar"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource OdmTextMutedBrush}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button x:Name="CloseFooterButton"
+                                        Content="Cerrar"
+                                        Command="{Binding CloseCommand, ElementName=Root}"
+                                        Style="{StaticResource DrawerSecondaryButtonStyle}"
+                                        AutomationProperties.AutomationId="OrderDetail_CloseFooter"/>
+                                <ContentPresenter Content="{Binding FooterActions, ElementName=Root}"
+                                                  VerticalAlignment="Center"
+                                                  Margin="8,0,0,0">
+                                    <ContentPresenter.Style>
+                                        <Style TargetType="ContentPresenter">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding FooterActions, ElementName=Root}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Setter Property="Margin" Value="0"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ContentPresenter.Style>
+                                </ContentPresenter>
+                            </StackPanel>
                         </Grid>
-
-                        <ContentPresenter Content="{Binding FooterActions, ElementName=Root}"
-                                          HorizontalAlignment="Stretch">
-                            <ContentPresenter.Style>
-                                <Style TargetType="ContentPresenter">
-                                    <Setter Property="Margin" Value="0,12,0,0"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding FooterActions, ElementName=Root}" Value="{x:Null}">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Setter Property="Margin" Value="0"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ContentPresenter.Style>
-                        </ContentPresenter>
                     </StackPanel>
                 </Border>
             </Grid>

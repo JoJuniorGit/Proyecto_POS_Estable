@@ -1,9 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   HandCoins,
   Plus,
-  RefreshCw,
-  X,
   FileText,
   CircleX,
   Loader2,
@@ -27,7 +25,10 @@ import {
   resolveLocalCurrencyProfile,
   summarizePettyCashExpenses,
 } from './registerFormLogic';
+import EnterprisePagination from '../ui/enterprise/EnterprisePagination';
 import './PettyCashPanel.css';
+
+const PAGE_SIZE = 25;
 
 /**
  * T5 (Paso 13 / 8.188, S1/S2/S5/S7): panel de caja chica del turno (paridad con el panel WPF).
@@ -42,8 +43,6 @@ export default function PettyCashPanel({
   loading = false,
   onRegister,
   onCancelExpense,
-  onRefresh,
-  onClose,
   onDownloadVoucher,
   dedicated = false,
 }) {
@@ -59,6 +58,7 @@ export default function PettyCashPanel({
   const [downloadingId, setDownloadingId] = useState(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
 
   const summary = summarizePettyCashExpenses(expenses);
   const filteredExpenses = useMemo(() => {
@@ -82,6 +82,23 @@ export default function PettyCashPanel({
       return haystack.includes(term);
     });
   }, [expenses, search, statusFilter]);
+
+  // Paginación estándar del sistema (25 por página) sobre el listado ya filtrado.
+  const totalPages = Math.ceil(filteredExpenses.length / PAGE_SIZE) || 1;
+  const pagedExpenses = useMemo(
+    () => filteredExpenses.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filteredExpenses, currentPage]
+  );
+
+  // Cambiar filtro o búsqueda vuelve a la primera página y recorta la página si el listado mengua.
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
+
   const balanceBsSDisplay = canViewBalances && balances ? formatSecondary(balances.bsS) : '—';
   const balanceUsdDisplay = canViewBalances && balances ? formatPrimary(balances.usd) : '—';
   const expenseCurrencyLabel = (currency) => (
@@ -122,39 +139,22 @@ export default function PettyCashPanel({
       <div className="pc-panel-header">
         <div className="pc-title-group">
           <h3 className="pc-title flex-align-center gap-2 m-0 text-base font-bold">
-            <HandCoins size={20} className="pc-title-icon" />
-            <span>CAJA CHICA DEL TURNO</span>
+            <HandCoins size={20} className="pc-title-icon" aria-hidden="true" />
+            <span>Caja chica del turno</span>
           </h3>
           <span className="pc-summary text-xs text-muted">
-            {`${summary.activeCount} activo(s) · ${formatSecondary(summary.totalBsS)}${showUsd ? ` · ${formatPrimary(summary.totalUsd)}` : ''}`}
+            {`${summary.activeCount} ${summary.activeCount === 1 ? 'activo' : 'activos'} · ${formatSecondary(summary.totalBsS)}${showUsd ? ` · ${formatPrimary(summary.totalUsd)}` : ''}`}
           </span>
         </div>
 
         <div className="pc-actions">
-          <button type="button" className="btn btn-outline pc-action-register flex-align-center gap-2" onClick={onRegister}>
-            <Plus size={16} /> REGISTRAR GASTO
-          </button>
-          <button
-            type="button"
-            className="btn btn-outline pc-icon-btn"
-            onClick={onRefresh}
-            disabled={loading}
-            title="Refrescar gastos de caja chica"
-          >
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-outline pc-icon-btn"
-            onClick={onClose}
-            title={dedicated ? 'Volver a movimientos de caja' : 'Ocultar panel de caja chica'}
-          >
-            <X size={16} />
+          <button type="button" className="btn pc-action-register flex-align-center gap-2" onClick={onRegister}>
+            <Plus size={16} /> Registrar gasto
           </button>
         </div>
       </div>
 
-      <div className="pc-kpis">
+      <div className={`pc-kpis${showUsd ? '' : ' pc-kpis--single'}`}>
         <div className="pc-kpi">
           <span className="pc-kpi-label">GASTOS ACTIVOS</span>
           <span className="pc-kpi-value">{summary.activeCount}</span>
@@ -220,6 +220,7 @@ export default function PettyCashPanel({
           <span className="text-muted text-xs font-semibold">Efectivo físico {localCurrencyLabel}:</span>
           <span className="pc-balance-value">{balanceBsSDisplay}</span>
         </span>
+        {showUsd && <span className="pc-balance-sep" aria-hidden="true">·</span>}
         {showUsd && (
           <span className="pc-balance-item">
             <span className="text-muted text-xs font-semibold">Efectivo físico {usdCurrencyLabel}:</span>
@@ -237,14 +238,15 @@ export default function PettyCashPanel({
         <div className="alert alert-danger text-xs p-2 mb-2">{voucherError}</div>
       )}
 
-      {filteredExpenses.length === 0 ? (
-        <div className="p-4 text-center text-muted border border-dashed rounded">
-          {expenses.length === 0
-            ? 'No hay gastos de caja chica registrados en este turno.'
-            : 'No hay gastos que coincidan con el filtro o la búsqueda.'}
-        </div>
-      ) : (
-        <div className="pc-table-wrapper custom-scrollbar">
+      <div className="pc-table-region">
+        {filteredExpenses.length === 0 ? (
+          <div className="pc-table-empty text-center text-muted border border-dashed rounded">
+            {expenses.length === 0
+              ? 'No hay gastos de caja chica registrados en este turno.'
+              : 'No hay gastos que coincidan con el filtro o la búsqueda.'}
+          </div>
+        ) : (
+          <div className="pc-table-wrapper custom-scrollbar">
           <table className="pc-table">
             <thead>
               <tr>
@@ -256,11 +258,11 @@ export default function PettyCashPanel({
                 {showUsd && <th className="text-right">MONTO {usdCurrencyLabel}</th>}
                 <th>ESTADO</th>
                 <th>AUTORIZADOR</th>
-                <th className="text-center">ACCIONES</th>
+                <th className="text-center" />
               </tr>
             </thead>
             <tbody>
-              {filteredExpenses.map((expense) => {
+              {pagedExpenses.map((expense) => {
                 const isCancelled = Number(expense.status) === PettyCashStatus.Cancelled;
 
                 return (
@@ -284,11 +286,11 @@ export default function PettyCashPanel({
                         </span>
                       )}
                     </td>
-                    <td className="text-right font-mono font-bold text-sm">{formatSecondary(expense.amountBsS)}</td>
-                    {showUsd && <td className="text-right font-mono text-sm text-muted">{formatPrimary(expense.amountUsd)}</td>}
+                    <td className="pc-money">{formatSecondary(expense.amountBsS)}</td>
+                    {showUsd && <td className="pc-money pc-money-secondary">{formatPrimary(expense.amountUsd)}</td>}
                     <td>
-                      <span className={isCancelled ? 'pc-status-cancelled' : 'pc-status-active'}>
-                        {getPettyCashStatusLabel(expense.status)}
+                      <span className={`ent-pill pc-status-pill ${isCancelled ? 'pc-status-pill--cancelled' : 'pc-status-pill--active'}`}>
+                        <span aria-hidden="true">•</span> {getPettyCashStatusLabel(expense.status)}
                       </span>
                     </td>
                     <td className="text-xs">{getPettyCashAuthorizerDisplay(expense)}</td>
@@ -322,8 +324,21 @@ export default function PettyCashPanel({
               })}
             </tbody>
           </table>
-        </div>
-      )}
+          </div>
+        )}
+      </div>
+
+      {/* Pie estándar del sistema, también visible con 0 gastos. */}
+      <EnterprisePagination
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalCount={filteredExpenses.length}
+        pageSize={PAGE_SIZE}
+        onPageChange={setCurrentPage}
+        loading={loading}
+        itemLabel="gastos"
+        itemLabelSingular="gasto"
+      />
     </section>
   );
 }

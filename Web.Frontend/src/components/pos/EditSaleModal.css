@@ -2,26 +2,352 @@
    EditSaleModal — Clases propias reemplazando estilos
    inline sin utilidad 1:1 en utilities.css / index.css
    ══════════════════════════════════════════════════════════ */
+
+/* S5: superficie única — header/footer de borde a borde y solo la tabla scrollea. */
+.es-modal-shell.modal-container {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  height: 90vh;
+  max-height: 90vh;
+  overflow: hidden !important;
+}
+
+.es-modal-shell .modal-header {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 12px 56px 12px 20px;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+:root[data-theme="dark"] .es-modal-shell .modal-header {
+  border-bottom-color: #2A354B;
+}
+
+.es-modal-shell .modal-header--rich .modal-close-btn {
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+}
+
+.es-modal-shell .modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 12px 16px;
+  gap: 10px;
+}
+
+.es-modal-shell .modal-footer {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid #E2E8F0;
+  gap: 0;
+}
+
+:root[data-theme="dark"] .es-modal-shell .modal-footer {
+  border-top-color: #2A354B;
+}
+
+.es-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+}
+
+.es-footer-total {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.es-footer-total-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Pedido editado: productos y unidades, como el pie del modal WPF. */
+.es-footer-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hints de operación sin ratón en una sola línea, sin robar altura a la tabla. */
+.es-footer-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.es-shortcut-legend {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.es-footer-total-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 1.125rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.es-footer-total-secondary {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* Solo se resalta cuando difiere del total persistido del pedido. */
+.es-footer-total-value.is-changed {
+  color: #6D28D9;
+}
+
+:root[data-theme="dark"] .es-footer-total-value.is-changed {
+  color: #A78BFA;
+}
+
+.es-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+/* Pie: Cancelar y el Guardar deshabilitado se leen como controles neutros, no como fantasmas. */
+.es-modal-shell .modal-footer .regmod-btn--secondary {
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #334155;
+}
+
+.es-modal-shell .modal-footer .regmod-btn--secondary:hover:not(:disabled) {
+  background: #F8FAFC;
+}
+
+:root[data-theme="dark"] .es-modal-shell .modal-footer .regmod-btn--secondary {
+  background: #1E293B;
+  border-color: #334155;
+  color: #E2E8F0;
+}
+
+:root[data-theme="dark"] .es-modal-shell .modal-footer .regmod-btn--secondary:hover:not(:disabled) {
+  background: #283144;
+}
+
+.es-modal-shell .modal-footer .regmod-btn--primary:disabled {
+  background: #E2E8F0;
+  border: 1px solid #CBD5E1;
+  color: #64748B;
+  cursor: not-allowed;
+}
+
+:root[data-theme="dark"] .es-modal-shell .modal-footer .regmod-btn--primary:disabled {
+  background: #283144;
+  border: 1px solid #334155;
+  color: #64748B;
+}
+
+/* Indicador compacto de tarifa: solo aparece cuando la línea al mayor bajó del mínimo y el
+   servidor reaplicará Detal. --text-muted cumple AA en ambos temas (7.5:1 claro, ≥4.5:1 oscuro). */
+.es-product-name {
+  display: inline;
+}
+
+.es-manual-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid #DDD6FE;
+  background: #F5F3FF;
+  color: #5B21B6;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+:root[data-theme="dark"] .es-manual-badge {
+  border-color: #4C1D95;
+  background: #2E1065;
+  color: #DDD6FE;
+}
+
+/* Cantidad fija de una línea con precio manual: reemplaza al stepper, sin perder la métrica. */
+.es-qty-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  background: #F8FAFC;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="dark"] .es-qty-locked {
+  border-color: #334155;
+  background: #1E293B;
+}
+
+.es-price-source {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+
 .es-search-area {
   position: relative;
   z-index: 1000;
+  flex-shrink: 0;
 }
 
+.es-search-area .search-input {
+  height: 40px;
+  font-size: 0.9rem;
+}
+
+/* Llama la atención solo cuando hay error; el alert no debe robar altura a la tabla. */
+.es-modal-shell .modal-body > .alert {
+  flex-shrink: 0;
+}
+
+/* Stepper como UNA cápsula: el input no dibuja borde/radio propios, solo los separadores. */
+.es-modal-shell .qty-controls {
+  height: 32px;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+:root[data-theme="dark"] .es-modal-shell .qty-controls {
+  border-color: #334155;
+}
+
+.es-modal-shell .qty-controls:focus-within {
+  border-color: #7C3AED;
+  box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.20);
+}
+
+.es-modal-shell .qty-controls .qty-btn {
+  width: 30px;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+/* Especificidad 0,3,0: gana al `input:focus` global, que si no pinta halo y borde violeta. */
+.es-modal-shell .qty-controls .es-qty-input {
+  width: 48px;
+  height: 100%;
+  padding: 0 4px;
+  border: 0;
+  border-left: 1px solid #E2E8F0;
+  border-right: 1px solid #E2E8F0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  text-align: center;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="dark"] .es-modal-shell .qty-controls .es-qty-input {
+  border-left-color: #334155;
+  border-right-color: #334155;
+}
+
+/* La regla base de hover del borrado usa !important; el override del modal también. */
+.es-modal-shell .es-table-wrapper .delete-btn:hover {
+  color: #DC2626 !important;
+  background: #FEF2F2 !important;
+}
+
+:root[data-theme="dark"] .es-modal-shell .es-table-wrapper .delete-btn:hover {
+  color: #F87171 !important;
+  background: rgba(239, 68, 68, 0.15) !important;
+}
+
+/* La tabla crece con el modal y scrollea por dentro; el buscador queda fijo arriba. */
 .es-table-wrapper {
-  max-height: 250px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+}
+
+/* Encabezado fijo: fondo opaco en ambos temas para no transparentar filas al scrollear. */
+.es-modal-shell .es-table-wrapper thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: var(--bg-primary);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.es-modal-shell .es-table-wrapper .cart-table th,
+.es-modal-shell .es-table-wrapper .cart-table td {
+  padding: 8px 10px;
+}
+
+.es-modal-shell .es-table-wrapper .cart-table td:first-child {
+  overflow-wrap: anywhere;
+}
+
+/* Columnas numéricas compactas: el ancho sobrante queda para PRODUCTO. */
+.es-modal-shell .es-table-wrapper .cart-table th:nth-child(2) {
+  width: 132px;
+}
+
+.es-modal-shell .es-table-wrapper .cart-table th:nth-child(3) {
+  width: 106px;
+}
+
+.es-modal-shell .es-table-wrapper .cart-table th:nth-child(4) {
+  width: 116px;
+}
+
+.es-modal-shell .es-table-wrapper .cart-table th:nth-child(5) {
+  width: 44px;
 }
 
 .es-empty-table { border-radius: 8px; }
 
-.es-th-action { width: 50px; }
-
-.es-warning { font-size: 0.85rem; }
-
-.es-summary-box {
-  background-color: var(--bg-secondary, rgba(255, 255, 255, 0.03));
-  border-radius: 8px;
-  padding: 12px 16px;
+/* Fila activa del teclado: mismo token de selección del carrito, legible en ambos temas. */
+.es-modal-shell .es-table-wrapper .cart-row.selected {
+  background-color: var(--accent-primary-light);
 }
 
-.es-total-bs { font-size: 1.05rem; }
+.es-th-action { width: 44px; }
+
+.es-warning { font-size: 0.85rem; }

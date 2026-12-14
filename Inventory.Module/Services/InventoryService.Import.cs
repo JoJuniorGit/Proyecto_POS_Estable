@@ -20,6 +20,20 @@ public partial class InventoryService
         new("^[A-Za-z0-9\\-_]{1,50}$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
 
+    private static bool IsGroupImportRow(Core.DTOs.ProductImportDto dto)
+    {
+        var productType = dto.ProductType?.Trim();
+        return string.Equals(productType, "Grupo", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(productType, "Group", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsVariantImportRow(Core.DTOs.ProductImportDto dto)
+    {
+        var productType = dto.ProductType?.Trim();
+        return string.Equals(productType, "Variante", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(productType, "Variant", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// 8I-M3: validación de importación EN EL SERVIDOR (no confía en dto.IsValid calculado en el
     /// cliente): SKU con formato válido, nombre no vacío y montos/cantidades no negativos.
@@ -195,15 +209,20 @@ public partial class InventoryService
 
             decimal todayRate = await GetTodayExchangeRateAsync(cancellationToken);
 
-            foreach (var dto in productList)
+            // Process groups and standalone products before variants so variants appearing earlier
+            // (e.g., alphabetical order) resolve their parent while preserving 1-based input row numbers.
+            var orderedRows = productList
+                .Select((dto, index) => (Dto: dto, RowNumber: index + 1))
+                .OrderBy(entry => IsVariantImportRow(entry.Dto) ? 1 : 0)
+                .ThenBy(entry => entry.RowNumber)
+                .ToList();
+
+            foreach (var (dto, rowNumber) in orderedRows)
             {
                 if (!IsImportable(dto)) continue; // 8I-M3: validación en servidor, no dto.IsValid
 
-                var isGroup = string.Equals(dto.ProductType, "Grupo", StringComparison.OrdinalIgnoreCase) ||
-                              string.Equals(dto.ProductType, "Group", StringComparison.OrdinalIgnoreCase);
-
-                var isVariant = string.Equals(dto.ProductType, "Variante", StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(dto.ProductType, "Variant", StringComparison.OrdinalIgnoreCase);
+                var isGroup = IsGroupImportRow(dto);
+                var isVariant = IsVariantImportRow(dto);
 
                 var (cost, marginRetail, priceRetail, marginWholesale, priceWholesale, minWholesaleQty, hasWholesale) = ResolveImportPricing(dto);
                 var (unitEnum, isFractional) = ResolveUnitOfMeasure(dto.UnitOfMeasure, dto.IsFractional);
@@ -217,7 +236,7 @@ public partial class InventoryService
                     var requestedGroupKey = dto.GroupNameOrKey.Trim();
                     if (ambiguousGroupKeys.Contains(requestedGroupKey))
                     {
-                        throw new ArgumentException($"La clave de grupo '{requestedGroupKey}' es ambigua porque existen múltiples cabeceras activas con esa clave.");
+                        throw new ArgumentException($"Fila {rowNumber}: La clave de grupo '{requestedGroupKey}' es ambigua porque existen múltiples cabeceras activas con esa clave.");
                     }
 
                     groupDictionary.TryGetValue(requestedGroupKey, out linkedParent);
@@ -233,15 +252,26 @@ public partial class InventoryService
                     {
                         if (!effectiveIsFractional && dto.StockQuantity % 1m != 0m)
                         {
-                            throw new ArgumentException($"El producto '{dto.Name}' (SKU {skuClean}) no admite cantidades decimales (stock: {dto.StockQuantity}).");
+                            throw new ArgumentException($"Fila {rowNumber}: El producto '{dto.Name}' (SKU {skuClean}) no admite cantidades decimales (stock: {dto.StockQuantity}).");
                         }
 
                         decimal stockBefore = existingProduct.StockQuantity;
+                        string? previousGroupKey = existingProduct.IsGroupHeader
+                            ? (string.IsNullOrWhiteSpace(existingProduct.GroupKey) ? existingProduct.Name : existingProduct.GroupKey)
+                            : null;
                         existingProduct.SKU = skuClean;
                         existingProduct.Name = dto.Name.Trim();
                         existingProduct.Description = dto.Description?.Trim() ?? string.Empty;
                         existingProduct.IsGroupHeader = isGroup;
                         existingProduct.GroupKey = groupKey;
+
+                        if (!string.IsNullOrWhiteSpace(previousGroupKey)
+                            && (!isGroup || !string.Equals(previousGroupKey, groupKey, StringComparison.OrdinalIgnoreCase))
+                            && groupDictionary.TryGetValue(previousGroupKey, out var mappedGroup)
+                            && ReferenceEquals(mappedGroup, existingProduct))
+                        {
+                            groupDictionary.Remove(previousGroupKey);
+                        }
 
                         if (isGroup)
                         {
@@ -256,10 +286,10 @@ public partial class InventoryService
                             }
                             else
                             {
-                                if (existingProduct.StockQuantity != 0m || existingProduct.ReservedQuantity > 0m)
+                                if (existingProduct.StockQuantity != 0m)
                                 {
                                     throw new InvalidOperationException(
-                                        $"No se puede convertir '{existingProduct.Name}' (SKU {existingProduct.SKU}) en cabecera de grupo sin stock propio mientras tenga stock ({existingProduct.StockQuantity:G29}) o reservas activas ({existingProduct.ReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                                        $"Fila {rowNumber}: No se puede convertir '{existingProduct.Name}' (SKU {existingProduct.SKU}) en cabecera de grupo sin stock propio mientras tenga stock ({existingProduct.StockQuantity:G29}). Ajuste el stock a 0 primero.");
                                 }
 
                                 existingProduct.StockQuantity = 0m;
@@ -317,10 +347,10 @@ public partial class InventoryService
 
                                 if (linkedParent.IsStockShared)
                                 {
-                                    if (existingProduct.StockQuantity != 0m || existingProduct.ReservedQuantity > 0m)
+                                    if (existingProduct.StockQuantity != 0m)
                                     {
                                         throw new InvalidOperationException(
-                                            $"No se puede vincular '{existingProduct.Name}' (SKU {existingProduct.SKU}) al grupo con stock compartido '{linkedParent.Name}' mientras tenga stock propio ({existingProduct.StockQuantity:G29}) o reservas activas ({existingProduct.ReservedQuantity:G29}). Ajuste el stock a 0 y cancele las reservas primero.");
+                                            $"Fila {rowNumber}: No se puede vincular '{existingProduct.Name}' (SKU {existingProduct.SKU}) al grupo con stock compartido '{linkedParent.Name}' mientras tenga stock propio ({existingProduct.StockQuantity:G29}). Ajuste el stock a 0 primero.");
                                     }
 
                                     existingProduct.StockQuantity = 0m;
@@ -341,7 +371,7 @@ public partial class InventoryService
                                     && sharedStockParentsById.TryGetValue(parentId, out var sharedParent))
                                 {
                                     throw new InvalidOperationException(
-                                        $"No se puede sumar stock a '{existingProduct.Name}' (SKU {existingProduct.SKU}): es una variante del grupo con stock compartido '{sharedParent.Name}'. Cargue el stock en la fila de la cabecera del grupo.");
+                                        $"Fila {rowNumber}: No se puede sumar stock a '{existingProduct.Name}' (SKU {existingProduct.SKU}): es una variante del grupo con stock compartido '{sharedParent.Name}'. Cargue el stock en la fila de la cabecera del grupo.");
                                 }
 
                                 existingProduct.ConversionFactor = 1.0000m;
@@ -355,7 +385,7 @@ public partial class InventoryService
 
                         if (RequiresPositiveRetailPrice(existingProduct) && existingProduct.PriceRetailUSD <= 0m)
                         {
-                            throw new ArgumentException($"El producto '{existingProduct.Name}' (SKU {existingProduct.SKU}) debe tener un precio de venta al detal (USD) mayor a cero.");
+                            throw new ArgumentException($"Fila {rowNumber}: El producto '{existingProduct.Name}' (SKU {existingProduct.SKU}) debe tener un precio de venta al detal (USD) mayor a cero.");
                         }
 
                         // AUD-23: los forzados a 0 por regla (grupo sin stock compartido / variante de
@@ -393,7 +423,7 @@ public partial class InventoryService
                 {
                     if (!effectiveIsFractional && dto.StockQuantity % 1m != 0m)
                     {
-                        throw new ArgumentException($"El producto '{dto.Name}' (SKU {skuClean}) no admite cantidades decimales (stock: {dto.StockQuantity}).");
+                        throw new ArgumentException($"Fila {rowNumber}: El producto '{dto.Name}' (SKU {skuClean}) no admite cantidades decimales (stock: {dto.StockQuantity}).");
                     }
 
                     var newProduct = new Product
@@ -529,7 +559,7 @@ public partial class InventoryService
 
                     if (RequiresPositiveRetailPrice(newProduct) && newProduct.PriceRetailUSD <= 0m)
                     {
-                        throw new ArgumentException($"El producto '{newProduct.Name}' (SKU {newProduct.SKU}) debe tener un precio de venta al detal (USD) mayor a cero.");
+                        throw new ArgumentException($"Fila {rowNumber}: El producto '{newProduct.Name}' (SKU {newProduct.SKU}) debe tener un precio de venta al detal (USD) mayor a cero.");
                     }
 
                     if (newProduct.StockQuantity > 0)

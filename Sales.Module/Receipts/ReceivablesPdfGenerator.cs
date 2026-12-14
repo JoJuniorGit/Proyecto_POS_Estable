@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Text;
 using Core.DTOs;
@@ -24,9 +23,10 @@ public static class ReceivablesPdfGenerator
         IReadOnlyList<string> rows)
         => BuildPdf(title, summaryLines, tableHeader, rows);
 
-    public static byte[] BuildStatement(ReceivablePaymentTimelineDto timeline)
+    public static byte[] BuildStatement(ReceivablePaymentTimelineDto timeline, TimeZoneInfo? timeZone = null)
     {
         ArgumentNullException.ThrowIfNull(timeline);
+        TimeZoneInfo zone = timeZone ?? TimeZoneHelper.GetVenezuelaTimeZone();
 
         string invoice = timeline.InvoiceNumber.HasValue
             ? $"F{timeline.InvoiceNumber.Value:D5}"
@@ -35,7 +35,7 @@ public static class ReceivablesPdfGenerator
         var summary = new List<string>
         {
             $"Factura: {invoice}   Cliente: {timeline.CustomerName} ({timeline.CustomerDocument})",
-            $"Estado: {timeline.Status}   Emitida: {LocalDate(timeline.IssuedAt)}   Vence: {LocalDate(timeline.DueDate)}",
+            $"Estado: {timeline.Status}   Emitida: {LocalDate(timeline.IssuedAt, zone)}   Vence: {LocalDate(timeline.DueDate, zone)}",
             $"Original: {Money(timeline.OriginalAmountUsd)} USD   Total abonado: {Money(timeline.TotalPaidUsd)} USD   Saldo final: {Money(timeline.BalanceUsd)} USD"
         };
 
@@ -49,7 +49,7 @@ public static class ReceivablesPdfGenerator
                 string rate = payment.ExchangeRateApplied > 0m
                     ? $"  Tasa {Money(payment.ExchangeRateApplied)}"
                     : string.Empty;
-                return $"#{payment.SequenceNumber}  {LocalDateTime(payment.PaidAt)}  {payment.PaymentMethodName}  "
+                return $"#{payment.SequenceNumber}  {LocalDateTime(payment.PaidAt, zone)}  {payment.PaymentMethodName}  "
                     + $"{payment.PaymentCurrency} {Money(payment.AmountPaidInCurrency)}{rate}  "
                     + $"USD {Money(payment.AmountCreditedUsd)}  Saldo {Money(payment.RunningBalanceAfterUsd)}{status}";
             })
@@ -107,41 +107,7 @@ public static class ReceivablesPdfGenerator
 
         objects[1] = "2 0 obj\n<< /Type /Pages /Kids [" + string.Join(" ", kids) + "] /Count " + pageCount + " >>\nendobj";
 
-        using var ms = new MemoryStream();
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("%PDF-1.4");
-            writer.Flush();
-        }
-
-        var offsets = new List<long>();
-        foreach (string obj in objects)
-        {
-            offsets.Add(ms.Position);
-            byte[] bytes = Encoding.ASCII.GetBytes(obj + "\n");
-            ms.Write(bytes, 0, bytes.Length);
-        }
-
-        long startXRef = ms.Position;
-        using (var writer = new StreamWriter(ms, Encoding.ASCII, leaveOpen: true))
-        {
-            writer.WriteLine("xref");
-            writer.WriteLine($"0 {objects.Count + 1}");
-            writer.WriteLine("0000000000 65535 f ");
-            foreach (long offset in offsets)
-            {
-                writer.WriteLine($"{offset:D10} 00000 n ");
-            }
-
-            writer.WriteLine("trailer");
-            writer.WriteLine($"<< /Size {objects.Count + 1} /Root 1 0 R >>");
-            writer.WriteLine("startxref");
-            writer.WriteLine(startXRef);
-            writer.WriteLine("%%EOF");
-            writer.Flush();
-        }
-
-        return ms.ToArray();
+        return PdfDocumentWriter.Write(objects);
     }
 
     private static string BuildPageContent(
@@ -186,11 +152,13 @@ public static class ReceivablesPdfGenerator
     private static string Money(decimal value) =>
         MoneyFormat.Number(value, MoneyDisplayFormat.Venezuelan, 2);
 
-    private static string LocalDate(DateTime value) =>
-        TimeZoneHelper.ToVenezuelaTime(AsUtc(value)).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+    private static string LocalDate(DateTime value, TimeZoneInfo timeZone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(AsUtc(value), timeZone)
+            .ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
-    private static string LocalDateTime(DateTime value) =>
-        TimeZoneHelper.ToVenezuelaTime(AsUtc(value)).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
+    private static string LocalDateTime(DateTime value, TimeZoneInfo timeZone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(AsUtc(value), timeZone)
+            .ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
 
     private static DateTime AsUtc(DateTime value) =>
         value.Kind == DateTimeKind.Utc ? value : DateTime.SpecifyKind(value, DateTimeKind.Utc);
