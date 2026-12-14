@@ -57,6 +57,11 @@ public partial class SalesService
         string? idempotencyKey = null,
         CancellationToken cancellationToken = default)
     {
+        if (_inventoryService == null)
+        {
+            throw new InvalidOperationException("El servicio de inventario no está configurado para finalizar ventas.");
+        }
+
         sale.Status = SaleStatus.Completed;
         ClearHoldClaim(sale);
         if (deliveryStatus.HasValue)
@@ -93,7 +98,7 @@ public partial class SalesService
         }
 
         var productsDict = new Dictionary<int, SaleProductInfoDto>();
-        if (_inventoryService != null && sale.Items != null)
+        if (sale.Items != null)
         {
             var productIds = sale.Items.Select(i => i.ProductId).Distinct().ToList();
             var fetched = await _inventoryService.GetSaleProductsByIdsAsync(productIds, cancellationToken);

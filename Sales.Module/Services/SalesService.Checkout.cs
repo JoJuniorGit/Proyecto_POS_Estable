@@ -826,7 +826,11 @@ public partial class SalesService
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "[SalesService] Publicación de evento secundario SaleMadeEvent falló, pero la venta y el Outbox están garantizados en base de datos.");
+            _logger?.LogError(
+                ex,
+                "[SalesService] Falló el despacho post-commit de SaleMadeEvent para Venta #{SaleId} (Factura N° {InvoiceNumber}); el Outbox solo reintenta notificaciones SignalR SaleCompleted y no reejecuta consumidores de dominio de SaleMadeEvent.",
+                sale.Id,
+                completedInvoiceNumber.Value);
         }
 
         return completedInvoiceNumber.Value;
