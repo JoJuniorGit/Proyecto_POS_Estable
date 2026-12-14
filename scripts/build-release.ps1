@@ -10,7 +10,8 @@ param(
     [string]$UpdaterSigningKeyPath = $env:UPDATER_SIGNING_PRIVATE_KEY,
     [string]$ReleaseVersion = "",
     [switch]$RequireSignedUpdate,
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+    [string]$NssmLocalCachePath = $env:NSSM_LOCAL_CACHE_PATH
 )
 
 $ErrorActionPreference = "Stop"
@@ -511,14 +512,28 @@ try {
         $setupIss = Join-Path $rootDir "installer\setup.iss"
 
         $nssmPath = Join-Path $rootDir "installer\nssm.exe"
-        if (Test-Path $nssmPath) {
-            $nssmHash = (Get-FileHash -Path $nssmPath -Algorithm SHA256).Hash
-            $expectedHash = "F689EE9AF94B00E9E3F0BB072B34CAAF207F32DCB4F5782FC9CA351DF9A06C97"
-            if ($nssmHash -ne $expectedHash) {
-                throw "ABORTANDO: El hash de nssm.exe ($nssmHash) no coincide con el esperado ($expectedHash)."
+        if (-not (Test-Path $nssmPath)) {
+            $downloadNssmScript = Join-Path $rootDir "installer\download-nssm.ps1"
+            if (-not (Test-Path $downloadNssmScript)) {
+                throw "ABORTANDO: No se encontró '$nssmPath' ni '$downloadNssmScript'."
             }
-            Write-Host "Hash de nssm.exe verificado OK." -ForegroundColor Green
+            Write-Host "installer\nssm.exe no presente; obteniendo NSSM verificado..." -ForegroundColor Cyan
+            if (-not [string]::IsNullOrWhiteSpace($NssmLocalCachePath)) {
+                & $downloadNssmScript -LocalCachePath $NssmLocalCachePath
+            } else {
+                & $downloadNssmScript
+            }
+            if (-not (Test-Path $nssmPath)) {
+                throw "ABORTANDO: installer\nssm.exe sigue ausente tras ejecutar download-nssm.ps1."
+            }
         }
+
+        $nssmHash = (Get-FileHash -Path $nssmPath -Algorithm SHA256).Hash
+        $expectedHash = "F689EE9AF94B00E9E3F0BB072B34CAAF207F32DCB4F5782FC9CA351DF9A06C97"
+        if ($nssmHash -ne $expectedHash) {
+            throw "ABORTANDO: El hash de nssm.exe ($nssmHash) no coincide con el esperado ($expectedHash)."
+        }
+        Write-Host "Hash de nssm.exe verificado OK." -ForegroundColor Green
 
         $installerOutput = Join-Path $rootDir "dist_installer"
         New-Item -ItemType Directory -Path $installerOutput -Force | Out-Null
