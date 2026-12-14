@@ -39,6 +39,11 @@ public class HealthDetailsDto
     public decimal? BcvTodayRate { get; set; }
     public decimal? BcvLatestRate { get; set; }
     public bool BcvFreshToday { get; set; }
+    public int? BcvRateAgeDays { get; set; }
+    public bool BcvRateStale { get; set; }
+    public int BcvConsecutiveSpikeRejections { get; set; }
+    public decimal? LastSpikeRejectedRate { get; set; }
+    public DateTime? LastSpikeRejectedAtUtc { get; set; }
     public double DiskFreeMb { get; set; }
     public double DiskTotalMb { get; set; }
     public DateTime? CertExpiryUtc { get; set; }

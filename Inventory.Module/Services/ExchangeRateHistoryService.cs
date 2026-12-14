@@ -22,20 +22,21 @@ public class ExchangeRateHistoryService : IExchangeRateHistoryService
     public async Task<(decimal Rate, DateOnly Date, DateTime? UpdatedAt)> GetTodayRateWithMetadataAsync(CancellationToken cancellationToken = default)
     {
         var today = TimeZoneHelper.GetVenezuelaDate();
+        var minDate = ExchangeRateFreshnessPolicy.GetMinAcceptedDate(today);
         var record = await _context.ExchangeRateHistory
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Date == today, cancellationToken);
 
-        if (record == null)
+        if (record == null || record.Rate <= 0m)
         {
             record = await _context.ExchangeRateHistory
                 .AsNoTracking()
-                .Where(r => r.Date <= today)
+                .Where(r => r.Date >= minDate && r.Date <= today && r.Rate > 0m)
                 .OrderByDescending(r => r.Date)
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
-        if (record == null)
+        if (record == null || record.Rate <= 0m)
         {
             return (0m, today, null);
         }

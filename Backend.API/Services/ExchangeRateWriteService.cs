@@ -48,6 +48,7 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
     private readonly ILogger<ExchangeRateWriteService>? _logger;
     private readonly Core.Interfaces.IMonetaryProfileService? _monetaryProfileService;
     private readonly IExchangeRateRecalculationState _recalculationState;
+    private readonly IBcvSyncStatusTracker? _syncStatusTracker;
 
     public ExchangeRateWriteService(
         InventoryDbContext context,
@@ -56,7 +57,8 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
         ISalesService? salesService = null,
         IHubContext<ExchangeRateHub>? hubContext = null,
         ILogger<ExchangeRateWriteService>? logger = null,
-        Core.Interfaces.IMonetaryProfileService? monetaryProfileService = null)
+        Core.Interfaces.IMonetaryProfileService? monetaryProfileService = null,
+        IBcvSyncStatusTracker? syncStatusTracker = null)
     {
         ArgumentNullException.ThrowIfNull(recalculationState);
         _context = context;
@@ -66,6 +68,7 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
         _hubContext = hubContext;
         _logger = logger;
         _monetaryProfileService = monetaryProfileService;
+        _syncStatusTracker = syncStatusTracker;
     }
 
     public async Task<bool> UpsertTodayRateAsync(decimal roundedRate, CancellationToken cancellationToken = default)
@@ -154,6 +157,7 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
                         relativeJump,
                         MaxAutomaticRelativeJump,
                         effectiveDate);
+                    _syncStatusTracker?.RecordSpikeRejection(roundedRate, DateTime.UtcNow);
                     return new ExchangeRateWriteResult(
                         ExchangeRateWriteOutcome.SpikeRejected,
                         effectiveDate,
@@ -196,6 +200,7 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
                 await PropagateActiveRateAsync(roundedRate, cancellationToken);
             }
 
+            _syncStatusTracker?.Reset();
             return new ExchangeRateWriteResult(
                 ExchangeRateWriteOutcome.Unchanged,
                 effectiveDate,
@@ -204,6 +209,7 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+        _syncStatusTracker?.Reset();
 
         if (await ContributesToActiveRateAsync(effectiveDate, today, cancellationToken))
         {
@@ -308,12 +314,13 @@ public static class ExchangeRateResolver
         CancellationToken cancellationToken)
     {
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+        var minDate = Core.Helpers.ExchangeRateFreshnessPolicy.GetMinAcceptedDate(today);
 
-        // Lote 12 (S5): la tasa activa es siempre la última con fecha efectiva <= hoy.
-        // Las filas futuras (Fecha Valor de fin de semana/publicación vespertina) no participan.
+        // Lote 12 (S5): la tasa activa es siempre la última con fecha efectiva <= hoy dentro de
+        // la ventana de frescura; filas futuras o expiradas (> MaxRateAgeDays) no participan.
         var record = await inventoryContext.ExchangeRateHistory
             .AsNoTracking()
-            .Where(r => r.Date <= today)
+            .Where(r => r.Date >= minDate && r.Date <= today && r.Rate > 0m)
             .OrderByDescending(r => r.Date)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -321,8 +328,14 @@ public static class ExchangeRateResolver
             return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(record.Rate);
 
         var activeSession = await cashDrawerService.GetActiveSessionHeaderAsync(cancellationToken);
-        if (activeSession != null && activeSession.OpeningExchangeRate > 0)
-            return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(activeSession.OpeningExchangeRate);
+        if (activeSession != null && activeSession.OpeningExchangeRate > 0 && activeSession.OpenedAt != default)
+        {
+            var openedDate = DateOnly.FromDateTime(Core.Helpers.TimeZoneHelper.ToVenezuelaTime(activeSession.OpenedAt));
+            if (Core.Helpers.ExchangeRateFreshnessPolicy.IsWithinMaxAge(openedDate, today))
+            {
+                return Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(activeSession.OpeningExchangeRate);
+            }
+        }
 
         return 0m;
     }

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,9 +29,24 @@ public class InventoryHealthProbe : IInventoryHealthProbe
     }
 
     public Task<decimal?> GetLatestRateAsync(CancellationToken cancellationToken = default)
-        => _context.ExchangeRateHistory
+    {
+        var today = TimeZoneHelper.GetVenezuelaDate();
+        return _context.ExchangeRateHistory
             .AsNoTracking()
+            .Where(e => e.Date <= today)
             .OrderByDescending(e => e.Date)
             .Select(e => (decimal?)e.Rate)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public Task<DateOnly?> GetLatestRateDateAsync(CancellationToken cancellationToken = default)
+    {
+        var today = TimeZoneHelper.GetVenezuelaDate();
+        return _context.ExchangeRateHistory
+            .AsNoTracking()
+            .Where(e => e.Date <= today)
+            .OrderByDescending(e => e.Date)
+            .Select(e => (DateOnly?)e.Date)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 }

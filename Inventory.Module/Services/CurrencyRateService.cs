@@ -200,17 +200,19 @@ public class CurrencyRateService : ICurrencyRateService
         DateOnly date,
         CancellationToken cancellationToken)
     {
+        var minDate = ExchangeRateFreshnessPolicy.GetMinAcceptedDate(date);
         var record = await _context.ExchangeRateHistory
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Date == date, cancellationToken);
 
         // Paridad con InventoryService.GetTodayExchangeRateAsync: un registro del día con tasa 0
-        // no es utilizable y el fallback sigue siendo el último registro positivo <= fecha.
+        // no es utilizable y el fallback sigue siendo el último registro positivo <= fecha dentro
+        // de la ventana de frescura relativa a la fecha solicitada.
         if (record is null || record.Rate <= 0m)
         {
             record = await _context.ExchangeRateHistory
                 .AsNoTracking()
-                .Where(r => r.Date <= date && r.Rate > 0m)
+                .Where(r => r.Date >= minDate && r.Date <= date && r.Rate > 0m)
                 .OrderByDescending(r => r.Date)
                 .FirstOrDefaultAsync(cancellationToken);
         }

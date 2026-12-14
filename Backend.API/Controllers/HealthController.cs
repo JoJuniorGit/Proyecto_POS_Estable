@@ -26,6 +26,7 @@ public class HealthController : ControllerBase
     private readonly TlsCertificateInfo? _tlsCertificateInfo;
     private readonly IHealthProbeCache? _probeCache;
     private readonly Func<bool> _isStartupReady;
+    private readonly IBcvSyncStatusTracker? _bcvSyncStatusTracker;
 
     public HealthController(
         ISalesHealthProbe salesHealthProbe,
@@ -36,7 +37,8 @@ public class HealthController : ControllerBase
         ISystemSettingsService? settingsService = null,
         TlsCertificateInfo? tlsCertificateInfo = null,
         IHealthProbeCache? probeCache = null,
-        Func<bool>? isStartupReady = null)
+        Func<bool>? isStartupReady = null,
+        IBcvSyncStatusTracker? bcvSyncStatusTracker = null)
     {
         _salesHealthProbe = salesHealthProbe;
         _inventoryHealthProbe = inventoryHealthProbe;
@@ -47,6 +49,7 @@ public class HealthController : ControllerBase
         _tlsCertificateInfo = tlsCertificateInfo;
         _probeCache = probeCache;
         _isStartupReady = isStartupReady ?? (() => Backend.API.Startup.StartupReadiness.IsReady);
+        _bcvSyncStatusTracker = bcvSyncStatusTracker;
     }
 
     [AllowAnonymous]
@@ -148,6 +151,19 @@ public class HealthController : ControllerBase
         decimal? bcvToday = await _inventoryHealthProbe.GetTodayRateAsync(cancellationToken);
         decimal? bcvLatest = await _inventoryHealthProbe.GetLatestRateAsync(cancellationToken);
 
+        var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+        DateOnly? latestRateDate = _inventoryHealthProbe is Inventory.Module.Services.InventoryHealthProbe concreteProbe
+            ? await concreteProbe.GetLatestRateDateAsync(cancellationToken)
+            : (bcvToday.HasValue ? today : null);
+        int maxAgeDays = _configuration.GetValue<int?>("BcvSettings:MaxRateAgeDays")
+            ?? Core.Helpers.ExchangeRateFreshnessPolicy.MaxRateAgeDays;
+        int? bcvRateAgeDays = latestRateDate.HasValue
+            ? Math.Max(0, today.DayNumber - latestRateDate.Value.DayNumber)
+            : null;
+        bool bcvRateStale = latestRateDate.HasValue
+            && !Core.Helpers.ExchangeRateFreshnessPolicy.IsWithinMaxAge(latestRateDate.Value, today, maxAgeDays);
+        var spikeSnapshot = _bcvSyncStatusTracker?.GetSnapshot();
+
         DateTime? certExpiryUtc = _tlsCertificateInfo?.NotAfterUtc;
         var (lastBackupUtc, lastBackupAgeMinutes, lastBackupFresh, backupDirectory) =
             await ResolveLastBackupAsync(cancellationToken);
@@ -163,6 +179,11 @@ public class HealthController : ControllerBase
             BcvTodayRate = bcvToday,
             BcvLatestRate = bcvLatest,
             BcvFreshToday = bcvToday.HasValue,
+            BcvRateAgeDays = bcvRateAgeDays,
+            BcvRateStale = bcvRateStale,
+            BcvConsecutiveSpikeRejections = spikeSnapshot?.ConsecutiveSpikeRejections ?? 0,
+            LastSpikeRejectedRate = spikeSnapshot?.LastSpikeRejectedRate,
+            LastSpikeRejectedAtUtc = spikeSnapshot?.LastSpikeRejectedAtUtc,
             DiskFreeMb = diskFreeMb ?? 0,
             DiskTotalMb = diskTotalMb ?? 0,
             CertExpiryUtc = certExpiryUtc,

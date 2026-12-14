@@ -94,16 +94,6 @@ public class BcvExchangeRateJob : BackgroundService
             var rateWriteService = scope.ServiceProvider.GetRequiredService<IExchangeRateWriteService>();
             var dbContext = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
 
-            var quote = await scraperService.GetOfficialUsdQuoteAsync(cancellationToken);
-            if (quote == null)
-            {
-                _logger.LogWarning("[BCV Scraper Audit] Scraper returned null. BCV site might be unreachable or unresponsive. Active system rate is preserved.");
-                return;
-            }
-
-            // Lote 12 (S5): la validación de rango y el redondeo ceiling viven en el scraper y en
-            // el write service. El job ya no duplica IsValidRate/RoundExchangeRateCeiling.
-            var effectiveDate = quote.EffectiveDate ?? Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
             bool lockAcquired = await BcvSyncAdvisoryLock.TryAcquireAsync(dbContext, cancellationToken);
 
             try
@@ -113,6 +103,17 @@ public class BcvExchangeRateJob : BackgroundService
                     _logger.LogInformation("[BCV Job] Otra instancia del backend ya está ejecutando la sincronización del BCV (advisory lock activo). Omitiendo este ciclo.");
                     return;
                 }
+
+                var quote = await scraperService.GetOfficialUsdQuoteAsync(cancellationToken);
+                if (quote == null)
+                {
+                    _logger.LogWarning("[BCV Scraper Audit] Scraper returned null. BCV site might be unreachable or unresponsive. Active system rate is preserved.");
+                    return;
+                }
+
+                // Lote 12 (S5): la validación de rango y el redondeo ceiling viven en el scraper y en
+                // el write service. El job ya no duplica IsValidRate/RoundExchangeRateCeiling.
+                var effectiveDate = quote.EffectiveDate ?? Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
 
                 var result = await rateWriteService.UpsertRateAsync(
                     quote.Rate,

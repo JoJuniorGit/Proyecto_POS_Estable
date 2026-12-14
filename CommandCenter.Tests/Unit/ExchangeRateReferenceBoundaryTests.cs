@@ -107,7 +107,7 @@ public class ExchangeRateReferenceBoundaryTests
         using var context = TestDatabaseFactory.CreateInventoryDbContext("CacheLegacy_Reference_" + Guid.NewGuid());
         var cache = new MemoryCache(new MemoryCacheOptions());
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
-        cache.Set("bcv_rate_today", (804.63001m, today), new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10), Size = 1 });
+        cache.Set("bcv_rate_today", (804.63001m, today, today), new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10), Size = 1 });
 
         var service = new InventoryService(context, cache: cache);
 
@@ -117,8 +117,8 @@ public class ExchangeRateReferenceBoundaryTests
     }
 
     [Fact]
-    // Probe durable del verifier Ola 2 (#14): cubre el brazo de compatibilidad raw-decimal.
-    public async Task GetTodayExchangeRateAsync_WhenCacheHoldsRawLegacyDecimal_ReturnsCeiling()
+    // Un raw decimal sin fecha en caché no puede eludir la caducidad de tasa BCV: debe ignorarse.
+    public async Task GetTodayExchangeRateAsync_WhenCacheHoldsRawLegacyDecimal_IgnoresDatelessEntry()
     {
         using var context = TestDatabaseFactory.CreateInventoryDbContext("CacheRaw_" + Guid.NewGuid());
         var cache = new MemoryCache(new MemoryCacheOptions());
@@ -127,7 +127,7 @@ public class ExchangeRateReferenceBoundaryTests
         var service = new InventoryService(context, cache: cache);
         decimal rate = await service.GetTodayExchangeRateAsync();
 
-        Assert.Equal(804.64m, rate);
+        Assert.Equal(0m, rate);
     }
 
     // Ola 2 S3 (#14): cached entry stamped with yesterday's lookup date is a miss,
@@ -141,7 +141,7 @@ public class ExchangeRateReferenceBoundaryTests
         await context.SaveChangesAsync();
 
         var cache = new MemoryCache(new MemoryCacheOptions());
-        cache.Set("bcv_rate_today", (700m, today.AddDays(-1)), new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10), Size = 1 });
+        cache.Set("bcv_rate_today", (700m, today.AddDays(-1), today.AddDays(-1)), new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10), Size = 1 });
 
         var service = new InventoryService(context, cache: cache);
 

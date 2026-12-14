@@ -173,6 +173,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
                 TimeSpan.FromHours(idempotencyTtlHours),
                 sp.GetRequiredService<Sales.Module.Services.IdempotencyMetrics>()));
+        Core.Helpers.ExchangeRateFreshnessPolicy.Configure(builder.Configuration.GetValue<int?>("BcvSettings:MaxRateAgeDays"));
+        builder.Services.AddSingleton<Backend.API.Services.IBcvSyncStatusTracker, Backend.API.Services.BcvSyncStatusTracker>();
         builder.Services.AddSingleton<Backend.API.Services.IExchangeRateRecalculationState, Backend.API.Services.ExchangeRateRecalculationState>();
         builder.Services.AddScoped<Backend.API.Services.IExchangeRateWriteService, Backend.API.Services.ExchangeRateWriteService>();
         builder.Services.AddHostedService<Backend.API.Jobs.IdempotencyCleanupJob>();

@@ -377,13 +377,14 @@ public class WebEffectivePriceProjectionTests
         context.Products.Add(CreateProduct(3, "EFF-E3", retailUsd: 12m, cashRule: RoundingRuleType.VesCashFriendlyStep10));
         await context.SaveChangesAsync();
 
+        var today = TimeZoneHelper.GetVenezuelaDate();
         var settings = SettingsMock(cashRule: nameof(RoundingRuleType.VesCashFriendlyStep10), enforceFloor: "true");
         var rateCache = new Mock<IMemoryCache>();
         rateCache
             .Setup(c => c.TryGetValue(ExchangeRateCacheKey, out It.Ref<object?>.IsAny))
             .Returns(new TryGetValueCallback((object key, out object? value) =>
             {
-                value = Rate;
+                value = (Rate, today, today);
                 return true;
             }));
 

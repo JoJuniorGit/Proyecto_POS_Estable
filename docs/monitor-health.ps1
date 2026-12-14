@@ -336,6 +336,12 @@ function Invoke-MonitorProbe {
             $details = Invoke-RestMethod -Uri $Settings.DetailsUrl -Headers $headers -TimeoutSec $Settings.TimeoutSec -ErrorAction Stop
             if ($null -ne $details.lastBackupAgeMinutes) {
                 $backupAgeMinutes = [int]$details.lastBackupAgeMinutes
+            }
+            if ($null -ne $details.lastBackupFresh) {
+                $backupFresh = [bool]$details.lastBackupFresh
+                $ageLabel = if ($null -ne $backupAgeMinutes) { "ultimo hace $backupAgeMinutes min" } else { "edad no reportada" }
+                Write-Log "Backup: $ageLabel (fresco=$backupFresh)" "INFO" $LogFile
+            } elseif ($null -ne $details.lastBackupAgeMinutes) {
                 $backupFresh = $backupAgeMinutes -le 1560
                 Write-Log "Backup: ultimo hace $backupAgeMinutes min (fresco=$backupFresh)" "INFO" $LogFile
             }
