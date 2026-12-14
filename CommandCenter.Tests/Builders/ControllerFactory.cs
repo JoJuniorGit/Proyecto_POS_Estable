@@ -53,7 +53,7 @@ public static class ControllerFactory
             settingsService,
             currentUserService,
             new ExchangeRateHistoryService(context),
-            new ExchangeRateWriteService(context, new InventoryService(context), hubContext: hubContext),
+            new ExchangeRateWriteService(context, new InventoryService(context), new ExchangeRateRecalculationState(), hubContext: hubContext),
             new TimeZoneProvider(settingsService));
 
     // S3 (#11): compatibility alias for callers outside the Wave-3 edit surfaces that only use

@@ -84,7 +84,7 @@ public class ExchangeRateJobTests
         var inventoryMock = new Mock<IInventoryService>();
         var salesMock = new Mock<ISalesService>();
 
-        var rateWriteService = new ExchangeRateWriteService(dbContext, inventoryMock.Object, salesMock.Object, hubContextMock.Object);
+        var rateWriteService = new ExchangeRateWriteService(dbContext, inventoryMock.Object, new ExchangeRateRecalculationState(), salesMock.Object, hubContextMock.Object);
 
         var services = new ServiceCollection();
         services.AddSingleton(scraperMock.Object);
@@ -134,7 +134,7 @@ public class ExchangeRateJobTests
         var inventoryMock = new Mock<IInventoryService>();
         var salesMock = new Mock<ISalesService>();
 
-        var rateWriteService = new ExchangeRateWriteService(dbContext, inventoryMock.Object, salesMock.Object, hubContextMock.Object);
+        var rateWriteService = new ExchangeRateWriteService(dbContext, inventoryMock.Object, new ExchangeRateRecalculationState(), salesMock.Object, hubContextMock.Object);
 
         var services = new ServiceCollection();
         services.AddSingleton(scraperMock.Object);
@@ -182,7 +182,7 @@ public class ExchangeRateJobTests
         var inventoryMock = new Mock<IInventoryService>();
         var salesMock = new Mock<ISalesService>();
 
-        var rateWriteService = new ExchangeRateWriteService(dbContext, inventoryMock.Object, salesMock.Object, hubContextMock.Object);
+        var rateWriteService = new ExchangeRateWriteService(dbContext, inventoryMock.Object, new ExchangeRateRecalculationState(), salesMock.Object, hubContextMock.Object);
 
         var services = new ServiceCollection();
         services.AddSingleton(scraperMock.Object);
@@ -315,7 +315,7 @@ public class ExchangeRateJobTests
         var userMock = new Mock<ICurrentUserService>();
         var inventoryService = new InventoryService(dbContext, userMock.Object, memoryCache);
         var salesMock = new Mock<ISalesService>();
-        var rateWriteService = new ExchangeRateWriteService(dbContext, inventoryService, salesMock.Object, hubContextMock.Object);
+        var rateWriteService = new ExchangeRateWriteService(dbContext, inventoryService, new ExchangeRateRecalculationState(), salesMock.Object, hubContextMock.Object);
 
         var services = new ServiceCollection();
         services.AddSingleton(scraperMock.Object);
@@ -534,7 +534,7 @@ public class ExchangeRateJobTests
         var profileMock = CreateProfileMock(mode, primary, secondary);
 
         var rateWriteService = new ExchangeRateWriteService(
-            dbContext, inventoryMock.Object, salesMock.Object, hubContextMock.Object,
+            dbContext, inventoryMock.Object, new ExchangeRateRecalculationState(), salesMock.Object, hubContextMock.Object,
             monetaryProfileService: profileMock.Object);
 
         var services = new ServiceCollection();
@@ -583,7 +583,7 @@ public class ExchangeRateJobTests
         var inventoryMock = new Mock<IInventoryService>();
         var salesMock = new Mock<ISalesService>();
         var service = new ExchangeRateWriteService(
-            dbContext, inventoryMock.Object, salesMock.Object, hubContextMock.Object,
+            dbContext, inventoryMock.Object, new ExchangeRateRecalculationState(), salesMock.Object, hubContextMock.Object,
             monetaryProfileService: CreateProfileMock(mode, primary, secondary).Object);
 
         var result = await service.UpsertRateAsync(900m, TimeZoneHelper.GetVenezuelaDate(), isManualOverride: false);
@@ -614,7 +614,7 @@ public class ExchangeRateJobTests
         });
         await dbContext.SaveChangesAsync();
 
-        var service = new ExchangeRateWriteService(dbContext, new Mock<IInventoryService>().Object);
+        var service = new ExchangeRateWriteService(dbContext, new Mock<IInventoryService>().Object, new ExchangeRateRecalculationState());
 
         var result = await service.UpsertRateAsync(130m, today, isManualOverride: false);
 
@@ -644,7 +644,7 @@ public class ExchangeRateJobTests
         scraperMock.Setup(s => s.GetOfficialUsdQuoteAsync(It.IsAny<CancellationToken>()))
                    .ReturnsAsync(new BcvOfficialUsdQuote(130m, null, "test"));
 
-        var writeService = new ExchangeRateWriteService(dbContext, new Mock<IInventoryService>().Object);
+        var writeService = new ExchangeRateWriteService(dbContext, new Mock<IInventoryService>().Object, new ExchangeRateRecalculationState());
         var userMock = new Mock<ICurrentUserService>();
         userMock.Setup(u => u.CanMutateExchangeRate).Returns(true);
         var tzMock = new Mock<ITimeZoneProvider>();

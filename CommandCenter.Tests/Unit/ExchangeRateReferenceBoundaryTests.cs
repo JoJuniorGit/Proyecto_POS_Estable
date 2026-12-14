@@ -37,7 +37,7 @@ public class ExchangeRateReferenceBoundaryTests
 
         var inventoryMock = new Mock<IInventoryService>();
         var salesMock = new Mock<ISalesService>();
-        var service = new ExchangeRateWriteService(context, inventoryMock.Object, salesMock.Object, hubContextMock.Object);
+        var service = new ExchangeRateWriteService(context, inventoryMock.Object, new ExchangeRateRecalculationState(), salesMock.Object, hubContextMock.Object);
 
         bool first = await service.UpsertTodayRateAsync(804.63001m);
         var record = await context.ExchangeRateHistory.SingleAsync();

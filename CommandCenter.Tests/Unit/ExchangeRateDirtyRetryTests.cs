@@ -46,9 +46,9 @@ public class ExchangeRateDirtyRetryTests
         var service = new ExchangeRateWriteService(
             context,
             inventoryMock.Object,
+            state,
             salesMock.Object,
-            hubContextMock.Object,
-            recalculationState: state);
+            hubContextMock.Object);
 
         var first = await service.UpsertRateAsync(100m, today, isManualOverride: false);
         Assert.Equal(ExchangeRateWriteOutcome.Updated, first.Outcome);
@@ -84,12 +84,13 @@ public class ExchangeRateDirtyRetryTests
         var firstService = new ExchangeRateWriteService(
             context,
             inventoryMock.Object,
+            state,
             salesMock.Object,
-            hubContextMock.Object,
-            recalculationState: state);
+            hubContextMock.Object);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            firstService.UpsertRateAsync(105.50m, today, isManualOverride: false));
+        var firstResult = await firstService.UpsertRateAsync(105.50m, today, isManualOverride: false);
+        Assert.Equal(ExchangeRateWriteOutcome.Updated, firstResult.Outcome);
+        Assert.True(firstResult.Changed);
 
         var saved = await context.ExchangeRateHistory.AsNoTracking().SingleAsync();
         Assert.Equal(105.50m, saved.Rate);
@@ -101,9 +102,9 @@ public class ExchangeRateDirtyRetryTests
         var retryService = new ExchangeRateWriteService(
             context,
             inventoryMock.Object,
+            state,
             salesMock.Object,
-            hubContextMock.Object,
-            recalculationState: state);
+            hubContextMock.Object);
 
         var retryResult = await retryService.UpsertRateAsync(105.50m, today, isManualOverride: false);
         Assert.Equal(ExchangeRateWriteOutcome.Unchanged, retryResult.Outcome);
@@ -146,12 +147,16 @@ public class ExchangeRateDirtyRetryTests
         var service = new ExchangeRateWriteService(
             context,
             inventoryMock.Object,
+            state,
             salesMock.Object,
-            hubContextMock.Object,
-            recalculationState: state);
+            hubContextMock.Object);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.UpsertRateAsync(110.25m, today, isManualOverride: false));
+        var firstResult = await service.UpsertRateAsync(110.25m, today, isManualOverride: false);
+        Assert.Equal(ExchangeRateWriteOutcome.Updated, firstResult.Outcome);
+        Assert.True(firstResult.Changed);
+
+        var saved = await context.ExchangeRateHistory.AsNoTracking().SingleAsync();
+        Assert.Equal(110.25m, saved.Rate);
 
         Assert.True(state.IsDirty);
         groupProxyMock.Verify(p => p.SendCoreAsync("OnHoldSalesUpdated", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -193,9 +198,9 @@ public class ExchangeRateDirtyRetryTests
         var service = new ExchangeRateWriteService(
             context,
             inventoryMock.Object,
+            state,
             salesMock.Object,
-            hubContextMock.Object,
-            recalculationState: state);
+            hubContextMock.Object);
 
         var protectedResult = await service.UpsertRateAsync(100m, today, isManualOverride: false);
         Assert.Equal(ExchangeRateWriteOutcome.ManualOverrideProtected, protectedResult.Outcome);
@@ -252,9 +257,16 @@ public class ExchangeRateDirtyRetryTests
         using (var scope1 = provider.CreateScope())
         {
             var svc1 = scope1.ServiceProvider.GetRequiredService<IExchangeRateWriteService>();
-            await Assert.ThrowsAsync<TimeoutException>(() => svc1.UpsertRateAsync(200m, today, isManualOverride: false));
+            var first = await svc1.UpsertRateAsync(200m, today, isManualOverride: false);
+            Assert.Equal(ExchangeRateWriteOutcome.Updated, first.Outcome);
+            Assert.True(first.Changed);
             Assert.True(state.IsDirty);
+            allProxyMock.Verify(p => p.SendCoreAsync("ReceiveRateUpdate", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()), Times.Never);
+            groupProxyMock.Verify(p => p.SendCoreAsync("OnHoldSalesUpdated", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()), Times.Never);
         }
+
+        var persisted = await context.ExchangeRateHistory.AsNoTracking().SingleAsync();
+        Assert.Equal(200m, persisted.Rate);
 
         using (var scope2 = provider.CreateScope())
         {
@@ -275,5 +287,38 @@ public class ExchangeRateDirtyRetryTests
         salesMock.Verify(s => s.RecalculateOnHoldSalesAsync(200m, It.IsAny<CancellationToken>()), Times.Exactly(2));
         allProxyMock.Verify(p => p.SendCoreAsync("ReceiveRateUpdate", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()), Times.Once);
         groupProxyMock.Verify(p => p.SendCoreAsync("OnHoldSalesUpdated", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpsertRateAsync_WhenPropagationIsCanceled_MarksDirtyAndRethrowsCancellation()
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext("DirtyRetry_Canceled_" + Guid.NewGuid());
+        var (hubContextMock, allProxyMock, groupProxyMock) = CreateHubMocks();
+        var inventoryMock = new Mock<IInventoryService>();
+        var salesMock = new Mock<ISalesService>();
+        using var cts = new CancellationTokenSource();
+        salesMock
+            .Setup(s => s.RecalculateOnHoldSalesAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
+            .Callback(() => cts.Cancel())
+            .ThrowsAsync(new OperationCanceledException(cts.Token));
+
+        var state = new ExchangeRateRecalculationState();
+        var today = TimeZoneHelper.GetVenezuelaDate();
+
+        var service = new ExchangeRateWriteService(
+            context,
+            inventoryMock.Object,
+            state,
+            salesMock.Object,
+            hubContextMock.Object);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            service.UpsertRateAsync(115.25m, today, isManualOverride: false, cancellationToken: cts.Token));
+
+        var saved = await context.ExchangeRateHistory.AsNoTracking().SingleAsync();
+        Assert.Equal(115.25m, saved.Rate);
+        Assert.True(state.IsDirty);
+        allProxyMock.Verify(p => p.SendCoreAsync("ReceiveRateUpdate", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()), Times.Never);
+        groupProxyMock.Verify(p => p.SendCoreAsync("OnHoldSalesUpdated", It.IsAny<object?[]>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

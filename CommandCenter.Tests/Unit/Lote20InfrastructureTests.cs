@@ -78,7 +78,7 @@ public class Lote20InfrastructureTests
         var cache = new MemoryCache(new MemoryCacheOptions());
         var settings = new SystemSettingsService(context, cache);
         var inventory = new InventoryService(context, cache: cache);
-        var writeService = new ExchangeRateWriteService(context, inventory);
+        var writeService = new ExchangeRateWriteService(context, inventory, new ExchangeRateRecalculationState());
 
         var yesterday = Core.Helpers.TimeZoneHelper.GetVenezuelaDate().AddDays(-1);
         context.ExchangeRateHistory.Add(new ExchangeRateHistory

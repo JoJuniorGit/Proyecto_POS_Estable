@@ -33,7 +33,7 @@ public class ExchangeRateManualLockTests
         using var db = CreateInMemoryDb();
         var user = new Mock<ICurrentUserService>();
         user.Setup(u => u.CanMutateExchangeRate).Returns(true);
-        var writeService = new ExchangeRateWriteService(db, new InventoryService(db));
+        var writeService = new ExchangeRateWriteService(db, new InventoryService(db), new ExchangeRateRecalculationState());
         var controller = new ExchangeRateController(
             new ExchangeRateHistoryService(db),
             writeService,
@@ -63,7 +63,7 @@ public class ExchangeRateManualLockTests
             settingsService,
             user.Object,
             new ExchangeRateHistoryService(db),
-            new ExchangeRateWriteService(db, new InventoryService(db)),
+            new ExchangeRateWriteService(db, new InventoryService(db), new ExchangeRateRecalculationState()),
             new Core.Services.TimeZoneProvider(settingsService));
 
         var result = await controller.SetExchangeRateAsync(

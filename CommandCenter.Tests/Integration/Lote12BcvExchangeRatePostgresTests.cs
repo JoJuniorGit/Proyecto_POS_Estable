@@ -218,5 +218,5 @@ public class Lote12BcvExchangeRatePostgresTests
     }
 
     private static ExchangeRateWriteService CreateWriteService(InventoryDbContext context)
-        => new(context, new InventoryService(context));
+        => new(context, new InventoryService(context), new ExchangeRateRecalculationState());
 }

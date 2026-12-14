@@ -27,8 +27,6 @@ public interface IExchangeRateRecalculationState
 /// </summary>
 public sealed class ExchangeRateRecalculationState : IExchangeRateRecalculationState
 {
-    public static readonly ExchangeRateRecalculationState Shared = new();
-
     private int _isDirty;
 
     public bool IsDirty => Volatile.Read(ref _isDirty) != 0;
@@ -54,19 +52,20 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
     public ExchangeRateWriteService(
         InventoryDbContext context,
         Core.Interfaces.IInventoryService inventoryService,
+        IExchangeRateRecalculationState recalculationState,
         ISalesService? salesService = null,
         IHubContext<ExchangeRateHub>? hubContext = null,
         ILogger<ExchangeRateWriteService>? logger = null,
-        Core.Interfaces.IMonetaryProfileService? monetaryProfileService = null,
-        IExchangeRateRecalculationState? recalculationState = null)
+        Core.Interfaces.IMonetaryProfileService? monetaryProfileService = null)
     {
+        ArgumentNullException.ThrowIfNull(recalculationState);
         _context = context;
         _inventoryService = inventoryService;
+        _recalculationState = recalculationState;
         _salesService = salesService;
         _hubContext = hubContext;
         _logger = logger;
         _monetaryProfileService = monetaryProfileService;
-        _recalculationState = recalculationState ?? ExchangeRateRecalculationState.Shared;
     }
 
     public async Task<bool> UpsertTodayRateAsync(decimal roundedRate, CancellationToken cancellationToken = default)
@@ -252,10 +251,18 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
 
             _recalculationState.ClearDirty();
         }
-        catch
+        catch (OperationCanceledException)
         {
             _recalculationState.MarkDirty();
             throw;
+        }
+        catch (Exception ex)
+        {
+            _recalculationState.MarkDirty();
+            _logger?.LogWarning(
+                ex,
+                "[BCV Rate] Tasa {Rate} guardada, pero falló la propagación posterior (recálculo o difusión SignalR); se reintentará en la próxima sincronización.",
+                roundedRate);
         }
     }
 
