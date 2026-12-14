@@ -801,6 +801,7 @@ function RegisterPageContent() {
         <CashDrawerCloseModal
           isOpen={isCloseCashDrawerOpen}
           onClose={() => setIsCloseCashDrawerOpen(false)}
+          sessionId={session?.id}
           exchangeRate={exchangeRate}
           expectedCashBsS={expectedCashBsS}
           expectedCashUsd={pettyCashBalances?.usd ?? null}

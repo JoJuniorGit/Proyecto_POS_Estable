@@ -565,7 +565,7 @@ public class DailyClosureUsdCountTests
         var currentUser = new Mock<ICurrentUserService>();
         currentUser.Setup(u => u.UserId).Returns(userId);
 
-        return new ShiftsController(service.Object, currentUser.Object)
+        var controller = new ShiftsController(service.Object, currentUser.Object)
         {
             ControllerContext = new ControllerContext
             {
@@ -580,6 +580,9 @@ public class DailyClosureUsdCountTests
                 }
             }
         };
+        controller.ControllerContext.HttpContext.Request.Headers["Idempotency-Key"] =
+            "SHIFT-USD-" + Guid.NewGuid().ToString("N");
+        return controller;
     }
 
     private static SalesDbContext CreateNpgsqlModelContext()

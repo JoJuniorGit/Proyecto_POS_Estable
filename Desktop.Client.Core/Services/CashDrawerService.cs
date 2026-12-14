@@ -69,12 +69,19 @@ public class CashDrawerService : ICashDrawerService
     }
 
     public Task<CashDrawerSessionDto> CloseSessionAsync(decimal actualClosingBalanceLocal, decimal currentExchangeRate)
-        => CloseSessionAsync(actualClosingBalanceLocal, currentExchangeRate, actualClosingBalanceUsd: null);
+        => CloseSessionAsync(actualClosingBalanceLocal, currentExchangeRate, actualClosingBalanceUsd: null, expectedSessionId: null);
+
+    public Task<CashDrawerSessionDto> CloseSessionAsync(
+        decimal actualClosingBalanceLocal,
+        decimal currentExchangeRate,
+        decimal? actualClosingBalanceUsd)
+        => CloseSessionAsync(actualClosingBalanceLocal, currentExchangeRate, actualClosingBalanceUsd, expectedSessionId: null);
 
     public async Task<CashDrawerSessionDto> CloseSessionAsync(
         decimal actualClosingBalanceLocal,
         decimal currentExchangeRate,
-        decimal? actualClosingBalanceUsd)
+        decimal? actualClosingBalanceUsd,
+        int? expectedSessionId)
     {
         // T4 (Paso 13 / 8.188, S2): el campo USD solo viaja cuando el operador informó el conteo;
         // sin él, el servidor conserva el comportamiento previo y deja ClosingBalanceUsd en null.
@@ -86,6 +93,10 @@ public class CashDrawerService : ICashDrawerService
         if (actualClosingBalanceUsd.HasValue)
         {
             request["actualClosingBalanceUsd"] = actualClosingBalanceUsd.Value;
+        }
+        if (expectedSessionId.HasValue)
+        {
+            request["expectedSessionId"] = expectedSessionId.Value;
         }
 
         var signature = JsonSerializer.Serialize(request);

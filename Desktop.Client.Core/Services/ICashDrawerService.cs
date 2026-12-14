@@ -100,6 +100,16 @@ public interface ICashDrawerService
         decimal currentExchangeRate,
         decimal? actualClosingBalanceUsd) => CloseSessionAsync(actualClosingBalanceLocal, currentExchangeRate);
 
+    /// <summary>
+    /// Cierre con guarda de sesión esperada (<paramref name="expectedSessionId"/>) para prevenir
+    /// el cierre accidental de otra sesión cuando el estado en UI quedó desactualizado.
+    /// </summary>
+    Task<CashDrawerSessionDto> CloseSessionAsync(
+        decimal actualClosingBalanceLocal,
+        decimal currentExchangeRate,
+        decimal? actualClosingBalanceUsd,
+        int? expectedSessionId) => CloseSessionAsync(actualClosingBalanceLocal, currentExchangeRate, actualClosingBalanceUsd);
+
     Task<decimal> GetCurrentBalanceLocalAsync(int sessionId);
 
     /// <summary>8.212-WU4: live per-method physical balances for the active session.</summary>

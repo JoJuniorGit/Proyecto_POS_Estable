@@ -24,14 +24,37 @@ internal sealed class CashDrawerIdempotencyStore
         _context = context ?? throw new ArgumentNullException(nameof(context));
     }
 
-    public async Task<CashTransactionResponseDto?> TryReadAsync(
+    public Task<CashTransactionResponseDto?> TryReadAsync(
         CashTransactionIdempotency idempotency,
         CancellationToken cancellationToken)
+        => TryReadAsync<CashTransactionResponseDto>(
+            idempotency.Key,
+            idempotency.RequestPath,
+            idempotency.PayloadHash,
+            idempotency.UserId,
+            cancellationToken);
+
+    public Task<CashDrawerSessionResponseDto?> TryReadAsync(
+        CashDrawerSessionIdempotency idempotency,
+        CancellationToken cancellationToken)
+        => TryReadAsync<CashDrawerSessionResponseDto>(
+            idempotency.Key,
+            idempotency.RequestPath,
+            idempotency.PayloadHash,
+            idempotency.UserId,
+            cancellationToken);
+
+    public async Task<TDto?> TryReadAsync<TDto>(
+        string key,
+        string requestPath,
+        byte[] payloadHash,
+        int? userId,
+        CancellationToken cancellationToken) where TDto : class
     {
         var existing = await _context.IdempotentRequests
             .AsNoTracking()
             .FirstOrDefaultAsync(
-                record => record.Key == idempotency.Key && record.RequestPath == idempotency.RequestPath,
+                record => record.Key == key && record.RequestPath == requestPath,
                 cancellationToken);
 
         if (existing is null || existing.ExpiresAtUtc <= DateTime.UtcNow)
@@ -39,31 +62,58 @@ internal sealed class CashDrawerIdempotencyStore
             return null;
         }
 
-        if (existing.UserId != idempotency.UserId
-            || existing.PayloadHash.Length != idempotency.PayloadHash.Length
-            || !CryptographicOperations.FixedTimeEquals(existing.PayloadHash, idempotency.PayloadHash)
+        if (existing.UserId != userId
+            || existing.PayloadHash.Length != payloadHash.Length
+            || !CryptographicOperations.FixedTimeEquals(existing.PayloadHash, payloadHash)
             || string.IsNullOrWhiteSpace(existing.ResponseBody))
         {
             return null;
         }
 
-        return JsonSerializer.Deserialize<CashTransactionResponseDto>(existing.ResponseBody);
+        return JsonSerializer.Deserialize<TDto>(existing.ResponseBody);
     }
 
-    public async Task PersistAsync(
+    public Task PersistAsync(
         CashTransactionIdempotency idempotency,
         CashTransactionResponseDto dto,
+        CancellationToken cancellationToken)
+        => PersistAsync(
+            idempotency.Key,
+            idempotency.RequestPath,
+            idempotency.PayloadHash,
+            idempotency.UserId,
+            idempotency.SerializeResponse(dto),
+            cancellationToken);
+
+    public Task PersistAsync(
+        CashDrawerSessionIdempotency idempotency,
+        CashDrawerSessionResponseDto dto,
+        CancellationToken cancellationToken)
+        => PersistAsync(
+            idempotency.Key,
+            idempotency.RequestPath,
+            idempotency.PayloadHash,
+            idempotency.UserId,
+            idempotency.SerializeResponse(dto),
+            cancellationToken);
+
+    public async Task PersistAsync(
+        string key,
+        string requestPath,
+        byte[] payloadHash,
+        int? userId,
+        string responseBody,
         CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
         _context.IdempotentRequests.Add(new IdempotentRequest
         {
-            Key = idempotency.Key,
-            RequestPath = idempotency.RequestPath,
-            PayloadHash = idempotency.PayloadHash,
+            Key = key,
+            RequestPath = requestPath,
+            PayloadHash = payloadHash,
             StatusCode = 200,
-            ResponseBody = idempotency.SerializeResponse(dto),
-            UserId = idempotency.UserId,
+            ResponseBody = responseBody,
+            UserId = userId,
             CreatedAtUtc = now,
             ExpiresAtUtc = now.AddHours(24)
         });
@@ -71,19 +121,29 @@ internal sealed class CashDrawerIdempotencyStore
         await _context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<bool> ExistsAsync(
+    public Task<bool> ExistsAsync(
         CashTransactionIdempotency? idempotency,
         CancellationToken cancellationToken)
-    {
-        if (idempotency is null)
-        {
-            return false;
-        }
+        => idempotency is null
+            ? Task.FromResult(false)
+            : ExistsAsync(idempotency.Key, idempotency.RequestPath, cancellationToken);
 
+    public Task<bool> ExistsAsync(
+        CashDrawerSessionIdempotency? idempotency,
+        CancellationToken cancellationToken)
+        => idempotency is null
+            ? Task.FromResult(false)
+            : ExistsAsync(idempotency.Key, idempotency.RequestPath, cancellationToken);
+
+    public async Task<bool> ExistsAsync(
+        string key,
+        string requestPath,
+        CancellationToken cancellationToken)
+    {
         return await _context.IdempotentRequests
             .AsNoTracking()
             .AnyAsync(
-                record => record.Key == idempotency.Key && record.RequestPath == idempotency.RequestPath,
+                record => record.Key == key && record.RequestPath == requestPath,
                 cancellationToken);
     }
 

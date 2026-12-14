@@ -7,6 +7,7 @@ using Core.Interfaces;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
+using Sales.Module.Exceptions;
 using Sales.Module.Interfaces;
 using System;
 using System.Linq;
@@ -255,7 +256,13 @@ public class CashDrawerService : ICashDrawerService
         }
     }
 
-    public async Task<CashDrawerSessionResponseDto> OpenSessionAsync(decimal openingBalanceLocal, decimal currentExchangeRate, CancellationToken cancellationToken = default, decimal openingBalanceUsd = 0m, IReadOnlyList<OpenSessionMethodBalanceRequest>? requestedMethodBalances = null)
+    public async Task<CashDrawerSessionResponseDto> OpenSessionAsync(
+        decimal openingBalanceLocal,
+        decimal currentExchangeRate,
+        CancellationToken cancellationToken = default,
+        decimal openingBalanceUsd = 0m,
+        IReadOnlyList<OpenSessionMethodBalanceRequest>? requestedMethodBalances = null,
+        CashDrawerSessionIdempotency? idempotency = null)
     {
         if (openingBalanceLocal < 0)
         {
@@ -272,6 +279,11 @@ public class CashDrawerService : ICashDrawerService
             throw new ArgumentException("La tasa de cambio para apertura de caja debe ser mayor a cero.", nameof(currentExchangeRate));
         }
 
+        if (idempotency is not null)
+        {
+            ValidateIdempotencyFields(idempotency.Key, idempotency.RequestPath, idempotency.PayloadHash, nameof(idempotency));
+        }
+
         // 8.211-T3c3d (S4/S5): the session rate is a persisted snapshot (18,4). BCV 2dp inputs
         // keep their value; a manual 8dp pair is frozen at 4dp.
         currentExchangeRate = PricingCalculator.RoundExchangeRate(currentExchangeRate, PricingCalculator.RateSnapshotDecimals);
@@ -283,6 +295,17 @@ public class CashDrawerService : ICashDrawerService
             ? PaymentMethodCurrencyResolver.LocalCurrency
             : CashDrawerBalanceService.ResolveLocalCurrency(monetaryProfile);
 
+        // Replay antes del guard de sesión activa: en un reintento tras corte de red la sesión ya
+        // existe y debe devolverse sin fallar con "Ya existe una sesión de caja activa".
+        if (idempotency is not null)
+        {
+            var replay = await _idempotency.TryReadAsync(idempotency, cancellationToken);
+            if (replay is not null)
+            {
+                return replay;
+            }
+        }
+
         if (await GetActiveSessionHeaderAsync(cancellationToken) != null)
         {
             throw new InvalidOperationException("Ya existe una sesión de caja activa.");
@@ -292,31 +315,15 @@ public class CashDrawerService : ICashDrawerService
         var ambientTransaction = _context.Database.CurrentTransaction;
         bool ownsTransaction = !isInMemory && ambientTransaction == null;
 
-        async Task<CashDrawerSession> ExecuteWithinTransactionAsync()
+        if (idempotency is not null && !ownsTransaction && !isInMemory)
         {
-            var methodBalanceRows = await BuildSessionMethodBalancesAsync(
-                monetaryProfile,
-                localDrawerCurrency,
-                openingBalanceLocal,
-                openingBalanceUsd,
-                requestedMethodBalances,
-                cancellationToken);
+            throw new InvalidOperationException(
+                "La idempotencia transaccional de la apertura de caja requiere que el servicio controle su propia transacción.");
+        }
 
-            var session = new CashDrawerSession
-            {
-                OpenedAt = DateTime.UtcNow,
-                OpeningBalanceLocal = openingBalanceLocal,
-                OpeningBalanceUsd = openingBalanceUsd,
-                OpeningExchangeRate = currentExchangeRate,
-                Status = CashDrawerStatus.Open
-            };
-
-            foreach (var methodBalance in methodBalanceRows)
-            {
-                session.MethodBalances.Add(methodBalance);
-            }
-
-            Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? ownTransaction = null;
+        async Task<CashDrawerSessionResponseDto> ExecuteWithinTransactionAsync()
+        {
+            IDbContextTransaction? ownTransaction = null;
             if (ownsTransaction)
             {
                 ownTransaction = await _context.Database.BeginTransactionAsync(cancellationToken);
@@ -329,12 +336,46 @@ public class CashDrawerService : ICashDrawerService
                     // SRE-02: Bloqueo consultivo en PostgreSQL para serializar la apertura concurrente de sesiones de caja
                     // (tanto bajo transacción propia como bajo transacción ambiente). Provider-safe: se omite en SQLite/InMemory.
                     await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(999888777)", cancellationToken);
+                }
 
-                    // Doble chequeo bajo el lock para evitar carrera
-                    if (await GetActiveSessionHeaderAsync(cancellationToken) != null)
+                if (idempotency is not null)
+                {
+                    var replay = await _idempotency.TryReadAsync(idempotency, cancellationToken);
+                    if (replay is not null)
                     {
-                        throw new InvalidOperationException("Ya existe una sesión de caja activa.");
+                        if (ownTransaction is not null)
+                        {
+                            await ownTransaction.RollbackAsync(CancellationToken.None);
+                        }
+                        return replay;
                     }
+                }
+
+                if (await GetActiveSessionHeaderAsync(cancellationToken) != null)
+                {
+                    throw new InvalidOperationException("Ya existe una sesión de caja activa.");
+                }
+
+                var methodBalanceRows = await BuildSessionMethodBalancesAsync(
+                    monetaryProfile,
+                    localDrawerCurrency,
+                    openingBalanceLocal,
+                    openingBalanceUsd,
+                    requestedMethodBalances,
+                    cancellationToken);
+
+                var session = new CashDrawerSession
+                {
+                    OpenedAt = DateTime.UtcNow,
+                    OpeningBalanceLocal = openingBalanceLocal,
+                    OpeningBalanceUsd = openingBalanceUsd,
+                    OpeningExchangeRate = currentExchangeRate,
+                    Status = CashDrawerStatus.Open
+                };
+
+                foreach (var methodBalance in methodBalanceRows)
+                {
+                    session.MethodBalances.Add(methodBalance);
                 }
 
                 _context.CashDrawerSessions.Add(session);
@@ -352,18 +393,34 @@ public class CashDrawerService : ICashDrawerService
                     resolvedCurrencyCode: localDrawerCurrency
                 );
 
+                var dto = MapSession(session);
+                if (idempotency is not null)
+                {
+                    await _idempotency.PersistAsync(idempotency, dto, cancellationToken);
+                }
+
                 if (ownTransaction != null)
                 {
                     await ownTransaction.CommitAsync(cancellationToken);
                 }
 
-                return session;
+                return dto;
+            }
+            catch (DbUpdateException ex) when (idempotency is not null && CashDrawerIdempotencyStore.IsUniqueViolation(ex))
+            {
+                var replay = await TryRecoverAfterIdempotencyCollisionAsync(ownTransaction, idempotency);
+                if (replay is not null)
+                {
+                    return replay;
+                }
+
+                throw;
             }
             catch (DbUpdateException ex)
             {
                 if (ownTransaction != null)
                 {
-                    await ownTransaction.RollbackAsync(cancellationToken);
+                    await ownTransaction.RollbackAsync(CancellationToken.None);
                 }
                 throw new InvalidOperationException("Ya existe una sesión de caja activa.", ex);
             }
@@ -371,7 +428,7 @@ public class CashDrawerService : ICashDrawerService
             {
                 if (ownTransaction != null)
                 {
-                    await ownTransaction.RollbackAsync(cancellationToken);
+                    await ownTransaction.RollbackAsync(CancellationToken.None);
                 }
                 throw;
             }
@@ -384,29 +441,27 @@ public class CashDrawerService : ICashDrawerService
             }
         }
 
-        if (ownsTransaction)
-        {
-            var openedSession = await _context.Database.CreateExecutionStrategy().ExecuteAsync<object?, CashDrawerSession>(
-                state: null,
-                operation: (_, _, _) => ExecuteWithinTransactionAsync(),
-                verifySucceeded: null,
-                cancellationToken: cancellationToken);
-            return MapSession(openedSession);
-        }
-
-        return MapSession(await ExecuteWithinTransactionAsync());
+        return await ExecuteIdempotentSessionOperationAsync(
+            ownsTransaction,
+            idempotency,
+            ExecuteWithinTransactionAsync,
+            cancellationToken);
     }
 
     public Task<CashDrawerSessionResponseDto> CloseSessionAsync(
         decimal actualClosingBalanceLocal,
         decimal currentExchangeRate,
         decimal? actualClosingBalanceUsd = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int? expectedSessionId = null,
+        CashDrawerSessionIdempotency? idempotency = null)
         => CloseSessionCoreAsync(
             actualClosingBalanceLocal,
             currentExchangeRate,
             actualClosingBalanceUsd,
             requireDailyClosure: true,
+            expectedSessionId,
+            idempotency,
             cancellationToken);
 
     /// <summary>
@@ -419,6 +474,8 @@ public class CashDrawerService : ICashDrawerService
         decimal currentExchangeRate,
         decimal? actualClosingBalanceUsd,
         bool requireDailyClosure,
+        int? expectedSessionId,
+        CashDrawerSessionIdempotency? idempotency,
         CancellationToken cancellationToken)
     {
         if (actualClosingBalanceLocal < 0)
@@ -438,14 +495,36 @@ public class CashDrawerService : ICashDrawerService
             throw new ArgumentException("La tasa de cambio para cierre de caja debe ser mayor a cero.", nameof(currentExchangeRate));
         }
 
+        if (idempotency is not null)
+        {
+            ValidateIdempotencyFields(idempotency.Key, idempotency.RequestPath, idempotency.PayloadHash, nameof(idempotency));
+        }
+
         // 8.211-T3c3d (S4/S5): closing mirrors the opening snapshot scale (18,4).
         currentExchangeRate = PricingCalculator.RoundExchangeRate(currentExchangeRate, PricingCalculator.RateSnapshotDecimals);
+
+        // Replay antes de buscar sesión abierta: en un reintento tras corte de red la sesión ya fue
+        // cerrada y debe responderse con el DTO persistido sin fallar por falta de sesión abierta.
+        if (idempotency is not null)
+        {
+            var replay = await _idempotency.TryReadAsync(idempotency, cancellationToken);
+            if (replay is not null)
+            {
+                return replay;
+            }
+        }
 
         bool isInMemory = _context.Database.ProviderName?.Contains("InMemory", StringComparison.OrdinalIgnoreCase) == true;
         var ambientTransaction = _context.Database.CurrentTransaction;
         bool ownsTransaction = !isInMemory && ambientTransaction == null;
 
-        async Task<CashDrawerSession> ExecuteWithinTransactionAsync()
+        if (idempotency is not null && !ownsTransaction && !isInMemory)
+        {
+            throw new InvalidOperationException(
+                "La idempotencia transaccional del cierre de caja requiere que el servicio controle su propia transacción.");
+        }
+
+        async Task<CashDrawerSessionResponseDto> ExecuteWithinTransactionAsync()
         {
             IDbContextTransaction? ownTransaction = null;
             if (ownsTransaction)
@@ -455,21 +534,57 @@ public class CashDrawerService : ICashDrawerService
 
             try
             {
+                if (idempotency is not null)
+                {
+                    var replay = await _idempotency.TryReadAsync(idempotency, cancellationToken);
+                    if (replay is not null)
+                    {
+                        if (ownTransaction is not null)
+                        {
+                            await ownTransaction.RollbackAsync(CancellationToken.None);
+                        }
+                        return replay;
+                    }
+                }
+
                 var session = await LoadActiveSessionEntityAsync(cancellationToken);
                 if (session == null)
                 {
-                    throw new InvalidOperationException("No hay una sesión de caja activa para cerrar.");
+                    throw expectedSessionId.HasValue
+                        ? new CashDrawerSessionConflictException(expectedSessionId.Value, null)
+                        : new InvalidOperationException("No hay una sesión de caja activa para cerrar.");
                 }
 
-                if (!isInMemory)
+                if (_context.Database.IsNpgsql())
                 {
                     await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0})", new object[] { session.Id }, cancellationToken);
+
+                    if (idempotency is not null)
+                    {
+                        var replay = await _idempotency.TryReadAsync(idempotency, cancellationToken);
+                        if (replay is not null)
+                        {
+                            if (ownTransaction is not null)
+                            {
+                                await ownTransaction.RollbackAsync(CancellationToken.None);
+                            }
+                            return replay;
+                        }
+                    }
+
                     session = await _context.CashDrawerSessions
                         .FirstOrDefaultAsync(s => s.Id == session.Id && s.Status == CashDrawerStatus.Open, cancellationToken);
                     if (session == null)
                     {
-                        throw new InvalidOperationException("No hay una sesión de caja activa para cerrar.");
+                        throw expectedSessionId.HasValue
+                            ? new CashDrawerSessionConflictException(expectedSessionId.Value, null)
+                            : new InvalidOperationException("No hay una sesión de caja activa para cerrar.");
                     }
+                }
+
+                if (expectedSessionId.HasValue && session.Id != expectedSessionId.Value)
+                {
+                    throw new CashDrawerSessionConflictException(expectedSessionId.Value, session.Id);
                 }
 
                 // 22A-S3: el cierre manual exige Reporte Z cuando la sesión tuvo actividad
@@ -513,18 +628,34 @@ public class CashDrawerService : ICashDrawerService
 
                 await _context.SaveChangesAsync(cancellationToken);
 
+                var dto = MapSession(session);
+                if (idempotency is not null)
+                {
+                    await _idempotency.PersistAsync(idempotency, dto, cancellationToken);
+                }
+
                 if (ownTransaction != null)
                 {
                     await ownTransaction.CommitAsync(cancellationToken);
                 }
 
-                return session;
+                return dto;
+            }
+            catch (DbUpdateException ex) when (idempotency is not null && CashDrawerIdempotencyStore.IsUniqueViolation(ex))
+            {
+                var replay = await TryRecoverAfterIdempotencyCollisionAsync(ownTransaction, idempotency);
+                if (replay is not null)
+                {
+                    return replay;
+                }
+
+                throw;
             }
             catch
             {
                 if (ownTransaction != null)
                 {
-                    await ownTransaction.RollbackAsync(cancellationToken);
+                    await ownTransaction.RollbackAsync(CancellationToken.None);
                 }
                 throw;
             }
@@ -537,17 +668,81 @@ public class CashDrawerService : ICashDrawerService
             }
         }
 
-        if (ownsTransaction)
+        return await ExecuteIdempotentSessionOperationAsync(
+            ownsTransaction,
+            idempotency,
+            ExecuteWithinTransactionAsync,
+            cancellationToken);
+    }
+
+    private async Task<CashDrawerSessionResponseDto> ExecuteIdempotentSessionOperationAsync(
+        bool ownsTransaction,
+        CashDrawerSessionIdempotency? idempotency,
+        Func<Task<CashDrawerSessionResponseDto>> executeWithinTransaction,
+        CancellationToken cancellationToken)
+    {
+        if (!ownsTransaction)
         {
-            var closedSession = await _context.Database.CreateExecutionStrategy().ExecuteAsync<object?, CashDrawerSession>(
-                state: null,
-                operation: (_, _, _) => ExecuteWithinTransactionAsync(),
-                verifySucceeded: null,
-                cancellationToken: cancellationToken);
-            return MapSession(closedSession);
+            return await executeWithinTransaction();
         }
 
-        return MapSession(await ExecuteWithinTransactionAsync());
+        int attempt = 0;
+        var dto = await _context.Database.CreateExecutionStrategy().ExecuteAsync<object?, CashDrawerSessionResponseDto?>(
+            state: null,
+            operation: async (_, _, _) =>
+            {
+                if (attempt++ > 0)
+                {
+                    _context.ChangeTracker.Clear();
+                }
+
+                return await executeWithinTransaction();
+            },
+            verifySucceeded: async (_, _, verifyToken) =>
+            {
+                bool exists = await _idempotency.ExistsAsync(idempotency, verifyToken);
+                return new ExecutionResult<CashDrawerSessionResponseDto?>(exists, default);
+            },
+            cancellationToken: cancellationToken);
+
+        if (dto is not null)
+        {
+            return dto;
+        }
+
+        _context.ChangeTracker.Clear();
+        dto = await _idempotency.TryReadAsync(idempotency!, cancellationToken);
+        return dto ?? throw new InvalidOperationException("No se pudo confirmar el resultado de la operación de caja.");
+    }
+
+    private async Task<CashDrawerSessionResponseDto?> TryRecoverAfterIdempotencyCollisionAsync(
+        IDbContextTransaction? ownTransaction,
+        CashDrawerSessionIdempotency idempotency)
+    {
+        if (ownTransaction is not null)
+        {
+            try
+            {
+                await ownTransaction.RollbackAsync(CancellationToken.None);
+            }
+            catch
+            {
+                // La conexión puede haberse perdido; el dispose cierra el intento.
+            }
+        }
+
+        _context.ChangeTracker.Clear();
+        return await _idempotency.TryReadAsync(idempotency, CancellationToken.None);
+    }
+
+    private static void ValidateIdempotencyFields(string key, string requestPath, byte[] payloadHash, string paramName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key, paramName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requestPath, paramName);
+        if (payloadHash.Length == 0)
+        {
+            throw new ArgumentException("El hash del payload idempotente es obligatorio.", paramName);
+        }
     }
 
     /// <summary>
@@ -679,6 +874,8 @@ public class CashDrawerService : ICashDrawerService
             currentExchangeRate,
             actualClosingBalanceUsd: closingBalanceUsd,
             requireDailyClosure: false,
+            expectedSessionId: null,
+            idempotency: null,
             cancellationToken: cancellationToken);
 
         var requestedOpeningBalances = openingAmountByMethodId
@@ -861,12 +1058,7 @@ public class CashDrawerService : ICashDrawerService
 
         if (idempotency is not null)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(idempotency.Key);
-            ArgumentException.ThrowIfNullOrWhiteSpace(idempotency.RequestPath);
-            if (idempotency.PayloadHash.Length == 0)
-            {
-                throw new ArgumentException("El hash del payload idempotente es obligatorio.", nameof(idempotency));
-            }
+            ValidateIdempotencyFields(idempotency.Key, idempotency.RequestPath, idempotency.PayloadHash, nameof(idempotency));
         }
 
         // 8.212-WU2 follow-up: a physical manual movement (CASH IN/OUT, adjustment, petty cash)

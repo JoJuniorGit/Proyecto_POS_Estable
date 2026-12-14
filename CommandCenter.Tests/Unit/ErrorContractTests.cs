@@ -615,6 +615,7 @@ public class ErrorContractTests
             .ReturnsAsync(new CashDrawerSessionResponseDto { OpeningExchangeRate = 50m });
 
         var controller = CreateShiftsController(mockCashDrawer, mockDailyClosure, mockUser);
+        controller.ControllerContext.HttpContext.Request.Headers["Idempotency-Key"] = "ERROR-CONTRACT-LEGACY-SHIFT";
 
         var jsonWithExtraFields = @"{
             ""declaredAmounts"": [{""paymentMethodId"": 1, ""amount"": 100}],

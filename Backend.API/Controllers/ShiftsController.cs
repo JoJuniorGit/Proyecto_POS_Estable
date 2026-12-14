@@ -58,10 +58,11 @@ public class ShiftsController : ControllerBase
         }
 
         const string requestPath = "/api/shifts/close";
-        var idempotency = await _idempotencyResolver.ResolveIfPresentAsync(
+        string bodyJson = _idempotencyResolver.GetActorUserId() + "|" + System.Text.Json.JsonSerializer.Serialize(request);
+        var idempotency = await _idempotencyResolver.ResolveAsync(
             this,
             requestPath,
-            System.Text.Json.JsonSerializer.Serialize(request));
+            bodyJson);
         if (idempotency.ShouldStop)
         {
             return idempotency.BlockingResult!;
@@ -82,44 +83,48 @@ public class ShiftsController : ControllerBase
                     .ToList(),
                 ActualClosingBalanceUsd: request.ActualClosingBalanceUsd);
 
-            var result = await _dailyClosureService.CreateClosureFromCommandAsync(command, cancellationToken);
-
             // Post-cierre: el Reporte Z publica monto sistema y diferencia a cualquier rol.
             // El cierre ciego aplica solo al formulario previo (el servidor no expone esperados
             // antes de registrar el cierre).
-            var report = new ShiftReportDto
+            ShiftReportDto report;
+            if (idempotency.Key is not null
+                && idempotency.PayloadHash is not null
+                && _dailyClosureService is IAtomicIdempotentClosureService atomicClosureService)
             {
-                ShiftId = result.ClosureId,
-                CashierName = result.CashierName,
-                CashierCedula = result.CashierCedula,
-                ClosedAt = result.ClosedAt,
-                ExchangeRate = result.ExchangeRate,
-                ExpectedClosingBalanceUsd = result.ExpectedClosingBalanceUsd,
-                ActualClosingBalanceUsd = result.ActualClosingBalanceUsd,
-                DifferenceUsd = result.DifferenceUsd,
-                Details = result.Details.Select(d => new ShiftReportDetailDto
-                {
-                    PaymentMethodId = d.PaymentMethodId,
-                    PaymentMethodName = d.PaymentMethodName,
-                    Currency = d.Currency,
-                    DeclaredAmount = d.DeclaredAmount,
-                    SystemAmount = d.SystemAmount,
-                    Difference = d.Difference,
-                    Status = d.Status
-                }).ToList()
-            };
+                var result = await atomicClosureService.CreateClosureFromCommandAtomicAsync(
+                    command,
+                    idempotency.Key,
+                    idempotency.PayloadHash,
+                    requestPath,
+                    completed => System.Text.Json.JsonSerializer.Serialize(MapShiftReport(completed)),
+                    cancellationToken);
+                report = MapShiftReport(result);
+            }
+            else
+            {
+                var result = await _dailyClosureService.CreateClosureFromCommandAsync(command, cancellationToken);
+                report = MapShiftReport(result);
+                await _idempotencyResolver.RegisterSuccessAsync(
+                    idempotency,
+                    requestPath,
+                    System.Text.Json.JsonSerializer.Serialize(report),
+                    cancellationToken);
+            }
 
-            await _idempotencyResolver.RegisterSuccessAsync(
-                idempotency,
-                requestPath,
-                System.Text.Json.JsonSerializer.Serialize(report),
-                cancellationToken);
+            if (HttpContext?.Response?.Headers != null)
+            {
+                HttpContext.Response.Headers["X-Cache-Lookup"] = "MISS";
+            }
 
             return Ok(report);
         }
         catch (ArgumentException ex)
         {
             return this.ApiBadRequest(ex.Message);
+        }
+        catch (InvalidOperationException ex) when (ex.Message == DailyClosureService.DuplicateClosureDateMessage)
+        {
+            return this.ApiConflict(ex.Message);
         }
         catch (InvalidOperationException ex)
         {
@@ -134,6 +139,28 @@ public class ShiftsController : ControllerBase
             return this.ApiConflict("Conflicto de concurrencia al registrar el cierre del turno. Es posible que ya se haya ejecutado otro cierre en paralelo.");
         }
     }
+
+    private static ShiftReportDto MapShiftReport(CloseShiftResult result) => new()
+    {
+        ShiftId = result.ClosureId,
+        CashierName = result.CashierName,
+        CashierCedula = result.CashierCedula,
+        ClosedAt = result.ClosedAt,
+        ExchangeRate = result.ExchangeRate,
+        ExpectedClosingBalanceUsd = result.ExpectedClosingBalanceUsd,
+        ActualClosingBalanceUsd = result.ActualClosingBalanceUsd,
+        DifferenceUsd = result.DifferenceUsd,
+        Details = result.Details.Select(d => new ShiftReportDetailDto
+        {
+            PaymentMethodId = d.PaymentMethodId,
+            PaymentMethodName = d.PaymentMethodName,
+            Currency = d.Currency,
+            DeclaredAmount = d.DeclaredAmount,
+            SystemAmount = d.SystemAmount,
+            Difference = d.Difference,
+            Status = d.Status
+        }).ToList()
+    };
 
     [HttpGet("current/report")]
     [Authorize(Roles = "Admin,Manager,Cashier")]
@@ -186,17 +213,45 @@ public class ShiftsController : ControllerBase
             return this.ApiNotFound("El reporte de cierre solicitado no existe.");
         }
 
+        string cashierName = closure.UserId ?? "Cajero Activo";
+        string? resolvedCedula = null;
+        bool hasResolvedIdentity = false;
+        if (int.TryParse(closure.UserId, out int parsedId))
+        {
+            var identity = await _dailyClosureService.GetCashierIdentityAsync(parsedId, cancellationToken);
+            if (identity is not null)
+            {
+                hasResolvedIdentity = true;
+                if (!string.IsNullOrWhiteSpace(identity.Value.Name))
+                {
+                    cashierName = identity.Value.Name;
+                }
+                resolvedCedula = identity.Value.Cedula;
+            }
+            else
+            {
+                var displayName = await _dailyClosureService.GetCashierDisplayNameAsync(parsedId, cancellationToken);
+                if (displayName != null)
+                {
+                    cashierName = displayName;
+                }
+            }
+        }
+
         bool isElevated = User.IsInRole(nameof(Core.Entities.UserRole.Admin)) || User.IsInRole(nameof(Core.Entities.UserRole.Manager));
         if (!isElevated)
         {
             var identityId = _currentUserService.UserId ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
             var identityName = User.Identity?.Name;
             var identityCedula = User.FindFirst(System.Security.Claims.ClaimTypes.SerialNumber)?.Value;
+            string? ownerCedula = !string.IsNullOrWhiteSpace(resolvedCedula)
+                ? resolvedCedula
+                : closure.Observation;
             bool isOwner = (!string.IsNullOrEmpty(closure.UserId) && !string.IsNullOrEmpty(identityId) && closure.UserId == identityId)
                         || (!string.IsNullOrEmpty(closure.UserId) && !string.IsNullOrEmpty(identityName)
                                 && string.Equals(closure.UserId, identityName, System.StringComparison.OrdinalIgnoreCase))
-                        || (!string.IsNullOrEmpty(closure.Observation) && !string.IsNullOrEmpty(identityCedula)
-                                && string.Equals(closure.Observation, identityCedula, System.StringComparison.OrdinalIgnoreCase));
+                        || (!string.IsNullOrEmpty(ownerCedula) && !string.IsNullOrEmpty(identityCedula)
+                                && string.Equals(ownerCedula, identityCedula, System.StringComparison.OrdinalIgnoreCase));
 
             if (!isOwner)
             {
@@ -206,18 +261,15 @@ public class ShiftsController : ControllerBase
 
         var details = ShiftReportMapper.MapDetails(closure.Details, closure.ExchangeRate);
 
-        string cashierName = closure.UserId ?? "Cajero Activo";
-        if (int.TryParse(closure.UserId, out int parsedId))
-        {
-            var displayName = await _dailyClosureService.GetCashierDisplayNameAsync(parsedId, cancellationToken);
-            if (displayName != null) cashierName = displayName;
-        }
+        string cashierCedula = hasResolvedIdentity
+            ? (resolvedCedula ?? "V-00000000")
+            : (closure.Observation ?? "V-00000000");
 
         return Ok(new ShiftReportDto
         {
             ShiftId = closure.Id,
             CashierName = cashierName,
-            CashierCedula = closure.Observation ?? "V-00000000",
+            CashierCedula = cashierCedula,
             ClosedAt = closure.ClosureDate,
             ExchangeRate = closure.ExchangeRate,
             // Post-cierre el Reporte Z publica esperado y diferencia USD a cualquier rol.

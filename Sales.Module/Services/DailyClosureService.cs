@@ -641,6 +641,27 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         return user?.Name;
     }
 
+    public async Task<(string Name, string? Cedula)?> GetCashierIdentityAsync(int userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _context.Users
+            .AsNoTracking()
+            .IgnoreQueryFilters()
+            .Where(u => u.Id == userId)
+            .Select(u => new { u.Name, u.Cedula, u.Username })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (user is null)
+        {
+            return null;
+        }
+
+        string? cedula = !string.IsNullOrWhiteSpace(user.Cedula)
+            ? user.Cedula
+            : (!string.IsNullOrWhiteSpace(user.Username) ? user.Username : null);
+
+        return (user.Name, cedula);
+    }
+
     public Task<CloseShiftResult> CreateClosureFromCommandAsync(
         CreateClosureCommand command,
         CancellationToken cancellationToken)
@@ -725,6 +746,16 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         {
             throw new ArgumentException(
                 "El saldo final de arqueo de caja en USD no puede ser negativo.",
+                nameof(command));
+        }
+
+        string? normalizedObservation = string.IsNullOrWhiteSpace(command.Observation)
+            ? null
+            : command.Observation.Trim();
+        if (normalizedObservation is { Length: > 500 })
+        {
+            throw new ArgumentException(
+                "La observación del cierre no puede exceder los 500 caracteres.",
                 nameof(command));
         }
 
@@ -837,7 +868,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             {
                 ClosureDate = command.ClosureDateUtc,
                 UserId = resolvedUser.UserId,
-                Observation = resolvedUser.Observation,
+                Observation = normalizedObservation,
                 // 8.211-T3c4 (S7/F3c3d): la columna 18,4 guarda el snapshot de 4dp, no la tasa de
                 // calculo de 8dp del par manual.
                 ExchangeRate = resolvedRate.SnapshotRate,
@@ -923,13 +954,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         }
     }
 
-    private async Task<(string UserId, string CashierName, string CashierCedula, string Observation, UserRole? Role)> ResolveUserDetailsAsync(
+    private async Task<(string UserId, string CashierName, string CashierCedula, UserRole? Role)> ResolveUserDetailsAsync(
         string? inputUserId, CancellationToken cancellationToken)
     {
         string userId = inputUserId ?? "Cajero";
         string cashierName = "Cajero Activo";
         string cashierCedula = "V-00000000";
-        string observation = "";
         UserRole? role = inputUserId != null && inputUserId.Contains("Cajero", StringComparison.OrdinalIgnoreCase)
             ? UserRole.Cashier
             : null;
@@ -943,14 +973,15 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             if (user != null)
             {
                 cashierName = user.Name;
-                cashierCedula = user.Cedula ?? user.Username ?? "V-00000000";
+                cashierCedula = !string.IsNullOrWhiteSpace(user.Cedula)
+                    ? user.Cedula
+                    : (!string.IsNullOrWhiteSpace(user.Username) ? user.Username : "V-00000000");
                 userId = user.Id.ToString();
-                observation = cashierCedula;
                 role = user.Role;
             }
         }
 
-        return (userId, cashierName, cashierCedula, observation, role);
+        return (userId, cashierName, cashierCedula, role);
     }
 
     private async Task<DailyClosureResponseDto> PersistClosureCoreAsync(

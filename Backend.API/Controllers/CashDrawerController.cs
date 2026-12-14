@@ -181,22 +181,32 @@ public class CashDrawerController : ControllerBase
             RequireLifecycleIdempotencyKey());
         if (idempotency.ShouldStop) return idempotency.BlockingResult!;
 
-        // 8.168 (SEC-04-RES): anclar la tasa de apertura al valor oficial BCV cuando existe.
-        decimal anchoredRate = await ResolveAnchoredRateAsync(request.CurrentExchangeRate, referenceId: 0, cancellationToken: cancellationToken);
-        var session = await _cashDrawerService.OpenSessionAsync(
-            request.OpeningBalanceLocal,
-            anchoredRate,
-            cancellationToken: cancellationToken,
-            openingBalanceUsd: request.OpeningBalanceUsd,
-            requestedMethodBalances: request.MethodBalances);
-        var mapped = await MapLocalTimesAsync(session, cancellationToken);
-        await NotifyCashDrawerChangedAsync(mapped.Id, cancellationToken);
-        await _idempotencyResolver.RegisterSuccessAsync(
-            idempotency,
-            requestPath,
-            System.Text.Json.JsonSerializer.Serialize(mapped),
-            cancellationToken);
-        return Ok(mapped);
+        try
+        {
+            // 8.168 (SEC-04-RES): anclar la tasa de apertura al valor oficial BCV cuando existe.
+            decimal anchoredRate = await ResolveAnchoredRateAsync(request.CurrentExchangeRate, referenceId: 0, cancellationToken: cancellationToken);
+            var tz = await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+            var sessionIdempotency = BuildSessionIdempotency(idempotency, requestPath, tz);
+
+            var session = await _cashDrawerService.OpenSessionAsync(
+                request.OpeningBalanceLocal,
+                anchoredRate,
+                cancellationToken: cancellationToken,
+                openingBalanceUsd: request.OpeningBalanceUsd,
+                requestedMethodBalances: request.MethodBalances,
+                idempotency: sessionIdempotency);
+            var mapped = MapLocalTimes(session, tz);
+            await NotifyCashDrawerChangedAsync(mapped.Id, cancellationToken);
+            if (sessionIdempotency is not null && HttpContext?.Response?.Headers != null)
+            {
+                HttpContext.Response.Headers["X-Cache-Lookup"] = "MISS";
+            }
+            return Ok(mapped);
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
+        {
+            return await _idempotencyResolver.HandleCollisionAsync(this, ex, requestPath, idempotency.Key, idempotency.PayloadHash);
+        }
     }
 
     [RequireSecurityStampValidation]
@@ -214,22 +224,50 @@ public class CashDrawerController : ControllerBase
             RequireLifecycleIdempotencyKey());
         if (idempotency.ShouldStop) return idempotency.BlockingResult!;
 
-        // 8.168 (SEC-04-RES): anclar la tasa de cierre al valor oficial BCV cuando existe.
-        decimal anchoredRate = await ResolveAnchoredRateAsync(request.CurrentExchangeRate, referenceId: 0, cancellationToken: cancellationToken);
-        var session = await _cashDrawerService.CloseSessionAsync(
-            request.ActualClosingBalanceLocal,
-            anchoredRate,
-            actualClosingBalanceUsd: request.ActualClosingBalanceUsd,
-            cancellationToken: cancellationToken);
-        var mapped = await MapLocalTimesAsync(session, cancellationToken);
-        await NotifyCashDrawerChangedAsync(mapped.Id, cancellationToken);
-        await _idempotencyResolver.RegisterSuccessAsync(
-            idempotency,
-            requestPath,
-            System.Text.Json.JsonSerializer.Serialize(mapped),
-            cancellationToken);
-        return Ok(mapped);
+        try
+        {
+            // 8.168 (SEC-04-RES): anclar la tasa de cierre al valor oficial BCV cuando existe.
+            decimal anchoredRate = await ResolveAnchoredRateAsync(request.CurrentExchangeRate, referenceId: 0, cancellationToken: cancellationToken);
+            var tz = await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+            var sessionIdempotency = BuildSessionIdempotency(idempotency, requestPath, tz);
+
+            var session = await _cashDrawerService.CloseSessionAsync(
+                request.ActualClosingBalanceLocal,
+                anchoredRate,
+                actualClosingBalanceUsd: request.ActualClosingBalanceUsd,
+                cancellationToken: cancellationToken,
+                expectedSessionId: request.ExpectedSessionId,
+                idempotency: sessionIdempotency);
+            var mapped = MapLocalTimes(session, tz);
+            await NotifyCashDrawerChangedAsync(mapped.Id, cancellationToken);
+            if (sessionIdempotency is not null && HttpContext?.Response?.Headers != null)
+            {
+                HttpContext.Response.Headers["X-Cache-Lookup"] = "MISS";
+            }
+            return Ok(mapped);
+        }
+        catch (Sales.Module.Exceptions.CashDrawerSessionConflictException ex)
+        {
+            return this.ApiConflict(ex.Message);
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
+        {
+            return await _idempotencyResolver.HandleCollisionAsync(this, ex, requestPath, idempotency.Key, idempotency.PayloadHash);
+        }
     }
+
+    private CashDrawerSessionIdempotency? BuildSessionIdempotency(
+        IdempotencyResolution resolution,
+        string requestPath,
+        TimeZoneInfo tz)
+        => resolution.Key is not null && resolution.PayloadHash is not null
+            ? new CashDrawerSessionIdempotency(
+                resolution.Key,
+                requestPath,
+                resolution.PayloadHash,
+                _idempotencyResolver.GetActorUserId(),
+                dto => System.Text.Json.JsonSerializer.Serialize(MapLocalTimes(dto, tz)))
+            : null;
 
     [HttpGet("current-balance")]
     [Authorize(Roles = "Admin,Manager")]
@@ -407,8 +445,11 @@ public class CashDrawerController : ControllerBase
     {
         cancellationToken.ThrowIfCancellationRequested();
         var tz = await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
+        return MapLocalTimes(session, tz);
+    }
 
-        return session with
+    private static CashDrawerSessionResponseDto MapLocalTimes(CashDrawerSessionResponseDto session, TimeZoneInfo tz)
+        => session with
         {
             OpenedAtLocal = System.TimeZoneInfo.ConvertTimeFromUtc(session.OpenedAt, tz),
             ClosedAtLocal = session.ClosedAt.HasValue
@@ -416,7 +457,6 @@ public class CashDrawerController : ControllerBase
                 : null,
             Transactions = session.Transactions.Select(tx => MapLocalTime(tx, tz)).ToList()
         };
-    }
 
     private static CashTransactionResponseDto MapLocalTime(CashTransactionResponseDto transaction, TimeZoneInfo tz)
     {

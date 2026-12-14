@@ -59,9 +59,11 @@ public class CloseShiftResolverClassificationTests
 
     private static void AttachUser(ControllerBase controller, ClaimsPrincipal user)
     {
+        var httpContext = new DefaultHttpContext { User = user };
+        httpContext.Request.Headers["Idempotency-Key"] = "CLOSE-SHIFT-" + Guid.NewGuid().ToString("N");
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = new DefaultHttpContext { User = user }
+            HttpContext = httpContext
         };
     }
 

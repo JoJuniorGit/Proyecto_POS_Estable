@@ -185,7 +185,7 @@ public class PettyCashWpfViewModelTests
         var dialog = new Mock<IDialogService>();
         dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>()))
             .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m));
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m))
+        cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3))
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
 
         var rate = new Mock<IExchangeRateService>();
@@ -196,7 +196,7 @@ public class PettyCashWpfViewModelTests
 
         await vm.CloseCashDrawerCommand.ExecuteAsync(null);
 
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m), Times.Once);
+        cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3), Times.Once);
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public class PettyCashWpfViewModelTests
         var dialog = new Mock<IDialogService>();
         dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>()))
             .ReturnsAsync(new CashDrawerCloseResult(700m, null));
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, (decimal?)null))
+        cash.Setup(s => s.CloseSessionAsync(700m, 50m, (decimal?)null, 3))
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
 
         var rate = new Mock<IExchangeRateService>();
@@ -217,7 +217,7 @@ public class PettyCashWpfViewModelTests
 
         await vm.CloseCashDrawerCommand.ExecuteAsync(null);
 
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, (decimal?)null), Times.Once);
+        cash.Verify(s => s.CloseSessionAsync(700m, 50m, (decimal?)null, 3), Times.Once);
     }
 
     [Fact]
@@ -240,6 +240,7 @@ public class PettyCashWpfViewModelTests
         cash.Verify(s => s.CloseSessionAsync(
             It.IsAny<decimal>(),
             It.IsAny<decimal>(),
-            It.IsAny<decimal?>()), Times.Never);
+            It.IsAny<decimal?>(),
+            It.IsAny<int?>()), Times.Never);
     }
 }

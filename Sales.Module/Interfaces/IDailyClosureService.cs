@@ -84,6 +84,13 @@ public interface IDailyClosureService
     Task<DailyClosureResponseDto?> GetLatestClosureAsync(CancellationToken cancellationToken = default);
     Task<string?> GetCashierDisplayNameAsync(int userId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Resuelve nombre visible y cédula (o usuario como fallback) del cajero en <c>Users</c>,
+    /// ignorando filtros globales para preservar identidad en cierres históricos.
+    /// </summary>
+    Task<(string Name, string? Cedula)?> GetCashierIdentityAsync(int userId, CancellationToken cancellationToken = default)
+        => Task.FromResult<(string Name, string? Cedula)?>(null);
+
     // 8.7-B5: los comprobantes se escriben DESPUÉS del commit de la transacción Serializable,
     // nunca dentro de ella (evita I/O de disco bloqueando aislamiento Serializable).
     Task<bool> WriteClosedClosureReceiptsAsync(

@@ -35,6 +35,12 @@ public class CloseSessionRequest
     /// comportamiento previo (la sesión no persiste <c>ClosingBalanceUsd</c>).
     /// </summary>
     public decimal? ActualClosingBalanceUsd { get; set; }
+
+    /// <summary>
+    /// Guarda opcional de sesión esperada: si la sesión abierta actual no coincide, el cierre
+    /// responde 409 Conflict sin mutar la sesión en curso.
+    /// </summary>
+    public int? ExpectedSessionId { get; set; }
 }
 
 public class AddTransactionRequest

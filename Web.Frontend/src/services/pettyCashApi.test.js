@@ -237,6 +237,42 @@ describe('pettyCashApi — cierre de sesión con conteo USD opcional (T2b/S2)', 
     });
   });
 
+  it('9b. includes expectedSessionId when valid integer and omits it when absent or invalid', async () => {
+    await closeCashDrawerSession({
+      actualClosingBalanceLocal: 1250.5,
+      currentExchangeRate: 36.5,
+      actualClosingBalanceUsd: null,
+      expectedSessionId: 42,
+    });
+
+    assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), {
+      actualClosingBalanceLocal: 1250.5,
+      currentExchangeRate: 36.5,
+      actualClosingBalanceUsd: null,
+      expectedSessionId: 42,
+    });
+
+    await closeCashDrawerSession({
+      actualClosingBalanceLocal: 100,
+      currentExchangeRate: 36.5,
+      expectedSessionId: '77',
+    });
+    assert.strictEqual(JSON.parse(fetchCalls[1].config.body).expectedSessionId, 77);
+
+    for (const invalid of [null, undefined, '', '   ', 12.5, 'abc', true]) {
+      fetchCalls = [];
+      await closeCashDrawerSession({
+        actualClosingBalanceLocal: 100,
+        currentExchangeRate: 36.5,
+        expectedSessionId: invalid,
+      });
+      assert.ok(
+        !('expectedSessionId' in JSON.parse(fetchCalls[0].config.body)),
+        `expectedSessionId must be omitted for ${String(invalid)}`
+      );
+    }
+  });
+
   it('10. opens the drawer session with both currency funds', async () => {
     await openCashDrawerSession({
       openingBalanceLocal: 1250.5,

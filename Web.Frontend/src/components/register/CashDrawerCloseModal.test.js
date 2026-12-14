@@ -77,10 +77,12 @@ describe('CashDrawerCloseModal [T5]', () => {
     assert.match(withoutUsd, /EFECTIVO ESPERADO USD[\s\S]*No disponible/);
   });
 
-  it('3. posts the close through the shared API with actualClosingBalanceUsd', () => {
+  it('3. posts the close through the shared API with actualClosingBalanceUsd and expectedSessionId', () => {
     assert.match(source, /closeCashDrawerSession/);
     assert.match(source, /buildCashDrawerClosePayload/);
     assert.match(source, /canCloseCashDrawerSession/);
+    assert.match(source, /sessionId\s*=\s*null/);
+    assert.match(source, /expectedSessionId:\s*sessionId/);
   });
 
   it('4. never renders empty parentheses or concatenated physical-method rows', () => {

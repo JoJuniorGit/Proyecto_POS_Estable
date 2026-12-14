@@ -335,7 +335,8 @@ public partial class CashDrawerViewModel
             await _cashDrawerService.CloseSessionAsync(
                 result.ActualClosingBalanceLocal,
                 rate,
-                result.ActualClosingBalanceUsd);
+                result.ActualClosingBalanceUsd,
+                ActiveSession?.Id);
             await LoadSessionAsync();
             _dialogService.ShowInfo("Cierre de Caja", "La sesión de caja se cerró correctamente.");
         }

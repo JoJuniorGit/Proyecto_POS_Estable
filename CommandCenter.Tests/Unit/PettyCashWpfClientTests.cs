@@ -256,6 +256,23 @@ public class PettyCashWpfClientTests
     }
 
     [Fact]
+    public async Task CloseSession_WithExpectedSessionId_SendsFieldOnlyWhenProvided()
+    {
+        var sessionJson = """
+            {"id":7,"status":1,"openingBalanceLocal":500.00,"openingExchangeRate":50.00,"transactions":[]}
+            """;
+
+        var (withExpected, withExpectedHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
+        await withExpected.CloseSessionAsync(700m, 50m, 25.5m, expectedSessionId: 7);
+        Assert.Equal("/api/cashdrawer/close", withExpectedHandler.LastRequest!.RequestUri!.AbsolutePath);
+        Assert.Contains("\"expectedSessionId\":7", withExpectedHandler.LastBody);
+
+        var (withoutExpected, withoutExpectedHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
+        await withoutExpected.CloseSessionAsync(700m, 50m, 25.5m, expectedSessionId: null);
+        Assert.DoesNotContain("expectedSessionId", withoutExpectedHandler.LastBody);
+    }
+
+    [Fact]
     public void BuildRequestPayload_PettyCash_CarriesNumericActionAndExactContextWithoutSale()
     {
         var context = new PettyCashExpenseAuthorizationRequestContext

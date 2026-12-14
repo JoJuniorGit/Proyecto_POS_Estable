@@ -40,6 +40,7 @@ function formatInitialCount(value) {
 export default function CashDrawerCloseModal({
   isOpen,
   onClose,
+  sessionId = null,
   exchangeRate,
   expectedCashBsS = 0,
   expectedCashUsd = null,
@@ -127,6 +128,7 @@ export default function CashDrawerCloseModal({
           actualClosingBalanceLocal: localAmount,
           actualClosingBalanceUsd: usdText,
           currentExchangeRate: exchangeRate,
+          expectedSessionId: sessionId,
         });
         const result = await closeCashDrawerSession(payload, {
           idempotencyKey: idempotencyHolderRef.current.getKey(JSON.stringify(payload)),

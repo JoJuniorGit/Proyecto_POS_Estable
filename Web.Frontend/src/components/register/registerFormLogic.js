@@ -10,7 +10,7 @@ import {
   symbolForCode,
 } from '../../utils/monetaryProfile';
 import { CashTransactionSource } from '../../constants/cashTransactionSource';
-import { bsToUsd, roundBs, roundUsd, roundUsd4 } from '../../utils/money';
+import { bsToUsd, roundAwayFromZero, roundBs } from '../../utils/money';
 import { parseAmount, parseDecimalStrict } from '../../utils/formatters';
 
 /**
@@ -224,18 +224,6 @@ export function requiresPettyCashCancellationAuthorization(role) {
   return role !== 'Admin';
 }
 
-/** Redondeo fiscal AwayFromZero, precision-safe (2dp/4dp delegan en money.js). */
-export function roundHalfAwayFromZero(value, decimals) {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return 0;
-  if (decimals === 2) return roundUsd(numeric);
-  if (decimals === 4) return roundUsd4(numeric);
-  const factor = 10 ** decimals;
-  if (numeric === 0) return 0;
-  const rounded = (Math.sign(numeric) * Math.round(Number((Math.abs(numeric) * factor).toPrecision(12)))) / factor;
-  return rounded === 0 ? 0 : rounded;
-}
-
 function isBlank(value) {
   return value === null || value === undefined || (typeof value === 'string' && value.trim().length === 0);
 }
@@ -267,7 +255,7 @@ export function computePettyCashEquivalent({ currency, amount, exchangeRate } = 
   if (Number(currency) === PettyCashCurrency.Usd) {
     return {
       bsS: roundBs(nominal * rate),
-      usd: roundHalfAwayFromZero(nominal, 4),
+      usd: roundAwayFromZero(nominal, 4),
       hasRate: true,
     };
   }
@@ -440,14 +428,22 @@ export function buildCashDrawerClosePayload({
   actualClosingBalanceLocal,
   actualClosingBalanceUsd,
   currentExchangeRate,
+  expectedSessionId = null,
 } = {}) {
   const parsedUsd = parseDecimalStrict(actualClosingBalanceUsd);
   const hasUsd = parsedUsd !== null && Number.isFinite(parsedUsd) && parsedUsd >= 0;
+  const hasExpectedSessionId = expectedSessionId !== null
+    && expectedSessionId !== undefined
+    && expectedSessionId !== ''
+    && typeof expectedSessionId !== 'boolean'
+    && String(expectedSessionId).trim() !== ''
+    && Number.isInteger(Number(expectedSessionId));
 
   return {
     actualClosingBalanceLocal: Number(actualClosingBalanceLocal) || 0,
     currentExchangeRate: Number(currentExchangeRate) || 0,
     actualClosingBalanceUsd: hasUsd ? parsedUsd : null,
+    ...(hasExpectedSessionId ? { expectedSessionId: Number(expectedSessionId) } : {}),
   };
 }
 
@@ -498,7 +494,7 @@ export function summarizePettyCashExpenses(expenses = []) {
     activeCount: active.length,
     cancelledCount: cancelled.length,
     totalCount: rows.length,
-    totalBsS: roundHalfAwayFromZero(active.reduce((sum, expense) => sum + (Number(expense?.amountBsS) || 0), 0), 2),
-    totalUsd: roundHalfAwayFromZero(active.reduce((sum, expense) => sum + (Number(expense?.amountUsd) || 0), 0), 2),
+    totalBsS: roundAwayFromZero(active.reduce((sum, expense) => sum + (Number(expense?.amountBsS) || 0), 0), 2),
+    totalUsd: roundAwayFromZero(active.reduce((sum, expense) => sum + (Number(expense?.amountUsd) || 0), 0), 2),
   };
 }
