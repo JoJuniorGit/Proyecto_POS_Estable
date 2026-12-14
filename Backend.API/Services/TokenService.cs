@@ -92,6 +92,14 @@ internal static class JwtSigningKeyResolver
     private static readonly Lazy<string> DevelopmentFallbackKey = new(() =>
         Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
 
+    private static readonly HashSet<string> ForbiddenKeySha256Hashes = new(StringComparer.Ordinal)
+    {
+        // SHA-256 (lowercase hex) of historical development/leaked JWT secrets
+        "227b24c5e56ccd0bf44f8f857de2fd622693e709489553afd58ab7fdf609a9ad",
+        "c88f9985bd43e904bafb083b93a417dab7b3798ca1e483090f7d9c1107aaca53",
+        "a6e0b29ebaaa560491c752c99c1117b8647e353e736ea0b8af48c361706f958d"
+    };
+
     public static byte[] ResolveKeyBytes(IConfiguration configuration, bool isDevelopment)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -109,11 +117,24 @@ internal static class JwtSigningKeyResolver
 
             jwtKey = DevelopmentFallbackKey.Value;
         }
-        else if (!isDevelopment && (jwtKey.Contains("Default_Development_Secret_Key") || jwtKey.Equals("ddf95c83c01224202681eee4525087512ece338e47f4c4897b6c5d72459b8795", StringComparison.OrdinalIgnoreCase)))
+        else if (!isDevelopment && IsForbiddenHistoricalKey(jwtKey))
         {
             throw new InvalidOperationException("CRITICAL: Default or historically leaked development JWT secret cannot be used in production. A secure random key must be generated.");
         }
 
         return Encoding.UTF8.GetBytes(jwtKey);
+    }
+
+    private static bool IsForbiddenHistoricalKey(string jwtKey)
+    {
+        var exactHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(jwtKey)));
+        if (ForbiddenKeySha256Hashes.Contains(exactHash))
+        {
+            return true;
+        }
+
+        var lowerKey = jwtKey.ToLowerInvariant();
+        return !string.Equals(lowerKey, jwtKey, StringComparison.Ordinal)
+            && ForbiddenKeySha256Hashes.Contains(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(lowerKey))));
     }
 }

@@ -12,6 +12,15 @@ namespace Sales.Module.Services;
 
 public partial class CustomerCreditService
 {
+    private void EnsureNpgsqlTransactionActive()
+    {
+        if (_context.Database.IsNpgsql() && _context.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "El bloqueo del bolsillo de saldo a favor debe ejecutarse dentro de una transacción activa para que el advisory lock sea efectivo.");
+        }
+    }
+
     public async Task<CustomerCreditDebitResult> DebitPocketInTransactionAsync(
         int customerId,
         string requestedCurrency,
@@ -24,6 +33,8 @@ public partial class CustomerCreditService
         string? reason = null,
         CancellationToken cancellationToken = default)
     {
+        EnsureNpgsqlTransactionActive();
+
         decimal amount = Math.Round(amountInPocketCurrency, 2, MidpointRounding.AwayFromZero);
         if (amount <= 0m)
         {
@@ -87,6 +98,8 @@ public partial class CustomerCreditService
         string reason,
         CancellationToken cancellationToken = default)
     {
+        EnsureNpgsqlTransactionActive();
+
         var ids = debitMovementIds?.Distinct().ToList() ?? new List<int>();
         if (ids.Count == 0)
         {
@@ -205,12 +218,14 @@ public partial class CustomerCreditService
         await _context.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<List<CustomerCreditLot>> LockActivePocketLotsAsync(
+    internal async Task<List<CustomerCreditLot>> LockActivePocketLotsAsync(
         int customerId,
         string pocketCurrency,
         DateTime nowUtc,
         CancellationToken cancellationToken)
     {
+        EnsureNpgsqlTransactionActive();
+
         if (_context.Database.IsNpgsql())
         {
             // Bloqueo exclusivo de filas en Postgres antes de materializar con LINQ para que EF Core
@@ -379,6 +394,8 @@ public partial class CustomerCreditService
         int? cashTransactionId = null,
         CancellationToken cancellationToken = default)
     {
+        EnsureNpgsqlTransactionActive();
+
         decimal amount = Math.Round(amountInPocketCurrency, 2, MidpointRounding.AwayFromZero);
         if (amount <= 0m)
         {

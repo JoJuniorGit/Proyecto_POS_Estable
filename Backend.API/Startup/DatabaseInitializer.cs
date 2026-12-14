@@ -426,67 +426,7 @@ END $$;");
                 }
             }
 
-            var seedLower = seedUsername.ToLower();
-            var targetAdmin = hasSeedPassword ? salesDb.Users.FirstOrDefault(u => 
-                u.Username.ToLower() == seedLower || 
-                u.Cedula.ToLower() == seedLower ||
-                (u.Role == Core.Entities.UserRole.Admin && (u.Username == "V-12345678" || u.Cedula == "V-12345678"))) : null;
-
-            if (targetAdmin != null)
-            {
-                if (string.IsNullOrWhiteSpace(targetAdmin.PasswordHash))
-                {
-                    targetAdmin.PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword);
-                    targetAdmin.MustChangePassword = true;
-                    AppLogger.LogStart($"[Seed] Set password hash for Admin user: {targetAdmin.Username} (MustChangePassword=true)");
-                    salesDb.SaveChanges();
-                }
-            }
-            else if (hasSeedPassword)
-            {
-                var newAdmin = new Core.Entities.User
-                {
-                    Cedula = seedUsername,
-                    Username = seedUsername,
-                    Name = seedName,
-                    FullName = seedName,
-                    PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword),
-                    Role = Core.Entities.UserRole.Admin,
-                    IsActive = true,
-                    MustChangePassword = true, // 8.9-B1: rotación obligatoria en el primer login,
-                                               // aunque la clave provenga del instalador
-                    SecurityStamp = Guid.NewGuid().ToString("N")
-                };
-                salesDb.Users.Add(newAdmin);
-                salesDb.SaveChanges();
-                AppLogger.LogStart($"[Seed] Created customized admin user: {seedUsername} ({seedName})");
-            }
-
-            // Ensure ALL Admin users in the system have valid security stamp and password hash if missing (never forcibly reactivate inactive admins)
-            if (hasSeedPassword)
-            {
-            var allAdmins = salesDb.Users.Where(u => u.Role == Core.Entities.UserRole.Admin).ToList();
-            bool modifiedAdmins = false;
-            foreach (var admin in allAdmins)
-            {
-                if (string.IsNullOrWhiteSpace(admin.PasswordHash))
-                {
-                    admin.PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword);
-                    admin.MustChangePassword = true;
-                    modifiedAdmins = true;
-                    AppLogger.LogStart($"[Seed] Set seed password hash for Admin user: {admin.Username} ({admin.Cedula}) with MustChangePassword=true");
-                }
-                if (string.IsNullOrWhiteSpace(admin.SecurityStamp))
-                {
-                    admin.SecurityStamp = Guid.NewGuid().ToString("N");
-                    modifiedAdmins = true;
-                }
-            }
-            if (modifiedAdmins)
-            {
-                salesDb.SaveChanges();
-            }
-            }
+            SeedAdminUser(salesDb, seedUsername, seedName, seedPassword, hasSeedPassword);
 
             // Add default customer if not exists
             if (!salesDb.Customers.Any(c => c.IsDefault))
@@ -565,6 +505,101 @@ END $$;");
 
         StartupTimeline.Mark("Backend.Db.Seeds.Done");
         return true;
+    }
+
+    internal static void SeedAdminUser(
+        Sales.Module.Data.SalesDbContext salesDb,
+        string seedUsername,
+        string seedName,
+        string seedPassword,
+        bool hasSeedPassword)
+    {
+        ArgumentNullException.ThrowIfNull(salesDb);
+
+        if (!hasSeedPassword)
+        {
+            return;
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(seedUsername);
+        ArgumentException.ThrowIfNullOrWhiteSpace(seedPassword);
+
+        var normalizedSeedUsername = seedUsername.Trim();
+        var effectiveSeedName = string.IsNullOrWhiteSpace(seedName) ? normalizedSeedUsername : seedName.Trim();
+        var seedLower = normalizedSeedUsername.ToLowerInvariant();
+
+        var targetAdmin = salesDb.Users.FirstOrDefault(u =>
+            u.Role == Core.Entities.UserRole.Admin &&
+            (u.Username.ToLower() == seedLower ||
+             u.Cedula.ToLower() == seedLower ||
+             u.Username == "V-12345678" ||
+             u.Cedula == "V-12345678"));
+
+        if (targetAdmin != null)
+        {
+            if (string.IsNullOrWhiteSpace(targetAdmin.PasswordHash))
+            {
+                targetAdmin.PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword);
+                targetAdmin.MustChangePassword = true;
+                AppLogger.LogStart($"[Seed] Set password hash for Admin user: {targetAdmin.Username} (MustChangePassword=true)");
+                salesDb.SaveChanges();
+            }
+        }
+        else
+        {
+            // Never overwrite or silently collide with an existing non-Admin account occupying the seed identifier.
+            var conflictingNonAdmin = salesDb.Users
+                .AsNoTracking()
+                .FirstOrDefault(u =>
+                    u.Role != Core.Entities.UserRole.Admin &&
+                    (u.Username.ToLower() == seedLower || u.Cedula.ToLower() == seedLower));
+
+            if (conflictingNonAdmin != null)
+            {
+                throw new InvalidOperationException(
+                    $"Cannot seed Admin user '{normalizedSeedUsername}': username or cedula is already assigned to non-Admin user Id={conflictingNonAdmin.Id} (Role={conflictingNonAdmin.Role}).");
+            }
+
+            var newAdmin = new Core.Entities.User
+            {
+                Cedula = normalizedSeedUsername,
+                Username = normalizedSeedUsername,
+                Name = effectiveSeedName,
+                FullName = effectiveSeedName,
+                PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword),
+                Role = Core.Entities.UserRole.Admin,
+                IsActive = true,
+                MustChangePassword = true, // 8.9-B1: rotación obligatoria en el primer login,
+                                           // aunque la clave provenga del instalador
+                SecurityStamp = Guid.NewGuid().ToString("N")
+            };
+            salesDb.Users.Add(newAdmin);
+            salesDb.SaveChanges();
+            AppLogger.LogStart($"[Seed] Created customized admin user: {normalizedSeedUsername} ({effectiveSeedName})");
+        }
+
+        // Ensure ALL Admin users in the system have valid security stamp and password hash if missing (never forcibly reactivate inactive admins)
+        var allAdmins = salesDb.Users.Where(u => u.Role == Core.Entities.UserRole.Admin).ToList();
+        bool modifiedAdmins = false;
+        foreach (var admin in allAdmins)
+        {
+            if (string.IsNullOrWhiteSpace(admin.PasswordHash))
+            {
+                admin.PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword);
+                admin.MustChangePassword = true;
+                modifiedAdmins = true;
+                AppLogger.LogStart($"[Seed] Set seed password hash for Admin user: {admin.Username} ({admin.Cedula}) with MustChangePassword=true");
+            }
+            if (string.IsNullOrWhiteSpace(admin.SecurityStamp))
+            {
+                admin.SecurityStamp = Guid.NewGuid().ToString("N");
+                modifiedAdmins = true;
+            }
+        }
+        if (modifiedAdmins)
+        {
+            salesDb.SaveChanges();
+        }
     }
 
     /// <summary>

@@ -172,6 +172,7 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Sales.Module.Data.SalesDbContext>(),
                 TimeSpan.FromHours(idempotencyTtlHours),
                 sp.GetRequiredService<Sales.Module.Services.IdempotencyMetrics>()));
+        builder.Services.AddSingleton<Backend.API.Services.IExchangeRateRecalculationState, Backend.API.Services.ExchangeRateRecalculationState>();
         builder.Services.AddScoped<Backend.API.Services.IExchangeRateWriteService, Backend.API.Services.ExchangeRateWriteService>();
         builder.Services.AddHostedService<Backend.API.Jobs.IdempotencyCleanupJob>();
         builder.Services.AddSingleton<Backend.API.Services.Backup.IBackupProcessRunner, Backend.API.Services.Backup.BackupProcessRunner>();

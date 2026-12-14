@@ -104,6 +104,24 @@ public partial class InventoryService
             var plan = StockDeductionConsolidator.ResolveAndConsolidate(itemList, productsData);
             if (plan.Deductions.Count == 0) return;
 
+            // Adquirir locks FOR UPDATE en orden ascendente de TargetProductId antes de cualquier
+            // ExecuteUpdateAsync o lectura de StockQuantity para el Kardex, evitando interleaving
+            // concurrente dentro de la transacción activa en PostgreSQL.
+            if (_context.Database.IsNpgsql())
+            {
+                var targetIdsToLock = plan.Deductions
+                    .Select(d => d.TargetProductId)
+                    .Distinct()
+                    .OrderBy(id => id)
+                    .ToArray();
+                if (targetIdsToLock.Length > 0)
+                {
+                    await _context.Database.ExecuteSqlInterpolatedAsync(
+                        $"SELECT 1 FROM \"Products\" WHERE \"Id\" = ANY({targetIdsToLock}) ORDER BY \"Id\" FOR UPDATE",
+                        cancellationToken);
+                }
+            }
+
             var updatedTargetIds = new HashSet<int>();
 
             foreach (var deduction in plan.Deductions)

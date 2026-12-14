@@ -326,13 +326,12 @@ public partial class SalesService : ISalesService
             return quantity;
         }
 
-        decimal adjusted = Math.Round(quantity, 3, MidpointRounding.AwayFromZero);
-        if (adjusted <= 0m)
+        if (decimal.Round(quantity, 3) != quantity)
         {
-            throw new ArgumentException("La cantidad debe ser mayor a cero.", nameof(quantity));
+            throw new ArgumentException("La cantidad no puede tener más de 3 decimales.", nameof(quantity));
         }
 
-        return adjusted;
+        return quantity;
     }
 
     public async Task ValidateAddItemQuantityAsync(

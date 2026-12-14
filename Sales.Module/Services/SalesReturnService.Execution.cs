@@ -316,7 +316,8 @@ public partial class SalesReturnService
                 }
 
                 // Cargar histórico acumulado de devoluciones previas.
-                var (deliveredReturned, _) = await LoadCumulativeReturnedQuantitiesAsync(saleId, cancellationToken);
+                decimal effectiveRate = sale.AppliedRate > 0m ? sale.AppliedRate : 1m;
+                var cumulativeReturns = await LoadCumulativeReturnedQuantitiesAsync(saleId, effectiveRate, cancellationToken);
 
                 // Excluir productos de servicio de adelanto de efectivo si existiera alguno.
                 var saleProductIds = sale.Items.Select(i => i.ProductId).Distinct().ToList();
@@ -344,7 +345,7 @@ public partial class SalesReturnService
                     }
                 }
 
-                var impact = ComputeReturnImpact(sale, receivable, deliveredReturned, request.Items);
+                var impact = ComputeReturnImpact(sale, receivable, cumulativeReturns, request.Items);
 
                 // Money Refund Wave 1 gate: evaluated on the locked OpenDebtBeforeUsd, after
                 // FOR UPDATE and claim validation, before any plan creation. Resolution 3 is
