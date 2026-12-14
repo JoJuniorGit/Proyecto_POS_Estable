@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using System.Globalization;
@@ -36,22 +37,22 @@ public partial class CheckoutViewModel
 
         if (isUsd)
         {
-            wireAmountUsd = PricingHelper.RoundToDigital(rawInput);
+            wireAmountUsd = PricingCalculator.RoundToDigital(rawInput);
             if (wireAmountUsd <= 0) return;
             wireAmountBsS = 0m;
             displayAmountUsd = wireAmountUsd;
-            displayAmountBsS = PricingHelper.ToBsS(wireAmountUsd, rate);
+            displayAmountBsS = PricingCalculator.ToBsS(wireAmountUsd, rate);
         }
         else
         {
             // Apply specialized rounding to the input based on payment type
             wireAmountBsS = SelectedMethod.IsCash
-                ? PricingHelper.RoundToCash(rawInput)
-                : PricingHelper.RoundToDigital(rawInput);
+                ? PricingCalculator.RoundToCash(rawInput)
+                : PricingCalculator.RoundToDigital(rawInput);
             if (wireAmountBsS <= 0) return;
             wireAmountUsd = 0m;
             displayAmountBsS = wireAmountBsS;
-            displayAmountUsd = PricingHelper.ToUSD(wireAmountBsS, rate);
+            displayAmountUsd = PricingCalculator.ToUSD(wireAmountBsS, rate);
         }
 
         // 8.185-T5 (S4/S5): validación dual-dominio espejo del gate del servidor (T3): rechazar
@@ -129,16 +130,16 @@ public partial class CheckoutViewModel
         {
             decimal rate = ResolvePreviewRate();
             decimal balanceUsd = RemainingBalanceLocal > 0m && rate > 0m
-                ? PricingHelper.ToUSD(RemainingBalanceLocal, rate)
+                ? PricingCalculator.ToUSD(RemainingBalanceLocal, rate)
                 : RemainingBalanceUsd;
-            AmountBsSText = CurrencyDisplay.Number(PricingHelper.RoundToDigital(balanceUsd), 2);
+            AmountBsSText = CurrencyDisplay.Number(PricingCalculator.RoundToDigital(balanceUsd), 2);
             return;
         }
 
         decimal balance = RemainingBalanceLocal;
         if (SelectedMethod != null && SelectedMethod.IsCash)
         {
-            balance = PricingHelper.RoundToCash(balance);
+            balance = PricingCalculator.RoundToCash(balance);
         }
         
         // 44-checkout: el monto sugerido sigue el formato monetario activo (coma decimal).

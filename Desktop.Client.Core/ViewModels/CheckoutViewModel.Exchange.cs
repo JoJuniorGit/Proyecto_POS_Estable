@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
@@ -26,11 +27,11 @@ public partial class CheckoutViewModel
         : 0m;
 
     public decimal ExchangeNetDifferenceLocal => IsExchangeMode
-        ? Math.Max(0m, PricingHelper.RoundToDigital(TotalAmountLocal - ExchangeCreditTotalBsS))
+        ? Math.Max(0m, PricingCalculator.RoundToDigital(TotalAmountLocal - ExchangeCreditTotalBsS))
         : TotalAmountLocal;
 
     public decimal ExchangeSurplusToWalletLocal => IsExchangeMode
-        ? Math.Max(0m, PricingHelper.RoundToDigital(ExchangeCreditTotalBsS - TotalAmountLocal))
+        ? Math.Max(0m, PricingCalculator.RoundToDigital(ExchangeCreditTotalBsS - TotalAmountLocal))
         : 0m;
 
     public bool IsExchangeExactOrSurplus => IsExchangeMode && TotalAmountLocal <= ExchangeCreditTotalBsS + 0.01m;
@@ -68,19 +69,19 @@ public partial class CheckoutViewModel
     private decimal ComputeExchangeRemainingLocal()
     {
         decimal required = ExchangeNetDifferenceLocal;
-        return Math.Max(0m, PricingHelper.RoundToDigital(required - PaidAmountLocal));
+        return Math.Max(0m, PricingCalculator.RoundToDigital(required - PaidAmountLocal));
     }
 
     private decimal ComputeExchangeRemainingUsd()
     {
         decimal remLocal = ComputeExchangeRemainingLocal();
-        return PricingHelper.ToUSD(remLocal, ResolvePreviewRate());
+        return PricingCalculator.ToUSD(remLocal, ResolvePreviewRate());
     }
 
     private bool ComputeExchangeHasChange() => IsExchangeMode && PaidAmountLocal > ExchangeNetDifferenceLocal + 0.01m;
 
     private decimal ComputeExchangeChangeLocal() =>
-        ComputeExchangeHasChange() ? PricingHelper.RoundToDigital(PaidAmountLocal - ExchangeNetDifferenceLocal) : 0m;
+        ComputeExchangeHasChange() ? PricingCalculator.RoundToDigital(PaidAmountLocal - ExchangeNetDifferenceLocal) : 0m;
 
     private bool ComputeExchangeIsFullLiquidation()
     {

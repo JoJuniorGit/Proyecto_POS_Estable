@@ -1,7 +1,7 @@
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.DTOs;
-using Desktop.Client.Helpers;
+using Core.Helpers;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
@@ -25,8 +25,8 @@ public class CartTotalsDesyncTests
 
     private static SaleDto PendingSaleItem(int itemId, decimal unitPrice)
     {
-        decimal unitPriceBsS = PricingHelper.ToBsSCeiling(unitPrice, Rate);
-        decimal subtotalBsS = PricingHelper.RoundToDigital(unitPriceBsS);
+        decimal unitPriceBsS = PricingCalculator.ToBsSCeiling(unitPrice, Rate);
+        decimal subtotalBsS = PricingCalculator.RoundToDigital(unitPriceBsS);
         return new SaleDto
         {
             Id = 101,

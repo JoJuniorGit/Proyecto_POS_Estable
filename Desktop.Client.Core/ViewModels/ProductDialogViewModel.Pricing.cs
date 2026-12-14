@@ -76,10 +76,10 @@ public partial class ProductDialogViewModel
     // exclusivamente de presentación (mismo techo fiscal 8.104 del resto del diálogo).
     public decimal VariantInheritedRetailBsS => VariantContext is null
         ? 0m
-        : Desktop.Client.Helpers.PricingHelper.ToBsSCeiling(VariantContext.ParentRetailPrice, _exchangeRateService.CurrentRate);
+        : PricingCalculator.ToBsSCeiling(VariantContext.ParentRetailPrice, _exchangeRateService.CurrentRate);
     public decimal VariantInheritedWholesaleBsS => VariantContext is null
         ? 0m
-        : Desktop.Client.Helpers.PricingHelper.ToBsSCeiling(VariantContext.ParentWholesalePrice, _exchangeRateService.CurrentRate);
+        : PricingCalculator.ToBsSCeiling(VariantContext.ParentWholesalePrice, _exchangeRateService.CurrentRate);
 
     // Snapshot fields for restoring manual pricing when switching back to "Ninguno"
     private decimal _origCostPriceUSD;
@@ -198,8 +198,8 @@ public partial class ProductDialogViewModel
             Cost = CostPriceUSD;
             ProfitPercentage = ProfitMarginRetail;
 
-            PriceRetailBsS = Desktop.Client.Helpers.PricingHelper.ToBsSCeiling(PriceRetailUSD, _exchangeRateService.CurrentRate);
-            PriceWholesaleBsS = Desktop.Client.Helpers.PricingHelper.ToBsSCeiling(PriceWholesaleUSD, _exchangeRateService.CurrentRate);
+            PriceRetailBsS = PricingCalculator.ToBsSCeiling(PriceRetailUSD, _exchangeRateService.CurrentRate);
+            PriceWholesaleBsS = PricingCalculator.ToBsSCeiling(PriceWholesaleUSD, _exchangeRateService.CurrentRate);
             PriceBsS = PriceRetailBsS;
 
             IsSellingAtLoss = PriceRetailUSD > 0 && PriceRetailUSD < CostPriceUSD;

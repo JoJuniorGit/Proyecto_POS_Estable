@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Services;
 using System;
 
@@ -209,11 +210,11 @@ public partial class ProductItemViewModel : ObservableObject
         _stockQuantity = dto.StockQuantity;
         _profitPercentage = dto.ProfitPercentage;
         _priceUSD = dto.PriceUSD;
-        _priceBsS = dto.PriceBsS > 0 ? dto.PriceBsS : (_exchangeRateService.CurrentRate > 0 ? Helpers.PricingHelper.ToBsSCeiling(dto.PriceUSD, _exchangeRateService.CurrentRate) : 0m);
+        _priceBsS = dto.PriceBsS > 0 ? dto.PriceBsS : (_exchangeRateService.CurrentRate > 0 ? PricingCalculator.ToBsSCeiling(dto.PriceUSD, _exchangeRateService.CurrentRate) : 0m);
         
         _priceWholesaleUSD = dto.PriceWholesaleUSD;
         _priceWholesaleBsS = dto.PriceWholesaleUSD > 0 
-            ? (_exchangeRateService.CurrentRate > 0 ? Helpers.PricingHelper.ToBsSCeiling(dto.PriceWholesaleUSD, _exchangeRateService.CurrentRate) : 0m) 
+            ? (_exchangeRateService.CurrentRate > 0 ? PricingCalculator.ToBsSCeiling(dto.PriceWholesaleUSD, _exchangeRateService.CurrentRate) : 0m) 
             : 0m;
         _minWholesaleQuantity = dto.MinWholesaleQuantity;
         _hasWholesale = dto.HasWholesale || dto.PriceWholesaleUSD > 0;
@@ -318,11 +319,11 @@ public partial class ProductItemViewModel : ObservableObject
             PriceUSD = dto.PriceUSD;
             PriceBsS = dto.PriceBsS > 0 
                 ? dto.PriceBsS 
-                : (_exchangeRateService.CurrentRate > 0 ? Helpers.PricingHelper.ToBsSCeiling(dto.PriceUSD, _exchangeRateService.CurrentRate) : 0m);
+                : (_exchangeRateService.CurrentRate > 0 ? PricingCalculator.ToBsSCeiling(dto.PriceUSD, _exchangeRateService.CurrentRate) : 0m);
 
             PriceWholesaleUSD = dto.PriceWholesaleUSD;
             PriceWholesaleBsS = dto.PriceWholesaleUSD > 0 
-                ? (_exchangeRateService.CurrentRate > 0 ? Helpers.PricingHelper.ToBsSCeiling(dto.PriceWholesaleUSD, _exchangeRateService.CurrentRate) : 0m) 
+                ? (_exchangeRateService.CurrentRate > 0 ? PricingCalculator.ToBsSCeiling(dto.PriceWholesaleUSD, _exchangeRateService.CurrentRate) : 0m) 
                 : 0m;
             MinWholesaleQuantity = dto.MinWholesaleQuantity;
             HasWholesale = dto.HasWholesale || dto.PriceWholesaleUSD > 0;
@@ -380,7 +381,7 @@ public partial class ProductItemViewModel : ObservableObject
         try
         {
             PriceUSD = Core.Helpers.PricingCalculator.CalculateSuggestedPrice(Cost, value);
-            PriceBsS = Helpers.PricingHelper.ToBsSCeiling(PriceUSD, _exchangeRateService.CurrentRate);
+            PriceBsS = PricingCalculator.ToBsSCeiling(PriceUSD, _exchangeRateService.CurrentRate);
             
             _dto.ProfitPercentage = value;
             _dto.PriceUSD = PriceUSD;

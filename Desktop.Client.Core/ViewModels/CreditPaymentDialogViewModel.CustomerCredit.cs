@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
@@ -172,7 +173,7 @@ public partial class CreditPaymentDialogViewModel
             return;
         }
 
-        decimal equivBsS = TodayRate > 0m ? PricingHelper.ToBsS(appliedUsd, TodayRate) : 0m;
+        decimal equivBsS = TodayRate > 0m ? PricingCalculator.ToBsS(appliedUsd, TodayRate) : 0m;
         MixedPaymentLines.Add(new CreditMixedPaymentLineItem(
             paymentMethodId: null,
             customerCreditCurrency: "USD",
@@ -197,10 +198,10 @@ public partial class CreditPaymentDialogViewModel
 
         decimal custom = ParseAmount(CreditLocalInputText);
         decimal remainingUsd = Math.Max(0m, MixedRemainingDueUsd);
-        decimal remainingBsS = PricingHelper.ToBsS(remainingUsd, TodayRate);
+        decimal remainingBsS = PricingCalculator.ToBsS(remainingUsd, TodayRate);
         decimal defaultBsS = Math.Min(AvailableCreditPocketLocal, remainingBsS);
 
-        decimal debitBsS = custom > 0m ? PricingHelper.RoundToDigital(custom) : defaultBsS;
+        decimal debitBsS = custom > 0m ? PricingCalculator.RoundToDigital(custom) : defaultBsS;
         if (debitBsS <= 0m) return;
 
         if (debitBsS > AvailableCreditPocketLocal + 0.01m)
@@ -211,7 +212,7 @@ public partial class CreditPaymentDialogViewModel
 
         decimal appliedUsd = Math.Abs(debitBsS - remainingBsS) <= AmountTolerance
             ? remainingUsd
-            : PricingHelper.ToUSD4(debitBsS, TodayRate);
+            : PricingCalculator.ToUSD(debitBsS, TodayRate, decimals: 4);
 
         if (appliedUsd > remainingUsd + AmountTolerance)
         {
@@ -276,10 +277,10 @@ public partial class CreditPaymentDialogViewModel
                 _dialogService.ShowWarning("Abono CxC", "La tasa del día debe ser mayor a cero.");
                 return;
             }
-            decimal remainingLocal = PricingHelper.ToBsS(remainingUsd, TodayRate);
+            decimal remainingLocal = PricingCalculator.ToBsS(remainingUsd, TodayRate);
             lineUsd = remainingUsd > 0m && Math.Abs(typed - remainingLocal) <= AmountTolerance
                 ? remainingUsd
-                : PricingHelper.ToUSD4(typed, TodayRate);
+                : PricingCalculator.ToUSD(typed, TodayRate, decimals: 4);
             lineLocal = typed;
             displayAmt = $"{CurrencyDisplay.LocalCurrencySymbol} {typed:N2}";
         }
@@ -301,7 +302,7 @@ public partial class CreditPaymentDialogViewModel
             displayAmount: displayAmt,
             amountUsdDisplay: CurrencyDisplay.FormatPrimary(lineUsd),
             referenceNumber: string.IsNullOrWhiteSpace(Reference) ? null : Reference.Trim(),
-            equivalentLocalForDisplay: lineLocal > 0m ? lineLocal : (TodayRate > 0m ? PricingHelper.ToBsS(lineUsd, TodayRate) : 0m)));
+            equivalentLocalForDisplay: lineLocal > 0m ? lineLocal : (TodayRate > 0m ? PricingCalculator.ToBsS(lineUsd, TodayRate) : 0m)));
 
         AmountText = FormatInputAmount(0m);
         Reference = string.Empty;

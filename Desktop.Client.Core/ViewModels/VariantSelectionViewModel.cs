@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.Common;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Services;
 using System;
 using System.Collections.ObjectModel;
@@ -44,7 +45,7 @@ public partial class VariantSelectionViewModel : ObservableObject
     public decimal BasePriceBsS => ParentProduct is { EffectivePriceBsS: > 0m } parentWithEffective
         ? parentWithEffective.EffectivePriceBsS
         : (BasePriceUSD > 0 && ExchangeRate > 0
-            ? Helpers.PricingHelper.ToBsSCeiling(BasePriceUSD, ExchangeRate)
+            ? PricingCalculator.ToBsSCeiling(BasePriceUSD, ExchangeRate)
             : (ParentProduct?.PriceBsS > 0 ? ParentProduct.PriceBsS : 0m));
 
     public VariantSelectionViewModel(

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Presentation;
 using Desktop.Client.Services;
@@ -182,13 +183,13 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
             return 0m;
         }
 
-        decimal dueLocal = PricingHelper.ToBsS(due, TodayRate);
+        decimal dueLocal = PricingCalculator.ToBsS(due, TodayRate);
         if (due > 0m && Math.Abs(typed - dueLocal) <= AmountTolerance)
         {
             return due;
         }
 
-        return PricingHelper.ToUSD4(typed, TodayRate);
+        return PricingCalculator.ToUSD(typed, TodayRate, decimals: 4);
     }
 
     /// <summary>
@@ -203,12 +204,12 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
             {
                 return Math.Round(MixedPaymentLines.Sum(line => line.AmountLocal > 0m
                     ? line.AmountLocal
-                    : PricingHelper.ToBsS(line.AmountUsd, TodayRate)), 2, MidpointRounding.AwayFromZero);
+                    : PricingCalculator.ToBsS(line.AmountUsd, TodayRate)), 2, MidpointRounding.AwayFromZero);
             }
 
             if (IsInputUsd)
             {
-                return PricingHelper.ToBsS(AmountUSD, TodayRate);
+                return PricingCalculator.ToBsS(AmountUSD, TodayRate);
             }
 
             return ParseAmount(AmountText);
@@ -217,7 +218,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     /// <summary>Saldo restante local desde los totales locales (S3), no desde el USD redondeado.</summary>
     public decimal RemainingBsS => Math.Max(0m, Math.Round(
-        PricingHelper.ToBsS(TotalOpenUSD, TodayRate) - AmountBsS, 2, MidpointRounding.AwayFromZero));
+        PricingCalculator.ToBsS(TotalOpenUSD, TodayRate) - AmountBsS, 2, MidpointRounding.AwayFromZero));
 
     public decimal SelectedTotalUSD => OpenReceivables
         .Where(option => option.IsSelected)
@@ -230,7 +231,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     public bool IsRemainingZero => AmountUSD > 0m && Math.Abs(AmountUSD - TotalOpenUSD) <= AmountTolerance;
 
-    public string PendingLocalDisplay => FormatLocalAmount(PricingHelper.ToBsS(TotalOpenUSD, TodayRate), TotalOpenUSD);
+    public string PendingLocalDisplay => FormatLocalAmount(PricingCalculator.ToBsS(TotalOpenUSD, TodayRate), TotalOpenUSD);
 
     public string PendingUsdDisplay => CurrencyDisplay.FormatPrimary(TotalOpenUSD);
 
@@ -244,7 +245,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     /// <summary>Conversión en vivo de la tarjeta de captura, según la moneda del método.</summary>
     public string LiveConversionDisplay => IsInputUsd
-        ? $"≈ {FormatLocalAmount(PricingHelper.ToBsS(ParseAmount(AmountText), TodayRate), ParseAmount(AmountText))}"
+        ? $"≈ {FormatLocalAmount(PricingCalculator.ToBsS(ParseAmount(AmountText), TodayRate), ParseAmount(AmountText))}"
         : $"≈ {CurrencyDisplay.FormatPrimary(AmountUSD)}";
 
     public string? ValidationMessage
@@ -565,7 +566,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
             return typed > dueUsd + AmountTolerance;
         }
 
-        return TodayRate > 0m && typed > PricingHelper.ToBsS(dueUsd, TodayRate) + AmountTolerance;
+        return TodayRate > 0m && typed > PricingCalculator.ToBsS(dueUsd, TodayRate) + AmountTolerance;
     }
 
     private string DefaultInputCurrencyCode
@@ -601,12 +602,12 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     private decimal ConvertUsdToInput(decimal usd, string currencyCode) =>
         string.Equals(currencyCode, "USD", StringComparison.OrdinalIgnoreCase) || TodayRate <= 0m
             ? usd
-            : PricingHelper.ToBsS(usd, TodayRate);
+            : PricingCalculator.ToBsS(usd, TodayRate);
 
     private decimal ConvertTypedToUsd(decimal typed, string currencyCode) =>
         string.Equals(currencyCode, "USD", StringComparison.OrdinalIgnoreCase)
             ? typed
-            : TodayRate > 0m ? PricingHelper.ToUSD4(typed, TodayRate) : 0m;
+            : TodayRate > 0m ? PricingCalculator.ToUSD(typed, TodayRate, decimals: 4) : 0m;
 
     private string FormatLocalAmount(decimal localAmount, decimal usdAmount)
     {
@@ -705,7 +706,7 @@ public partial class CreditPaymentAllocationOption : ObservableObject
     public decimal BalanceUSD => Receivable.BalanceUSD;
 
     public string BalanceLocalDisplay => CurrencyDisplay.Mode == MonetaryMode.Dual
-        ? CurrencyDisplay.FormatSecondary(PricingHelper.ToBsS(BalanceUSD, _todayRate))
+        ? CurrencyDisplay.FormatSecondary(PricingCalculator.ToBsS(BalanceUSD, _todayRate))
         : CurrencyDisplay.FormatPrimary(PrimaryCurrencyCodeValue);
 
     public string BalanceUsdDisplay => CurrencyDisplay.FormatPrimary(BalanceUSD);
@@ -713,5 +714,5 @@ public partial class CreditPaymentAllocationOption : ObservableObject
     private decimal PrimaryCurrencyCodeValue =>
         string.Equals(CurrencyDisplay.PrimaryCurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)
             ? BalanceUSD
-            : PricingHelper.ToBsS(BalanceUSD, _todayRate);
+            : PricingCalculator.ToBsS(BalanceUSD, _todayRate);
 }

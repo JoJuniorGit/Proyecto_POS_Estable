@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Core.Common;
 using Core.DTOs;
 using Core.Entities;
+using Core.Helpers;
 using Core.Logging;
 using Desktop.Client.Services;
 using System;
@@ -499,7 +500,7 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
             ResultProduct.MinWholesaleQuantity = MinWholesaleQuantity > 0m ? MinWholesaleQuantity : 6.000m;
             decimal rate = _exchangeRateService.CurrentRate;
             ResultProduct.PriceBsS = (rate > 0 && PriceRetailUSD > 0)
-                ? Desktop.Client.Helpers.PricingHelper.ToBsSCeiling(PriceRetailUSD, rate)
+                ? PricingCalculator.ToBsSCeiling(PriceRetailUSD, rate)
                 : (PriceRetailBsS > 0 ? PriceRetailBsS : (_initialProduct?.PriceBsS ?? 0m));
             // 8.184-T3 (S4): reglas por artículo de los selectores (null = heredar la política global).
             ResultProduct.RoundingRuleUsd = SelectedRoundingUsdOption?.Rule;

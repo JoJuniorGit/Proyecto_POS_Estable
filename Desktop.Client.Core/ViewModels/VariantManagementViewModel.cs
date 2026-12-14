@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
 
@@ -352,7 +353,7 @@ public partial class VariantItemViewModel : ObservableObject
         _exchangeRate = exchangeRate;
 
         _priceRetailBsS = (_exchangeRate > 0 && _priceRetailUSD > 0)
-            ? Helpers.PricingHelper.ToBsSCeiling(_priceRetailUSD, _exchangeRate)
+            ? PricingCalculator.ToBsSCeiling(_priceRetailUSD, _exchangeRate)
             : dto.PriceBsS;
 
         IsModified = false;
@@ -378,7 +379,7 @@ public partial class VariantItemViewModel : ObservableObject
     {
         IsModified = true;
         PriceRetailBsS = (_exchangeRate > 0 && value > 0)
-            ? Helpers.PricingHelper.ToBsSCeiling(value, _exchangeRate)
+            ? PricingCalculator.ToBsSCeiling(value, _exchangeRate)
             : 0m;
     }
 

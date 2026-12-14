@@ -397,7 +397,7 @@ public partial class PosViewModel
             BasePriceUsd = product.PriceUSD,
             BasePriceLocal = product.PriceBsS > 0m
                 ? product.PriceBsS
-                : PricingHelper.ToBsSCeiling(product.PriceUSD, CurrentExchangeRate),
+                : PricingCalculator.ToBsSCeiling(product.PriceUSD, CurrentExchangeRate),
             Terminal = Environment.MachineName
         };
 

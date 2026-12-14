@@ -1,6 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
-using Desktop.Client.Helpers;
+using Core.Helpers;
 using Desktop.Client.Services;
 using System;
 using System.Globalization;
@@ -215,7 +215,7 @@ public partial class CheckoutViewModel
         decimal rate = ResolvePreviewRate();
         decimal parsedCustom = ParseAmount(CreditUsdInputText);
         decimal targetUsd = RemainingBalanceLocal > 0m
-            ? PricingHelper.ToUSD(RemainingBalanceLocal, rate)
+            ? PricingCalculator.ToUSD(RemainingBalanceLocal, rate)
             : RemainingBalanceUsd;
 
         decimal defaultUsd = Math.Min(AvailableCreditPocketUsd, Math.Round(targetUsd, 2, MidpointRounding.AwayFromZero));
@@ -229,10 +229,10 @@ public partial class CheckoutViewModel
         }
 
         decimal applyBsS = Math.Min(RemainingBalanceLocal > 0m ? RemainingBalanceLocal : decimal.MaxValue,
-            PricingHelper.RoundToDigital(applyUsd * rate));
+            PricingCalculator.RoundToDigital(applyUsd * rate));
         if (applyBsS <= 0m)
         {
-            applyBsS = PricingHelper.RoundToDigital(applyUsd * rate);
+            applyBsS = PricingCalculator.RoundToDigital(applyUsd * rate);
         }
 
         if (applyUsd > RemainingBalanceUsd + 0.05m && applyBsS > RemainingBalanceLocal + 0.05m * rate)
@@ -253,8 +253,8 @@ public partial class CheckoutViewModel
         if (!CanApplyCreditLocal) return;
 
         decimal parsedCustom = ParseAmount(CreditLocalInputText);
-        decimal defaultBsS = Math.Min(AvailableCreditPocketLocal, PricingHelper.RoundToDigital(RemainingBalanceLocal));
-        decimal applyBsS = parsedCustom > 0m ? PricingHelper.RoundToDigital(parsedCustom) : defaultBsS;
+        decimal defaultBsS = Math.Min(AvailableCreditPocketLocal, PricingCalculator.RoundToDigital(RemainingBalanceLocal));
+        decimal applyBsS = parsedCustom > 0m ? PricingCalculator.RoundToDigital(parsedCustom) : defaultBsS;
         if (applyBsS <= 0m) return;
 
         if (applyBsS > AvailableCreditPocketLocal + 0.01m)
@@ -264,7 +264,7 @@ public partial class CheckoutViewModel
         }
 
         decimal rate = ResolvePreviewRate();
-        decimal applyUsd = PricingHelper.ToUSD(applyBsS, rate);
+        decimal applyUsd = PricingCalculator.ToUSD(applyBsS, rate);
         if (applyUsd > RemainingBalanceUsd + 0.05m && applyBsS > RemainingBalanceLocal + 0.05m * rate)
         {
             ShowWarning("Monto Excedido", "El saldo a aplicar supera el monto pendiente de la venta.");

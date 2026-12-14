@@ -363,8 +363,8 @@ public partial class ProductDialogViewModel
         ProfitPercentage = ProfitMarginRetail;
 
         decimal rate = _exchangeRateService.CurrentRate;
-        PriceRetailBsS = Desktop.Client.Helpers.PricingHelper.ToBsSCeiling(PriceRetailUSD, rate);
-        PriceWholesaleBsS = Desktop.Client.Helpers.PricingHelper.ToBsSCeiling(PriceWholesaleUSD, rate);
+        PriceRetailBsS = PricingCalculator.ToBsSCeiling(PriceRetailUSD, rate);
+        PriceWholesaleBsS = PricingCalculator.ToBsSCeiling(PriceWholesaleUSD, rate);
         PriceBsS = PriceRetailBsS;
 
         IsSellingAtLoss = PriceRetailUSD > 0m && PriceRetailUSD < CostPriceUSD;

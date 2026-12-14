@@ -148,7 +148,7 @@ public partial class ManualPriceDialogViewModel : ObservableObject
         BaseUnitPriceLocal = product is { PriceBsS: > 0m }
             ? Math.Round(product.PriceBsS, 2)
             : (IsDualMode && BaseUnitPriceUsd > 0m && _exchangeRate > 0m
-                ? PricingHelper.ToBsSCeiling(BaseUnitPriceUsd, _exchangeRate)
+                ? PricingCalculator.ToBsSCeiling(BaseUnitPriceUsd, _exchangeRate)
                 : BaseUnitPriceUsd);
 
         // Reemplazo de una línea del carrito: precargar la cantidad actual (nunca resetear a 1).
@@ -213,7 +213,7 @@ public partial class ManualPriceDialogViewModel : ObservableObject
                 LastEditedCurrency = "USD";
                 if (!IsSingleMode && TryParseAmount(trimmed, out var usd) && usd is > 0m && _exchangeRate > 0m)
                 {
-                    var derivedLocal = PricingHelper.ToBsSCeiling(usd.Value, _exchangeRate);
+                    var derivedLocal = PricingCalculator.ToBsSCeiling(usd.Value, _exchangeRate);
                     var formattedLocal = derivedLocal.ToString("0.00", CultureInfo.InvariantCulture);
                     PriceLocalText = formattedLocal;
                     _unitPriceBsText = formattedLocal;
@@ -350,7 +350,7 @@ public partial class ManualPriceDialogViewModel : ObservableObject
         if (IsSingleMode)
         {
             var singleUsd = Math.Round(usd!.Value, 4, MidpointRounding.AwayFromZero);
-            var singleLocal = _exchangeRate > 0m ? PricingHelper.ToBsSCeiling(singleUsd, _exchangeRate) : singleUsd;
+            var singleLocal = _exchangeRate > 0m ? PricingCalculator.ToBsSCeiling(singleUsd, _exchangeRate) : singleUsd;
             Result = new ManualPriceDialogResult(singleUsd, singleLocal, qty);
             return;
         }
@@ -369,12 +369,12 @@ public partial class ManualPriceDialogViewModel : ObservableObject
 
         if (usd.HasValue)
         {
-            Result = new ManualPriceDialogResult(usd.Value, PricingHelper.ToBsSCeiling(usd.Value, _exchangeRate), qty);
+            Result = new ManualPriceDialogResult(usd.Value, PricingCalculator.ToBsSCeiling(usd.Value, _exchangeRate), qty);
             return;
         }
 
         var localValue = effectiveLocal!.Value;
-        Result = new ManualPriceDialogResult(PricingHelper.ToUSD(localValue, _exchangeRate), localValue, qty);
+        Result = new ManualPriceDialogResult(PricingCalculator.ToUSD(localValue, _exchangeRate), localValue, qty);
     }
 
     [RelayCommand]
@@ -416,7 +416,7 @@ public partial class ManualPriceDialogViewModel : ObservableObject
         if (IsSingleMode)
         {
             resolvedUsd = Math.Round(usd!.Value, 4, MidpointRounding.AwayFromZero);
-            resolvedLocal = _exchangeRate > 0m ? PricingHelper.ToBsSCeiling(resolvedUsd, _exchangeRate) : resolvedUsd;
+            resolvedLocal = _exchangeRate > 0m ? PricingCalculator.ToBsSCeiling(resolvedUsd, _exchangeRate) : resolvedUsd;
         }
         else if (usd.HasValue && local.HasValue)
         {
@@ -431,12 +431,12 @@ public partial class ManualPriceDialogViewModel : ObservableObject
         else if (usd.HasValue)
         {
             resolvedUsd = usd.Value;
-            resolvedLocal = PricingHelper.ToBsSCeiling(usd.Value, _exchangeRate);
+            resolvedLocal = PricingCalculator.ToBsSCeiling(usd.Value, _exchangeRate);
         }
         else
         {
             resolvedLocal = local!.Value;
-            resolvedUsd = PricingHelper.ToUSD(resolvedLocal, _exchangeRate);
+            resolvedUsd = PricingCalculator.ToUSD(resolvedLocal, _exchangeRate);
         }
 
         DesiredUnitPriceUsd = resolvedUsd;

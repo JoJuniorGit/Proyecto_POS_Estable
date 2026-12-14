@@ -634,7 +634,7 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     private async Task InitializeAsync()
     {
         // Initial sync from API — if this fails, the app starts with rate = 0
-        // which is safe (PricingHelper returns 0 for rate <= 0)
+        // which is safe (PricingCalculator returns 0 for rate <= 0)
         try
         {
             await GetCurrentRateAsync();

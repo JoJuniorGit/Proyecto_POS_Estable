@@ -84,7 +84,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         decimal rate = ResolvePreviewRate();
         return System.Math.Max(0m, (OverrideSale!.TotalBsS > 0m
             ? OverrideSale.TotalBsS - OverrideSale.Payments.Sum(p => p.AmountBsS > 0m ? p.AmountBsS : (p.Amount * (p.ExchangeRate > 0m ? p.ExchangeRate : rate)))
-            : PricingHelper.ToBsS(TotalUSD, rate)));
+            : PricingCalculator.ToBsS(TotalUSD, rate)));
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         var items = _sale.Items;
         if (items == null || items.Count == 0)
         {
-            return PricingHelper.ToBsS(TotalUSD, rate);
+            return PricingCalculator.ToBsS(TotalUSD, rate);
         }
 
         decimal total = 0m;
@@ -120,17 +120,17 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             // Espejo del guard del backend (CheckoutCalculationService): la línea manual conserva
             // el Bs.S aprobado y solo cae al techo si el snapshot no existe.
             decimal unitPriceBsS = item.IsCustomPrice && item.UnitPriceBsS > 0m
-                ? PricingHelper.RoundToDigital(item.UnitPriceBsS)
+                ? PricingCalculator.RoundToDigital(item.UnitPriceBsS)
                 : item.IsCustomPrice
-                    ? PricingHelper.ToBsSCeiling(item.UnitPrice, rate)
+                    ? PricingCalculator.ToBsSCeiling(item.UnitPrice, rate)
                     : EffectivePriceVesHelper.EffectiveBsS(item.UnitPrice, rate, item.RoundingRuleCashBs, neverRoundDown: true);
-            total += PricingHelper.RoundToDigital(item.Quantity * unitPriceBsS);
+            total += PricingCalculator.RoundToDigital(item.Quantity * unitPriceBsS);
         }
 
-        return PricingHelper.RoundToDigital(total);
+        return PricingCalculator.RoundToDigital(total);
     }
 
-    public decimal SubtotalLocal => _sale.SubtotalBsS > 0m ? _sale.SubtotalBsS : PricingHelper.ToBsS(_sale.Subtotal, ResolvePreviewRate());
+    public decimal SubtotalLocal => _sale.SubtotalBsS > 0m ? _sale.SubtotalBsS : PricingCalculator.ToBsS(_sale.Subtotal, ResolvePreviewRate());
 
     public decimal PaidAmountUsd => Payments.Sum(p => p.AmountUsd);
     public bool HasPaidAmount => PaidAmountLocal > 0m;
@@ -165,11 +165,11 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     /// de cada pago. Solo display: TotalUSD y RemainingBalanceUsd canónicos siguen rigiendo el
     /// gate (CanFinalize/IsFullLiquidation no cambian de semántica).
     /// </summary>
-    public decimal TotalUsdEffective => PricingHelper.ToUSD(TotalAmountLocal, ResolvePreviewRate());
+    public decimal TotalUsdEffective => PricingCalculator.ToUSD(TotalAmountLocal, ResolvePreviewRate());
 
     /// <summary>Restante en USD = inverso del restante Bs.S (servidor con preview fresco; local
     /// como respaldo de presentación) — elimina el desfase contra la cifra Bs.S que se cobra.</summary>
-    public decimal RemainingUsdEffective => PricingHelper.ToUSD(RemainingBalanceLocal, ResolvePreviewRate());
+    public decimal RemainingUsdEffective => PricingCalculator.ToUSD(RemainingBalanceLocal, ResolvePreviewRate());
 
     public bool HasChange => IsExchangeMode
         ? ComputeExchangeHasChange()
@@ -181,7 +181,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         ? ComputeExchangeChangeLocal()
         : (IsPreviewFresh ? _preview!.ChangeDueBsS : 0m);
     public decimal ChangeDueUsd => IsExchangeMode
-        ? PricingHelper.ToUSD(ChangeDueLocal, ResolvePreviewRate())
+        ? PricingCalculator.ToUSD(ChangeDueLocal, ResolvePreviewRate())
         : (IsPreviewFresh ? _preview!.ChangeDueUSD : 0m);
     public decimal RemainingOrChangeLocal => HasChange ? ChangeDueLocal : RemainingBalanceLocal;
     public decimal RemainingOrChangeUsd => HasChange ? ChangeDueUsd : RemainingUsdEffective;
@@ -246,13 +246,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             decimal raw = ParseAmount(AmountBsSText);
             if (IsUsdMethod(SelectedMethod))
             {
-                return PricingHelper.RoundToDigital(raw);
+                return PricingCalculator.RoundToDigital(raw);
             }
 
             decimal rate = ResolvePreviewRate();
             if (rate <= 0) return 0;
             // 8.185-T5 (S4): misma derivación de par que el pago real (una pata de la otra).
-            return PricingHelper.ToUSD(raw, rate);
+            return PricingCalculator.ToUSD(raw, rate);
         }
     }
 

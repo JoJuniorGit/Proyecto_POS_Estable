@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Validation;
 using System;
@@ -96,7 +97,7 @@ public partial class CartItemViewModel : ObservableObject
     public decimal UnitPriceBsS => _isHistorical 
         ? _saleItem.UnitPriceBsS 
         : _saleItem.IsCustomPrice && _saleItem.UnitPriceBsS > 0m
-            ? PricingHelper.RoundToDigital(_saleItem.UnitPriceBsS)
+            ? PricingCalculator.RoundToDigital(_saleItem.UnitPriceBsS)
             : EffectivePriceVesHelper.EffectiveBsS(
                 _saleItem.UnitPrice,
                 _currentExchangeRate,
@@ -170,5 +171,5 @@ public partial class CartItemViewModel : ObservableObject
     public decimal Subtotal => _saleItem.Quantity * _saleItem.UnitPrice;
     public decimal SubtotalBsS => _isHistorical 
         ? _saleItem.SubtotalBsS 
-        : PricingHelper.RoundToDigital(_saleItem.Quantity * UnitPriceBsS);
+        : PricingCalculator.RoundToDigital(_saleItem.Quantity * UnitPriceBsS);
 }

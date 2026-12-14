@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
 using Core.Entities;
+using Core.Helpers;
 
 namespace Desktop.Client.ViewModels;
 
@@ -127,14 +128,14 @@ public partial class EditableSaleItemVm : ObservableObject
     public decimal UnitPriceBsS => IsManualPrice
         // Precio manual autorizado: el helper de redondeo de efectivo (enteros/psicológicos) no
         // aplica; se respeta el valor exacto USD × tasa a 2dp de la vista previa al guardado.
-        ? Helpers.PricingHelper.RoundToDigital(UnitPrice * ExchangeRate)
+        ? PricingCalculator.RoundToDigital(UnitPrice * ExchangeRate)
         : Helpers.EffectivePriceVesHelper.EffectiveBsS(
             UnitPrice,
             ExchangeRate,
             RoundingRuleCashBs,
             NeverRoundDownCashBs);
     public decimal Subtotal => Quantity * UnitPrice;
-    public decimal SubtotalBsS => Helpers.PricingHelper.RoundToDigital(Quantity * UnitPriceBsS);
+    public decimal SubtotalBsS => PricingCalculator.RoundToDigital(Quantity * UnitPriceBsS);
 
     public IRelayCommand IncreaseQuantityCommand { get; }
     public IRelayCommand DecreaseQuantityCommand { get; }
