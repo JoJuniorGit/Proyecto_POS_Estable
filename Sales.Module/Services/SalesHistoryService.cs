@@ -7,7 +7,9 @@ using Sales.Module.DTOs;
 using Sales.Module.Entities;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -131,36 +133,152 @@ internal sealed class SalesHistoryService
             query = query.Where(s => s.CashierId == cashierId.Value);
         }
 
+        return ApplySearchFilter(query, search, includeCashier: false);
+    }
+
+    private IQueryable<Sale> ApplySearchFilter(IQueryable<Sale> query, string? search, bool includeCashier)
+    {
         if (string.IsNullOrWhiteSpace(search))
         {
             return query;
         }
 
         var term = search.Trim();
-        bool isNumericTerm = int.TryParse(term, out var invoiceMatch);
-        var lowered = term.ToLower();
+        var textPredicate = BuildTextSearchPredicate(term, includeCashier);
 
+        if (!TryParseInvoicePrefix(term, out var invoicePrefix))
+        {
+            return query.Where(textPredicate);
+        }
+
+        var ranges = BuildInvoicePrefixRanges(invoicePrefix);
+        if (ranges.Count == 0)
+        {
+            return query.Where(textPredicate);
+        }
+
+        var parameter = textPredicate.Parameters[0];
+        var invoiceProperty = Expression.Property(parameter, nameof(Sale.InvoiceNumber));
+        Expression combinedBody = textPredicate.Body;
+
+        foreach (var (min, max) in ranges)
+        {
+            Expression rangePredicate = min == max
+                ? Expression.Equal(
+                    invoiceProperty,
+                    Expression.Constant((int?)min, typeof(int?)))
+                : Expression.AndAlso(
+                    Expression.GreaterThanOrEqual(
+                        invoiceProperty,
+                        Expression.Constant((int?)min, typeof(int?))),
+                    Expression.LessThanOrEqual(
+                        invoiceProperty,
+                        Expression.Constant((int?)max, typeof(int?))));
+
+            combinedBody = Expression.OrElse(combinedBody, rangePredicate);
+        }
+
+        return query.Where(Expression.Lambda<Func<Sale, bool>>(combinedBody, parameter));
+    }
+
+    private Expression<Func<Sale, bool>> BuildTextSearchPredicate(string term, bool includeCashier)
+    {
         // Npgsql keeps ILIKE (pg_trgm); InMemory/SQLite cannot translate it, so the test
         // harness uses the lowercased Contains equivalent (same pattern as SalesCustomerService).
         if (_context.Database.IsNpgsql())
         {
             var pattern = LikePattern.ToLikePattern(term);
-            return query.Where(s =>
-                (isNumericTerm && s.InvoiceNumber == invoiceMatch)
-                || (s.InvoiceNumber != null && s.InvoiceNumber.Value.ToString().Contains(term))
-                || (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern))
+            if (includeCashier)
+            {
+                return s =>
+                    (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern))
+                    || (s.CustomerCedula != null && EF.Functions.ILike(s.CustomerCedula, pattern))
+                    || (s.Customer != null && EF.Functions.ILike(s.Customer.Name, pattern))
+                    || (s.Customer != null && EF.Functions.ILike(s.Customer.CedulaOrRif, pattern))
+                    || (s.Cashier != null
+                        && ((s.Cashier.Name != null && EF.Functions.ILike(s.Cashier.Name, pattern))
+                            || (s.Cashier.FullName != null && EF.Functions.ILike(s.Cashier.FullName, pattern))
+                            || (s.Cashier.Cedula != null && EF.Functions.ILike(s.Cashier.Cedula, pattern))));
+            }
+
+            return s =>
+                (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern))
                 || (s.CustomerCedula != null && EF.Functions.ILike(s.CustomerCedula, pattern))
                 || (s.Customer != null && EF.Functions.ILike(s.Customer.Name, pattern))
-                || (s.Customer != null && EF.Functions.ILike(s.Customer.CedulaOrRif, pattern)));
+                || (s.Customer != null && EF.Functions.ILike(s.Customer.CedulaOrRif, pattern));
         }
 
-        return query.Where(s =>
-            (isNumericTerm && s.InvoiceNumber == invoiceMatch)
-            || (s.InvoiceNumber != null && s.InvoiceNumber.Value.ToString().Contains(term))
-            || (s.CustomerName != null && s.CustomerName.ToLower().Contains(lowered))
+        var lowered = term.ToLower();
+        if (includeCashier)
+        {
+            return s =>
+                (s.CustomerName != null && s.CustomerName.ToLower().Contains(lowered))
+                || (s.CustomerCedula != null && s.CustomerCedula.ToLower().Contains(lowered))
+                || (s.Customer != null && s.Customer.Name.ToLower().Contains(lowered))
+                || (s.Customer != null && s.Customer.CedulaOrRif.ToLower().Contains(lowered))
+                || (s.Cashier != null
+                    && ((s.Cashier.Name != null && s.Cashier.Name.ToLower().Contains(lowered))
+                        || (s.Cashier.FullName != null && s.Cashier.FullName.ToLower().Contains(lowered))
+                        || (s.Cashier.Cedula != null && s.Cashier.Cedula.ToLower().Contains(lowered))));
+        }
+
+        return s =>
+            (s.CustomerName != null && s.CustomerName.ToLower().Contains(lowered))
             || (s.CustomerCedula != null && s.CustomerCedula.ToLower().Contains(lowered))
             || (s.Customer != null && s.Customer.Name.ToLower().Contains(lowered))
-            || (s.Customer != null && s.Customer.CedulaOrRif.ToLower().Contains(lowered)));
+            || (s.Customer != null && s.Customer.CedulaOrRif.ToLower().Contains(lowered));
+    }
+
+    internal static bool TryParseInvoicePrefix(string term, out int prefix)
+    {
+        prefix = 0;
+        if (string.IsNullOrEmpty(term))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < term.Length; i++)
+        {
+            if (!char.IsAsciiDigit(term[i]))
+            {
+                return false;
+            }
+        }
+
+        return int.TryParse(term, NumberStyles.None, CultureInfo.InvariantCulture, out prefix);
+    }
+
+    internal static List<(int Min, int Max)> BuildInvoicePrefixRanges(int prefix)
+    {
+        var ranges = new List<(int Min, int Max)>();
+        if (prefix < 0)
+        {
+            return ranges;
+        }
+
+        if (prefix == 0)
+        {
+            ranges.Add((0, 0));
+            return ranges;
+        }
+
+        long min = prefix;
+        long max = prefix;
+        while (min <= int.MaxValue)
+        {
+            int clampedMax = max >= int.MaxValue ? int.MaxValue : (int)max;
+            ranges.Add(((int)min, clampedMax));
+
+            if (min > int.MaxValue / 10)
+            {
+                break;
+            }
+
+            min *= 10;
+            max = max * 10 + 9;
+        }
+
+        return ranges;
     }
 
     private static IQueryable<Sale> ApplyPendingPickupStatusFilter(IQueryable<Sale> query, string? status)
@@ -255,23 +373,9 @@ internal sealed class SalesHistoryService
         if (startUtc.HasValue) query = query.Where(s => s.Date >= startUtc.Value);
         if (endExclusiveUtc.HasValue) query = query.Where(s => s.Date < endExclusiveUtc.Value);
 
-        // Búsqueda multicampo: ILIKE para explotar pg_trgm, con comodines escapados.
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            var pattern = LikePattern.ToLikePattern(term);
-            var isNumericTerm = int.TryParse(term, out var invoiceMatch);
-
-            query = query.Where(s =>
-                (s.CustomerName != null && EF.Functions.ILike(s.CustomerName, pattern)) ||
-                (s.CustomerCedula != null && EF.Functions.ILike(s.CustomerCedula, pattern)) ||
-                (s.Cashier != null &&
-                 ((s.Cashier.Name != null && EF.Functions.ILike(s.Cashier.Name, pattern)) ||
-                  (s.Cashier.FullName != null && EF.Functions.ILike(s.Cashier.FullName, pattern)) ||
-                  (s.Cashier.Cedula != null && EF.Functions.ILike(s.Cashier.Cedula, pattern)))) ||
-                (s.InvoiceNumber != null && s.InvoiceNumber.Value.ToString().Contains(term)) ||
-                (isNumericTerm && s.InvoiceNumber == invoiceMatch));
-        }
+        // Búsqueda multicampo: ILIKE/Contains para texto y rangos acotados para InvoiceNumber
+        // (aprovecha IX_Sales_InvoiceNumber sin casts ni ToString().Contains()).
+        query = ApplySearchFilter(query, search, includeCashier: true);
 
         int totalCount = await query.CountAsync(cancellationToken);
 
