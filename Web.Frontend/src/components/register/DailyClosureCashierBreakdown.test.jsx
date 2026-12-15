@@ -31,12 +31,13 @@ const userRow = {
   ],
 };
 
-function renderView(breakdown) {
+function renderView(breakdown, showUsd = true) {
   return renderToString(
     <DailyClosureCashierBreakdownView
       breakdown={breakdown}
       formatLocal={formatLocal}
       formatUsd={formatUsd}
+      showUsd={showUsd}
     />
   ).replace(/<!--[\s\S]*?-->/g, '');
 }
@@ -57,10 +58,27 @@ describe('DailyClosureCashierBreakdownView [Model A S4]', () => {
     assert.match(html, /U10\.00/);
     assert.match(html, /L108\.00/);
     assert.match(html, /Efectivo/);
+    // USD method amounts use the USD formatter, not the local one.
+    assert.match(html, /Efectivo \(USD\): U12\.00/);
+    assert.doesNotMatch(html, /Efectivo \(USD\): L12\.00/);
     assert.match(html, /Sin atribuir/);
     assert.match(html, /Total General de Tienda/);
     assert.match(html, /L116\.00/);
     assert.match(html, /<strong[^>]*>Total General de Tienda<\/strong>|<strong>Total General de Tienda<\/strong>/);
+  });
+
+  it('Single mode hides USD columns while keeping local totals and method currency formatting', () => {
+    const html = renderView({
+      closureId: 9,
+      users: [userRow],
+      unattributed: { ...userRow, userId: null, cashierName: 'Sin atribuir', netExpectedLocal: 8, netExpectedUsd: 1 },
+      storeGrandTotal: { ...userRow, netExpectedLocal: 116, netExpectedUsd: 13 },
+    }, false);
+
+    assert.match(html, /L100\.00/);
+    assert.match(html, /L116\.00/);
+    assert.doesNotMatch(html, /U10\.00/);
+    assert.doesNotMatch(html, /U13\.00/);
   });
 
   it('hides Sin atribuir when the unattributed row is all zero', () => {

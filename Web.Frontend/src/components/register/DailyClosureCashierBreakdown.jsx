@@ -3,6 +3,7 @@ import { AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { normalizeRole } from '../../navigation/roleViews';
+import { resolveLocalCurrencyProfile } from './registerFormLogic';
 import {
   getDailyClosureCashierBreakdown,
   getDailyClosureCashierBreakdownByDate,
@@ -32,10 +33,14 @@ function defaultFormatAmount(value) {
   return Number(value || 0).toFixed(2);
 }
 
-function BreakdownRow({ row, formatLocal, formatUsd }) {
+function BreakdownRow({ row, formatLocal, formatUsd, showUsd = true }) {
   const name = row?.cashierName || 'Sin atribuir';
   const cedula = row?.cashierCedula;
   const methods = Array.isArray(row?.methodBreakdown) ? row.methodBreakdown : [];
+  const formatMethodAmount = (method) => {
+    const currency = String(method?.currencyCode || '').trim().toUpperCase();
+    return currency === 'USD' ? formatUsd(method?.expectedAmount) : formatLocal(method?.expectedAmount);
+  };
 
   return (
     <>
@@ -45,19 +50,24 @@ function BreakdownRow({ row, formatLocal, formatUsd }) {
           {cedula && <div className="text-xs text-muted font-mono">{cedula}</div>}
         </td>
         <td className="text-right font-mono text-nowrap">
-          {Number(row?.salesCount) || 0} · {formatLocal(row?.grossSalesLocal)} · {formatUsd(row?.grossSalesUsd)}
+          {Number(row?.salesCount) || 0} · {formatLocal(row?.grossSalesLocal)}
+          {showUsd && <> · {formatUsd(row?.grossSalesUsd)}</>}
         </td>
         <td className="text-right font-mono text-nowrap">
-          {formatLocal(row?.collectionsLocal)} · {formatUsd(row?.collectionsUsd)}
+          {formatLocal(row?.collectionsLocal)}
+          {showUsd && <> · {formatUsd(row?.collectionsUsd)}</>}
         </td>
         <td className="text-right font-mono text-nowrap">
-          {Number(row?.returnsCount) || 0} · {formatLocal(row?.returnsLocal)} · {formatUsd(row?.returnsUsd)}
+          {Number(row?.returnsCount) || 0} · {formatLocal(row?.returnsLocal)}
+          {showUsd && <> · {formatUsd(row?.returnsUsd)}</>}
         </td>
         <td className="text-right font-mono text-nowrap">
-          {formatLocal(row?.pettyCashLocal)} · {formatUsd(row?.pettyCashUsd)}
+          {formatLocal(row?.pettyCashLocal)}
+          {showUsd && <> · {formatUsd(row?.pettyCashUsd)}</>}
         </td>
         <td className="text-right font-mono font-bold text-nowrap">
-          {formatLocal(row?.netExpectedLocal)} · {formatUsd(row?.netExpectedUsd)}
+          {formatLocal(row?.netExpectedLocal)}
+          {showUsd && <> · {formatUsd(row?.netExpectedUsd)}</>}
         </td>
       </tr>
       {methods.length > 0 && (
@@ -66,7 +76,7 @@ function BreakdownRow({ row, formatLocal, formatUsd }) {
             {methods.map((method, index) => (
               <span key={`${method?.paymentMethod || 'method'}-${method?.currencyCode || ''}-${index}`}>
                 {index > 0 ? ' · ' : ''}
-                {method?.paymentMethod} ({method?.currencyCode}): {formatLocal(method?.expectedAmount)}
+                {method?.paymentMethod} ({method?.currencyCode}): {formatMethodAmount(method)}
               </span>
             ))}
           </td>
@@ -80,6 +90,7 @@ export function DailyClosureCashierBreakdownView({
   breakdown,
   formatLocal = defaultFormatAmount,
   formatUsd = defaultFormatAmount,
+  showUsd = true,
 }) {
   if (!breakdown || typeof breakdown !== 'object') return null;
 
@@ -112,6 +123,7 @@ export function DailyClosureCashierBreakdownView({
                 row={row}
                 formatLocal={formatLocal}
                 formatUsd={formatUsd}
+                showUsd={showUsd}
               />
             ))}
             {showUnattributed && (
@@ -119,6 +131,7 @@ export function DailyClosureCashierBreakdownView({
                 row={unattributed}
                 formatLocal={formatLocal}
                 formatUsd={formatUsd}
+                showUsd={showUsd}
               />
             )}
           </tbody>
@@ -129,19 +142,34 @@ export function DailyClosureCashierBreakdownView({
                   <strong>Total General de Tienda</strong>
                 </th>
                 <td className="text-right font-mono font-bold text-nowrap">
-                  <strong>{formatLocal(grandTotal.grossSalesLocal)} · {formatUsd(grandTotal.grossSalesUsd)}</strong>
+                  <strong>
+                    {formatLocal(grandTotal.grossSalesLocal)}
+                    {showUsd && <> · {formatUsd(grandTotal.grossSalesUsd)}</>}
+                  </strong>
                 </td>
                 <td className="text-right font-mono font-bold text-nowrap">
-                  <strong>{formatLocal(grandTotal.collectionsLocal)} · {formatUsd(grandTotal.collectionsUsd)}</strong>
+                  <strong>
+                    {formatLocal(grandTotal.collectionsLocal)}
+                    {showUsd && <> · {formatUsd(grandTotal.collectionsUsd)}</>}
+                  </strong>
                 </td>
                 <td className="text-right font-mono font-bold text-nowrap">
-                  <strong>{formatLocal(grandTotal.returnsLocal)} · {formatUsd(grandTotal.returnsUsd)}</strong>
+                  <strong>
+                    {formatLocal(grandTotal.returnsLocal)}
+                    {showUsd && <> · {formatUsd(grandTotal.returnsUsd)}</>}
+                  </strong>
                 </td>
                 <td className="text-right font-mono font-bold text-nowrap">
-                  <strong>{formatLocal(grandTotal.pettyCashLocal)} · {formatUsd(grandTotal.pettyCashUsd)}</strong>
+                  <strong>
+                    {formatLocal(grandTotal.pettyCashLocal)}
+                    {showUsd && <> · {formatUsd(grandTotal.pettyCashUsd)}</>}
+                  </strong>
                 </td>
                 <td className="text-right font-mono font-bold text-nowrap">
-                  <strong>{formatLocal(grandTotal.netExpectedLocal)} · {formatUsd(grandTotal.netExpectedUsd)}</strong>
+                  <strong>
+                    {formatLocal(grandTotal.netExpectedLocal)}
+                    {showUsd && <> · {formatUsd(grandTotal.netExpectedUsd)}</>}
+                  </strong>
                 </td>
               </tr>
             </tfoot>
@@ -154,7 +182,8 @@ export function DailyClosureCashierBreakdownView({
 
 export default function DailyClosureCashierBreakdown({ closureId = null, date = null }) {
   const { user } = useAuth();
-  const { formatPrimary, formatSecondary } = useMonetaryProfile();
+  const { profile, formatPrimary, formatSecondary } = useMonetaryProfile();
+  const { isDual } = resolveLocalCurrencyProfile(profile);
   const isAdmin = normalizeRole(user?.role) === 'Admin';
   const [breakdown, setBreakdown] = useState(null);
   const [error, setError] = useState(null);
@@ -202,6 +231,7 @@ export default function DailyClosureCashierBreakdown({ closureId = null, date = 
       breakdown={breakdown}
       formatLocal={formatSecondary}
       formatUsd={formatPrimary}
+      showUsd={isDual}
     />
   );
 }

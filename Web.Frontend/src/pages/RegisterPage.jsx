@@ -13,7 +13,8 @@ import {
   Clock,
   CheckCircle,
   Lock,
-  AlertCircle
+  AlertCircle,
+  HandCoins
 } from 'lucide-react';
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useAuth } from '../context/AuthContext';
@@ -383,6 +384,19 @@ function RegisterPageContent() {
           >
             <FastForward size={18} /> Adelanto de efectivo
           </button>
+
+          {showPettyCash && !isAdmin && (
+            <button
+              type="button"
+              className="btn btn-outline flex-align-center justify-content-center gap-2 register-action-btn"
+              onClick={() => setIsPettyCashExpenseOpen(true)}
+              disabled={!session}
+              title="Registrar gasto de caja chica"
+              data-testid="register-petty-cash-action"
+            >
+              <HandCoins size={18} /> Caja chica
+            </button>
+          )}
 
           {showCloseCashDrawer && (
             <button

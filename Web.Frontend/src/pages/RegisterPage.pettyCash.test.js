@@ -68,6 +68,12 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     assert.match(html, /Ingreso de caja/);
     assert.match(html, /Acceso limitado/);
     assert.doesNotMatch(html, /Cerrar caja/);
+    // Model A correction: Manager/Cashier keep a direct path to register petty cash
+    // without fetching the Admin-only list/balances.
+    assert.match(html, /data-testid="register-petty-cash-action"/);
+    assert.match(html, /Caja chica/);
+    assert.match(source, /showPettyCash && !isAdmin/);
+    assert.match(source, /setIsPettyCashExpenseOpen\(true\)/);
   });
 
   it('3. keeps the Driver out of the register view entirely', () => {
