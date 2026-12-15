@@ -283,6 +283,100 @@ describe('api.js resolveBaseUrl', () => {
       if (originalFetch) global.fetch = originalFetch; else delete global.fetch;
     }
   });
+
+  it('12. On reverse-proxy port 8443 with ?paired=true&pair=<token>&thumbprint=ABC claims against origin and scrubs params', async () => {
+    const calls = [];
+    const replaceCalls = [];
+    const originalFetch = global.fetch;
+    global.fetch = async (url, config) => {
+      calls.push({ url, config });
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({ status: 'ok', paired: true }),
+        text: async () => ''
+      };
+    };
+    global.window = {
+      location: {
+        protocol: 'https:',
+        origin: 'https://pos.local:8443',
+        hostname: 'pos.local',
+        port: '8443',
+        search: '?paired=true&pair=TOKEN&thumbprint=ABC',
+        pathname: '/',
+        hash: '',
+        reload: () => {}
+      },
+      history: {
+        replaceState: (...args) => { replaceCalls.push(args); }
+      }
+    };
+
+    try {
+      const url = resolveBaseUrl();
+      assert.strictEqual(url, 'https://pos.local:8443');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      assert.strictEqual(calls.length, 1, 'pair token must be claimed exactly once on 8443');
+      assert.strictEqual(calls[0].url, 'https://pos.local:8443/api/pairing/claim');
+      assert.strictEqual(calls[0].config.method, 'POST');
+      assert.deepStrictEqual(JSON.parse(calls[0].config.body), { token: 'TOKEN' });
+      assert.strictEqual(replaceCalls.length, 1, 'pairing params must be scrubbed from the URL');
+      assert.strictEqual(replaceCalls[0][2], '/', 'pair and thumbprint must not remain in the URL');
+      assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
+    } finally {
+      if (originalFetch) global.fetch = originalFetch; else delete global.fetch;
+    }
+  });
+
+  it('13. On default HTTPS port (empty port) claims against origin and scrubs pair', async () => {
+    const calls = [];
+    const replaceCalls = [];
+    const originalFetch = global.fetch;
+    global.fetch = async (url, config) => {
+      calls.push({ url, config });
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({ status: 'ok', paired: true }),
+        text: async () => ''
+      };
+    };
+    global.window = {
+      location: {
+        protocol: 'https:',
+        origin: 'https://pos.local',
+        hostname: 'pos.local',
+        port: '',
+        search: '?paired=true&pair=TOKEN',
+        pathname: '/',
+        hash: '',
+        reload: () => {}
+      },
+      history: {
+        replaceState: (...args) => { replaceCalls.push(args); }
+      }
+    };
+
+    try {
+      const url = resolveBaseUrl();
+      assert.strictEqual(url, 'https://pos.local');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      assert.strictEqual(calls.length, 1, 'pair token must be claimed exactly once on default port');
+      assert.strictEqual(calls[0].url, 'https://pos.local/api/pairing/claim');
+      assert.strictEqual(calls[0].config.method, 'POST');
+      assert.deepStrictEqual(JSON.parse(calls[0].config.body), { token: 'TOKEN' });
+      assert.strictEqual(replaceCalls.length, 1, 'pairing params must be scrubbed from the URL');
+      assert.strictEqual(replaceCalls[0][2], '/', 'pair must not remain in the URL');
+      assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
+    } finally {
+      if (originalFetch) global.fetch = originalFetch; else delete global.fetch;
+    }
+  });
 });
 
 describe('saleRecovery cashier isolation (#12)', () => {

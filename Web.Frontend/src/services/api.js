@@ -69,10 +69,11 @@ export function resolveBaseUrl() {
   const hostname = window.location?.hostname || 'localhost';
   const port = window.location?.port ? String(window.location.port) : '';
 
-  // #7: el QR de emparejamiento apunta al origen Kestrel (5000/5001) sin ?api=.
+  // #7: el QR de emparejamiento apunta al propio origen sin ?api=, en cualquier puerto
+  // (Kestrel 5000/5001, reverse-proxy HTTPS 8443/443, etc.); solo se salta el dev Vite 5173.
   // Reclamar antes del early-exit: el objetivo es el propio origen, así que no se
   // persiste URL ni se recarga; el token se limpia de la URL tras el intento.
-  if (port === '5000' || port === '5001') {
+  if (port !== '5173') {
     try {
       const pairParams = new URLSearchParams(window.location?.search || '');
       const pairToken = pairParams.get('pair');
@@ -86,7 +87,7 @@ export function resolveBaseUrl() {
       }
     } catch (err) {
       if (typeof console !== 'undefined' && console.warn) {
-        console.warn('Error claiming pairing token on default port:', err);
+        console.warn('Error claiming pairing token:', err);
       }
     }
   }
