@@ -25,6 +25,7 @@ import {
   normalizeCurrencyCode,
 } from '../../utils/monetaryProfile';
 import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency.js';
+import { normalizeRole } from '../../navigation/roleViews';
 import './RegisterModals.css';
 
 const COMMISSION_UNAVAILABLE_MESSAGE = 'No se pudo obtener la comisión configurada del servidor. No se puede procesar el adelanto.';
@@ -230,6 +231,9 @@ export default function CashAdvanceModal({
   if (!attemptHolderRef.current) {
     attemptHolderRef.current = createIdempotentAttemptHolder(() => generateIdempotencyKey('cash-adv'));
   }
+  // Model A (S1): available-cash figures are Admin-only display; Manager/Cashier
+  // advances stay authorized and their balances remain internal validation only.
+  const isAdmin = normalizeRole(user?.role) === 'Admin';
   const isSingleMode = mode === MONETARY_MODE_SINGLE;
   const effectiveExchangeRate = isSingleMode ? 1 : Number(exchangeRate);
   const hasRate = effectiveExchangeRate > 0;
@@ -311,7 +315,7 @@ export default function CashAdvanceModal({
   const projectedDispensedBalance = availableDispensedBalance === null
     ? null
     : availableDispensedBalance - (parseFloat(amountBsS) || 0);
-  const projectedDispensedDisplay = selectedDispensedMethod
+  const projectedDispensedDisplay = isAdmin && selectedDispensedMethod
     ? `Existencia actual: ${formatDispensed(availableDispensedBalance)} \u2192 Existencia tras el avance: ${formatDispensed(projectedDispensedBalance)}`
     : '';
 
@@ -389,13 +393,18 @@ export default function CashAdvanceModal({
         return;
       }
 
+      // Model A (S1, verifier): non-Admin lean payloads carry no balances, so the
+      // client must not reject on them — the server validates liquidity. Admin keeps
+      // the figured guard byte-identical; all non-balance validations stay.
       if (hasPhysicalMethods) {
-        const dispensedError = validateDispensedBalance(selectedDispensedMethod, numRequested);
-        if (dispensedError) {
-          setError(dispensedError);
-          return;
+        if (isAdmin) {
+          const dispensedError = validateDispensedBalance(selectedDispensedMethod, numRequested);
+          if (dispensedError) {
+            setError(dispensedError);
+            return;
+          }
         }
-      } else if (numRequested > availableCashBsS) {
+      } else if (isAdmin && numRequested > availableCashBsS) {
         setError(`El monto solicitado (${formatSecondary(numRequested)}) supera el efectivo disponible en caja (${formatSecondary(availableCashBsS)}).`);
         return;
       }
@@ -502,10 +511,12 @@ export default function CashAdvanceModal({
         </div>
       ) : (
         <form id="cash-advance-form" onSubmit={handleSubmit} className="regmod-form cash-advance-form">
-          <div className="regmod-availability">
-            <span className="regmod-availability-label">Disponible en método físico</span>
-            <span className="regmod-availability-value">{availableDisplay}</span>
-          </div>
+          {isAdmin && (
+            <div className="regmod-availability">
+              <span className="regmod-availability-label">Disponible en método físico</span>
+              <span className="regmod-availability-value">{availableDisplay}</span>
+            </div>
+          )}
 
           {isOpen && !hasRate && (
             <div className="regmod-alert regmod-alert--warning" role="alert" data-testid="cash-advance-missing-rate">
@@ -542,7 +553,7 @@ export default function CashAdvanceModal({
               >
                 {physicalMethods.map((method) => (
                   <option key={method.paymentMethodId} value={method.paymentMethodId}>
-                    {formatPhysicalMethodLabel(method)} — Disponible: {formatPhysicalMethodAmount(method, resolvePhysicalMethodBalance(method))}
+                    {formatPhysicalMethodLabel(method)}{isAdmin ? ` — Disponible: ${formatPhysicalMethodAmount(method, resolvePhysicalMethodBalance(method))}` : ''}
                   </option>
                 ))}
               </select>

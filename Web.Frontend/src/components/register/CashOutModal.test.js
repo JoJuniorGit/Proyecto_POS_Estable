@@ -106,6 +106,9 @@ describe('CashOutModal — moneda local y precisión [8.211-T4b2b2a]', () => {
     assert.match(source, /exchangeRate: effectiveExchangeRate/);
     assert.doesNotMatch(source, /exchangeRate\s*\|\|\s*1/);
     assert.match(source, /numAmount > availableCashBsS/);
+    // Verifier S1: the balance guard is Admin-only; non-Admin submits reach the server.
+    assert.match(source, /const isAdmin = normalizeRole\(user\?\.role\) === 'Admin'/);
+    assert.match(source, /if \(isAdmin && availableCashBsS !== undefined && availableCashBsS !== null && numAmount > availableCashBsS\)/);
     assert.match(source, /requiresIntegerCash && \(!Number\.isInteger\(numAmount\) \|\| numAmount % 1 !== 0\)/);
     assert.match(source, /'Idempotency-Key': cashKeyHolderRef\.current\.getOrCreateKey\(\)/);
   });

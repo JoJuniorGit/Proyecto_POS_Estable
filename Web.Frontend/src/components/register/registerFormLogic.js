@@ -12,6 +12,10 @@ import {
 import { CashTransactionSource } from '../../constants/cashTransactionSource';
 import { bsToUsd, roundAwayFromZero, roundBs } from '../../utils/money';
 import { parseAmount, parseDecimalStrict } from '../../utils/formatters';
+import {
+  canCloseCashDrawerSession as canCloseCashDrawerSessionForUser,
+  canCloseDailySales as canCloseDailySalesForUser,
+} from '../../navigation/roleViews';
 
 /**
  * T5 (Paso 13 / 8.188): lógica pura de presentación de los formularios de caja en el POS web.
@@ -21,14 +25,48 @@ import { parseAmount, parseDecimalStrict } from '../../utils/formatters';
  */
 
 const PETTY_CASH_ROLES = Object.freeze(['Admin', 'Manager', 'Cashier']);
-const CLOSE_SESSION_ROLES = Object.freeze(['Admin', 'Manager']);
 
 export function canUsePettyCash(role) {
   return PETTY_CASH_ROLES.includes(role);
 }
 
-export function canCloseCashDrawerSession(role) {
-  return CLOSE_SESSION_ROLES.includes(role);
+// Model A (S3): Admin always; Manager/Cashier only with their per-user flag.
+// Accepts a user profile object or a bare role string (no flags => denied).
+export function canCloseCashDrawerSession(userOrRole) {
+  return canCloseCashDrawerSessionForUser(userOrRole);
+}
+
+export function canCloseDailySales(userOrRole) {
+  return canCloseDailySalesForUser(userOrRole);
+}
+
+/**
+ * Model A (S2): optional next-shift opening fund. Blank means legacy behavior
+ * (null); an explicit 0 means the next session opens with zero funds.
+ */
+export function parseNextOpeningFund(value) {
+  const parsed = parseDecimalStrict(value);
+  if (parsed === null || !Number.isFinite(parsed) || parsed < 0) return null;
+  return parsed;
+}
+
+export function validateNextOpeningFunds({
+  nextOpeningFundLocal,
+  nextOpeningFundUsd,
+  localCurrencyLabel = 'Bs.S',
+  usdCurrencyLabel = 'USD',
+} = {}) {
+  const checks = [
+    [nextOpeningFundLocal, localCurrencyLabel],
+    [nextOpeningFundUsd, usdCurrencyLabel],
+  ];
+  for (const [value, label] of checks) {
+    const parsed = parseDecimalStrict(value);
+    if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0)) {
+      return `Ingrese un fondo inicial siguiente turno válido en ${label} (mayor o igual a cero) o déjelo vacío.`;
+    }
+  }
+  return null;
 }
 
 /**
@@ -403,6 +441,8 @@ export function buildCashDrawerOpenMethodBreakdown({
 export function validateCashDrawerCloseDraft({
   actualClosingBalanceLocal,
   actualClosingBalanceUsd,
+  nextOpeningFundLocal,
+  nextOpeningFundUsd,
   localCurrencyLabel = 'Bs.S',
   usdCurrencyLabel = 'USD',
 } = {}) {
@@ -420,13 +460,20 @@ export function validateCashDrawerCloseDraft({
     return `Ingrese un conteo válido de efectivo ${usdCurrencyLabel} (mayor o igual a cero) o déjelo vacío.`;
   }
 
-  return null;
+  return validateNextOpeningFunds({
+    nextOpeningFundLocal,
+    nextOpeningFundUsd,
+    localCurrencyLabel,
+    usdCurrencyLabel,
+  });
 }
 
 /** Payload del cierre: el USD omitido viaja como null (contrato T2b/S2). */
 export function buildCashDrawerClosePayload({
   actualClosingBalanceLocal,
   actualClosingBalanceUsd,
+  nextOpeningFundLocal,
+  nextOpeningFundUsd,
   currentExchangeRate,
   expectedSessionId = null,
 } = {}) {
@@ -443,6 +490,8 @@ export function buildCashDrawerClosePayload({
     actualClosingBalanceLocal: Number(actualClosingBalanceLocal) || 0,
     currentExchangeRate: Number(currentExchangeRate) || 0,
     actualClosingBalanceUsd: hasUsd ? parsedUsd : null,
+    nextOpeningFundLocal: parseNextOpeningFund(nextOpeningFundLocal),
+    nextOpeningFundUsd: parseNextOpeningFund(nextOpeningFundUsd),
     ...(hasExpectedSessionId ? { expectedSessionId: Number(expectedSessionId) } : {}),
   };
 }

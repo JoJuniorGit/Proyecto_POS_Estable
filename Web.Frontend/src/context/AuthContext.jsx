@@ -140,13 +140,22 @@ export async function bootstrapWebSession({
 // 8.5-WEB4: Whitelist estricta de campos del perfil de usuario. La forma dual "data.user || data"
 // podía persistir campos no relacionados (tokens, flags internos) que lleguen dentro de "data".
 // Solamente se conservan los campos consumidos por la UI; todo lo demás se descarta.
-function normalizeUserProfile(src) {
+export function normalizeUserProfile(src) {
   if (!src || typeof src !== 'object') return null;
+  const role = src.role ?? null;
+  // Model A (S3): close flags default to Admin-only when the payload omits them.
+  const roleKey = String(role ?? '').trim().toLowerCase();
+  const isAdminRole = roleKey === 'admin' || roleKey === '3';
+  const resolveCloseFlag = (value) => (
+    value === null || value === undefined ? isAdminRole : Boolean(value)
+  );
   return {
     id: src.id ?? null,
     name: src.name ?? null,
     cedula: src.cedula ?? null,
-    role: src.role ?? null,
+    role,
+    canCloseCashDrawer: resolveCloseFlag(src.canCloseCashDrawer),
+    canCloseDailySales: resolveCloseFlag(src.canCloseDailySales),
   };
 }
 

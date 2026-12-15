@@ -1,0 +1,207 @@
+import { useEffect, useState } from 'react';
+import { AlertCircle } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { normalizeRole } from '../../navigation/roleViews';
+import {
+  getDailyClosureCashierBreakdown,
+  getDailyClosureCashierBreakdownByDate,
+} from '../../services/shiftApi';
+
+/**
+ * Model A (S4): Admin-only per-user breakdown of a daily closure.
+ * The server owns the attribution math and the invariant
+ * sum(users) + unattributed === storeGrandTotal; this view only renders it.
+ */
+
+const AMOUNT_FIELDS = [
+  'grossSalesLocal', 'grossSalesUsd', 'collectionsLocal', 'collectionsUsd',
+  'returnsLocal', 'returnsUsd', 'pettyCashLocal', 'pettyCashUsd',
+  'netExpectedLocal', 'netExpectedUsd',
+];
+
+export function hasNonZeroBreakdownAmounts(row) {
+  if (!row || typeof row !== 'object') return false;
+  if (AMOUNT_FIELDS.some((field) => (Number(row[field]) || 0) !== 0)) return true;
+  if ((Number(row.salesCount) || 0) !== 0 || (Number(row.returnsCount) || 0) !== 0) return true;
+  const methods = Array.isArray(row.methodBreakdown) ? row.methodBreakdown : [];
+  return methods.some((method) => (Number(method?.expectedAmount) || 0) !== 0);
+}
+
+function defaultFormatAmount(value) {
+  return Number(value || 0).toFixed(2);
+}
+
+function BreakdownRow({ row, formatLocal, formatUsd }) {
+  const name = row?.cashierName || 'Sin atribuir';
+  const cedula = row?.cashierCedula;
+  const methods = Array.isArray(row?.methodBreakdown) ? row.methodBreakdown : [];
+
+  return (
+    <>
+      <tr>
+        <td className="font-bold text-nowrap">
+          <div>{name}</div>
+          {cedula && <div className="text-xs text-muted font-mono">{cedula}</div>}
+        </td>
+        <td className="text-right font-mono text-nowrap">
+          {Number(row?.salesCount) || 0} · {formatLocal(row?.grossSalesLocal)} · {formatUsd(row?.grossSalesUsd)}
+        </td>
+        <td className="text-right font-mono text-nowrap">
+          {formatLocal(row?.collectionsLocal)} · {formatUsd(row?.collectionsUsd)}
+        </td>
+        <td className="text-right font-mono text-nowrap">
+          {Number(row?.returnsCount) || 0} · {formatLocal(row?.returnsLocal)} · {formatUsd(row?.returnsUsd)}
+        </td>
+        <td className="text-right font-mono text-nowrap">
+          {formatLocal(row?.pettyCashLocal)} · {formatUsd(row?.pettyCashUsd)}
+        </td>
+        <td className="text-right font-mono font-bold text-nowrap">
+          {formatLocal(row?.netExpectedLocal)} · {formatUsd(row?.netExpectedUsd)}
+        </td>
+      </tr>
+      {methods.length > 0 && (
+        <tr>
+          <td colSpan={6} className="text-xs text-muted">
+            {methods.map((method, index) => (
+              <span key={`${method?.paymentMethod || 'method'}-${method?.currencyCode || ''}-${index}`}>
+                {index > 0 ? ' · ' : ''}
+                {method?.paymentMethod} ({method?.currencyCode}): {formatLocal(method?.expectedAmount)}
+              </span>
+            ))}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+export function DailyClosureCashierBreakdownView({
+  breakdown,
+  formatLocal = defaultFormatAmount,
+  formatUsd = defaultFormatAmount,
+}) {
+  if (!breakdown || typeof breakdown !== 'object') return null;
+
+  const users = Array.isArray(breakdown.users) ? breakdown.users : [];
+  const unattributed = breakdown.unattributed;
+  const showUnattributed = hasNonZeroBreakdownAmounts(unattributed);
+  const grandTotal = breakdown.storeGrandTotal;
+
+  return (
+    <section aria-labelledby="daily-closure-breakdown-title" className="border rounded p-3 mb-4">
+      <h3 id="daily-closure-breakdown-title" className="font-bold text-sm mb-2">
+        Desglose por Usuario y Total General de Tienda
+      </h3>
+      <div className="overflow-x-auto border rounded custom-scrollbar">
+        <table className="cart-table">
+          <thead>
+            <tr>
+              <th className="text-nowrap">Usuario</th>
+              <th className="text-right text-nowrap">Ventas</th>
+              <th className="text-right text-nowrap">Cobros</th>
+              <th className="text-right text-nowrap">Devoluciones</th>
+              <th className="text-right text-nowrap">Caja chica</th>
+              <th className="text-right text-nowrap">Neto esperado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((row, index) => (
+              <BreakdownRow
+                key={row?.userId ?? row?.cashierCedula ?? index}
+                row={row}
+                formatLocal={formatLocal}
+                formatUsd={formatUsd}
+              />
+            ))}
+            {showUnattributed && (
+              <BreakdownRow
+                row={unattributed}
+                formatLocal={formatLocal}
+                formatUsd={formatUsd}
+              />
+            )}
+          </tbody>
+          {grandTotal && typeof grandTotal === 'object' && (
+            <tfoot>
+              <tr>
+                <th scope="row" className="text-nowrap">
+                  <strong>Total General de Tienda</strong>
+                </th>
+                <td className="text-right font-mono font-bold text-nowrap">
+                  <strong>{formatLocal(grandTotal.grossSalesLocal)} · {formatUsd(grandTotal.grossSalesUsd)}</strong>
+                </td>
+                <td className="text-right font-mono font-bold text-nowrap">
+                  <strong>{formatLocal(grandTotal.collectionsLocal)} · {formatUsd(grandTotal.collectionsUsd)}</strong>
+                </td>
+                <td className="text-right font-mono font-bold text-nowrap">
+                  <strong>{formatLocal(grandTotal.returnsLocal)} · {formatUsd(grandTotal.returnsUsd)}</strong>
+                </td>
+                <td className="text-right font-mono font-bold text-nowrap">
+                  <strong>{formatLocal(grandTotal.pettyCashLocal)} · {formatUsd(grandTotal.pettyCashUsd)}</strong>
+                </td>
+                <td className="text-right font-mono font-bold text-nowrap">
+                  <strong>{formatLocal(grandTotal.netExpectedLocal)} · {formatUsd(grandTotal.netExpectedUsd)}</strong>
+                </td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export default function DailyClosureCashierBreakdown({ closureId = null, date = null }) {
+  const { user } = useAuth();
+  const { formatPrimary, formatSecondary } = useMonetaryProfile();
+  const isAdmin = normalizeRole(user?.role) === 'Admin';
+  const [breakdown, setBreakdown] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!isAdmin || (!closureId && !date)) {
+      setBreakdown(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = closureId
+          ? await getDailyClosureCashierBreakdown(closureId)
+          : await getDailyClosureCashierBreakdownByDate(date);
+        if (!cancelled) {
+          setBreakdown(data);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.warn('[DailyClosureCashierBreakdown] No se pudo cargar el desglose por usuario:', err);
+          setError('No se pudo cargar el desglose por usuario.');
+        }
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [isAdmin, closureId, date]);
+
+  if (!isAdmin) return null;
+
+  if (error) {
+    return (
+      <div className="alert alert-danger mb-4 flex-align-center gap-2" role="alert">
+        <AlertCircle size={18} className="flex-shrink-0" />
+        <span>{error}</span>
+      </div>
+    );
+  }
+
+  return (
+    <DailyClosureCashierBreakdownView
+      breakdown={breakdown}
+      formatLocal={formatSecondary}
+      formatUsd={formatPrimary}
+    />
+  );
+}

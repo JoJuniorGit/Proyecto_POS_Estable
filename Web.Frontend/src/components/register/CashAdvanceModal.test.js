@@ -105,6 +105,18 @@ describe('CashAdvanceModal — moneda local y precisión [8.211-T4b2b2a]', () =>
     }
   });
 
+  it('5. Model A S1: availability display and balance guard are Admin-only; non-Admin submits reach the server', () => {
+    assert.match(source, /const isAdmin = normalizeRole\(user\?\.role\) === 'Admin'/);
+    assert.match(source, /\{isAdmin && \(\s*<div className="regmod-availability">/);
+    assert.match(source, /projectedDispensedDisplay = isAdmin && selectedDispensedMethod/);
+    assert.match(source, /isAdmin \? ` — Disponible: /);
+    // Verifier S1: non-Admin skips client balance rejection entirely (server decides);
+    // the Admin guards keep the figured messages byte-identical.
+    assert.match(source, /if \(hasPhysicalMethods\) \{\s*\n\s*if \(isAdmin\) \{/);
+    assert.match(source, /else if \(isAdmin && numRequested > availableCashBsS\)/);
+    assert.doesNotMatch(source, /'El monto solicitado supera el efectivo disponible en caja\.'/);
+  });
+
   it('4. Single mode does not warn about a missing rate when exchangeRate is 0 (sends 1)', () => {
     useProfile({
       mode: 'Single',

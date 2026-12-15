@@ -8,6 +8,7 @@ import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
 import { isCashTransactionDraftValid, resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
 import { sanitizeDecimalInput, sanitizeIntegerInput } from '../../utils/inputSanitizers';
+import { normalizeRole } from '../../navigation/roleViews';
 import './RegisterModals.css';
 import './CashFlowModals.css';
 
@@ -28,6 +29,9 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
   const isSingleMode = mode === MONETARY_MODE_SINGLE;
   const effectiveExchangeRate = isSingleMode ? 1 : Number(exchangeRate);
   const hasRate = effectiveExchangeRate > 0;
+  // Model A (S1, verifier): non-Admin lean payloads carry no balances, so the client
+  // must not reject on them — the server validates liquidity. Admin guard unchanged.
+  const isAdmin = normalizeRole(user?.role) === 'Admin';
 
   const handleClose = () => {
     cashKeyHolderRef.current.reset();
@@ -69,7 +73,7 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
       return;
     }
 
-    if (availableCashBsS !== undefined && availableCashBsS !== null && numAmount > availableCashBsS) {
+    if (isAdmin && availableCashBsS !== undefined && availableCashBsS !== null && numAmount > availableCashBsS) {
       setError(`El monto a retirar (${formatSecondary(numAmount)}) supera el efectivo disponible en caja (${formatSecondary(availableCashBsS)}).`);
       return;
     }

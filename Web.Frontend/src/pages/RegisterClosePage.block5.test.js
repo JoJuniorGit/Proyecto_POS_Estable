@@ -109,7 +109,7 @@ describe('RegisterClosePage — Bloque 5 (S1-S3)', () => {
     assert.doesNotMatch(payload, /currency\s*:/);
     assert.match(
       source,
-      /closeShift\(\s*payloadAmounts\s*,\s*actualClosingBalanceUsd\s*,\s*idempotencyKey\s*\)/
+      /closeShift\(\s*payloadAmounts\s*,\s*actualClosingBalanceUsd\s*,\s*idempotencyKey\s*,\s*nextOpeningFunds\s*\)/
     );
   });
 

@@ -219,6 +219,8 @@ describe('pettyCashApi — cierre de sesión con conteo USD opcional (T2b/S2)', 
       actualClosingBalanceLocal: 1250.5,
       currentExchangeRate: 36.5,
       actualClosingBalanceUsd: null,
+      nextOpeningFundLocal: null,
+      nextOpeningFundUsd: null,
     });
   });
 
@@ -234,7 +236,36 @@ describe('pettyCashApi — cierre de sesión con conteo USD opcional (T2b/S2)', 
       actualClosingBalanceLocal: 1250.5,
       currentExchangeRate: 36.5,
       actualClosingBalanceUsd: 20,
+      nextOpeningFundLocal: null,
+      nextOpeningFundUsd: null,
     });
+  });
+
+  it('9c. Model A S2: forwards nextOpeningFund blank=>null, keeps explicit 0 and values', async () => {
+    await closeCashDrawerSession({
+      actualClosingBalanceLocal: 100,
+      currentExchangeRate: 36.5,
+      nextOpeningFundLocal: 750.25,
+      nextOpeningFundUsd: '',
+    });
+    assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), {
+      actualClosingBalanceLocal: 100,
+      currentExchangeRate: 36.5,
+      actualClosingBalanceUsd: null,
+      nextOpeningFundLocal: 750.25,
+      nextOpeningFundUsd: null,
+    });
+
+    fetchCalls = [];
+    await closeCashDrawerSession({
+      actualClosingBalanceLocal: 100,
+      currentExchangeRate: 36.5,
+      nextOpeningFundLocal: 0,
+      nextOpeningFundUsd: 0,
+    });
+    const zeroBody = JSON.parse(fetchCalls[0].config.body);
+    assert.strictEqual(zeroBody.nextOpeningFundLocal, 0);
+    assert.strictEqual(zeroBody.nextOpeningFundUsd, 0);
   });
 
   it('9b. includes expectedSessionId when valid integer and omits it when absent or invalid', async () => {
@@ -250,6 +281,8 @@ describe('pettyCashApi — cierre de sesión con conteo USD opcional (T2b/S2)', 
       currentExchangeRate: 36.5,
       actualClosingBalanceUsd: null,
       expectedSessionId: 42,
+      nextOpeningFundLocal: null,
+      nextOpeningFundUsd: null,
     });
 
     await closeCashDrawerSession({

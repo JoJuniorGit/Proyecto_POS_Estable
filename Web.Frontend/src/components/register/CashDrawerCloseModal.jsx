@@ -17,6 +17,7 @@ import {
   resolveLocalCurrencyProfile,
   validateCashDrawerCloseDraft,
 } from './registerFormLogic';
+import { normalizeRole } from '../../navigation/roleViews';
 import './RegisterModals.css';
 import './PettyCashModals.css';
 
@@ -46,6 +47,7 @@ export default function CashDrawerCloseModal({
   expectedCashUsd = null,
   physicalMethodBalances = [],
   role,
+  user = null,
   onSuccess,
 }) {
   const {
@@ -62,6 +64,8 @@ export default function CashDrawerCloseModal({
 
   const [localText, setLocalText] = useState('');
   const [usdText, setUsdText] = useState('');
+  const [nextOpeningFundLocalText, setNextOpeningFundLocalText] = useState('');
+  const [nextOpeningFundUsdText, setNextOpeningFundUsdText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const idempotencyHolderRef = useRef(null);
@@ -71,7 +75,12 @@ export default function CashDrawerCloseModal({
     idempotencyHolderRef.current = createIdempotentAttemptHolder();
   }
 
-  const isAllowed = canCloseCashDrawerSession(role);
+  // Model A (S3): Admin always; others only with canCloseCashDrawer. The legacy
+  // `role` prop (bare string) carries no flags, so string roles other than Admin deny.
+  const closeUser = user ?? (role ? { role } : null);
+  const isAllowed = canCloseCashDrawerSession(closeUser);
+  // Model A (S1): theoretical balances stay Admin-only even for a flagged closer.
+  const isAdmin = normalizeRole(closeUser?.role) === 'Admin';
   const hasTheoreticalUsd = expectedCashUsd !== null && expectedCashUsd !== undefined;
   const methodRows = Array.isArray(physicalMethodBalances) ? physicalMethodBalances : [];
 
@@ -81,6 +90,8 @@ export default function CashDrawerCloseModal({
     if (isOpen && !wasOpenRef.current) {
       setLocalText(formatInitialCount(expectedCashBsS));
       setUsdText('');
+      setNextOpeningFundLocalText('');
+      setNextOpeningFundUsdText('');
       setLoading(false);
       setError('');
       idempotencyHolderRef.current.reset();
@@ -106,7 +117,7 @@ export default function CashDrawerCloseModal({
       setError('');
 
       if (!isAllowed) {
-        setError('Solo un Administrador o Gerente puede cerrar la sesión de caja.');
+        setError('No tienes permiso para cerrar la sesión de caja. Solicita autorización a un Administrador.');
         return;
       }
 
@@ -114,6 +125,8 @@ export default function CashDrawerCloseModal({
       const validation = validateCashDrawerCloseDraft({
         actualClosingBalanceLocal: localAmount,
         actualClosingBalanceUsd: usdText,
+        nextOpeningFundLocal: nextOpeningFundLocalText,
+        nextOpeningFundUsd: nextOpeningFundUsdText,
         localCurrencyLabel,
         usdCurrencyLabel,
       });
@@ -127,6 +140,12 @@ export default function CashDrawerCloseModal({
         const payload = buildCashDrawerClosePayload({
           actualClosingBalanceLocal: localAmount,
           actualClosingBalanceUsd: usdText,
+          nextOpeningFundLocal: nextOpeningFundLocalText.trim() === ''
+            ? ''
+            : amountToCents(nextOpeningFundLocalText) / 100,
+          nextOpeningFundUsd: nextOpeningFundUsdText.trim() === ''
+            ? ''
+            : amountToCents(nextOpeningFundUsdText, { mode: 'decimal' }) / 100,
           currentExchangeRate: exchangeRate,
           expectedSessionId: sessionId,
         });
@@ -198,10 +217,11 @@ export default function CashDrawerCloseModal({
         {!isAllowed ? (
           <div className="regmod-alert regmod-alert--warning" role="alert">
             <ShieldAlert size={16} />
-            <span>Solo un Administrador o Gerente puede cerrar la sesión de caja.</span>
+            <span>No tienes permiso para cerrar la sesión de caja. Solicita autorización a un Administrador.</span>
           </div>
         ) : (
           <>
+            {isAdmin && (
             <div className="regmod-expected-strip">
               <div className="regmod-expected-card">
                 <span className="regmod-expected-label">EFECTIVO ESPERADO {localCurrencyLabel}</span>
@@ -216,8 +236,9 @@ export default function CashDrawerCloseModal({
                 </div>
               )}
             </div>
+            )}
 
-            {methodRows.length > 0 && (
+            {isAdmin && methodRows.length > 0 && (
               <div className="regmod-method-list">
                 {methodRows.map((method) => (
                   <div
@@ -286,6 +307,62 @@ export default function CashDrawerCloseModal({
                 </div>
               )}
             </div>
+
+            <div className={isDual ? 'regmod-fields-grid' : undefined}>
+              <div className="regmod-field">
+                <label className="regmod-field-label" htmlFor="cash-drawer-next-local-fund">
+                  Fondo inicial siguiente turno ({localCurrencyLabel}) (opcional)
+                </label>
+                <div className="regmod-currency-field">
+                  <span className="regmod-currency-prefix" aria-hidden="true">{localCurrencySymbol}</span>
+                  <input
+                    id="cash-drawer-next-local-fund"
+                    className="regmod-currency-input"
+                    type="text"
+                    inputMode="decimal"
+                    maxLength={18}
+                    placeholder="0,00"
+                    value={nextOpeningFundLocalText}
+                    onChange={(e) => {
+                      setNextOpeningFundLocalText(sanitizeAmountText(e.target.value));
+                      if (error) setError('');
+                    }}
+                    onBlur={() => blurFormat(nextOpeningFundLocalText, setNextOpeningFundLocalText)}
+                    disabled={loading}
+                  />
+                </div>
+              </div>
+
+              {isDual && (
+                <div className="regmod-field">
+                  <label className="regmod-field-label" htmlFor="cash-drawer-next-usd-fund">
+                    Fondo inicial siguiente turno ({usdCurrencyLabel}) (opcional)
+                  </label>
+                  <div className="regmod-currency-field">
+                    <span className="regmod-currency-prefix" aria-hidden="true">{usdCurrencySymbol}</span>
+                    <input
+                      id="cash-drawer-next-usd-fund"
+                      className="regmod-currency-input"
+                      type="text"
+                      inputMode="decimal"
+                      maxLength={15}
+                      placeholder="0,00"
+                      value={nextOpeningFundUsdText}
+                      onChange={(e) => {
+                        setNextOpeningFundUsdText(sanitizeAmountText(e.target.value));
+                        if (error) setError('');
+                      }}
+                      onBlur={() => blurFormat(nextOpeningFundUsdText, setNextOpeningFundUsdText, { mode: 'decimal' })}
+                      disabled={loading}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <p className="regmod-note">
+              Opcional: si el fondo inicial siguiente turno se deja vacío, la siguiente sesión conserva el comportamiento anterior; 0 la abre sin fondo inicial.
+            </p>
 
             <p className="regmod-note">
               {isDual

@@ -12,9 +12,14 @@ import { useCurrencyFormat } from '../context/CurrencyFormatContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../utils/monetaryProfile';
 import {
+  canCloseDailySales,
   profileIncludesCurrency,
   resolveLocalCurrencyProfile,
+  validateNextOpeningFunds,
 } from '../components/register/registerFormLogic';
+import { amountToCents } from '../utils/formatters';
+import { sanitizeDecimalInput } from '../utils/inputSanitizers';
+import DailyClosureCashierBreakdown from '../components/register/DailyClosureCashierBreakdown';
 import { shouldRecoverClosedShift, isRecoveredShiftReport } from '../utils/shiftRecovery';
 import { createIdempotentAttemptHolder } from '../utils/idempotency.js';
 import { normalizeRole } from '../navigation/roleViews';
@@ -91,6 +96,8 @@ function RegisterClosePageContent() {
   const showUsdCount = isDual && profileIncludesCurrency(profile, 'USD');
   const role = normalizeRole(user?.role);
   const canReadAnyShiftReport = role === 'Admin' || role === 'Manager';
+  // Model A (S3): Admin always; Manager/Cashier only with canCloseDailySales.
+  const canSubmitDailyClose = canCloseDailySales(user);
 
   const formatCurrencyAmount = (amount, code) => {
     const canonical = normalizeCurrencyCode(code) ?? localCurrencyCode;
@@ -103,6 +110,9 @@ function RegisterClosePageContent() {
   const [declaredAmounts, setDeclaredAmounts] = useState({});
   // Residual 8.187-8.188: conteo físico USD opcional (vacío = contrato previo sin arqueo USD).
   const [actualClosingBalanceUsd, setActualClosingBalanceUsd] = useState('');
+  // Model A (S2): optional next-shift opening fund as raw text so blank stays null.
+  const [nextOpeningFundLocalText, setNextOpeningFundLocalText] = useState('');
+  const [nextOpeningFundUsdText, setNextOpeningFundUsdText] = useState('');
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -206,6 +216,20 @@ function RegisterClosePageContent() {
     setActualClosingBalanceUsd(numericValue);
   };
 
+  const handleNextOpeningFundLocalChange = (event) => {
+    keyHolderRef.current.reset();
+    setNextOpeningFundLocalText(
+      sanitizeDecimalInput(event.target.value, { allowLocalThousands: true, maxLength: 18 })
+    );
+  };
+
+  const handleNextOpeningFundUsdChange = (event) => {
+    keyHolderRef.current.reset();
+    setNextOpeningFundUsdText(
+      sanitizeDecimalInput(event.target.value, { maxLength: 15 })
+    );
+  };
+
   const visibleMethods = resolveVisibleMethods(methods, profile);
 
   // Check if all declared amounts of the visible methods are zero
@@ -221,9 +245,25 @@ function RegisterClosePageContent() {
     e.preventDefault();
     setError(null);
 
+    if (!canSubmitDailyClose) {
+      setError('No tienes permiso para realizar el cierre diario. Solicita autorización a un Administrador.');
+      return;
+    }
+
     const usdError = validateActualClosingBalanceUsd(actualClosingBalanceUsd);
     if (usdError) {
       setError(usdError);
+      return;
+    }
+
+    const fundError = validateNextOpeningFunds({
+      nextOpeningFundLocal: nextOpeningFundLocalText,
+      nextOpeningFundUsd: nextOpeningFundUsdText,
+      localCurrencyLabel: displayCurrencyCode(localCurrencyCode),
+      usdCurrencyLabel,
+    });
+    if (fundError) {
+      setError(fundError);
       return;
     }
 
@@ -241,6 +281,11 @@ function RegisterClosePageContent() {
 
   // Step 2: Final Submit to Backend
   const handleFinalSubmit = async () => {
+    if (!canSubmitDailyClose) {
+      setIsPreSendModalOpen(false);
+      setError('No tienes permiso para realizar el cierre diario. Solicita autorización a un Administrador.');
+      return;
+    }
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     try {
@@ -255,14 +300,24 @@ function RegisterClosePageContent() {
         paymentMethodName: m.name,
         amount: declaredAmounts[m.id] || 0,
       }));
+      const nextOpeningFunds = {
+        nextOpeningFundLocal: nextOpeningFundLocalText.trim() === ''
+          ? null
+          : amountToCents(nextOpeningFundLocalText) / 100,
+        nextOpeningFundUsd: nextOpeningFundUsdText.trim() === ''
+          ? null
+          : amountToCents(nextOpeningFundUsdText, { mode: 'decimal' }) / 100,
+      };
       const attemptSignature = JSON.stringify({
         declaredAmounts: payloadAmounts,
         actualClosingBalanceUsd: actualClosingBalanceUsd === '' ? null : actualClosingBalanceUsd,
+        nextOpeningFundLocal: nextOpeningFunds.nextOpeningFundLocal,
+        nextOpeningFundUsd: nextOpeningFunds.nextOpeningFundUsd,
       });
       const idempotencyKey = keyHolderRef.current.getKey(attemptSignature);
 
       try {
-        const report = await closeShift(payloadAmounts, actualClosingBalanceUsd, idempotencyKey);
+        const report = await closeShift(payloadAmounts, actualClosingBalanceUsd, idempotencyKey, nextOpeningFunds);
         keyHolderRef.current.reset();
         setZReport(report);
       } catch (err) {
@@ -492,6 +547,14 @@ function RegisterClosePageContent() {
               report does not carry it). It never feeds the physical drawer above. */}
           <ElectronicRefundsAudit refunds={zReport.electronicRefunds} />
 
+          {/* Model A (S4): Admin-only per-user breakdown of this closure. */}
+          {role === 'Admin' && (
+            <DailyClosureCashierBreakdown
+              closureId={zReport.shiftId ?? zReport.closureId ?? zReport.id ?? null}
+              date={zReport.closedAt ? String(zReport.closedAt).slice(0, 10) : null}
+            />
+          )}
+
           {/* Botones de Acción (Full Width en Móvil con Margen Generoso) */}
           <div className="no-print zreport-actions-container pt-4 mt-4 border-top flex flex-column gap-3">
             <button
@@ -526,9 +589,16 @@ function RegisterClosePageContent() {
       </div>
 
       {error && (
-        <div className="alert alert-danger mb-4 flex-align-center gap-2 text-sm p-3">
+        <div className="alert alert-danger mb-4 flex-align-center gap-2 text-sm p-3" role="alert">
           <AlertTriangle size={20} className="flex-shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {!canSubmitDailyClose && (
+        <div className="alert alert-warning mb-4 flex-align-center gap-2 text-sm p-3" role="alert">
+          <ShieldAlert size={20} className="flex-shrink-0" />
+          <span>No tienes permiso para realizar el cierre diario. Solicita autorización a un Administrador.</span>
         </div>
       )}
 
@@ -661,10 +731,74 @@ function RegisterClosePageContent() {
               </div>
             )}
 
+            {/* Model A (S2): optional opening fund for the next shift. Blank keeps
+                the previous behavior (null); an explicit 0 opens the next shift
+                with zero funds. USD only in Dual with a USD drawer. */}
+            <div className="register-close-method-card mb-4">
+              <div className="register-close-method-info">
+                <div className="font-bold flex-align-center gap-2 text-sm sm:text-base">
+                  <span>Fondo inicial siguiente turno ({displayCurrencyCode(localCurrencyCode)})</span>
+                </div>
+                <p className="text-muted text-xs mt-1 mb-0">
+                  Opcional: déjelo vacío para conservar el comportamiento anterior; 0 deja el siguiente turno sin fondo inicial.
+                </p>
+              </div>
+              <div className="register-close-method-input-wrapper">
+                <div className="rcl-amount-input w-full max-w-[220px] min-w-0 overflow-hidden rounded-lg border">
+                  <span className="rcl-amount-prefix" aria-hidden="true">
+                    {symbolFor(localCurrencyCode) || displayCurrencyCode(localCurrencyCode)}
+                  </span>
+                  <input
+                    id="next-opening-fund-local"
+                    className="input-field rcl-amount-field"
+                    type="text"
+                    inputMode="decimal"
+                    maxLength={18}
+                    value={nextOpeningFundLocalText}
+                    onChange={handleNextOpeningFundLocalChange}
+                    placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
+                    aria-label={`Fondo inicial siguiente turno en ${displayCurrencyCode(localCurrencyCode)}`}
+                    disabled={!canSubmitDailyClose}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {showUsdCount && (
+              <div className="register-close-method-card mb-4">
+                <div className="register-close-method-info">
+                  <div className="font-bold flex-align-center gap-2 text-sm sm:text-base">
+                    <span>Fondo inicial siguiente turno ({usdCurrencyLabel})</span>
+                    <span className="register-currency-badge currency-badge-usd">{usdCurrencyLabel}</span>
+                  </div>
+                  <p className="text-muted text-xs mt-1 mb-0">
+                    Opcional: déjelo vacío para conservar el comportamiento anterior; 0 deja el siguiente turno sin fondo inicial.
+                  </p>
+                </div>
+                <div className="register-close-method-input-wrapper">
+                  <div className="rcl-amount-input w-full max-w-[220px] min-w-0 overflow-hidden rounded-lg border">
+                    <span className="rcl-amount-prefix" aria-hidden="true">{symbolFor('USD') || usdCurrencyLabel}</span>
+                    <input
+                      id="next-opening-fund-usd"
+                      className="input-field rcl-amount-field"
+                      type="text"
+                      inputMode="decimal"
+                      maxLength={15}
+                      value={nextOpeningFundUsdText}
+                      onChange={handleNextOpeningFundUsdChange}
+                      placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
+                      aria-label={`Fondo inicial siguiente turno en ${usdCurrencyLabel}`}
+                      disabled={!canSubmitDailyClose}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             <button
               type="submit"
               className="btn btn-primary btn-lg btn-block flex-center gap-2 text-base font-semibold rcl-btn-lg rcl-submit-btn"
-              disabled={isSubmitting || loading}
+              disabled={isSubmitting || loading || !canSubmitDailyClose}
             >
               {isSubmitting ? (
                 <>
@@ -754,6 +888,20 @@ function RegisterClosePageContent() {
             </div>
           )}
 
+          {(nextOpeningFundLocalText.trim() !== '' || nextOpeningFundUsdText.trim() !== '') && (
+            <div className="flex-between flex-align-center text-sm mb-3 p-2 rounded border">
+              <span className="text-muted">Fondo inicial siguiente turno:</span>
+              <span className="font-mono font-bold">
+                {nextOpeningFundLocalText.trim() !== ''
+                  ? formatCurrencyAmount(amountToCents(nextOpeningFundLocalText) / 100, localCurrencyCode)
+                  : formatCurrencyAmount(0, localCurrencyCode)}
+                {showUsdCount && nextOpeningFundUsdText.trim() !== '' && (
+                  <> · {formatCurrencyAmount(amountToCents(nextOpeningFundUsdText, { mode: 'decimal' }) / 100, 'USD')}</>
+                )}
+              </span>
+            </div>
+          )}
+
           <div className="flex-center gap-2 flex-wrap pt-2 border-top">
             <button type="button" className="btn btn-outline" onClick={() => setIsPreSendModalOpen(false)} disabled={isSubmitting}>
               Cancelar
@@ -762,7 +910,7 @@ function RegisterClosePageContent() {
               type="button"
               className="btn btn-primary flex-align-center gap-2"
               onClick={handleFinalSubmit}
-              disabled={isSubmitting}
+              disabled={isSubmitting || !canSubmitDailyClose}
             >
               {isSubmitting ? (
                 <>

@@ -29,7 +29,7 @@ function visibleText(html) {
   return html.replace(/<!--[\s\S]*?-->/g, '');
 }
 
-function render(physicalMethodBalances) {
+function render(physicalMethodBalances, userRole = 'Admin') {
   return visibleText(renderToString(
     React.createElement(CashAdvanceModal, {
       isOpen: true,
@@ -37,7 +37,7 @@ function render(physicalMethodBalances) {
       sessionId: 1,
       availableCashBsS: 2000,
       exchangeRate: 50,
-      user: { id: 1, name: 'Admin' },
+      user: { id: 1, name: 'Admin', role: userRole },
       physicalMethodBalances,
       onSuccess: () => {},
     })
@@ -126,5 +126,38 @@ describe('CashAdvanceModal - physical dispenser [8.212-WU5]', () => {
     const optionValue = html.match(/<option[^>]*>Efectivo USD — Disponible: ([^<]+)<\/option>/)?.[1];
     assert.strictEqual(headerValue, 'USD 100,00', 'legacy funded balance must not render 0,00');
     assert.strictEqual(optionValue, headerValue, 'the option must read the same source as the header');
+  });
+
+  it('Model A S1: non-Admin never sees availability, per-method balances or projection', () => {
+    for (const role of ['Cashier', 'Manager']) {
+      const html = render([
+        {
+          paymentMethodId: 10,
+          name: 'Caja Bs.S',
+          currencyCode: 'VES',
+          currencySymbol: 'Bs.S',
+          currentBalance: 500,
+          isActive: true,
+          canDispense: true,
+        },
+      ], role);
+
+      // The dispenser select keeps working for authorized Manager/Cashier advances...
+      assert.match(html, /Método físico que entrega el efectivo/);
+      assert.match(html, /Caja Bs\.S/);
+      // ...but no balance figure is displayed anywhere.
+      assert.doesNotMatch(html, /Disponible en método físico/);
+      assert.doesNotMatch(html, /Disponible:/);
+      assert.doesNotMatch(html, /Existencia actual/);
+      assert.doesNotMatch(html, /Existencia tras el avance/);
+      assert.doesNotMatch(html, /500,00/);
+    }
+  });
+
+  it('Model A S1: non-Admin without physical methods sees no availability strip', () => {
+    const html = render([], 'Cashier');
+
+    assert.doesNotMatch(html, /Disponible en método físico/);
+    assert.doesNotMatch(html, /2\.000,00/);
   });
 });

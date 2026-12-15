@@ -53,6 +53,37 @@ export function canAccessView(role, view) {
   return getAllowedViews(role).includes(view);
 }
 
+function resolveUserRole(userOrRole) {
+  if (!userOrRole) return null;
+  if (typeof userOrRole === 'object') return normalizeRole(userOrRole.role);
+  return normalizeRole(userOrRole);
+}
+
+/**
+ * Model A (S3): per-user close permissions. Admin always closes, Driver never;
+ * Manager/Cashier close only when the server profile grants the specific flag.
+ * Accepts a user profile object or a bare role string (no flags => non-Admin denied).
+ */
+function canCloseWithFlag(userOrRole, flagKey) {
+  const role = resolveUserRole(userOrRole);
+  if (role === 'Admin') return true;
+  if (!role || role === 'Driver') return false;
+  return typeof userOrRole === 'object' && Boolean(userOrRole[flagKey]);
+}
+
+export function canCloseCashDrawerSession(userOrRole) {
+  return canCloseWithFlag(userOrRole, 'canCloseCashDrawer');
+}
+
+export function canCloseDailySales(userOrRole) {
+  return canCloseWithFlag(userOrRole, 'canCloseDailySales');
+}
+
+/** Model A (S1): available cash, opening funds and movements are Admin-only. */
+export function canViewAdminCashVisibility(userOrRole) {
+  return resolveUserRole(userOrRole) === 'Admin';
+}
+
 export function getFallbackView(role) {
   const allowed = getAllowedViews(role);
   return allowed.length > 0 ? allowed[0] : null;

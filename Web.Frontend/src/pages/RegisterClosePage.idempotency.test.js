@@ -73,7 +73,9 @@ describe('RegisterClosePage / CashDrawerCloseModal wiring (13A / S13)', () => {
   it('3. RegisterClosePage freezes and reuses a fingerprinted key, resetting on edit or 2xx', () => {
     assert.match(pageSource, /createIdempotentAttemptHolder\(\)/);
     assert.match(pageSource, /keyHolderRef\.current\.getKey\(attemptSignature\)/);
-    assert.match(pageSource, /closeShift\(payloadAmounts, actualClosingBalanceUsd, idempotencyKey\)/);
+    assert.match(pageSource, /closeShift\(payloadAmounts, actualClosingBalanceUsd, idempotencyKey, nextOpeningFunds\)/);
+    assert.match(pageSource, /nextOpeningFundLocal: nextOpeningFunds\.nextOpeningFundLocal/);
+    assert.match(pageSource, /nextOpeningFundUsd: nextOpeningFunds\.nextOpeningFundUsd/);
     assert.match(pageSource, /handleAmountChange[\s\S]{0,160}keyHolderRef\.current\.reset\(\)/);
     assert.match(pageSource, /setZReport\(report\)[\s\S]{0,40}/);
     assert.match(pageSource, /keyHolderRef\.current\.reset\(\);\s*\n\s*setZReport\(report\)/);

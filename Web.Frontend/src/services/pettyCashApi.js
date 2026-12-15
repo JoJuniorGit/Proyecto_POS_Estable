@@ -176,10 +176,21 @@ export async function closeCashDrawerSession(payload = {}, options = {}) {
     && typeof rawSessionId !== 'boolean' && String(rawSessionId).trim() !== ''
     && Number.isInteger(Number(rawSessionId));
 
+  // Model A (S2): next-shift opening fund; blank/absent => null (legacy), 0 stays 0.
+  const normalizeOpeningFund = (value) => {
+    if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) {
+      return null;
+    }
+    const amount = Number(value);
+    return Number.isFinite(amount) && amount >= 0 ? amount : null;
+  };
+
   return await api.post('/api/cashdrawer/close', {
     actualClosingBalanceLocal: Number(payload?.actualClosingBalanceLocal) || 0,
     currentExchangeRate: Number(payload?.currentExchangeRate) || 0,
     actualClosingBalanceUsd: hasUsd ? Number(rawUsd) : null,
+    nextOpeningFundLocal: normalizeOpeningFund(payload?.nextOpeningFundLocal),
+    nextOpeningFundUsd: normalizeOpeningFund(payload?.nextOpeningFundUsd),
     ...(hasExpectedSessionId ? { expectedSessionId: Number(rawSessionId) } : {}),
   }, buildAuthorizationOptions({ idempotencyKey, signal: requestOptions.signal }));
 }

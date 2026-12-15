@@ -7,6 +7,9 @@ import {
   getAllowedViews,
   isValidView,
   canAccessView,
+  canCloseCashDrawerSession,
+  canCloseDailySales,
+  canViewAdminCashVisibility,
   getFallbackView,
   resolveAccessibleView,
 } from './roleViews.js';
@@ -139,6 +142,39 @@ describe('roleViews role→view matrix [8.130]', () => {
     assert.deepStrictEqual(resolveAccessibleView('Cashier', 'settings'), { allowed: false, view: 'pos' });
     assert.deepStrictEqual(resolveAccessibleView('Manager', 'settings'), { allowed: true, view: 'settings' });
     assert.deepStrictEqual(resolveAccessibleView('Driver', 'settings'), { allowed: false, view: 'pickups' });
+  });
+
+  it('Model A S3: close permissions are per-user flags, Admin always, Driver never', () => {
+    // Admin: always both, even with flags false/absent; numeric role 3 too.
+    assert.strictEqual(canCloseCashDrawerSession('Admin'), true);
+    assert.strictEqual(canCloseDailySales('Admin'), true);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Admin', canCloseCashDrawer: false }), true);
+    assert.strictEqual(canCloseDailySales({ role: 3 }), true);
+    // Manager without flags: neither close. Bare role strings carry no flags.
+    assert.strictEqual(canCloseCashDrawerSession('Manager'), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Manager' }), false);
+    // Independent flags per user.
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Manager', canCloseCashDrawer: true }), true);
+    assert.strictEqual(canCloseDailySales({ role: 'Manager', canCloseCashDrawer: true }), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Cashier', canCloseDailySales: true }), true);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Cashier', canCloseDailySales: true }), false);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 2, canCloseCashDrawer: true }), true);
+    // Driver: never, even if a payload carries the flags.
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Driver', canCloseCashDrawer: true }), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Driver', canCloseDailySales: true }), false);
+    assert.strictEqual(canCloseCashDrawerSession(null), false);
+    assert.strictEqual(canCloseDailySales(undefined), false);
+  });
+
+  it('Model A S1: cash balances/movements visibility is strictly Admin', () => {
+    assert.strictEqual(canViewAdminCashVisibility('Admin'), true);
+    assert.strictEqual(canViewAdminCashVisibility({ role: 'Admin' }), true);
+    assert.strictEqual(canViewAdminCashVisibility({ role: 3 }), true);
+    assert.strictEqual(canViewAdminCashVisibility('Manager'), false);
+    assert.strictEqual(canViewAdminCashVisibility({ role: 'Manager', canCloseCashDrawer: true }), false);
+    assert.strictEqual(canViewAdminCashVisibility('Cashier'), false);
+    assert.strictEqual(canViewAdminCashVisibility({ role: 'Driver' }), false);
+    assert.strictEqual(canViewAdminCashVisibility(null), false);
   });
 
   it('a Driver opening #closing never keeps the denied view active', () => {

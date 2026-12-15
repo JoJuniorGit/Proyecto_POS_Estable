@@ -16,11 +16,22 @@ export function validateActualClosingBalanceUsd(rawValue) {
   return null;
 }
 
+function normalizeNextOpeningFund(value) {
+  if (value === null || value === undefined
+      || (typeof value === 'string' && value.trim().length === 0)) {
+    return null;
+  }
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+
 /**
  * Payload del cierre diario: el conteo USD solo viaja cuando fue informado. Omitirlo mantiene
  * intacto el contrato previo (retrocompatible con cierres sin arqueo USD).
+ * Model A (S2): `nextOpeningFunds` is optional for legacy callers; when supplied,
+ * blank funds travel as null and an explicit 0 stays 0.
  */
-export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd) {
+export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd, nextOpeningFunds) {
   const payload = { declaredAmounts };
 
   if (validateActualClosingBalanceUsd(actualClosingBalanceUsd) === null
@@ -28,6 +39,11 @@ export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd)
       && actualClosingBalanceUsd !== undefined
       && !(typeof actualClosingBalanceUsd === 'string' && actualClosingBalanceUsd.trim().length === 0)) {
     payload.actualClosingBalanceUsd = Number(actualClosingBalanceUsd);
+  }
+
+  if (nextOpeningFunds !== undefined && nextOpeningFunds !== null) {
+    payload.nextOpeningFundLocal = normalizeNextOpeningFund(nextOpeningFunds.nextOpeningFundLocal);
+    payload.nextOpeningFundUsd = normalizeNextOpeningFund(nextOpeningFunds.nextOpeningFundUsd);
   }
 
   return payload;
@@ -42,8 +58,13 @@ export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd)
  * @param {number|string|null|undefined} actualClosingBalanceUsd conteo USD opcional
  * @param {string|null} [idempotencyKey]
  */
-export async function closeShift(declaredAmounts, actualClosingBalanceUsd, idempotencyKey = null) {
-  const payload = buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd);
+export async function closeShift(
+  declaredAmounts,
+  actualClosingBalanceUsd,
+  idempotencyKey = null,
+  nextOpeningFunds = undefined
+) {
+  const payload = buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd, nextOpeningFunds);
   const options = idempotencyKey
     ? { headers: { 'Idempotency-Key': idempotencyKey } }
     : {};
@@ -70,4 +91,20 @@ export async function getCurrentShiftPaymentMethods() {
  */
 export async function getShiftReportById(shiftId) {
   return await api.get(`/api/shifts/${shiftId}/report`);
+}
+
+/**
+ * Model A (S4): Admin-only per-user breakdown of a daily closure. The caller
+ * must only invoke these for Admin users; the server remains the authority.
+ */
+export async function getDailyClosureCashierBreakdown(closureId, signal) {
+  return await api.get(`/api/dailyclosure/${closureId}/cashier-breakdown`, signal);
+}
+
+export async function getDailyClosureCashierBreakdownByDate(date, signal) {
+  const dateValue = date instanceof Date ? date.toISOString().slice(0, 10) : String(date);
+  return await api.get(
+    `/api/dailyclosure/by-date/cashier-breakdown?date=${encodeURIComponent(dateValue)}`,
+    signal
+  );
 }

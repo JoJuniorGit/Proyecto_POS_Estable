@@ -1,6 +1,7 @@
 // T5 (Paso 13 / 8.188, F5): paridad web de caja chica en el registro de caja.
-// La pestaña Caja chica existe para Admin/Manager/Cashier con sesión activa; el cierre de la
-// sesión (con conteo USD opcional) queda reservado a Admin/Manager; Driver sigue bloqueado.
+// Model A (S1/S3): saldos, tarjetas, movimientos y el listado de caja chica son solo Admin;
+// el cierre de la sesión (con conteo USD opcional) sigue el flag canCloseCashDrawer del
+// usuario (Admin siempre); Driver sigue bloqueado.
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -88,7 +89,8 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     assert.match(source, /<CashDrawerCloseModal[\s\S]{0,200}sessionId=\{session\?\.id\}/);
     assert.match(source, /canUsePettyCash/);
     assert.match(source, /canCloseCashDrawerSession/);
-    assert.match(source, /canViewTheoreticalBalance\s*=\s*role === 'Admin' \|\| role === 'Manager'/);
+    assert.match(source, /canViewTheoreticalBalance\s*=\s*role === 'Admin'/);
+    assert.doesNotMatch(source, /canViewTheoreticalBalance\s*=\s*role === 'Admin' \|\| role === 'Manager'/);
     assert.match(source, /if\s*\(!balances && sessionData\?\.id && canViewTheoreticalBalance\)/);
     assert.doesNotMatch(source, /register-subnav/);
     assert.match(source, /dedicated/);

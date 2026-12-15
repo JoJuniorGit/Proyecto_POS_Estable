@@ -7,6 +7,9 @@ import assert from 'node:assert';
 import {
   canUsePettyCash,
   canCloseCashDrawerSession,
+  canCloseDailySales,
+  parseNextOpeningFund,
+  validateNextOpeningFunds,
   requiresPettyCashCancellationAuthorization,
   computePettyCashEquivalent,
   validatePettyCashDraft,
@@ -24,17 +27,32 @@ import {
 import { PettyCashCurrency, PettyCashStatus } from '../../services/pettyCashApi';
 
 describe('registerFormLogic — roles de la vista de caja', () => {
-  it('1. caja chica es Admin/Manager/Cashier; el cierre de sesión es Admin/Manager', () => {
+  it('1. caja chica es Admin/Manager/Cashier; el cierre exige flag por usuario (Model A S3)', () => {
     assert.strictEqual(canUsePettyCash('Admin'), true);
     assert.strictEqual(canUsePettyCash('Manager'), true);
     assert.strictEqual(canUsePettyCash('Cashier'), true);
     assert.strictEqual(canUsePettyCash('Driver'), false);
     assert.strictEqual(canUsePettyCash(null), false);
 
+    // Admin always closes; a bare role string carries no per-user flags.
     assert.strictEqual(canCloseCashDrawerSession('Admin'), true);
-    assert.strictEqual(canCloseCashDrawerSession('Manager'), true);
+    assert.strictEqual(canCloseCashDrawerSession('Manager'), false);
     assert.strictEqual(canCloseCashDrawerSession('Cashier'), false);
     assert.strictEqual(canCloseCashDrawerSession('Driver'), false);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Admin', canCloseCashDrawer: false }), true);
+    // Manager without flags cannot close drawer or daily sales.
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Manager' }), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Manager' }), false);
+    // Per-user flags are independent: drawer only / daily only.
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Cashier', canCloseCashDrawer: true }), true);
+    assert.strictEqual(canCloseDailySales({ role: 'Cashier', canCloseCashDrawer: true }), false);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Cashier', canCloseDailySales: true }), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Cashier', canCloseDailySales: true }), true);
+    assert.strictEqual(canCloseDailySales({ role: 'Manager', canCloseDailySales: true }), true);
+    // Driver never closes, even with a flag present in the profile payload.
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Driver', canCloseCashDrawer: true }), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Driver', canCloseDailySales: true }), false);
+    assert.strictEqual(canCloseDailySales(null), false);
   });
 
   it('2. la anulación solo es directa para Admin (Manager/Cashier exigen autorización)', () => {
@@ -157,7 +175,10 @@ describe('registerFormLogic — anulación y cierre', () => {
         actualClosingBalanceUsd: '',
         currentExchangeRate: 36.5,
       }),
-      { actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: null }
+      {
+        actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: null,
+        nextOpeningFundLocal: null, nextOpeningFundUsd: null,
+      }
     );
 
     assert.deepStrictEqual(
@@ -166,7 +187,10 @@ describe('registerFormLogic — anulación y cierre', () => {
         actualClosingBalanceUsd: 20,
         currentExchangeRate: 36.5,
       }),
-      { actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: 20 }
+      {
+        actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: 20,
+        nextOpeningFundLocal: null, nextOpeningFundUsd: null,
+      }
     );
 
     assert.strictEqual(
@@ -183,7 +207,10 @@ describe('registerFormLogic — anulación y cierre', () => {
         actualClosingBalanceUsd: '12,50',
         currentExchangeRate: 36.5,
       }),
-      { actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: 12.5 }
+      {
+        actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: 12.5,
+        nextOpeningFundLocal: null, nextOpeningFundUsd: null,
+      }
     );
     assert.deepStrictEqual(
       buildCashDrawerClosePayload({
@@ -191,7 +218,10 @@ describe('registerFormLogic — anulación y cierre', () => {
         actualClosingBalanceUsd: '1.500',
         currentExchangeRate: 36.5,
       }),
-      { actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: 1.5 }
+      {
+        actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: 1.5,
+        nextOpeningFundLocal: null, nextOpeningFundUsd: null,
+      }
     );
     assert.deepStrictEqual(
       buildCashDrawerClosePayload({
@@ -205,6 +235,8 @@ describe('registerFormLogic — anulación y cierre', () => {
         currentExchangeRate: 36.5,
         actualClosingBalanceUsd: null,
         expectedSessionId: 42,
+        nextOpeningFundLocal: null,
+        nextOpeningFundUsd: null,
       }
     );
     assert.deepStrictEqual(
@@ -214,8 +246,66 @@ describe('registerFormLogic — anulación y cierre', () => {
         currentExchangeRate: 36.5,
         expectedSessionId: null,
       }),
-      { actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: null }
+      {
+        actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5, actualClosingBalanceUsd: null,
+        nextOpeningFundLocal: null, nextOpeningFundUsd: null,
+      }
     );
+  });
+
+  it('11b. Model A S2: nextOpeningFund blank=>null, 0 stays 0, values forward and change the fingerprint', () => {
+    assert.strictEqual(parseNextOpeningFund(''), null);
+    assert.strictEqual(parseNextOpeningFund('   '), null);
+    assert.strictEqual(parseNextOpeningFund(null), null);
+    assert.strictEqual(parseNextOpeningFund(0), 0);
+    assert.strictEqual(parseNextOpeningFund('12,50'), 12.5);
+    assert.strictEqual(parseNextOpeningFund(-1), null);
+
+    assert.strictEqual(validateNextOpeningFunds({ nextOpeningFundLocal: '', nextOpeningFundUsd: '' }), null);
+    assert.strictEqual(validateNextOpeningFunds({ nextOpeningFundLocal: 0, nextOpeningFundUsd: '0,00' }), null);
+    assert.match(validateNextOpeningFunds({ nextOpeningFundLocal: -1 }), /fondo inicial siguiente turno/);
+    assert.match(validateNextOpeningFunds({ nextOpeningFundUsd: 'abc' }), /fondo inicial siguiente turno/);
+    assert.match(
+      validateCashDrawerCloseDraft({ actualClosingBalanceLocal: 100, nextOpeningFundUsd: -2 }),
+      /fondo inicial siguiente turno/
+    );
+    assert.strictEqual(
+      validateCashDrawerCloseDraft({ actualClosingBalanceLocal: 100, nextOpeningFundLocal: 0 }),
+      null
+    );
+
+    const blankFund = buildCashDrawerClosePayload({
+      actualClosingBalanceLocal: 100,
+      actualClosingBalanceUsd: '',
+      currentExchangeRate: 36.5,
+      nextOpeningFundLocal: '',
+      nextOpeningFundUsd: '',
+    });
+    assert.strictEqual(blankFund.nextOpeningFundLocal, null);
+    assert.strictEqual(blankFund.nextOpeningFundUsd, null);
+
+    const zeroFund = buildCashDrawerClosePayload({
+      actualClosingBalanceLocal: 100,
+      actualClosingBalanceUsd: '',
+      currentExchangeRate: 36.5,
+      nextOpeningFundLocal: 0,
+      nextOpeningFundUsd: 0,
+    });
+    assert.strictEqual(zeroFund.nextOpeningFundLocal, 0);
+    assert.strictEqual(zeroFund.nextOpeningFundUsd, 0);
+
+    const funded = buildCashDrawerClosePayload({
+      actualClosingBalanceLocal: 100,
+      actualClosingBalanceUsd: '',
+      currentExchangeRate: 36.5,
+      nextOpeningFundLocal: 500,
+      nextOpeningFundUsd: '25,50',
+    });
+    assert.strictEqual(funded.nextOpeningFundLocal, 500);
+    assert.strictEqual(funded.nextOpeningFundUsd, 25.5);
+    // The modal fingerprints the whole payload, so a fund change must yield a new key.
+    assert.notStrictEqual(JSON.stringify(blankFund), JSON.stringify(funded));
+    assert.notStrictEqual(JSON.stringify(zeroFund), JSON.stringify(blankFund));
   });
 });
 

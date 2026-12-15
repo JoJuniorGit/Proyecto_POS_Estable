@@ -66,12 +66,13 @@ function RegisterPageContent() {
   const primaryCurrencyLabel = displayCurrencyCode(primaryCurrencyCode);
 
   const isAdmin = normalizeRole(user?.role) === 'Admin';
-  // T5 (Paso 13 / 8.188): roles de la caja chica (Admin/Manager/Cashier) y del cierre de la
-  // sesión (solo supervisión). El gate del servidor sigue siendo la autoridad final.
+  // Model A (S1/S3): balances, cash cards, movements and the petty-cash list are
+  // Admin-only; closing the drawer follows the per-user canCloseCashDrawer flag.
+  // The petty expense/cancel modals keep their roles, but no list is fetched.
   const role = normalizeRole(user?.role);
   const showPettyCash = canUsePettyCash(role);
-  const showCloseCashDrawer = canCloseCashDrawerSession(role);
-  const canViewTheoreticalBalance = role === 'Admin' || role === 'Manager';
+  const showCloseCashDrawer = canCloseCashDrawerSession(user);
+  const canViewTheoreticalBalance = role === 'Admin';
 
   const [session, setSession] = useState(null);
   const [physicalMethodBalances, setPhysicalMethodBalances] = useState([]);
@@ -111,16 +112,18 @@ function RegisterPageContent() {
 
   // Si la sesión o el permiso desaparecen, no dejar la subsección activa sin contenido.
   useEffect(() => {
-    if (!showPettyCash || !session?.id) {
+    if (!canViewTheoreticalBalance || !session?.id) {
       setIsPettyCashPanelOpen(false);
     }
-  }, [showPettyCash, session?.id]);
+  }, [canViewTheoreticalBalance, session?.id]);
 
   // Los gastos del turno se recargan junto con la sesión (el registro/anulación se reflejan de
   // inmediato). Los saldos físicos por gaveta solo se piden a supervisión: el Cashier conserva el
   // arqueo ciego y el servidor sigue validando la liquidez al registrar.
   const loadPettyCash = useCallback(async (sessionId) => {
-    if (!sessionId || !showPettyCash) {
+    // Model A (S1): the petty-cash list and physical balances are Admin-only;
+    // non-Admin users never call those endpoints (zero avoidable 403s).
+    if (!sessionId || !canViewTheoreticalBalance) {
       setPettyCashExpenses([]);
       setPettyCashBalances(null);
       return;
@@ -131,14 +134,10 @@ function RegisterPageContent() {
       const rows = await getPettyCashExpenses(sessionId);
       setPettyCashExpenses(Array.isArray(rows) ? rows : []);
 
-      if (canViewTheoreticalBalance) {
-        try {
-          setPettyCashBalances(await getPettyCashPhysicalBalances(sessionId));
-        } catch (balancesErr) {
-          console.warn('[RegisterPage] No se pudieron cargar los saldos físicos de caja:', balancesErr);
-          setPettyCashBalances(null);
-        }
-      } else {
+      try {
+        setPettyCashBalances(await getPettyCashPhysicalBalances(sessionId));
+      } catch (balancesErr) {
+        console.warn('[RegisterPage] No se pudieron cargar los saldos físicos de caja:', balancesErr);
         setPettyCashBalances(null);
       }
     } catch (err) {
@@ -148,7 +147,7 @@ function RegisterPageContent() {
     } finally {
       setPettyCashLoading(false);
     }
-  }, [showPettyCash, canViewTheoreticalBalance]);
+  }, [canViewTheoreticalBalance]);
 
   const loadSession = useCallback(async () => {
     setLoading(true);
@@ -203,7 +202,7 @@ function RegisterPageContent() {
     icon: Landmark,
     title: 'Caja Registradora',
     subtitle: 'Movimientos físicos del turno, ingresos, retiros, adelantos y caja chica.',
-    tabs: showPettyCash && session ? (
+    tabs: canViewTheoreticalBalance && session ? (
       <span className="ent-tabs" role="tablist" aria-label="Secciones de caja">
         <button
           type="button"
@@ -233,7 +232,7 @@ function RegisterPageContent() {
         <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Actualizar
       </button>
     ),
-  }), [showPettyCash, session, isPettyCashPanelOpen, pettyCashSummary.activeCount, loadPettyCash, loadSession, loading]);
+  }), [canViewTheoreticalBalance, session, isPettyCashPanelOpen, pettyCashSummary.activeCount, loadPettyCash, loadSession, loading]);
 
   // 8.212-WU5: the server publishes CashDrawerChanged after a committed drawer operation.
   useEffect(() => {
@@ -426,7 +425,7 @@ function RegisterPageContent() {
       ) : (
         <>
           {/* ── T5 (Paso 13 / 8.188): panel de caja chica del turno (paridad WPF) ── */}
-          {showPettyCash && isPettyCashPanelOpen && (
+          {canViewTheoreticalBalance && isPettyCashPanelOpen && (
             <PettyCashPanel
               expenses={pettyCashExpenses}
               balances={pettyCashBalances}
@@ -438,7 +437,7 @@ function RegisterPageContent() {
             />
           )}
 
-          {!isPettyCashPanelOpen && (
+          {canViewTheoreticalBalance && !isPettyCashPanelOpen && (
             <>
           {/* Resumen por moneda: una fila de 3 tarjetas por cada moneda activa. */}
           <div className="card shadow-sm p-4 bg-surface mb-4 reg-fullwidth">
@@ -807,6 +806,7 @@ function RegisterPageContent() {
           expectedCashUsd={pettyCashBalances?.usd ?? null}
           physicalMethodBalances={physicalMethodBalances}
           role={role}
+          user={user}
           onSuccess={loadSession}
         />
       )}
