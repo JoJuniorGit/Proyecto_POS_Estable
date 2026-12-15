@@ -175,4 +175,77 @@ public class DatabaseInitializerAdminSeedTests
         Assert.Equal(UserRole.Cashier, user.Role);
         Assert.Equal(string.Empty, user.PasswordHash);
     }
+
+    [Fact]
+    public void SeedAdminUser_CustomUsernameWithHasDataDefaultAdmin_CreatesCustomAdminAndDeactivatesUnusedDefaultAdmin()
+    {
+        var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+        using (connection)
+        using (db)
+        {
+            var hasDataAdmin = Assert.Single(db.Users.AsNoTracking().ToList());
+            Assert.Equal("admin", hasDataAdmin.Username);
+            Assert.Equal(string.Empty, hasDataAdmin.PasswordHash);
+            Assert.True(hasDataAdmin.IsActive);
+
+            DatabaseInitializer.SeedAdminUser(
+                db,
+                seedUsername: "jefe",
+                seedName: "Jefe Tienda",
+                seedPassword: "StrongCustomPassword!2026",
+                hasSeedPassword: true);
+
+            var users = db.Users.AsNoTracking().OrderBy(u => u.Id).ToList();
+            Assert.Equal(2, users.Count);
+
+            var defaultAdmin = Assert.Single(users, u => u.Username == "admin");
+            Assert.False(defaultAdmin.IsActive);
+            Assert.Equal(string.Empty, defaultAdmin.PasswordHash);
+
+            var customAdmin = Assert.Single(users, u => u.Username == "jefe");
+            Assert.True(customAdmin.IsActive);
+            Assert.Equal(UserRole.Admin, customAdmin.Role);
+            Assert.Equal("Jefe Tienda", customAdmin.Name);
+            Assert.True(customAdmin.MustChangePassword);
+            Assert.False(string.IsNullOrWhiteSpace(customAdmin.SecurityStamp));
+            Assert.True(PasswordHasher.VerifyPassword("StrongCustomPassword!2026", customAdmin.PasswordHash));
+        }
+    }
+
+    [Fact]
+    public void SeedAdminUser_CustomUsernameWhenDefaultAdminAlreadyHasPasswordHash_PreservesActiveDefaultAdmin()
+    {
+        using var db = TestDatabaseFactory.CreateSalesDbContext("SeedAdmin_PreserveDefaultWithHash_" + Guid.NewGuid());
+        var existingHash = PasswordHasher.HashPassword("ExistingDefaultAdmin!2026");
+
+        db.Users.Add(new User
+        {
+            Id = 1,
+            Cedula = "12345678",
+            Username = "admin",
+            Name = "Administrador",
+            FullName = "Administrador",
+            PasswordHash = existingHash,
+            Role = UserRole.Admin,
+            IsActive = true,
+            MustChangePassword = false,
+            SecurityStamp = "existing-stamp-default"
+        });
+        db.SaveChanges();
+
+        DatabaseInitializer.SeedAdminUser(
+            db,
+            seedUsername: "jefe",
+            seedName: "Jefe Tienda",
+            seedPassword: "StrongCustomPassword!2026",
+            hasSeedPassword: true);
+
+        var defaultAdmin = db.Users.AsNoTracking().Single(u => u.Username == "admin");
+        Assert.True(defaultAdmin.IsActive);
+        Assert.Equal(existingHash, defaultAdmin.PasswordHash);
+
+        var customAdmin = db.Users.AsNoTracking().Single(u => u.Username == "jefe");
+        Assert.True(customAdmin.IsActive);
+        Assert.True(PasswordHasher.VerifyPassword("StrongCustomPassword!2026", customAdmin.PasswordHash));
+    }
 }

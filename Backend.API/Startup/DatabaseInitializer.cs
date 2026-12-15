@@ -587,19 +587,41 @@ END $$;");
             AppLogger.LogStart($"[Seed] Created customized admin user: {normalizedSeedUsername} ({effectiveSeedName})");
         }
 
+        // #3: When a custom AdminSeedUsername is configured, deactivate the EF HasData default
+        // 'admin' row (only if its PasswordHash is still empty) and exclude it from backfilling
+        // so it never becomes an active account holding AdminSeedPassword.
+        Core.Entities.User? excludedDefaultAdmin = null;
+        if (seedLower != "admin")
+        {
+            var defaultAdmin = salesDb.Users.FirstOrDefault(u =>
+                u.Role == Core.Entities.UserRole.Admin &&
+                u.Username.ToLower() == "admin");
+            if (defaultAdmin != null && string.IsNullOrWhiteSpace(defaultAdmin.PasswordHash))
+            {
+                if (defaultAdmin.IsActive)
+                {
+                    defaultAdmin.IsActive = false;
+                    salesDb.SaveChanges();
+                    AppLogger.LogStart($"[Seed] Deactivated unused default 'admin' user because custom AdminSeedUsername '{normalizedSeedUsername}' is configured.");
+                }
+                excludedDefaultAdmin = defaultAdmin;
+            }
+        }
+
         // Ensure ALL Admin users in the system have valid security stamp and password hash if missing (never forcibly reactivate inactive admins)
         var allAdmins = salesDb.Users.Where(u => u.Role == Core.Entities.UserRole.Admin).ToList();
         bool modifiedAdmins = false;
         foreach (var admin in allAdmins)
         {
-            if (string.IsNullOrWhiteSpace(admin.PasswordHash))
+            bool isExcludedDefaultAdmin = excludedDefaultAdmin != null && ReferenceEquals(admin, excludedDefaultAdmin);
+            if (!isExcludedDefaultAdmin && string.IsNullOrWhiteSpace(admin.PasswordHash))
             {
                 admin.PasswordHash = Core.Security.PasswordHasher.HashPassword(seedPassword);
                 admin.MustChangePassword = true;
                 modifiedAdmins = true;
                 AppLogger.LogStart($"[Seed] Set seed password hash for Admin user: {admin.Username} ({admin.Cedula}) with MustChangePassword=true");
             }
-            if (string.IsNullOrWhiteSpace(admin.SecurityStamp))
+            if (!isExcludedDefaultAdmin && string.IsNullOrWhiteSpace(admin.SecurityStamp))
             {
                 admin.SecurityStamp = Guid.NewGuid().ToString("N");
                 modifiedAdmins = true;
