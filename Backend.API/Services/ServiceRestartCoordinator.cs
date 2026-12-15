@@ -12,6 +12,7 @@ public class ServiceRestartCoordinator : IServiceRestartCoordinator
     private const string ServiceName = "PosBackendService";
     private const int DeferredRestartDelayMs = 2000;
     private const int StopWaitSeconds = 60;
+    private const int ProcessWaitTimeoutSeconds = 70;
 
     private readonly ILogger<ServiceRestartCoordinator> _logger;
     private int _isScheduled;
@@ -36,7 +37,7 @@ public class ServiceRestartCoordinator : IServiceRestartCoordinator
         catch
         {
             // Lote 12 (S7): un fallo al programar no puede dejar el endpoint en 409 permanente.
-            Volatile.Write(ref _isScheduled, 0);
+            Interlocked.Exchange(ref _isScheduled, 0);
             throw;
         }
     }
@@ -56,7 +57,7 @@ public class ServiceRestartCoordinator : IServiceRestartCoordinator
             catch (Exception ex)
             {
                 // Lote 12 (S7): toda ruta de error libera la marca para permitir un nuevo intento.
-                Volatile.Write(ref _isScheduled, 0);
+                Interlocked.Exchange(ref _isScheduled, 0);
                 _logger.LogError(ex, "No se pudo ejecutar el reinicio diferido del servicio {ServiceName}.", ServiceName);
             }
         });
@@ -67,31 +68,76 @@ public class ServiceRestartCoordinator : IServiceRestartCoordinator
         try
         {
             var nssmPath = Path.Combine(AppContext.BaseDirectory, "nssm.exe");
-            if (File.Exists(nssmPath))
-            {
-                using (Process.Start(new ProcessStartInfo(nssmPath, $"restart {ServiceName}")
+            bool usedNssm = File.Exists(nssmPath);
+            // Lote 12 (S7): sin nssm, un proceso desacoplado espera STOPPED antes de start.
+            // sc.exe se resuelve por ruta absoluta (SystemDirectory), sin depender del PATH.
+            ProcessStartInfo startInfo = usedNssm
+                ? new ProcessStartInfo(nssmPath, $"restart {ServiceName}")
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true
-                }))
-                {
                 }
-                _logger.LogInformation("Reinicio diferido del servicio {ServiceName} programado via nssm.", ServiceName);
+                : CreateScFallbackStartInfo(ServiceName);
+
+            var (started, exitCode, timedOut) = RunRestartProcess(
+                startInfo,
+                TimeSpan.FromSeconds(ProcessWaitTimeoutSeconds));
+
+            if (!started || timedOut || exitCode != 0)
+            {
+                // Un helper que no arranca, sale con error o no termina a tiempo nunca debe
+                // dejar el botón de reinicio bloqueado en 409 permanente.
+                Interlocked.Exchange(ref _isScheduled, 0);
+                _logger.LogError(
+                    "El proceso de reinicio del servicio {ServiceName} via {Via} falló (started={Started}, exitCode={ExitCode}, timedOut={TimedOut}); se liberó la marca para permitir un nuevo intento.",
+                    ServiceName,
+                    usedNssm ? "nssm" : "sc.exe",
+                    started,
+                    exitCode,
+                    timedOut);
                 return;
             }
 
-            // Lote 12 (S7): sin nssm, un proceso desacoplado espera STOPPED antes de start.
-            // sc.exe se resuelve por ruta absoluta (SystemDirectory), sin depender del PATH.
-            using (Process.Start(CreateScFallbackStartInfo(ServiceName)))
+            if (usedNssm)
             {
+                _logger.LogInformation("Reinicio diferido del servicio {ServiceName} programado via nssm.", ServiceName);
             }
-            _logger.LogInformation("Reinicio diferido del servicio {ServiceName} programado via sc.exe (stop -> STOPPED -> start).", ServiceName);
+            else
+            {
+                _logger.LogInformation("Reinicio diferido del servicio {ServiceName} programado via sc.exe (stop -> STOPPED -> start).", ServiceName);
+            }
         }
         catch (Exception ex)
         {
-            Volatile.Write(ref _isScheduled, 0);
+            Interlocked.Exchange(ref _isScheduled, 0);
             _logger.LogError(ex, "No se pudo ejecutar el reinicio del servicio {ServiceName}.", ServiceName);
         }
+    }
+
+    /// <summary>Arranca el proceso auxiliar y espera su salida con un timeout acotado; seam para tests.</summary>
+    protected virtual (bool Started, int ExitCode, bool TimedOut) RunRestartProcess(ProcessStartInfo startInfo, TimeSpan timeout)
+    {
+        using var process = Process.Start(startInfo);
+        if (process is null)
+        {
+            return (false, -1, false);
+        }
+
+        if (!process.WaitForExit((int)timeout.TotalMilliseconds))
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException)
+            {
+                // El proceso ya había salido entre el timeout y el Kill.
+            }
+
+            return (true, -1, true);
+        }
+
+        return (true, process.ExitCode, false);
     }
 
     internal static string ScExePath => Path.Combine(Environment.SystemDirectory, "sc.exe");
