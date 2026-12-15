@@ -161,11 +161,14 @@ Para evitar procesos `testhost`/`vstest` colgados, usa siempre los wrappers del 
 
 ## 📦 Despliegue en Producción
 
-Para generar el paquete de producción (`publish\BackendAPI`, `publish\DesktopClient`, `publish\UpdaterService`) con verificación de secretos y compilación opcional del instalador Inno Setup:
+Para generar el paquete de producción (`publish\BackendAPI`, `publish\DesktopClient`, `publish\UpdaterService`) con verificación de secretos, firma ECDsa P-256 del paquete de actualización y compilación opcional del instalador Inno Setup:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1
+powershell -ExecutionPolicy Bypass -File scripts/build-release.ps1 -SigningKeyPath C:\ruta\segura\updater-private.pem [-ReleaseVersion 1.2.3]
 ```
+
+> [!NOTE]
+> `-SigningKeyPath` (alias de `-UpdaterSigningKeyPath`, o la variable de entorno `UPDATER_SIGNING_PRIVATE_KEY`) es obligatorio en builds de producción porque `UpdaterService` rechaza paquetes sin manifiesto firmado. Usa `-AllowUnsignedUpdate` únicamente para compilaciones locales de desarrollo sin firma.
 
 Consulta las guías operativas detalladas:
 

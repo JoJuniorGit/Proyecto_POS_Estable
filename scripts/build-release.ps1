@@ -7,9 +7,11 @@
 
 param(
     [switch]$Fast,
+    [Alias('SigningKeyPath')]
     [string]$UpdaterSigningKeyPath = $env:UPDATER_SIGNING_PRIVATE_KEY,
     [string]$ReleaseVersion = "",
     [switch]$RequireSignedUpdate,
+    [switch]$AllowUnsignedUpdate,
     [switch]$SkipInstaller,
     [string]$NssmLocalCachePath = $env:NSSM_LOCAL_CACHE_PATH
 )
@@ -154,12 +156,46 @@ try {
     New-Item -ItemType Directory -Path "$rootDir\publish\DesktopClient" | Out-Null
     New-Item -ItemType Directory -Path "$rootDir\publish\UpdaterService" | Out-Null
 
-    Write-Host "[2/8] Compilando React Web.Frontend en Backend.API/wwwroot..." -ForegroundColor Cyan
-    Set-Location "$rootDir\Web.Frontend"
-    if (Test-Path "package.json") {
-        npm run build
+    # Wave 4 (#11/#14): resolver y validar la versión efectiva SemVer antes del build web y el primer publish
+    # para inyectarla en Vite (COMMANDCENTER_RELEASE_VERSION), estamparla en los tres binarios .NET y en el
+    # instalador Inno Setup, y reutilizar exactamente la misma versión al firmar el paquete de actualización.
+    $effectiveVersion = $ReleaseVersion.Trim()
+    if ([string]::IsNullOrWhiteSpace($effectiveVersion)) {
+        $issMatch = Select-String -Path (Join-Path $rootDir "installer\setup.iss") -Pattern '#define\s+MyAppVersion\s+"([^"]+)"' | Select-Object -First 1
+        $effectiveVersion = if ($issMatch) { $issMatch.Matches[0].Groups[1].Value.Trim() } else { "1.0.0" }
     }
-    Set-Location $rootDir
+    if (-not ($effectiveVersion -match '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$')) {
+        throw "build-release abortado: versión de release inválida '$effectiveVersion'. Se esperaba formato SemVer 2.0.0 (ej. 1.2.3 o 1.2.3-rc.1)."
+    }
+    $assemblyVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+    $versionMsbuildArgs = @(
+        "-p:Version=$effectiveVersion",
+        "-p:AssemblyVersion=$assemblyVersion",
+        "-p:FileVersion=$assemblyVersion",
+        "-p:InformationalVersion=$effectiveVersion"
+    )
+    Write-Host "Versión efectiva de release: $effectiveVersion (Assembly/FileVersion: $assemblyVersion)" -ForegroundColor Cyan
+
+    Write-Host "[2/8] Compilando React Web.Frontend en Backend.API/wwwroot..." -ForegroundColor Cyan
+    $hadReleaseVersionEnv = Test-Path Env:COMMANDCENTER_RELEASE_VERSION
+    $prevReleaseVersion = $env:COMMANDCENTER_RELEASE_VERSION
+    Set-Location "$rootDir\Web.Frontend"
+    try {
+        $env:COMMANDCENTER_RELEASE_VERSION = $effectiveVersion
+        if (Test-Path "package.json") {
+            npm run build
+            if ($LASTEXITCODE -ne 0) {
+                throw "build-release abortado: npm run build falló en Web.Frontend (exit $LASTEXITCODE)."
+            }
+        }
+    } finally {
+        Set-Location $rootDir
+        if ($hadReleaseVersionEnv) {
+            $env:COMMANDCENTER_RELEASE_VERSION = $prevReleaseVersion
+        } else {
+            Remove-Item Env:COMMANDCENTER_RELEASE_VERSION -ErrorAction SilentlyContinue
+        }
+    }
 
     # 8.80-F3/F4: verificacion del bundle web en wwwroot (index.html + assets con
     # hash). Vite emite a Backend.API/wwwroot (outDir) con emptyOutDir; si el build
@@ -190,26 +226,6 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet restore falló para win-x64 (exit $LASTEXITCODE)."
     }
-
-    # Wave 4 (#11/#14): resolver y validar la versión efectiva SemVer antes del primer publish
-    # para estampar Version/AssemblyVersion/FileVersion/InformationalVersion en los tres binarios
-    # y reutilizar exactamente la misma versión al firmar el paquete de actualización.
-    $effectiveVersion = $ReleaseVersion.Trim()
-    if ([string]::IsNullOrWhiteSpace($effectiveVersion)) {
-        $issMatch = Select-String -Path (Join-Path $rootDir "installer\setup.iss") -Pattern '#define\s+MyAppVersion\s+"([^"]+)"' | Select-Object -First 1
-        $effectiveVersion = if ($issMatch) { $issMatch.Matches[0].Groups[1].Value.Trim() } else { "1.0.0" }
-    }
-    if (-not ($effectiveVersion -match '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$')) {
-        throw "build-release abortado: versión de release inválida '$effectiveVersion'. Se esperaba formato SemVer 2.0.0 (ej. 1.2.3 o 1.2.3-rc.1)."
-    }
-    $assemblyVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
-    $versionMsbuildArgs = @(
-        "-p:Version=$effectiveVersion",
-        "-p:AssemblyVersion=$assemblyVersion",
-        "-p:FileVersion=$assemblyVersion",
-        "-p:InformationalVersion=$effectiveVersion"
-    )
-    Write-Host "Versión efectiva de release: $effectiveVersion (Assembly/FileVersion: $assemblyVersion)" -ForegroundColor Cyan
 
     Write-Host "[4/8] Publicando Backend.API (.NET win-x64 Self-Contained)..." -ForegroundColor Cyan
     dotnet publish "$rootDir\Backend.API\Backend.API.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs @versionMsbuildArgs -o "$rootDir\publish\BackendAPI"
@@ -441,6 +457,10 @@ try {
     [System.IO.File]::WriteAllText("$updateZipPath.sha256", $updateZipSha256 + [System.Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
     Write-Host "Paquete de actualizacion generado: $updateZipPath (SHA-256: $updateZipSha256)" -ForegroundColor Green
 
+    if ($RequireSignedUpdate -and $AllowUnsignedUpdate) {
+        throw "build-release abortado: -RequireSignedUpdate y -AllowUnsignedUpdate son opciones incompatibles."
+    }
+
     if (-not [string]::IsNullOrWhiteSpace($UpdaterSigningKeyPath)) {
         $resolvedSigningKey = [System.IO.Path]::GetFullPath($UpdaterSigningKeyPath)
         if (-not (Test-Path -LiteralPath $resolvedSigningKey -PathType Leaf)) {
@@ -458,9 +478,11 @@ try {
             throw "build-release abortado: fallo la firma ECDsa P-256 de '$updateZipPath'."
         }
     } elseif ($RequireSignedUpdate) {
-        throw "build-release abortado: -RequireSignedUpdate exige -UpdaterSigningKeyPath o UPDATER_SIGNING_PRIVATE_KEY."
+        throw "build-release abortado: -RequireSignedUpdate exige -UpdaterSigningKeyPath (-SigningKeyPath) o UPDATER_SIGNING_PRIVATE_KEY."
+    } elseif ($AllowUnsignedUpdate) {
+        Write-Host "ADVERTENCIA (-AllowUnsignedUpdate): backend-update.zip generado SIN manifiesto firmado (.sig.json). Solo apto para desarrollo local: UpdaterService rechazara paquetes sin firma en produccion ('Falta el manifiesto firmado')." -ForegroundColor Yellow
     } else {
-        Write-Host "ADVERTENCIA: backend-update.zip generado SIN manifiesto firmado (.sig.json). Defina -UpdaterSigningKeyPath o UPDATER_SIGNING_PRIVATE_KEY para firmar." -ForegroundColor Yellow
+        throw "build-release abortado: falta la clave privada de firma (-UpdaterSigningKeyPath / -SigningKeyPath o UPDATER_SIGNING_PRIVATE_KEY). Use -AllowUnsignedUpdate solo para compilaciones locales sin firma."
     }
 
     # 8.80-F3/F4 (IMP-1): smoke de migracion "desde cero" opcional en el release. Si
@@ -480,7 +502,17 @@ try {
     if ($testConn) {
         Write-Host "[8/8] Ejecutando smoke de migracion (IMP-1 / MigratedSchema) contra TEST_POSTGRES_CONNECTION..." -ForegroundColor Cyan
         $env:TEST_POSTGRES_CONNECTION = $testConn
-        dotnet test "$rootDir\CommandCenter.Tests\CommandCenter.Tests.csproj" -c Release --no-build --filter "FullyQualifiedName~MigratedSchema" 2>&1 | Select-Object -Last 3
+        $psCmd = Get-Command pwsh -ErrorAction SilentlyContinue
+        if (-not $psCmd) { $psCmd = Get-Command powershell -ErrorAction SilentlyContinue }
+        if (-not $psCmd) {
+            throw "build-release abortado: no se encontró pwsh ni powershell en PATH para ejecutar Run-FocusedTests.ps1."
+        }
+        & $psCmd.Source -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rootDir "scripts\Run-FocusedTests.ps1") `
+            -Filter "FullyQualifiedName~MigratedSchema" `
+            -Configuration Release `
+            -NoBuild `
+            -TestHangSeconds 30 `
+            -HardTimeoutSeconds 180
         if ($LASTEXITCODE -ne 0) {
             throw "build-release abortado: el smoke de migracion (IMP-1/MigratedSchema) fallo en el release."
         }
@@ -537,7 +569,7 @@ try {
 
         $installerOutput = Join-Path $rootDir "dist_installer"
         New-Item -ItemType Directory -Path $installerOutput -Force | Out-Null
-        $isccArgs = @("/O$installerOutput")
+        $isccArgs = @("/O$installerOutput", "/DMyAppVersion=$effectiveVersion")
         # ISCC.exe no publica FileVersion (0.0.0.0); se detecta por su ruta estándar
         # y, si hace falta, por la cabecera de /?.
         $isccMajor = 7

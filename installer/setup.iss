@@ -1,6 +1,8 @@
 ; Script Inno Setup para Sistema POS Administrador
 #define MyAppName "Sistema POS Administrador"
+#ifndef MyAppVersion
 #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "Soluciones POS"
 #define MyAppExeName "Desktop.Client.exe"
 
@@ -339,7 +341,7 @@ begin
   JsonContent := '{' + #13#10 +
     '  "SystemSettings": {' + #13#10 +
     '    "MinimumClientVersion": "1.0.0",' + #13#10 +
-    '    "ServerVersion": "1.0.0",' + #13#10 +
+    '    "ServerVersion": "{#MyAppVersion}",' + #13#10 +
     '    "UpdateServerUrl": "' + JsonEsc(UpdatePage.Values[0]) + '",' + #13#10 +
     '    "AdminSeedUsername": "' + JsonEsc(Trim(AdminPage.Values[0])) + '",' + #13#10 +
     '    "AdminSeedName": "' + JsonEsc(Trim(AdminPage.Values[1])) + '",' + #13#10 +
