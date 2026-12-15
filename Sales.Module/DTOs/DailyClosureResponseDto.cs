@@ -29,7 +29,12 @@ public sealed record DailyClosureResponseDto(
     // Money Refund Wave 1 (2A): dedicated electronic-refunds audit surface. Null (omitted from
     // JSON) when the closure window has no electronic refund payouts.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<ElectronicRefundClosureDto>? ElectronicRefunds = null);
+    IReadOnlyList<ElectronicRefundClosureDto>? ElectronicRefunds = null,
+    // #5: snapshot inmutable de identidad del cajero al cierre; null en filas legadas se omite del JSON.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? CashierName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? CashierCedula = null);
 
 /// <summary>
 /// Money Refund Wave 1 (2A): one electronic (non-physical-cash) refund payout of the closure

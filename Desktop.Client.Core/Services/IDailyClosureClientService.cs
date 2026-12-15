@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Desktop.Client.Services;
@@ -33,6 +34,10 @@ public class DailyClosureDto
     public decimal? ActualClosingBalanceUsd { get; set; }
 
     public decimal? DifferenceUsd { get; set; }
+
+    public string? CashierName { get; set; }
+
+    public string? CashierCedula { get; set; }
 
     /// <summary>
     /// #2: true si el servidor guardó los comprobantes; false si todos los intentos fallaron;
@@ -90,5 +95,6 @@ public sealed class DailyClosureConflictException : InvalidOperationException
 public interface IDailyClosureClientService
 {
     Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc);
+    Task<DailyClosureDto?> GetClosureByDateAsync(DateTime date, CancellationToken cancellationToken = default);
     Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request, string? idempotencyKey = null);
 }

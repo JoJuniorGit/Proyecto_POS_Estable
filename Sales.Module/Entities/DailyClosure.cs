@@ -14,6 +14,12 @@ public class DailyClosure
     [MaxLength(100)]
     public string? UserId { get; set; } = "Admin";
 
+    [MaxLength(150)]
+    public string? CashierName { get; set; }
+
+    [MaxLength(20)]
+    public string? CashierCedula { get; set; }
+
     [Column(TypeName = "decimal(18,4)")]
     public decimal ExchangeRate { get; set; }
 

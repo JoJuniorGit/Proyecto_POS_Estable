@@ -6,6 +6,7 @@ using Sales.Module.Interfaces;
 using Core.Interfaces;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Backend.API.Attributes;
@@ -185,6 +186,31 @@ public class DailyClosureController : ControllerBase
         return duplicatedMethodIds.Count > 0
             ? $"El desglose contiene métodos de pago duplicados: {string.Join(", ", duplicatedMethodIds)}."
             : null;
+    }
+
+    [HttpGet("by-date")]
+    public async Task<ActionResult<DailyClosureResponseDto>> GetClosureByDateAsync(
+        [FromQuery] string? date,
+        CancellationToken cancellationToken)
+    {
+        if (User?.IsInRole("Driver") == true || _currentUserService.UserRole == Core.Entities.UserRole.Driver)
+        {
+            return this.ApiForbidden("El rol Driver no tiene permisos para consultar cierres diarios.");
+        }
+
+        if (string.IsNullOrWhiteSpace(date)
+            || !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var localDate))
+        {
+            return this.ApiBadRequest("El parámetro date es obligatorio y debe tener el formato yyyy-MM-dd.");
+        }
+
+        var closure = await _closureService.GetClosureByDateAsync(localDate, cancellationToken);
+        if (closure is null)
+        {
+            return this.ApiNotFound($"No existe un cierre diario registrado para la fecha {localDate:yyyy-MM-dd}.");
+        }
+
+        return Ok(closure);
     }
 
     [HttpGet("{id}")]

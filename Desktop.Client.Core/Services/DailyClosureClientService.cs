@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Desktop.Client.Services;
@@ -20,6 +23,22 @@ public class DailyClosureClientService : IDailyClosureClientService
         var response = await _httpClient.GetAsync($"api/dailyclosure/expected-totals?dateUtc={dateUtc:O}");
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<List<ExpectedTotalDto>>() ?? new();
+    }
+
+    public async Task<DailyClosureDto?> GetClosureByDateAsync(DateTime date, CancellationToken cancellationToken = default)
+    {
+        var dateParam = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        using var response = await _httpClient.GetAsync(
+            $"api/dailyclosure/by-date?date={dateParam}",
+            cancellationToken);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<DailyClosureDto>(cancellationToken: cancellationToken);
     }
 
     public async Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request, string? idempotencyKey = null)

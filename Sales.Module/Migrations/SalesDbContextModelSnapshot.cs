@@ -1036,6 +1036,14 @@ namespace Sales.Module.Migrations
                     b.Property<decimal?>("ActualClosingBalanceUsd")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<string>("CashierCedula")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("CashierName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
                     b.Property<DateTime>("ClosureDate")
                         .HasColumnType("timestamp with time zone");
 

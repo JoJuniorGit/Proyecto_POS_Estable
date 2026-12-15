@@ -26,8 +26,12 @@ public static class ClosurePdfGenerator
 
         // Lote 14C: fecha del cierre en la zona del comercio (fallback Venezuela), nunca ToLocalTime().
         string dateStr = ConvertClosureDate(closure.ClosureDate, timeZone).ToString("dd/MM/yyyy HH:mm:ss");
-        string userName = string.IsNullOrWhiteSpace(closure.UserId) ? "Cajero Activo" : closure.UserId;
-        string userCedula = string.IsNullOrWhiteSpace(closure.Observation) || closure.Observation.StartsWith("Test") ? "V-00000000" : closure.Observation;
+        string userName = !string.IsNullOrWhiteSpace(closure.CashierName)
+            ? closure.CashierName.Trim()
+            : (string.IsNullOrWhiteSpace(closure.UserId) ? "Cajero Activo" : closure.UserId);
+        string userCedula = !string.IsNullOrWhiteSpace(closure.CashierCedula)
+            ? closure.CashierCedula.Trim()
+            : "V-00000000";
 
         var contentSb = new StringBuilder();
 
@@ -202,6 +206,20 @@ public static class ClosurePdfGenerator
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(closure.Observation))
+        {
+            int notesY = (!isBlind && closure.CustomerCreditSummary is { } creditSummary && yPos > 160)
+                ? (yPos - 78 - (creditSummary.ReturnCreditNotesLocal > 0m ? 62 : 50))
+                : (yPos - 78);
+
+            foreach (string line in WrapObservationLines(closure.Observation, maxCharsPerLine: 95))
+            {
+                if (notesY < 52) break;
+                WriteTextLeft(contentSb, line, 44, notesY, "/F1 8 Tf", "0.25 0.3 0.4 rg");
+                notesY -= 12;
+            }
+        }
+
         // 7. Footer Signature Box
         WriteTextLeft(contentSb, "Sistema de Administración y Punto de Venta — Comprobante Generado Automáticamente", 40, 35, "/F1 8 Tf", "0.5 0.5 0.5 rg");
         WriteTextRight(contentSb, $"Fecha Impr: {dateStr}", 572, 35, "/F1 8 Tf", "0.5 0.5 0.5 rg");
@@ -222,6 +240,47 @@ public static class ClosurePdfGenerator
 
         // S7 (22C): contenedor compartido (objetos, offsets, xref y trailer).
         return PdfDocumentWriter.Write(objects);
+    }
+
+    private static IReadOnlyList<string> WrapObservationLines(string observation, int maxCharsPerLine)
+    {
+        string sanitized = string.Join(" ", observation
+            .Replace("\r\n", " ", StringComparison.Ordinal)
+            .Replace('\n', ' ')
+            .Replace('\r', ' ')
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (string.IsNullOrWhiteSpace(sanitized))
+        {
+            return Array.Empty<string>();
+        }
+
+        string fullText = $"Notas: {sanitized}";
+        var lines = new List<string>();
+        int start = 0;
+        while (start < fullText.Length)
+        {
+            int remaining = fullText.Length - start;
+            if (remaining <= maxCharsPerLine)
+            {
+                lines.Add(fullText[start..]);
+                break;
+            }
+
+            int splitAt = fullText.LastIndexOf(' ', start + maxCharsPerLine, maxCharsPerLine);
+            if (splitAt <= start)
+            {
+                splitAt = start + maxCharsPerLine;
+            }
+
+            lines.Add(fullText[start..splitAt].TrimEnd());
+            start = splitAt;
+            while (start < fullText.Length && fullText[start] == ' ')
+            {
+                start++;
+            }
+        }
+
+        return lines;
     }
 
     /// <summary>

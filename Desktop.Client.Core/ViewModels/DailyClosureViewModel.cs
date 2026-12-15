@@ -227,6 +227,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(CanConfirmClosure));
             ConfirmClosureCommand.NotifyCanExecuteChanged();
+            NotifyExportStateChanged();
         };
 
         ElectronicRefunds.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasElectronicRefunds));
@@ -255,17 +256,21 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     // 8.6-M7: instante único de cierre en la zona legal (Venezuela). La API recibe UTC y el
     // comprobante/fecha se muestran en hora local legal para no mezclar ahora-UTC con DateTime.Now
     // del equipo (que podría estar en otra zona y desalinear fecha del arqueo).
-    private DateTime LocalClosureNow()
+    private DateTime LocalClosureNow() => ToLocalClosureTime(DateTime.UtcNow);
+
+    private static DateTime ToLocalClosureTime(DateTime utcDate)
     {
-        var utcNow = DateTime.UtcNow;
+        var normalizedUtc = utcDate.Kind == DateTimeKind.Local
+            ? utcDate.ToUniversalTime()
+            : DateTime.SpecifyKind(utcDate, DateTimeKind.Utc);
         try
         {
             var tz = Core.Helpers.TimeZoneHelper.GetTimeZone(null);
-            return TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), tz);
+            return TimeZoneInfo.ConvertTimeFromUtc(normalizedUtc, tz);
         }
         catch
         {
-            return DateTime.SpecifyKind(utcNow, DateTimeKind.Utc).ToLocalTime();
+            return normalizedUtc.ToLocalTime();
         }
     }
 
@@ -375,6 +380,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(ShowUsdReconciliation));
                 OnPropertyChanged(nameof(ExpectedClosingBalanceUsdDisplay));
                 OnPropertyChanged(nameof(DifferenceUsdDisplay));
+                NotifyExportStateChanged();
             }
         }
     }
@@ -459,9 +465,11 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
 
     // 8.211-T4c2b4 (S9): the symbol comes from the active profile. The historical suffix layout
     // ("50,00 Bs.S") is preserved so the existing live-refresh contract keeps its shape.
-    public string DifferenceStatusLabel => TotalDifferenceBsS > 0
-        ? $"SOBRANTE EN CAJA (+{CurrencyDisplay.Number(TotalDifferenceBsS)} {CurrencyDisplay.LocalCurrencySymbol})"
-        : (TotalDifferenceBsS < 0 ? $"FALTANTE EN CAJA ({CurrencyDisplay.Number(TotalDifferenceBsS)} {CurrencyDisplay.LocalCurrencySymbol})" : "CUADRADO EXACTO");
+    public string DifferenceStatusLabel => FormatDifferenceStatusLabel(TotalDifferenceBsS);
+
+    private static string FormatDifferenceStatusLabel(decimal totalDifferenceBsS) => totalDifferenceBsS > 0
+        ? $"SOBRANTE EN CAJA (+{CurrencyDisplay.Number(totalDifferenceBsS)} {CurrencyDisplay.LocalCurrencySymbol})"
+        : (totalDifferenceBsS < 0 ? $"FALTANTE EN CAJA ({CurrencyDisplay.Number(totalDifferenceBsS)} {CurrencyDisplay.LocalCurrencySymbol})" : "CUADRADO EXACTO");
 
     public string DifferenceStatusColor => IsBlindClosing
         ? "#94A3B8"
@@ -561,6 +569,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(IsEmptyStateVisible));
                 OnPropertyChanged(nameof(CanConfirmClosure));
                 ConfirmClosureCommand.NotifyCanExecuteChanged();
+                NotifyExportStateChanged();
             }
         }
     }
@@ -575,12 +584,40 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(CanConfirmClosure));
                 ConfirmClosureCommand.NotifyCanExecuteChanged();
+                NotifyExportStateChanged();
+            }
+        }
+    }
+
+    private bool _hasConflictRecoveryFailure;
+    public bool HasConflictRecoveryFailure
+    {
+        get => _hasConflictRecoveryFailure;
+        private set
+        {
+            if (SetProperty(ref _hasConflictRecoveryFailure, value))
+            {
+                NotifyExportStateChanged();
             }
         }
     }
 
     /// <summary>The command must never fire while loading, after a saved closure, or with no rows.</summary>
     public bool CanConfirmClosure => !IsLoading && !IsSaved && DetailRows.Count > 0;
+
+    /// <summary>
+    /// Permite exportar desde el cierre oficial devuelto por el servidor o desde el borrador
+    /// local previo al guardado; bloqueado si un 409 no pudo hidratar el cierre oficial.
+    /// </summary>
+    public bool CanExportClosureReceipt => !IsLoading
+        && !HasConflictRecoveryFailure
+        && (LastCreatedClosure != null || (!IsSaved && DetailRows.Count > 0));
+
+    private void NotifyExportStateChanged()
+    {
+        OnPropertyChanged(nameof(CanExportClosureReceipt));
+        ExportClosureReceiptCommand.NotifyCanExecuteChanged();
+    }
 
     private void RecalculateTotals()
     {
@@ -633,6 +670,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         if (UserSession != null && !UserSession.IsLoggedIn) return;
 
         ResetClosureAttempt();
+        HasConflictRecoveryFailure = false;
         IsLoading = true;
         IsSaved = false;
         try
@@ -848,6 +886,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         IsLoading = true;
         try
         {
+            HasConflictRecoveryFailure = false;
             LastCreatedClosure = await _closureService.CreateClosureAsync(request, idempotencyKey);
             ResetClosureAttempt();
             WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
@@ -863,13 +902,39 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         }
         catch (DailyClosureConflictException ex)
         {
-            // 409 = another terminal already closed this date. Hydrate the result, release the
-            // terminal and reload the (now empty) expected totals instead of showing a raw error.
-            LastCreatedClosure = BuildConflictClosure(request);
-            WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
-            _dialogService.ShowInfo("Cierre ya registrado", ex.Message);
-            await LoadExpectedTotalsAsync();
-            IsSaved = true;
+            // 409 = another terminal already closed this date. Fetch the authoritative server
+            // closure before releasing the terminal or allowing receipt export.
+            var targetDate = ToLocalClosureTime(request.ClosureDate).Date;
+            DailyClosureDto? serverClosure = null;
+            try
+            {
+                serverClosure = await _closureService.GetClosureByDateAsync(targetDate);
+            }
+            catch (Exception fetchEx)
+            {
+                ClientStateLogger.LogWarning(
+                    $"[DAILY_CLOSURE] No se pudo recuperar el cierre registrado para {targetDate:yyyy-MM-dd}: {fetchEx.Message}",
+                    nameof(DailyClosureViewModel));
+            }
+
+            if (serverClosure != null)
+            {
+                HasConflictRecoveryFailure = false;
+                LastCreatedClosure = serverClosure;
+                ResetClosureAttempt();
+                WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
+                _dialogService.ShowInfo("Cierre ya registrado", ex.Message);
+                await LoadExpectedTotalsAsync();
+                IsSaved = true;
+            }
+            else
+            {
+                LastCreatedClosure = null;
+                HasConflictRecoveryFailure = true;
+                _dialogService.ShowWarning(
+                    "Cierre ya registrado",
+                    "El cierre ya estaba registrado en el servidor, pero no se pudo recuperar el comprobante oficial. La exportación del comprobante fue bloqueada hasta confirmar los datos reales.");
+            }
         }
         catch (OperationCanceledException)
         {
@@ -896,62 +961,122 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         _frozenClosureDate = null;
     }
 
-    private static DailyClosureDto BuildConflictClosure(Services.CreateClosureRequest request)
-    {
-        decimal expected = request.Details.Sum(d => d.ExpectedAmountBsS);
-        decimal actual = request.Details.Sum(d => d.ActualAmountBsS);
-        return new DailyClosureDto
-        {
-            ClosureDate = request.ClosureDate,
-            UserId = request.UserId,
-            Observation = request.Observation,
-            TotalExpectedBsS = expected,
-            TotalActualBsS = actual,
-            TotalDifferenceBsS = actual - expected,
-            ActualClosingBalanceUsd = request.ActualClosingBalanceUsd,
-            Details = request.Details.Select(d => new ClosureDetailDto
-            {
-                PaymentMethodId = d.PaymentMethodId,
-                PaymentMethodName = d.PaymentMethodName,
-                ExpectedAmountBsS = d.ExpectedAmountBsS,
-                ActualAmountBsS = d.ActualAmountBsS,
-                DifferenceBsS = d.ActualAmountBsS - d.ExpectedAmountBsS
-            }).ToList()
-        };
-    }
-
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanExportClosureReceipt))]
     private async Task ExportClosureReceiptAsync()
     {
-        if (!DetailRows.Any())
+        if (HasConflictRecoveryFailure)
+        {
+            _dialogService.ShowWarning(
+                "Exportación Bloqueada",
+                "No se pudo recuperar el cierre oficial del servidor. No es posible exportar el comprobante.");
+            return;
+        }
+
+        if (LastCreatedClosure is null && (IsSaved || !DetailRows.Any()))
         {
             _dialogService.ShowWarning("Advertencia", "No hay datos de cierre para exportar.");
             return;
         }
 
-        var userName = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Usuario";
-        var localNow = LocalClosureNow();
-        var dateStr = localNow.ToString("dd/MM/yyyy HH:mm:ss");
+        var closure = LastCreatedClosure;
+        var sessionUser = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Usuario";
+        var userName = closure != null
+            ? (!string.IsNullOrWhiteSpace(closure.CashierName)
+                ? closure.CashierName
+                : !string.IsNullOrWhiteSpace(closure.UserId) ? closure.UserId : sessionUser)
+            : sessionUser;
+        var localTime = closure != null && closure.ClosureDate != default
+            ? ToLocalClosureTime(closure.ClosureDate)
+            : LocalClosureNow();
 
+        var details = closure != null
+            ? (closure.Details ?? new System.Collections.Generic.List<ClosureDetailDto>())
+            : DetailRows.Select(r => new ClosureDetailDto
+            {
+                PaymentMethodId = r.PaymentMethodId,
+                PaymentMethodName = r.PaymentMethodName,
+                ExpectedAmountBsS = r.ExpectedAmountBsS,
+                ActualAmountBsS = r.ActualAmountBsS,
+                DifferenceBsS = r.DifferenceBsS
+            }).ToList();
+
+        decimal totalActualBsS = closure?.TotalActualBsS ?? TotalActualBsS;
+        decimal totalExpectedBsS = closure?.TotalExpectedBsS ?? TotalExpectedBsS;
+        decimal totalDifferenceBsS = closure?.TotalDifferenceBsS ?? TotalDifferenceBsS;
+        string? observation = closure != null ? closure.Observation : Observation;
+
+        string receiptContent = BuildExportReceiptText(
+            closure,
+            localTime,
+            userName,
+            details,
+            totalActualBsS,
+            totalExpectedBsS,
+            totalDifferenceBsS,
+            observation);
+
+        try
+        {
+            var savePath = _filePicker.PickSaveFilePath(
+                "Guardar Comprobante de Cierre",
+                "Archivo de Texto (*.txt)|*.txt",
+                $"Comprobante_Cierre_{localTime:yyyyMMdd_HHmmss}.txt");
+
+            if (!string.IsNullOrEmpty(savePath))
+            {
+                await System.IO.File.WriteAllTextAsync(savePath, receiptContent);
+                _dialogService.ShowInfo("Comprobante Guardado", $"El comprobante se guardó correctamente en:\n{savePath}");
+            }
+        }
+        catch (Exception ex)
+        {
+            _dialogService.ShowError("Error de Exportación", $"No se pudo guardar el comprobante: {ex.Message}");
+        }
+    }
+
+    private string BuildExportReceiptText(
+        DailyClosureDto? closure,
+        DateTime localTime,
+        string userName,
+        System.Collections.Generic.IReadOnlyList<ClosureDetailDto> details,
+        decimal totalActualBsS,
+        decimal totalExpectedBsS,
+        decimal totalDifferenceBsS,
+        string? observation)
+    {
+        var dateStr = localTime.ToString("dd/MM/yyyy HH:mm:ss");
         var sb = new System.Text.StringBuilder();
+
         if (IsBlindClosing)
         {
             sb.AppendLine("=========================================");
             sb.AppendLine("      COMPROBANTE DE ARQUEO A CIEGAS     ");
             sb.AppendLine("=========================================");
+            if (closure?.Id > 0)
+            {
+                sb.AppendLine($"Cierre N°:  #{closure.Id}");
+            }
             sb.AppendLine($"Fecha/Hora: {dateStr}");
             sb.AppendLine($"Cajero:     {userName}");
+            if (!string.IsNullOrWhiteSpace(closure?.CashierCedula))
+            {
+                sb.AppendLine($"Cédula:     {closure.CashierCedula}");
+            }
             sb.AppendLine("-----------------------------------------");
             sb.AppendLine("MÉTODOS DE PAGO DECLARADOS:");
-            foreach (var row in DetailRows)
+            foreach (var row in details)
             {
                 sb.AppendLine($"  {row.PaymentMethodName,-22} {CurrencyDisplay.FormatSecondary(row.ActualAmountBsS),10}");
             }
             sb.AppendLine("-----------------------------------------");
-            sb.AppendLine($"TOTAL DECLARADO:         {CurrencyDisplay.FormatSecondary(TotalActualBsS),10}");
-            if (!string.IsNullOrWhiteSpace(Observation))
+            sb.AppendLine($"TOTAL DECLARADO:         {CurrencyDisplay.FormatSecondary(totalActualBsS),10}");
+            if (closure?.ActualClosingBalanceUsd is { } actualUsd)
             {
-                sb.AppendLine($"Notas: {Observation}");
+                sb.AppendLine($"EFECTIVO {CurrencyDisplay.PrimaryCurrencyCode} CONTADO:  {CurrencyDisplay.FormatPrimary(actualUsd)}");
+            }
+            if (!string.IsNullOrWhiteSpace(observation))
+            {
+                sb.AppendLine($"Notas: {observation}");
             }
             sb.AppendLine("=========================================");
         }
@@ -960,43 +1085,47 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             sb.AppendLine("=========================================");
             sb.AppendLine(" COMPROBANTE DE CIERRE Y AUDITORÍA DE CAJA ");
             sb.AppendLine("=========================================");
+            if (closure?.Id > 0)
+            {
+                sb.AppendLine($"Cierre N°:     #{closure.Id}");
+            }
             sb.AppendLine($"Fecha/Hora:    {dateStr}");
             sb.AppendLine($"Administrador: {userName}");
+            if (!string.IsNullOrWhiteSpace(closure?.CashierCedula))
+            {
+                sb.AppendLine($"Cédula:        {closure.CashierCedula}");
+            }
             sb.AppendLine("-----------------------------------------");
             sb.AppendLine("DETALLE DE ARQUEO DE MÉTODOS DE PAGO:");
-            foreach (var row in DetailRows)
+            foreach (var row in details)
             {
                 sb.AppendLine($"  {row.PaymentMethodName}");
                 sb.AppendLine($"    Declarado: {CurrencyDisplay.FormatSecondary(row.ActualAmountBsS)} | Esperado: {CurrencyDisplay.FormatSecondary(row.ExpectedAmountBsS)} | Dif: {CurrencyDisplay.FormatSecondary(row.DifferenceBsS)}");
             }
             sb.AppendLine("-----------------------------------------");
-            sb.AppendLine($"TOTAL DECLARADO:  {CurrencyDisplay.FormatSecondary(TotalActualBsS),10}");
-            sb.AppendLine($"TOTAL ESPERADO:   {CurrencyDisplay.FormatSecondary(TotalExpectedBsS),10}");
-            sb.AppendLine($"DIFERENCIA TOTAL: {CurrencyDisplay.FormatSecondary(TotalDifferenceBsS),10}");
-            sb.AppendLine($"ESTADO DE CAJA:   {DifferenceStatusLabel}");
-            if (!string.IsNullOrWhiteSpace(Observation))
+            sb.AppendLine($"TOTAL DECLARADO:  {CurrencyDisplay.FormatSecondary(totalActualBsS),10}");
+            sb.AppendLine($"TOTAL ESPERADO:   {CurrencyDisplay.FormatSecondary(totalExpectedBsS),10}");
+            sb.AppendLine($"DIFERENCIA TOTAL: {CurrencyDisplay.FormatSecondary(totalDifferenceBsS),10}");
+            sb.AppendLine($"ESTADO DE CAJA:   {FormatDifferenceStatusLabel(totalDifferenceBsS)}");
+            if (closure?.ActualClosingBalanceUsd is { } actualUsd)
             {
-                sb.AppendLine($"Notas: {Observation}");
+                sb.AppendLine($"EFECTIVO {CurrencyDisplay.PrimaryCurrencyCode} CONTADO:  {CurrencyDisplay.FormatPrimary(actualUsd)}");
+                if (CanViewUsdExpected && closure.ExpectedClosingBalanceUsd is { } expectedUsd)
+                {
+                    sb.AppendLine($"EFECTIVO {CurrencyDisplay.PrimaryCurrencyCode} ESPERADO: {CurrencyDisplay.FormatPrimary(expectedUsd)}");
+                }
+                if (CanViewUsdExpected && closure.DifferenceUsd is { } diffUsd)
+                {
+                    sb.AppendLine($"DIFERENCIA {CurrencyDisplay.PrimaryCurrencyCode}:       {(diffUsd > 0 ? "+" : string.Empty)}{CurrencyDisplay.FormatPrimary(diffUsd)}");
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(observation))
+            {
+                sb.AppendLine($"Notas: {observation}");
             }
             sb.AppendLine("=========================================");
         }
 
-        try
-        {
-            var savePath = _filePicker.PickSaveFilePath(
-                "Guardar Comprobante de Cierre",
-                "Archivo de Texto (*.txt)|*.txt",
-                $"Comprobante_Cierre_{localNow:yyyyMMdd_HHmmss}.txt");
-
-            if (!string.IsNullOrEmpty(savePath))
-            {
-                await System.IO.File.WriteAllTextAsync(savePath, sb.ToString());
-                _dialogService.ShowInfo("Comprobante Guardado", $"El comprobante se guardó correctamente en:\n{savePath}");
-            }
-        }
-        catch (Exception ex)
-        {
-            _dialogService.ShowError("Error de Exportación", $"No se pudo guardar el comprobante: {ex.Message}");
-        }
+        return sb.ToString();
     }
 }

@@ -29,7 +29,9 @@ public static class ShiftReportMapper
             closure.ActualClosingBalanceUsd,
             closure.DifferenceUsd,
             customerCreditSummary,
-            electronicRefunds);
+            electronicRefunds,
+            closure.CashierName,
+            closure.CashierCedula);
     }
 
     /// <summary>

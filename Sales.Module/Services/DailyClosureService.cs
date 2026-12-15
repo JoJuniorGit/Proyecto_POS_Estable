@@ -120,7 +120,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     {
         MonetaryProfileDto? monetaryProfile = await GetMonetaryProfileAsync(cancellationToken);
         string localCurrency = MonetaryRateResolver.ResolveLocalCurrency(monetaryProfile);
-        var (startUtc, endUtc, _) = await ResolveClosureWindowAsync(dateUtc, cancellationToken);
+        var (startUtc, endUtc, _, _) = await ResolveClosureWindowAsync(dateUtc, cancellationToken);
         return await GetExpectedTotalsForWindowAsync(startUtc, endUtc, localCurrency, cancellationToken);
     }
 
@@ -504,7 +504,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     /// <summary>Proyección liviana del gasto para el cálculo del esperado del cierre.</summary>
     private sealed record PettyCashExpenseAmount(PettyCashCurrency Currency, decimal AmountBsS, decimal AmountUsd);
 
-    private async Task<(DateTime StartUtc, DateTime EndExclusiveUtc, int? SessionId)> ResolveClosureWindowAsync(
+    private async Task<(DateTime StartUtc, DateTime EndExclusiveUtc, int? SessionId, bool HasLaterOpenSession)> ResolveClosureWindowAsync(
         DateTime dateUtc,
         CancellationToken cancellationToken)
     {
@@ -525,20 +525,43 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             lastClosure?.ClosureDate,
             await ResolveClosureTimeZoneAsync(cancellationToken));
 
+        // #4: Una sesión abierta cuya apertura es >= endUtc pertenece a un día posterior al del
+        // cierre retroactivo; nunca debe anclarse, bloquearse ni cerrarse desde esta ventana.
+        bool activeSessionBelongsToWindow = activeSession is not null && activeSession.OpenedAt < endUtc;
+        bool hasLaterOpenSession = activeSession is not null && !activeSessionBelongsToWindow;
+
         // Quick win 8.188: la sesion abierta es la que el cierre cierra; su Id queda persistido
         // como ancla exacta del renglon OPEX al releer el cierre.
-        return (startUtc, endUtc, activeSession?.Id);
+        return (startUtc, endUtc, activeSessionBelongsToWindow ? activeSession!.Id : null, hasLaterOpenSession);
     }
 
     public async Task<DailyClosureResponseDto?> GetClosureAsync(int id, CancellationToken cancellationToken = default)
     {
         var closure = await LoadClosureEntityAsync(id, cancellationToken);
-        if (closure is null) return null;
+        return closure is null ? null : await BuildClosureResponseAsync(closure, cancellationToken);
+    }
 
-        var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
-        var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
-        var electronicRefunds = await BuildPersistedClosureElectronicRefundsAsync(closure, cancellationToken);
-        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary, electronicRefunds);
+    public async Task<DailyClosureResponseDto?> GetClosureByDateAsync(DateOnly localDate, CancellationToken cancellationToken = default)
+    {
+        var tz = await ResolveClosureTimeZoneAsync(cancellationToken);
+        var startOfDayUtc = TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(localDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
+            tz);
+        var endExclusiveUtc = TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(localDate.AddDays(1).ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
+            tz);
+
+        var closure = await _context.DailyClosures
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(dc => dc.Details)
+            .ThenInclude(detail => detail.PaymentMethod)
+            .Where(dc => dc.ClosureDate >= startOfDayUtc && dc.ClosureDate < endExclusiveUtc)
+            .OrderByDescending(dc => dc.ClosureDate)
+            .ThenByDescending(dc => dc.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return closure is null ? null : await BuildClosureResponseAsync(closure, cancellationToken);
     }
 
     private async Task<DailyClosure?> LoadClosureEntityAsync(int id, CancellationToken cancellationToken = default)
@@ -565,12 +588,48 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             .OrderByDescending(dc => dc.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (closure is null) return null;
+        return closure is null ? null : await BuildClosureResponseAsync(closure, cancellationToken);
+    }
 
+    private async Task<DailyClosureResponseDto> BuildClosureResponseAsync(
+        DailyClosure closure,
+        CancellationToken cancellationToken)
+    {
         var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
         var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
         var electronicRefunds = await BuildPersistedClosureElectronicRefundsAsync(closure, cancellationToken);
-        return ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary, electronicRefunds);
+        var dto = ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary, electronicRefunds);
+        return await EnrichMissingCashierIdentityAsync(dto, cancellationToken);
+    }
+
+    private async Task<DailyClosureResponseDto> EnrichMissingCashierIdentityAsync(
+        DailyClosureResponseDto dto,
+        CancellationToken cancellationToken)
+    {
+        if ((!string.IsNullOrWhiteSpace(dto.CashierName) && !string.IsNullOrWhiteSpace(dto.CashierCedula))
+            || !int.TryParse(dto.UserId, out int parsedUserId))
+        {
+            return dto;
+        }
+
+        var identity = await GetCashierIdentityAsync(parsedUserId, cancellationToken);
+        if (identity is null)
+        {
+            return dto;
+        }
+
+        string? cashierName = !string.IsNullOrWhiteSpace(dto.CashierName)
+            ? dto.CashierName
+            : (!string.IsNullOrWhiteSpace(identity.Value.Name) ? identity.Value.Name : null);
+        string? cashierCedula = !string.IsNullOrWhiteSpace(dto.CashierCedula)
+            ? dto.CashierCedula
+            : (!string.IsNullOrWhiteSpace(identity.Value.Cedula) ? identity.Value.Cedula : null);
+
+        return dto with
+        {
+            CashierName = cashierName,
+            CashierCedula = cashierCedula
+        };
     }
 
     /// <summary>
@@ -776,7 +835,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             // T2b (S2): la ventana del OPEX es la misma que usa el esperado; se resuelve una sola
             // vez ANTES de persistir para no depender del estado posterior al guardado/rollover.
             // Quick win 8.188: la sesion abierta tambien viaja para anclar el cierre.
-            var (pettyCashWindowStartUtc, pettyCashWindowEndUtc, pettyCashSessionId) =
+            var (pettyCashWindowStartUtc, pettyCashWindowEndUtc, pettyCashSessionId, hasLaterOpenSession) =
                 await ResolveClosureWindowAsync(command.ClosureDateUtc, cancellationToken);
 
             if (pettyCashSessionId.HasValue)
@@ -868,6 +927,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             {
                 ClosureDate = command.ClosureDateUtc,
                 UserId = resolvedUser.UserId,
+                CashierName = NormalizeSnapshotField(resolvedUser.CashierName, 150),
+                CashierCedula = NormalizeSnapshotField(resolvedUser.CashierCedula, 20),
                 Observation = normalizedObservation,
                 // 8.211-T3c4 (S7/F3c3d): la columna 18,4 guarda el snapshot de 4dp, no la tasa de
                 // calculo de 8dp del par manual.
@@ -886,12 +947,17 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 pettyCashWindowStartUtc,
                 pettyCashWindowEndUtc,
                 cancellationToken);
-            // Lote 20: el rollover lee el cierre recién persistido y abre la caja siguiente con
-            // el efectivo contado por método, liquidando el faltante/sobrante en esta sesión.
-            await _cashDrawerService.RolloverSessionAfterClosureAsync(
-                resolvedRate.SnapshotRate,
-                declaredNativeAmounts,
-                cancellationToken);
+            // #4: Un cierre retroactivo mientras existe una sesión abierta de hoy no debe cerrar ni
+            // rotar la caja viva del día actual; sin sesión activa previa se conserva el rollover.
+            if (!hasLaterOpenSession)
+            {
+                // Lote 20: el rollover lee el cierre recién persistido y abre la caja siguiente con
+                // el efectivo contado por método, liquidando el faltante/sobrante en esta sesión.
+                await _cashDrawerService.RolloverSessionAfterClosureAsync(
+                    resolvedRate.SnapshotRate,
+                    declaredNativeAmounts,
+                    cancellationToken);
+            }
 
             var result = new CloseShiftResult(
                 savedClosure.Id,
@@ -967,12 +1033,15 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         if (int.TryParse(userId, out int userIdInt))
         {
             var user = await _context.Users.AsNoTracking()
+                .IgnoreQueryFilters()
                 .Where(u => u.Id == userIdInt)
                 .Select(u => new { u.Id, u.Name, u.Cedula, u.Username, u.Role })
                 .FirstOrDefaultAsync(cancellationToken);
             if (user != null)
             {
-                cashierName = user.Name;
+                cashierName = !string.IsNullOrWhiteSpace(user.Name)
+                    ? user.Name
+                    : (!string.IsNullOrWhiteSpace(user.Username) ? user.Username : "Cajero Activo");
                 cashierCedula = !string.IsNullOrWhiteSpace(user.Cedula)
                     ? user.Cedula
                     : (!string.IsNullOrWhiteSpace(user.Username) ? user.Username : "V-00000000");
@@ -981,7 +1050,22 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             }
         }
 
-        return (userId, cashierName, cashierCedula, role);
+        return (
+            userId,
+            NormalizeSnapshotField(cashierName, 150) ?? "Cajero Activo",
+            NormalizeSnapshotField(cashierCedula, 20) ?? "V-00000000",
+            role);
+    }
+
+    private static string? NormalizeSnapshotField(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        string trimmed = value.Trim();
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 
     private async Task<DailyClosureResponseDto> PersistClosureCoreAsync(

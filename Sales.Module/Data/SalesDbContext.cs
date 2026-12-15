@@ -506,6 +506,8 @@ modelBuilder.Entity<User>().HasData(
             .HasForeignKey(d => d.DailyClosureId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        modelBuilder.Entity<DailyClosure>().Property(dc => dc.CashierName).HasMaxLength(150);
+        modelBuilder.Entity<DailyClosure>().Property(dc => dc.CashierCedula).HasMaxLength(20);
         modelBuilder.Entity<DailyClosure>().Property(dc => dc.TotalExpectedBsS).HasColumnType("decimal(18,2)");
         modelBuilder.Entity<DailyClosure>().Property(dc => dc.TotalActualBsS).HasColumnType("decimal(18,2)");
         modelBuilder.Entity<DailyClosure>().Property(dc => dc.TotalDifferenceBsS).HasColumnType("decimal(18,2)");

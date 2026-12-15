@@ -213,22 +213,33 @@ public class ShiftsController : ControllerBase
             return this.ApiNotFound("El reporte de cierre solicitado no existe.");
         }
 
-        string cashierName = closure.UserId ?? "Cajero Activo";
-        string? resolvedCedula = null;
-        bool hasResolvedIdentity = false;
-        if (int.TryParse(closure.UserId, out int parsedId))
+        // #5: Preferir el snapshot congelado en DailyClosure antes de consultar Users para que
+        // cambios posteriores en Users.Cedula o Users.Name no reescriban reportes Z históricos.
+        string cashierName = !string.IsNullOrWhiteSpace(closure.CashierName)
+            ? closure.CashierName
+            : (closure.UserId ?? "Cajero Activo");
+        string? resolvedCedula = !string.IsNullOrWhiteSpace(closure.CashierCedula)
+            ? closure.CashierCedula
+            : null;
+        bool hasResolvedIdentity = !string.IsNullOrWhiteSpace(closure.CashierCedula);
+
+        if ((string.IsNullOrWhiteSpace(closure.CashierName) || string.IsNullOrWhiteSpace(closure.CashierCedula))
+            && int.TryParse(closure.UserId, out int parsedId))
         {
             var identity = await _dailyClosureService.GetCashierIdentityAsync(parsedId, cancellationToken);
             if (identity is not null)
             {
-                hasResolvedIdentity = true;
-                if (!string.IsNullOrWhiteSpace(identity.Value.Name))
+                if (!hasResolvedIdentity)
+                {
+                    hasResolvedIdentity = true;
+                    resolvedCedula = identity.Value.Cedula;
+                }
+                if (string.IsNullOrWhiteSpace(closure.CashierName) && !string.IsNullOrWhiteSpace(identity.Value.Name))
                 {
                     cashierName = identity.Value.Name;
                 }
-                resolvedCedula = identity.Value.Cedula;
             }
-            else
+            else if (string.IsNullOrWhiteSpace(closure.CashierName))
             {
                 var displayName = await _dailyClosureService.GetCashierDisplayNameAsync(parsedId, cancellationToken);
                 if (displayName != null)
@@ -244,7 +255,7 @@ public class ShiftsController : ControllerBase
             var identityId = _currentUserService.UserId ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
             var identityName = User.Identity?.Name;
             var identityCedula = User.FindFirst(System.Security.Claims.ClaimTypes.SerialNumber)?.Value;
-            string? ownerCedula = !string.IsNullOrWhiteSpace(resolvedCedula)
+            string? ownerCedula = hasResolvedIdentity
                 ? resolvedCedula
                 : closure.Observation;
             bool isOwner = (!string.IsNullOrEmpty(closure.UserId) && !string.IsNullOrEmpty(identityId) && closure.UserId == identityId)

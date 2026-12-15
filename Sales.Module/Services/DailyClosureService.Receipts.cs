@@ -44,7 +44,12 @@ public partial class DailyClosureService
 
         // Lote 14C: la hora impresa es la del cierre en la zona del comercio, no la del SO ni UTC.
         var dateStr = ConvertClosureDate(closure.ClosureDate, timeZone).ToString("yyyy-MM-dd HH:mm:ss");
-        var userName = string.IsNullOrWhiteSpace(closure.UserId) ? "Usuario" : closure.UserId;
+        var userName = !string.IsNullOrWhiteSpace(closure.CashierName)
+            ? closure.CashierName.Trim()
+            : (string.IsNullOrWhiteSpace(closure.UserId) ? "Usuario" : closure.UserId);
+        var userCedula = !string.IsNullOrWhiteSpace(closure.CashierCedula)
+            ? closure.CashierCedula.Trim()
+            : null;
         var sb = new System.Text.StringBuilder();
 
         if (isBlind)
@@ -54,6 +59,10 @@ public partial class DailyClosureService
             sb.AppendLine("==========================================================================================");
             sb.AppendLine($"Fecha/Hora: {dateStr}");
             sb.AppendLine($"Cajero:     {userName}");
+            if (!string.IsNullOrWhiteSpace(userCedula))
+            {
+                sb.AppendLine($"Cédula:     {userCedula}");
+            }
             sb.AppendLine("------------------------------------------------------------------------------------------");
             sb.AppendLine(string.Format("{0,-25} {1,-8} {2,22}", "MÉTODO DE PAGO", "MONEDA", $"MONTO DECLARADO ({currencyLabel})"));
             sb.AppendLine("------------------------------------------------------------------------------------------");
@@ -81,6 +90,10 @@ public partial class DailyClosureService
             sb.AppendLine("==========================================================================================");
             sb.AppendLine($"Fecha/Hora:    {dateStr}");
             sb.AppendLine($"Administrador: {userName}");
+            if (!string.IsNullOrWhiteSpace(userCedula))
+            {
+                sb.AppendLine($"Cédula:        {userCedula}");
+            }
             sb.AppendLine("------------------------------------------------------------------------------------------");
             sb.AppendLine(string.Format("{0,-22} {1,-8} {2,22} {3,20} {4,18}", "MÉTODO DE PAGO", "MONEDA", $"MONTO DECLARADO ({currencyLabel})", $"MONTO SISTEMA ({currencyLabel})", $"DIFERENCIA ({currencyLabel})"));
             sb.AppendLine("------------------------------------------------------------------------------------------");
@@ -185,6 +198,7 @@ public partial class DailyClosureService
 
             string localCurrencyLabel = await ResolveClosureCurrencyLabelAsync(cancellationToken);
             TimeZoneInfo timeZone = await ResolveClosureTimeZoneAsync(cancellationToken);
+            closure = await EnrichMissingCashierIdentityAsync(closure, cancellationToken);
             string txtContent = GenerateReceiptContent(closure, isBlind, format, localCurrencyLabel, timeZone);
             byte[] pdfBytes = ClosurePdfGenerator.GeneratePdf(closure, isBlind, format, localCurrencyLabel, timeZone);
 

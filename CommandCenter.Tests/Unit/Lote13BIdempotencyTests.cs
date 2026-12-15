@@ -418,6 +418,99 @@ public class Lote13BIdempotencyTests
     {
         var closureService = new Mock<IDailyClosureClientService>();
         var dialog = new Mock<IDialogService>();
+        var filePicker = new Mock<IFilePickerDialog>();
+        var sink = new ShiftClosedSink();
+        WeakReferenceMessenger.Default.Register<ShiftClosedMessage>(sink);
+        var exportPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"closure-conflict-{Guid.NewGuid():N}.txt");
+        try
+        {
+            closureService.SetupSequence(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()))
+                .ReturnsAsync(new List<ExpectedTotalDto>
+                {
+                    new() { PaymentMethodId = 1, PaymentMethodName = "Efectivo", ExpectedAmountBsS = 500m }
+                })
+                .ReturnsAsync(new List<ExpectedTotalDto>());
+            closureService.Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
+                .ThrowsAsync(new DailyClosureConflictException("El cierre ya está registrado."));
+            closureService.Setup(s => s.GetClosureByDateAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new DailyClosureDto
+                {
+                    Id = 99,
+                    ClosureDate = new DateTime(2026, 9, 19, 22, 0, 0, DateTimeKind.Utc),
+                    UserId = "7",
+                    CashierName = "Ana Cajera",
+                    CashierCedula = "V-12345678",
+                    Observation = "Cierre oficial del servidor",
+                    TotalExpectedBsS = 650m,
+                    TotalActualBsS = 640m,
+                    TotalDifferenceBsS = -10m,
+                    ExpectedClosingBalanceUsd = 20m,
+                    ActualClosingBalanceUsd = 18m,
+                    DifferenceUsd = -2m,
+                    Details =
+                    {
+                        new ClosureDetailDto
+                        {
+                            PaymentMethodId = 1,
+                            PaymentMethodName = "Efectivo Bs.S",
+                            ExpectedAmountBsS = 650m,
+                            ActualAmountBsS = 640m,
+                            DifferenceBsS = -10m
+                        }
+                    }
+                });
+            dialog.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
+            filePicker
+                .Setup(p => p.PickSaveFilePath(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(exportPath);
+
+            using var vm = new DailyClosureViewModel(closureService.Object, dialog.Object, filePicker: filePicker.Object);
+            await vm.LoadExpectedTotalsAsync();
+            vm.DetailRows[0].ActualAmountBsS = 500m;
+
+            await vm.ConfirmClosureCommand.ExecuteAsync(null);
+
+            Assert.True(sink.Received);
+            Assert.NotNull(vm.LastCreatedClosure);
+            Assert.Equal(99, vm.LastCreatedClosure!.Id);
+            Assert.Equal(650m, vm.LastCreatedClosure.TotalExpectedBsS);
+            Assert.Equal(640m, vm.LastCreatedClosure.TotalActualBsS);
+            Assert.Equal(-10m, vm.LastCreatedClosure.TotalDifferenceBsS);
+            Assert.Equal("Ana Cajera", vm.LastCreatedClosure.CashierName);
+            Assert.True(vm.IsSaved);
+            Assert.False(vm.HasConflictRecoveryFailure);
+            Assert.True(vm.CanExportClosureReceipt);
+            Assert.True(vm.ExportClosureReceiptCommand.CanExecute(null));
+            Assert.Empty(vm.DetailRows);
+            closureService.Verify(s => s.GetClosureByDateAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+            closureService.Verify(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()), Times.Exactly(2));
+            dialog.Verify(d => d.ShowInfo("Cierre ya registrado", It.IsAny<string>()), Times.Once);
+            dialog.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+
+            await vm.ExportClosureReceiptCommand.ExecuteAsync(null);
+
+            Assert.True(System.IO.File.Exists(exportPath));
+            var exported = await System.IO.File.ReadAllTextAsync(exportPath);
+            Assert.Contains("#99", exported);
+            Assert.Contains("Ana Cajera", exported);
+            Assert.Contains("V-12345678", exported);
+            Assert.Contains("Cierre oficial del servidor", exported);
+            Assert.Contains(CurrencyDisplay.FormatSecondary(640m), exported);
+            Assert.Contains(CurrencyDisplay.FormatSecondary(650m), exported);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(exportPath)) System.IO.File.Delete(exportPath);
+            WeakReferenceMessenger.Default.Unregister<ShiftClosedMessage>(sink);
+        }
+    }
+
+    [Fact]
+    public async Task DailyClosure_ConflictWhenServerFetchReturnsNull_BlocksExportAndShowsWarning()
+    {
+        var closureService = new Mock<IDailyClosureClientService>();
+        var dialog = new Mock<IDialogService>();
+        var filePicker = new Mock<IFilePickerDialog>();
         var sink = new ShiftClosedSink();
         WeakReferenceMessenger.Default.Register<ShiftClosedMessage>(sink);
         try
@@ -429,25 +522,68 @@ public class Lote13BIdempotencyTests
                 });
             closureService.Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
                 .ThrowsAsync(new DailyClosureConflictException("El cierre ya está registrado."));
+            closureService.Setup(s => s.GetClosureByDateAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((DailyClosureDto?)null);
             dialog.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
 
-            using var vm = new DailyClosureViewModel(closureService.Object, dialog.Object);
+            using var vm = new DailyClosureViewModel(closureService.Object, dialog.Object, filePicker: filePicker.Object);
             await vm.LoadExpectedTotalsAsync();
             vm.DetailRows[0].ActualAmountBsS = 500m;
 
             await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
-            Assert.True(sink.Received);
-            Assert.NotNull(vm.LastCreatedClosure);
-            Assert.True(vm.IsSaved);
-            closureService.Verify(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()), Times.Exactly(2));
-            dialog.Verify(d => d.ShowInfo("Cierre ya registrado", It.IsAny<string>()), Times.Once);
+            Assert.Null(vm.LastCreatedClosure);
+            Assert.False(vm.IsSaved);
+            Assert.True(vm.HasConflictRecoveryFailure);
+            Assert.False(vm.CanExportClosureReceipt);
+            Assert.False(vm.ExportClosureReceiptCommand.CanExecute(null));
+            Assert.False(sink.Received);
+            dialog.Verify(d => d.ShowWarning("Cierre ya registrado", It.IsAny<string>()), Times.Once);
             dialog.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+
+            await vm.ExportClosureReceiptCommand.ExecuteAsync(null);
+            filePicker.Verify(p => p.PickSaveFilePath(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
         finally
         {
             WeakReferenceMessenger.Default.Unregister<ShiftClosedMessage>(sink);
         }
+    }
+
+    [Fact]
+    public async Task DailyClosure_ConflictWhenServerFetchThrows_BlocksExportAndShowsWarning()
+    {
+        var closureService = new Mock<IDailyClosureClientService>();
+        var dialog = new Mock<IDialogService>();
+        var filePicker = new Mock<IFilePickerDialog>();
+
+        closureService.Setup(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()))
+            .ReturnsAsync(new List<ExpectedTotalDto>
+            {
+                new() { PaymentMethodId = 1, PaymentMethodName = "Efectivo", ExpectedAmountBsS = 500m }
+            });
+        closureService.Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
+            .ThrowsAsync(new DailyClosureConflictException("El cierre ya está registrado."));
+        closureService.Setup(s => s.GetClosureByDateAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("network timeout"));
+        dialog.Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
+
+        using var vm = new DailyClosureViewModel(closureService.Object, dialog.Object, filePicker: filePicker.Object);
+        await vm.LoadExpectedTotalsAsync();
+        vm.DetailRows[0].ActualAmountBsS = 500m;
+
+        await vm.ConfirmClosureCommand.ExecuteAsync(null);
+
+        Assert.Null(vm.LastCreatedClosure);
+        Assert.False(vm.IsSaved);
+        Assert.True(vm.HasConflictRecoveryFailure);
+        Assert.False(vm.CanExportClosureReceipt);
+        Assert.False(vm.ExportClosureReceiptCommand.CanExecute(null));
+        dialog.Verify(d => d.ShowWarning("Cierre ya registrado", It.IsAny<string>()), Times.Once);
+        dialog.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+
+        await vm.ExportClosureReceiptCommand.ExecuteAsync(null);
+        filePicker.Verify(p => p.PickSaveFilePath(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]

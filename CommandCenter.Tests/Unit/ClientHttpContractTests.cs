@@ -956,6 +956,44 @@ public class ClientHttpContractTests
     }
 
     [Fact]
+    public async Task DailyClosure_GetClosureByDateAsync_SendsOnlyBindableDate()
+    {
+        var requests = await CaptureAsync<DailyClosureClientService>(
+            c => new DailyClosureClientService(c),
+            s => s.GetClosureByDateAsync(new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc)),
+            payload: "{\"id\":1}");
+
+        var request = Assert.Single(requests);
+        AssertRequest(
+            request,
+            HttpMethod.Get,
+            "/api/dailyclosure/by-date",
+            typeof(DailyClosureController),
+            nameof(DailyClosureController.GetClosureByDateAsync),
+            "date");
+        Assert.Contains("date=2026-09-19", request.Uri.Query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DailyClosure_GetClosureByDateAsync_ReturnsNullOnNotFound()
+    {
+        var handler = new CapturingHandler("{}", HttpStatusCode.NotFound);
+        using var client = CreateClient(handler);
+        var service = new DailyClosureClientService(client);
+
+        var closure = await service.GetClosureByDateAsync(new DateTime(2026, 9, 19));
+
+        Assert.Null(closure);
+        AssertRequest(
+            Assert.Single(handler.Requests),
+            HttpMethod.Get,
+            "/api/dailyclosure/by-date",
+            typeof(DailyClosureController),
+            nameof(DailyClosureController.GetClosureByDateAsync),
+            "date");
+    }
+
+    [Fact]
     public async Task DailyClosure_CreateClosureAsync_PostsToDailyClosureRoute()
     {
         var requests = await CaptureAsync<DailyClosureClientService>(
@@ -1411,6 +1449,59 @@ public class ClientHttpContractShapeTests
         Assert.Equal(4, total.PaymentMethodId);
         Assert.Equal("Efectivo USD", total.PaymentMethodName);
         Assert.Equal(321.5m, total.ExpectedAmountBsS);
+    }
+
+    [Fact]
+    public async Task DailyClosure_GetClosureByDateAsync_DeserializesCamelCaseClosurePayload()
+    {
+        const string payload = """
+        {
+            "id": 99,
+            "closureDate": "2026-09-19T22:00:00Z",
+            "userId": "7",
+            "totalExpectedBsS": 650.0,
+            "totalActualBsS": 640.0,
+            "totalDifferenceBsS": -10.0,
+            "observation": "Cierre oficial",
+            "expectedClosingBalanceUsd": 20.0,
+            "actualClosingBalanceUsd": 18.0,
+            "differenceUsd": -2.0,
+            "cashierName": "Ana Cajera",
+            "cashierCedula": "V-12345678",
+            "details": [
+                {
+                    "id": 1,
+                    "paymentMethodId": 1,
+                    "paymentMethodName": "Efectivo Bs.S",
+                    "expectedAmountBsS": 650.0,
+                    "actualAmountBsS": 640.0,
+                    "differenceBsS": -10.0
+                }
+            ],
+            "electronicRefunds": []
+        }
+        """;
+
+        var closure = await RunAsync(
+            c => new DailyClosureClientService(c),
+            s => s.GetClosureByDateAsync(new DateTime(2026, 9, 19)),
+            payload);
+
+        Assert.NotNull(closure);
+        Assert.Equal(99, closure!.Id);
+        Assert.Equal("7", closure.UserId);
+        Assert.Equal(650m, closure.TotalExpectedBsS);
+        Assert.Equal(640m, closure.TotalActualBsS);
+        Assert.Equal(-10m, closure.TotalDifferenceBsS);
+        Assert.Equal("Cierre oficial", closure.Observation);
+        Assert.Equal(20m, closure.ExpectedClosingBalanceUsd);
+        Assert.Equal(18m, closure.ActualClosingBalanceUsd);
+        Assert.Equal(-2m, closure.DifferenceUsd);
+        Assert.Equal("Ana Cajera", closure.CashierName);
+        Assert.Equal("V-12345678", closure.CashierCedula);
+        var detail = Assert.Single(closure.Details);
+        Assert.Equal("Efectivo Bs.S", detail.PaymentMethodName);
+        Assert.Equal(-10m, detail.DifferenceBsS);
     }
 
     [Fact]
