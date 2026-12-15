@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Modal from '../ui/Modal';
 import { Banknote, Loader2, AlertCircle, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { api } from '../../services/api';
@@ -15,8 +15,15 @@ import {
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
-import { bsToUsd, roundBs } from '../../utils/money';
-import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
+import { bsToUsd, roundBs, roundUsd } from '../../utils/money';
+import { getCurrencyFormat } from '../../utils/formatters';
+import {
+  MONETARY_MODE_SINGLE,
+  displayCurrencyCode,
+  formatWithSymbol,
+  normalizeCurrencyCode,
+} from '../../utils/monetaryProfile';
+import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency.js';
 import './RegisterModals.css';
 
 const COMMISSION_UNAVAILABLE_MESSAGE = 'No se pudo obtener la comisión configurada del servidor. No se puede procesar el adelanto.';
@@ -26,19 +33,160 @@ export function resolveCommissionPercentage(response) {
   return typeof percentage === 'number' && Number.isFinite(percentage) && percentage > 0 ? percentage : null;
 }
 
-export function computeAdvanceSummary({ amountBsS, percentage, exchangeRate }) {
+export function resolveMethodCurrencyCode(method, fallbackCode = 'VES') {
+  const raw = typeof method?.currencyCode === 'string' && method.currencyCode.trim()
+    ? method.currencyCode.trim()
+    : (typeof method?.currency === 'string' ? method.currency.trim() : '');
+  if (raw === '$') return 'USD';
+  return normalizeCurrencyCode(raw) || normalizeCurrencyCode(fallbackCode) || 'VES';
+}
+
+export function computeAdvanceSummary({
+  amount,
+  amountBsS,
+  percentage,
+  exchangeRate,
+  dispensedCurrencyCode,
+  receiverCurrencyCode,
+  localCurrencyCode = 'VES',
+} = {}) {
   const hasResolvedCommission = typeof percentage === 'number' && Number.isFinite(percentage) && percentage > 0;
-  const numRequested = Number.isFinite(amountBsS) ? amountBsS : 0;
+  const rawAmount = amount !== undefined ? amount : amountBsS;
+  const numRequested = Number.isFinite(rawAmount) ? rawAmount : 0;
+  const localCode = normalizeCurrencyCode(localCurrencyCode) || 'VES';
+  const dispensedCode = normalizeCurrencyCode(dispensedCurrencyCode) || localCode;
+  const receiverCode = normalizeCurrencyCode(receiverCurrencyCode) || localCode;
 
   if (!hasResolvedCommission) {
-    return { hasResolvedCommission: false, commissionBsS: null, totalChargedBsS: null, totalChargedUsd: null };
+    return {
+      hasResolvedCommission: false,
+      dispensedCurrencyCode: dispensedCode,
+      receiverCurrencyCode: receiverCode,
+      commissionAmount: null,
+      totalChargedInDispensed: null,
+      totalChargedInReceiver: null,
+      commissionBsS: null,
+      totalChargedBsS: null,
+      totalChargedUsd: null,
+    };
   }
 
-  const commissionBsS = roundBs(numRequested * (percentage / 100));
-  const totalChargedBsS = roundBs(numRequested + commissionBsS);
-  const totalChargedUsd = bsToUsd(totalChargedBsS, exchangeRate);
+  const rate = Number(exchangeRate) || 0;
+  const isDispensedUsd = dispensedCode === 'USD';
+  const isReceiverUsd = receiverCode === 'USD';
 
-  return { hasResolvedCommission: true, commissionBsS, totalChargedBsS, totalChargedUsd };
+  const commissionAmount = isDispensedUsd
+    ? roundUsd(numRequested * (percentage / 100))
+    : roundBs(numRequested * (percentage / 100));
+  const totalChargedInDispensed = isDispensedUsd
+    ? roundUsd(numRequested + commissionAmount)
+    : roundBs(numRequested + commissionAmount);
+
+  const totalChargedUsd = isDispensedUsd
+    ? totalChargedInDispensed
+    : (rate > 0 ? bsToUsd(totalChargedInDispensed, rate) : 0);
+  const totalChargedBsS = isDispensedUsd
+    ? (rate > 0 ? roundBs(totalChargedInDispensed * rate) : 0)
+    : totalChargedInDispensed;
+
+  const totalChargedInReceiver = receiverCode === dispensedCode
+    ? totalChargedInDispensed
+    : (isReceiverUsd ? totalChargedUsd : totalChargedBsS);
+
+  const commissionBsS = isDispensedUsd
+    ? (rate > 0 ? roundBs(commissionAmount * rate) : 0)
+    : commissionAmount;
+
+  return {
+    hasResolvedCommission: true,
+    dispensedCurrencyCode: dispensedCode,
+    receiverCurrencyCode: receiverCode,
+    commissionAmount,
+    totalChargedInDispensed,
+    totalChargedInReceiver,
+    commissionBsS,
+    totalChargedBsS,
+    totalChargedUsd,
+  };
+}
+
+function isConfirmedClientRejection(err) {
+  const status = err?.status;
+  if (status === null || status === undefined || status === '' || typeof status === 'boolean') return false;
+  const numeric = Number(status);
+  return Number.isFinite(numeric) && numeric >= 400 && numeric < 500;
+}
+
+export function buildCashAdvanceSignature({
+  sessionId,
+  cashierId = null,
+  userName = null,
+  customerId = null,
+  recipient = null,
+  dispensedCashPaymentMethodId = null,
+  dispensedCurrencyCode = null,
+  paymentMethodId,
+  receivedPaymentMethodId = null,
+  receiverCurrencyCode = null,
+  amount,
+  exchangeRate,
+  notes = null,
+} = {}) {
+  return JSON.stringify({
+    kind: 'cash-advance',
+    sessionId: Number(sessionId) || 0,
+    cashierId: cashierId ?? null,
+    userName: typeof userName === 'string' && userName.trim() ? userName.trim() : null,
+    customerId: customerId ?? null,
+    recipient: typeof recipient === 'string' && recipient.trim() ? recipient.trim() : null,
+    dispensedCashPaymentMethodId: dispensedCashPaymentMethodId ?? null,
+    dispensedCurrencyCode: normalizeCurrencyCode(dispensedCurrencyCode) || null,
+    paymentMethodId: Number(receivedPaymentMethodId ?? paymentMethodId) || 0,
+    receiverCurrencyCode: normalizeCurrencyCode(receiverCurrencyCode) || null,
+    amount: roundUsd(Number(amount) || 0),
+    exchangeRate: Number(exchangeRate) || 0,
+    notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
+  });
+}
+
+export async function submitCashAdvanceAttempt({
+  holder,
+  payload,
+  signatureParams = {},
+  lockRef = null,
+  submitFn = processCashAdvance,
+}) {
+  if (lockRef?.current) return null;
+  if (lockRef) lockRef.current = true;
+  try {
+    const signature = buildCashAdvanceSignature({
+      sessionId: payload?.sessionId,
+      cashierId: payload?.cashierId,
+      userName: payload?.userName,
+      customerId: signatureParams.customerId ?? payload?.customerId ?? null,
+      recipient: signatureParams.recipient ?? payload?.recipient ?? null,
+      dispensedCashPaymentMethodId: payload?.dispensedCashPaymentMethodId ?? null,
+      dispensedCurrencyCode: signatureParams.dispensedCurrencyCode,
+      paymentMethodId: payload?.receivedPaymentMethodId ?? payload?.paymentMethodId,
+      receiverCurrencyCode: signatureParams.receiverCurrencyCode,
+      amount: payload?.dispensedAmount ?? payload?.requestedAmountLocal,
+      exchangeRate: payload?.exchangeRate,
+      notes: signatureParams.notes ?? payload?.notes ?? null,
+    });
+    const idempotencyKey = holder.getKey(signature);
+    try {
+      const result = await submitFn(payload, { idempotencyKey });
+      holder.reset();
+      return result;
+    } catch (err) {
+      if (isConfirmedClientRejection(err)) {
+        holder.reset();
+      }
+      throw err;
+    }
+  } finally {
+    if (lockRef) lockRef.current = false;
+  }
 }
 
 export default function CashAdvanceModal({
@@ -54,9 +202,11 @@ export default function CashAdvanceModal({
   const {
     profile,
     mode,
+    primaryCurrencyCode,
     secondaryCurrencyCode,
     formatPrimary,
     formatSecondary,
+    symbolFor,
   } = useMonetaryProfile();
   const {
     isDual,
@@ -74,6 +224,11 @@ export default function CashAdvanceModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successInfo, setSuccessInfo] = useState(null);
+  const attemptHolderRef = useRef(null);
+  const submitLockRef = useRef(false);
+  if (!attemptHolderRef.current) {
+    attemptHolderRef.current = createIdempotentAttemptHolder(() => generateIdempotencyKey('cash-adv'));
+  }
   const isSingleMode = mode === MONETARY_MODE_SINGLE;
   const effectiveExchangeRate = isSingleMode ? 1 : Number(exchangeRate);
   const hasRate = effectiveExchangeRate > 0;
@@ -100,13 +255,17 @@ export default function CashAdvanceModal({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      attemptHolderRef.current.reset();
+      return;
+    }
     const methods = Array.isArray(physicalMethodBalances) ? physicalMethodBalances : [];
     const preferred = resolveDispensedMethod(methods, '');
     setSelectedDispensedMethodId(preferred ? String(preferred.paymentMethodId) : '');
   }, [isOpen, physicalMethodBalances]);
 
   const handleClose = () => {
+    attemptHolderRef.current.reset();
     setAmountBsS('');
     setError('');
     setSuccessInfo(null);
@@ -122,15 +281,22 @@ export default function CashAdvanceModal({
   const physicalMethods = Array.isArray(physicalMethodBalances) ? physicalMethodBalances : [];
   const hasPhysicalMethods = physicalMethods.length > 0;
   const selectedDispensedMethod = resolveDispensedMethod(physicalMethods, selectedDispensedMethodId);
+  const dispensedCurrencyCode = resolveMethodCurrencyCode(selectedDispensedMethod, localCurrencyCode);
   const dispensedCurrencyLabel = selectedDispensedMethod?.currencyCode
     || selectedDispensedMethod?.currency
     || localCurrencyLabel;
   const dispensedRequiresInteger = requiresIntegerCash
-    && String(selectedDispensedMethod?.currencyCode || localCurrencyCode).toUpperCase()
-      === String(localCurrencyCode).toUpperCase();
-  const formatDispensed = (value) => selectedDispensedMethod
+    && dispensedCurrencyCode === localCurrencyCode;
+  const receiverCurrencyCode = resolveMethodCurrencyCode(selectedMethod, localCurrencyCode);
+  const formatDispensed = (value) => (selectedDispensedMethod
     ? formatPhysicalMethodAmount(selectedDispensedMethod, value)
-    : formatSecondary(value);
+    : formatSecondary(value));
+  const formatReceiver = (value) => {
+    if (receiverCurrencyCode === primaryCurrencyCode) return formatPrimary(value);
+    if (isDual && receiverCurrencyCode === localCurrencyCode) return formatSecondary(value);
+    const symbol = symbolFor(receiverCurrencyCode) || displayCurrencyCode(receiverCurrencyCode);
+    return formatWithSymbol(symbol, value, getCurrencyFormat(), 2);
+  };
   const availableDispensedBalance = selectedDispensedMethod
     ? resolvePhysicalMethodBalance(selectedDispensedMethod)
     : null;
@@ -168,10 +334,19 @@ export default function CashAdvanceModal({
   }, [isOpen, isTransfer, selectedMethodId]);
 
   const numRequested = parseFloat(amountBsS) || 0;
-  const { hasResolvedCommission, commissionBsS, totalChargedBsS, totalChargedUsd } = computeAdvanceSummary({
-    amountBsS: numRequested,
+  const {
+    hasResolvedCommission,
+    commissionAmount,
+    totalChargedInReceiver,
+    totalChargedBsS,
+    totalChargedUsd,
+  } = computeAdvanceSummary({
+    amount: numRequested,
     percentage: commissionPercentage,
     exchangeRate: effectiveExchangeRate,
+    dispensedCurrencyCode,
+    receiverCurrencyCode,
+    localCurrencyCode,
   });
 
   const commissionLabel = hasResolvedCommission
@@ -187,79 +362,98 @@ export default function CashAdvanceModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-    setSuccessInfo(null);
+    if (submitLockRef.current || loading || successInfo) return;
+    submitLockRef.current = true;
+    try {
+      setError('');
+      setSuccessInfo(null);
 
-    if (!sessionId) {
-      setError('No se detectó una sesión de caja activa. Por favor actualice la página.');
-      return;
-    }
-
-    if (!hasRate) {
-      setError('No hay una tasa de cambio vigente. Sincronice o configure la tasa antes de continuar.');
-      return;
-    }
-
-    if (numRequested <= 0) {
-      setError('Ingrese un monto mayor a cero.');
-      return;
-    }
-
-    if (dispensedRequiresInteger && (!Number.isInteger(numRequested) || numRequested % 1 !== 0)) {
-      setError(`El monto de efectivo a entregar en ${dispensedCurrencyLabel} debe ser un número entero estrictamente sin decimales.`);
-      return;
-    }
-
-    if (hasPhysicalMethods) {
-      const dispensedError = validateDispensedBalance(selectedDispensedMethod, numRequested);
-      if (dispensedError) {
-        setError(dispensedError);
+      if (!sessionId) {
+        setError('No se detectó una sesión de caja activa. Por favor actualice la página.');
         return;
       }
-    } else if (numRequested > availableCashBsS) {
-      setError(`El monto solicitado (${formatSecondary(numRequested)}) supera el efectivo disponible en caja (${formatSecondary(availableCashBsS)}).`);
-      return;
-    }
 
-    if (!selectedMethod) {
-      setError('Seleccione un método de pago electrónico.');
-      return;
-    }
+      if (!hasRate) {
+        setError('No hay una tasa de cambio vigente. Sincronice o configure la tasa antes de continuar.');
+        return;
+      }
 
-    if (!hasResolvedCommission) {
-      setError(COMMISSION_UNAVAILABLE_MESSAGE);
-      return;
-    }
+      if (numRequested <= 0) {
+        setError('Ingrese un monto mayor a cero.');
+        return;
+      }
 
-    setLoading(true);
-    try {
-      const res = await processCashAdvance(buildCashAdvancePayload({
-        sessionId,
-        requestedAmountLocal: numRequested,
-        paymentMethodId: selectedMethod.id,
-        paymentMethodName: selectedMethod.name,
-        isTransfer,
-        exchangeRate: effectiveExchangeRate,
-        mode,
-        cashierId: user?.id,
-        userName: user?.name || user?.fullName || 'Usuario',
-        dispensedCashPaymentMethodId: selectedDispensedMethod?.paymentMethodId ?? null,
-        dispensedAmount: selectedDispensedMethod ? numRequested : null,
-        receivedPaymentMethodId: selectedMethod.id,
-      }));
+      if (dispensedRequiresInteger && (!Number.isInteger(numRequested) || numRequested % 1 !== 0)) {
+        setError(`El monto de efectivo a entregar en ${dispensedCurrencyLabel} debe ser un número entero estrictamente sin decimales.`);
+        return;
+      }
 
-      const invoiceMsg = res?.invoiceNumber ? ` (Factura N° ${res.invoiceNumber})` : '';
-      setSuccessInfo(`Adelanto de ${formatDispensed(numRequested)} procesado con éxito${invoiceMsg}. Registrado en Historial de Ventas.`);
-      
-      setTimeout(() => {
-        handleClose();
-        if (onSuccess) onSuccess();
-      }, 1800);
-    } catch (err) {
-      console.error('Error procesando adelanto:', err);
-      setError(typeof err === 'string' ? err : err.message || 'Error al procesar el adelanto de efectivo.');
+      if (hasPhysicalMethods) {
+        const dispensedError = validateDispensedBalance(selectedDispensedMethod, numRequested);
+        if (dispensedError) {
+          setError(dispensedError);
+          return;
+        }
+      } else if (numRequested > availableCashBsS) {
+        setError(`El monto solicitado (${formatSecondary(numRequested)}) supera el efectivo disponible en caja (${formatSecondary(availableCashBsS)}).`);
+        return;
+      }
+
+      if (!selectedMethod) {
+        setError('Seleccione un método de pago electrónico.');
+        return;
+      }
+
+      if (!hasResolvedCommission) {
+        setError(COMMISSION_UNAVAILABLE_MESSAGE);
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const payload = buildCashAdvancePayload({
+          sessionId,
+          requestedAmountLocal: numRequested,
+          paymentMethodId: selectedMethod.id,
+          paymentMethodName: selectedMethod.name,
+          isTransfer,
+          exchangeRate: effectiveExchangeRate,
+          mode,
+          cashierId: user?.id,
+          userName: user?.name || user?.fullName || 'Usuario',
+          dispensedCashPaymentMethodId: selectedDispensedMethod?.paymentMethodId ?? null,
+          dispensedAmount: selectedDispensedMethod ? numRequested : null,
+          receivedPaymentMethodId: selectedMethod.id,
+        });
+        const res = await submitCashAdvanceAttempt({
+          holder: attemptHolderRef.current,
+          payload,
+          signatureParams: {
+            dispensedCurrencyCode,
+            receiverCurrencyCode,
+          },
+        });
+
+        const invoiceMsg = res?.invoiceNumber ? ` (Factura N° ${res.invoiceNumber})` : '';
+        const collectedMsg = hasResolvedCommission && selectedMethod
+          ? ` Cobro en ${selectedMethod.name}: ${formatReceiver(totalChargedInReceiver)}.`
+          : '';
+        setSuccessInfo(
+          `Adelanto de ${formatDispensed(numRequested)} procesado con éxito${invoiceMsg}.${collectedMsg} Registrado en Historial de Ventas.`
+        );
+
+        setTimeout(() => {
+          handleClose();
+          if (onSuccess) onSuccess();
+        }, 1800);
+      } catch (err) {
+        console.error('Error procesando adelanto:', err);
+        setError(typeof err === 'string' ? err : err.message || 'Error al procesar el adelanto de efectivo.');
+      } finally {
+        setLoading(false);
+      }
     } finally {
-      setLoading(false);
+      submitLockRef.current = false;
     }
   };
 
@@ -415,7 +609,7 @@ export default function CashAdvanceModal({
 
             <div className="regmod-summary-row regmod-summary-row--positive">
               <span>{commissionLabel}</span>
-              <span>{hasResolvedCommission ? `+${formatSecondary(commissionBsS)}` : '—'}</span>
+              <span>{hasResolvedCommission ? `+${formatDispensed(commissionAmount)}` : '—'}</span>
             </div>
 
             <div className="regmod-summary-divider" />
@@ -423,9 +617,13 @@ export default function CashAdvanceModal({
             <div className="regmod-summary-total">
               <span>Total a cobrar al cliente</span>
               <span className="regmod-summary-total-value">
-                {hasResolvedCommission ? formatSecondary(totalChargedBsS) : '—'}
+                {hasResolvedCommission ? formatReceiver(totalChargedInReceiver) : '—'}
                 {isDual && hasResolvedCommission && (
-                  <span className="regmod-summary-total-usd">{formatPrimary(totalChargedUsd)}</span>
+                  <span className="regmod-summary-total-usd">
+                    {receiverCurrencyCode === localCurrencyCode
+                      ? formatPrimary(totalChargedUsd)
+                      : formatSecondary(totalChargedBsS)}
+                  </span>
                 )}
               </span>
             </div>

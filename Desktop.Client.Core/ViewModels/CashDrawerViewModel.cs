@@ -946,8 +946,10 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
                     ? $" (Factura N° {advanceResult.InvoiceNumber.Value})"
                     : string.Empty;
 
+                var dispensedAmount = res.DispensedAmount ?? res.RequestedAmount;
+                var dispensedMethod = FindPhysicalMethod(res.DispensedCashPaymentMethodId);
                 _dialogService.ShowSuccessDialog(
-                    $"Adelanto de {CurrencyDisplay.FormatSecondary(res.DispensedAmount ?? res.RequestedAmount)} procesado con éxito{invoiceInfo}. Registrado en el Historial de Ventas.");
+                    $"Adelanto de {FormatDispensedAdvanceAmount(dispensedAmount, dispensedMethod)} procesado con éxito{invoiceInfo}. Registrado en el Historial de Ventas.");
                 await LoadSessionAsync();
             }
         }
@@ -970,6 +972,43 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
         if (normalized == NormalizePhysicalCurrencyCode(CurrencyDisplay.PrimaryCurrencyCode)) return 1;
         if (normalized == NormalizePhysicalCurrencyCode(CurrencyDisplay.SecondaryCurrencyCode)) return 2;
         return 3;
+    }
+
+    private PhysicalMethodBalanceClientDto? FindPhysicalMethod(int? paymentMethodId)
+    {
+        if (!paymentMethodId.HasValue)
+        {
+            return null;
+        }
+
+        return PhysicalMethodBalances.FirstOrDefault(m => m.PaymentMethodId == paymentMethodId.Value)
+            ?? ActiveSession?.PhysicalMethodBalances?.FirstOrDefault(m => m.PaymentMethodId == paymentMethodId.Value);
+    }
+
+    private static string FormatDispensedAdvanceAmount(decimal amount, PhysicalMethodBalanceClientDto? dispensedMethod)
+    {
+        if (dispensedMethod is not null)
+        {
+            var rawCurrency = dispensedMethod.CurrencyCode?.Trim().ToUpperInvariant();
+            var normalized = NormalizePhysicalCurrencyCode(dispensedMethod.CurrencyCode);
+            if (rawCurrency is "$" or "US$" || normalized == "USD")
+            {
+                return CurrencyDisplay.FormatPrimary(amount);
+            }
+
+            if (!string.IsNullOrWhiteSpace(normalized)
+                && !string.Equals(normalized, NormalizePhysicalCurrencyCode(CurrencyDisplay.LocalCurrencyCode), StringComparison.Ordinal))
+            {
+                var symbol = string.IsNullOrWhiteSpace(dispensedMethod.CurrencySymbol)
+                    ? CurrencyDisplay.SymbolFor(normalized)
+                    : dispensedMethod.CurrencySymbol;
+                return string.IsNullOrWhiteSpace(symbol)
+                    ? CurrencyDisplay.Number(amount)
+                    : $"{symbol} {CurrencyDisplay.Number(amount)}";
+            }
+        }
+
+        return CurrencyDisplay.FormatSecondary(amount);
     }
 
     private static string NormalizePhysicalCurrencyCode(string? currencyCode)

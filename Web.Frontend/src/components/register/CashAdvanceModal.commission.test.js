@@ -7,6 +7,7 @@ import { renderToString } from 'react-dom/server';
 import React from 'react';
 import CashAdvanceModal, {
   resolveCommissionPercentage,
+  resolveMethodCurrencyCode,
   computeAdvanceSummary,
 } from './CashAdvanceModal.jsx';
 
@@ -50,6 +51,82 @@ describe('CashAdvanceModal — server-resolved commission (REQ-CAP-02/03)', () =
     assert.equal(fractional.commissionBsS, 18.75);
     assert.equal(fractional.totalChargedBsS, 268.75);
     assert.equal(fractional.totalChargedUsd, 5.375);
+  });
+
+  it('computes USD cash-advance summary in USD and converts to Bs.S collection currency (#7-Web)', () => {
+    const usdToBss = computeAdvanceSummary({
+      amount: 100,
+      percentage: 5,
+      exchangeRate: 40,
+      dispensedCurrencyCode: 'USD',
+      receiverCurrencyCode: 'VES',
+      localCurrencyCode: 'VES',
+    });
+
+    assert.equal(usdToBss.hasResolvedCommission, true);
+    assert.equal(usdToBss.dispensedCurrencyCode, 'USD');
+    assert.equal(usdToBss.receiverCurrencyCode, 'VES');
+    assert.equal(usdToBss.commissionAmount, 5);
+    assert.equal(usdToBss.totalChargedInDispensed, 105);
+    assert.equal(usdToBss.totalChargedInReceiver, 4200);
+    assert.equal(usdToBss.totalChargedBsS, 4200);
+    assert.equal(usdToBss.totalChargedUsd, 105);
+
+    const usdToUsd = computeAdvanceSummary({
+      amount: 100,
+      percentage: 5,
+      exchangeRate: 40,
+      dispensedCurrencyCode: 'USD',
+      receiverCurrencyCode: 'USD',
+      localCurrencyCode: 'VES',
+    });
+
+    assert.equal(usdToUsd.commissionAmount, 5);
+    assert.equal(usdToUsd.totalChargedInDispensed, 105);
+    assert.equal(usdToUsd.totalChargedInReceiver, 105);
+    assert.equal(usdToUsd.totalChargedBsS, 4200);
+
+    const localToUsd = computeAdvanceSummary({
+      amount: 4000,
+      percentage: 5,
+      exchangeRate: 40,
+      dispensedCurrencyCode: 'VES',
+      receiverCurrencyCode: 'USD',
+      localCurrencyCode: 'VES',
+    });
+
+    assert.equal(localToUsd.commissionAmount, 200);
+    assert.equal(localToUsd.totalChargedInDispensed, 4200);
+    assert.equal(localToUsd.totalChargedInReceiver, 105);
+
+    const singleCop = computeAdvanceSummary({
+      amount: 1000,
+      percentage: 5,
+      exchangeRate: 1,
+      dispensedCurrencyCode: 'COP',
+      receiverCurrencyCode: 'COP',
+      localCurrencyCode: 'COP',
+    });
+
+    assert.equal(singleCop.commissionAmount, 50);
+    assert.equal(singleCop.totalChargedInDispensed, 1050);
+    assert.equal(singleCop.totalChargedInReceiver, 1050);
+  });
+
+  it('resolves method currency from currencyCode, currency, symbol alias, or fallback', () => {
+    assert.equal(resolveMethodCurrencyCode({ currencyCode: 'USD', currencySymbol: '$' }, 'VES'), 'USD');
+    assert.equal(resolveMethodCurrencyCode({ currency: 'USD' }, 'VES'), 'USD');
+    assert.equal(resolveMethodCurrencyCode({ currency: '$' }, 'VES'), 'USD');
+    assert.equal(resolveMethodCurrencyCode({ currency: 'Bs.S' }, 'VES'), 'VES');
+    assert.equal(resolveMethodCurrencyCode({ currencyCode: '' }, 'COP'), 'COP');
+    assert.equal(resolveMethodCurrencyCode(null, 'VES'), 'VES');
+  });
+
+  it('passes dispensed and receiver currencies to computeAdvanceSummary and formats summary & success rows', () => {
+    assert.match(source, /dispensedCurrencyCode,\s*\n\s*receiverCurrencyCode,\s*\n\s*localCurrencyCode,/);
+    assert.match(source, /\+\$\{formatDispensed\(commissionAmount\)\}/);
+    assert.match(source, /formatReceiver\(totalChargedInReceiver\)/);
+    assert.match(source, /Cobro en \$\{selectedMethod\.name\}: \$\{formatReceiver\(totalChargedInReceiver\)\}/);
   });
 
   it('reads the new server route and blocks submission while unresolved', () => {

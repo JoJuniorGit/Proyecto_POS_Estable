@@ -1,5 +1,5 @@
 import { api } from './api';
-import { createIdempotencyKey } from './pettyCashApi';
+import { generateIdempotencyKey } from '../utils/idempotency.js';
 import { MONETARY_MODE_SINGLE } from '../utils/monetaryProfile';
 
 /**
@@ -55,9 +55,11 @@ export function buildCashAdvancePayload({
 }
 
 export async function processCashAdvance(payload, options = {}) {
-  const idempotencyKey = options.idempotencyKey || createIdempotencyKey();
+  const explicitKey = typeof options?.idempotencyKey === 'string' ? options.idempotencyKey.trim() : '';
+  const idempotencyKey = explicitKey || generateIdempotencyKey('cash-adv');
   return await api.post('/api/cashdrawer/cash-advance', payload, {
     headers: { 'Idempotency-Key': idempotencyKey },
+    ...(options?.signal ? { signal: options.signal } : {}),
   });
 }
 

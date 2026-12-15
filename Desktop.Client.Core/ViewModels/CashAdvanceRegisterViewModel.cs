@@ -130,23 +130,126 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
             : $"{symbol}{MoneyFormat.N2(amount)}";
     }
 
-    public decimal? CommissionAmountBsS => CommissionPercentage is decimal percentage
+    public string DispensedCurrencyCode => NormalizeCurrencyCode(SelectedDispensedCashMethod?.CurrencyCode);
+
+    public string ReceiverCurrencyCode => NormalizeCurrencyCode(SelectedPaymentMethod?.Currency);
+
+    /// <summary>Comisión calculada en la moneda del efectivo dispensado (ej. $5,00 sobre $100 USD).</summary>
+    public decimal? CommissionAmountDispensed => CommissionPercentage is decimal percentage
         ? Math.Round(RequestedAmountBsS * (percentage / 100.0m), 2, MidpointRounding.AwayFromZero)
         : null;
 
-    public decimal? TotalToChargeBsS => CommissionAmountBsS is decimal commission
+    /// <summary>Total (capital + comisión) expresado en la moneda del efectivo dispensado.</summary>
+    public decimal? TotalToChargeDispensed => CommissionAmountDispensed is decimal commission
         ? RequestedAmountBsS + commission
         : null;
 
-    public decimal? TotalToChargeUSD => TotalToChargeBsS is decimal total && ExchangeRate > 0
-        ? total / ExchangeRate
+    /// <summary>Total a cobrar expresado en la moneda del método electrónico receptor.</summary>
+    public decimal? TotalToChargeReceiver => TotalToChargeDispensed is decimal total
+        ? ConvertAmount(total, DispensedCurrencyCode, ReceiverCurrencyCode)
         : null;
 
-    /// <summary>Presentación con prefijo + y moneda local; nunca queda un signo suelto sin cifra.</summary>
-    public string CommissionAmountDisplay => $"+ {CurrencyDisplay.FormatSecondary(CommissionAmountBsS ?? 0m)}";
+    public decimal? CommissionAmountBsS => CommissionAmountDispensed is decimal commission
+        ? ConvertAmount(commission, DispensedCurrencyCode, CurrencyDisplay.LocalCurrencyCode)
+        : null;
 
-    /// <summary>Total local con fallback de presentación al monto solicitado mientras no hay comisión.</summary>
-    public string TotalToChargeLocalDisplay => CurrencyDisplay.FormatSecondary(TotalToChargeBsS ?? RequestedAmountBsS);
+    public decimal? TotalToChargeBsS => TotalToChargeDispensed is decimal total
+        ? ConvertAmount(total, DispensedCurrencyCode, CurrencyDisplay.LocalCurrencyCode)
+        : null;
+
+    public decimal? TotalToChargeUSD
+    {
+        get
+        {
+            if (TotalToChargeDispensed is not decimal total)
+            {
+                return null;
+            }
+
+            if (IsUsdCurrency(DispensedCurrencyCode))
+            {
+                return total;
+            }
+
+            return ExchangeRate > 0m ? total / ExchangeRate : null;
+        }
+    }
+
+    /// <summary>Presentación con prefijo + en la moneda dispensada; nunca queda un signo suelto sin cifra.</summary>
+    public string CommissionAmountDisplay => $"+ {FormatForCurrency(DispensedCurrencyCode, CommissionAmountDispensed ?? 0m)}";
+
+    /// <summary>Total a cobrar formateado en la moneda del método receptor, con fallback al monto solicitado.</summary>
+    public string TotalToChargeLocalDisplay => FormatForCurrency(
+        ReceiverCurrencyCode,
+        TotalToChargeReceiver ?? ConvertAmount(RequestedAmountBsS, DispensedCurrencyCode, ReceiverCurrencyCode) ?? 0m);
+
+    private static bool IsUsdCurrency(string? currency)
+    {
+        var normalized = currency?.Trim().ToUpperInvariant();
+        return normalized is "USD" or "$" or "US$";
+    }
+
+    private static string NormalizeCurrencyCode(string? currency)
+    {
+        var normalized = currency?.Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(normalized) || normalized is "BS.S" or "BSS" or "BS" or "VES")
+        {
+            return CurrencyDisplay.LocalCurrencyCode;
+        }
+
+        if (IsUsdCurrency(normalized))
+        {
+            return "USD";
+        }
+
+        return normalized;
+    }
+
+    private decimal? ConvertAmount(decimal amount, string fromCurrencyCode, string toCurrencyCode)
+    {
+        if (string.Equals(fromCurrencyCode, toCurrencyCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return amount;
+        }
+
+        if (ExchangeRate <= 0m)
+        {
+            return null;
+        }
+
+        bool fromUsd = IsUsdCurrency(fromCurrencyCode);
+        bool toUsd = IsUsdCurrency(toCurrencyCode);
+
+        if (fromUsd && !toUsd)
+        {
+            return Math.Round(amount * ExchangeRate, 2, MidpointRounding.AwayFromZero);
+        }
+
+        if (!fromUsd && toUsd)
+        {
+            return Math.Round(amount / ExchangeRate, 2, MidpointRounding.AwayFromZero);
+        }
+
+        return amount;
+    }
+
+    private static string FormatForCurrency(string currencyCode, decimal amount)
+    {
+        if (IsUsdCurrency(currencyCode))
+        {
+            return CurrencyDisplay.FormatPrimary(amount);
+        }
+
+        if (string.Equals(currencyCode, CurrencyDisplay.LocalCurrencyCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return CurrencyDisplay.FormatSecondary(amount);
+        }
+
+        var symbol = CurrencyDisplay.SymbolFor(currencyCode);
+        return string.IsNullOrWhiteSpace(symbol)
+            ? CurrencyDisplay.Number(amount)
+            : $"{symbol} {CurrencyDisplay.Number(amount)}";
+    }
 
     /// <summary>Guía neutra mientras no hay error real; el rojo queda reservado para <see cref="ErrorMessage"/>.</summary>
     public string FooterStatusState => HasError ? "Error" : "Guide";
@@ -217,6 +320,11 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
         NotifyCalculationsChanged();
     }
 
+    partial void OnExchangeRateChanged(decimal value)
+    {
+        NotifyCalculationsChanged();
+    }
+
     partial void OnSelectedDispensedCashMethodChanged(PhysicalMethodBalanceClientDto? value)
     {
         NotifyCalculationsChanged();
@@ -226,7 +334,12 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
     private void NotifyCalculationsChanged()
     {
         OnPropertyChanged(nameof(IsTransfer));
+        OnPropertyChanged(nameof(DispensedCurrencyCode));
+        OnPropertyChanged(nameof(ReceiverCurrencyCode));
         OnPropertyChanged(nameof(CommissionPercentage));
+        OnPropertyChanged(nameof(CommissionAmountDispensed));
+        OnPropertyChanged(nameof(TotalToChargeDispensed));
+        OnPropertyChanged(nameof(TotalToChargeReceiver));
         OnPropertyChanged(nameof(CommissionAmountBsS));
         OnPropertyChanged(nameof(TotalToChargeBsS));
         OnPropertyChanged(nameof(TotalToChargeUSD));
