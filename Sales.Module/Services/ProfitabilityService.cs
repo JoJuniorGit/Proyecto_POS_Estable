@@ -119,8 +119,32 @@ public partial class ProfitabilityService : IProfitabilityService
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        var summary = await GetSummaryAsync(filter, cancellationToken);
-        return summary.Breakdown;
+        var effectiveFilter = await ResolveEffectiveFilterAsync(filter, cancellationToken);
+
+        var window = await ProfitabilityTimeWindow.ResolveAsync(
+            filter,
+            _timeZoneProvider,
+            cancellationToken: cancellationToken);
+
+        var reportCurrency = await ResolveReportCurrencyAsync(cancellationToken);
+        var accruedResult = await BuildAccruedAsync(
+            effectiveFilter,
+            window,
+            reportCurrency,
+            cancellationToken);
+        var breakdown = await BuildBreakdownAsync(
+            effectiveFilter,
+            window,
+            reportCurrency,
+            cancellationToken);
+        var alerts = await BuildAlertsAsync(
+            effectiveFilter,
+            window,
+            reportCurrency,
+            accruedResult.Accrued.GrossMarginPercent,
+            cancellationToken);
+
+        return breakdown with { Alerts = alerts };
     }
 
     private async Task<ProfitabilityFilterDto> ResolveEffectiveFilterAsync(

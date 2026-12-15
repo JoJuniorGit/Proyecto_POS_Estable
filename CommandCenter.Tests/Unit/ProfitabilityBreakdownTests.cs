@@ -1,12 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Moq;
 using Sales.Module.Data;
 using Sales.Module.DTOs.Profitability;
@@ -582,6 +587,81 @@ public class ProfitabilityBreakdownTests
     }
 
     [Fact]
+    public async Task GetBreakdownAsync_SkipsRealizedQueries_ReturnsSameBreakdownWithFewerReaderCommands()
+    {
+        var interceptor = new ReaderCommandCounterInterceptor();
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<SalesDbContext>()
+            .UseSqlite(connection)
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var context = new SalesDbContext(options);
+        await context.Database.EnsureCreatedAsync();
+        // Same SQLite seeding guard as ProfitabilityAccruedTests: aggregation fixtures use
+        // catalog ids that are not materialized rows in this context.
+        await context.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys=OFF;");
+
+        context.PaymentMethods.Add(new PaymentMethod
+        {
+            Id = 3,
+            Name = "Punto de Venta",
+            IsCash = false,
+            IsActive = true,
+            Currency = "Bs.S",
+            DisplayOrder = 3
+        });
+
+        // Previous local day (2026-11-01): revenue 100, cost 60 -> 40% gross margin.
+        context.Sales.Add(CreateSale(1, new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc),
+            totalUsd: 100m, totalBsS: 5000m, rate: 50m,
+            items: CreateItem(1, productId: 10, quantity: 1m, subtotalUsd: 100m, subtotalBsS: 5000m,
+                unitCostUsd: 60m, unitCostLocal: 3000m)));
+
+        // Current window (2026-11-02): eroded margin (cost 80 -> 20%), collected with a sale
+        // payment so the realized engine and the breakdown payment queries both have state.
+        context.Sales.Add(CreateSale(2, InWindow, totalUsd: 100m, totalBsS: 5000m, rate: 50m,
+            items: CreateItem(2, productId: 10, quantity: 1m, subtotalUsd: 100m, subtotalBsS: 5000m,
+                unitCostUsd: 80m, unitCostLocal: 4000m)));
+        context.SalePayments.Add(CreatePayment(1, saleId: 2, createdAt: InWindow,
+            amountUsd: 100m, amountBsS: 5000m, rate: 50m, feeUsd: 2m, feeLocal: 100m,
+            feeConfigured: true, paymentMethodId: 3));
+
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+
+        var service = CreateService(context, MonetaryMode.Dual);
+
+        interceptor.Reset();
+        var breakdown = await service.GetBreakdownAsync(CreateWindowFilter());
+        var breakdownReaderCount = interceptor.ReaderCount;
+
+        interceptor.Reset();
+        var summary = await service.GetSummaryAsync(CreateWindowFilter());
+        var summaryReaderCount = interceptor.ReaderCount;
+
+        // The 20-point drop from the previous period raises the accrued-margin erosion alert,
+        // so the comparison below also covers a populated Alerts collection.
+        var alert = Assert.Single(breakdown.Alerts);
+        Assert.Equal("MARGIN_EROSION", alert.Code);
+        Assert.Equal(40m, alert.PreviousValue);
+        Assert.Equal(20m, alert.CurrentValue);
+
+        // ProfitabilityBreakdownDto carries no timestamp (GeneratedAtUtc lives only on the
+        // summary header), so whole-value JSON comparison is deterministic here.
+        Assert.Equal(
+            JsonSerializer.Serialize(summary.Breakdown),
+            JsonSerializer.Serialize(breakdown));
+        Assert.True(
+            breakdownReaderCount > 0,
+            $"Expected GetBreakdownAsync to issue reader commands, observed {breakdownReaderCount}.");
+        Assert.True(
+            breakdownReaderCount < summaryReaderCount,
+            $"Expected GetBreakdownAsync ({breakdownReaderCount}) to issue fewer reader commands than " +
+            $"GetSummaryAsync ({summaryReaderCount}) because the realized engine is skipped.");
+    }
+
+    [Fact]
     public async Task GetSummaryAsync_DualBreakdowns_UseUsdAmounts()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
@@ -878,6 +958,32 @@ public class ProfitabilityBreakdownTests
     private static TimeZoneInfo FindEasternTimeZone()
         => TimeZoneInfo.FindSystemTimeZoneById(
             OperatingSystem.IsWindows() ? "Eastern Standard Time" : "America/New_York");
+
+    private sealed class ReaderCommandCounterInterceptor : DbCommandInterceptor
+    {
+        public int ReaderCount { get; private set; }
+
+        public void Reset() => ReaderCount = 0;
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result)
+        {
+            ReaderCount++;
+            return base.ReaderExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            ReaderCount++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
 
     private sealed class StubTimeZoneProvider : ITimeZoneProvider
     {
