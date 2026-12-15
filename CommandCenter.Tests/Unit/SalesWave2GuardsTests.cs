@@ -21,7 +21,7 @@ namespace CommandCenter.Tests.Unit;
 
 /// <summary>
 /// Audit Round 3 Wave 2 (S1/S2): post-commit detach isolation and the unified
-/// 100%-paid Hold completion (rounding adjustment, cash-advance snapshot filter,
+/// 100%-paid Hold completion (rounding adjustment, cash-advance stock exclusion,
 /// stock userId) shared with the checkout completion.
 /// </summary>
 public class SalesWave2GuardsTests
@@ -89,7 +89,7 @@ public class SalesWave2GuardsTests
     };
 
     [Fact]
-    public async Task HoldSaleAsync_FullyPaidAppliesRoundingAdjustmentExcludesCashAdvanceFromSnapshotAndPassesUserIdToStock()
+    public async Task HoldSaleAsync_FullyPaidAppliesRoundingAdjustmentExcludesCashAdvanceFromStockDeductionAndPassesUserIdToStock()
     {
         using var context = NewInMemoryDb(Guid.NewGuid().ToString());
         context.Customers.Add(new Customer { Id = 5, Name = "Maria Perez", CedulaOrRif = "V-11223344", IsDefault = false });
@@ -110,13 +110,7 @@ public class SalesWave2GuardsTests
                 (items, userId, _, _) => { capturedDeductions = items.ToList(); capturedUserId = userId; })
             .Returns(Task.CompletedTask);
 
-        SaleMadeEvent? capturedEvent = null;
-        var dispatcher = new Mock<IDomainEventDispatcher>();
-        dispatcher.Setup(d => d.DispatchAsync(It.IsAny<SaleMadeEvent>(), It.IsAny<CancellationToken>()))
-            .Callback<SaleMadeEvent, CancellationToken>((e, _) => capturedEvent = e)
-            .Returns(Task.CompletedTask);
-
-        var service = CreateService(context, inventory.Object, dispatcher.Object);
+        var service = CreateService(context, inventory.Object);
         var result = await service.HoldSaleAsync(1, new HoldSaleRequestDto
         {
             CustomerId = 5,
@@ -140,11 +134,6 @@ public class SalesWave2GuardsTests
         Assert.Equal(10, deduction.ProductId);
         Assert.Equal(-1m, deduction.QuantityChange);
         Assert.Equal(TestActorId.ToString(), capturedUserId);
-
-        Assert.NotNull(capturedEvent);
-        var snapshotItem = Assert.Single(capturedEvent!.Items);
-        Assert.Equal(10, snapshotItem.ProductId);
-        Assert.Equal(1m, snapshotItem.Quantity);
     }
 
     [Fact]

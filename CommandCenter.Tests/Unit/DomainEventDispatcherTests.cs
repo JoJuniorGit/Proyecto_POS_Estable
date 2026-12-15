@@ -3,17 +3,10 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Backend.API.Startup;
-using CommandCenter.Tests.Builders;
 using Core.Events;
-using Core.Interfaces;
-using Inventory.Module.Data;
-using Inventory.Module.EventHandlers;
-using Inventory.Module.Services;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -21,7 +14,7 @@ namespace CommandCenter.Tests.Unit;
 /// <summary>
 /// Lote 14A (S9): lean replacement of MediatR. The dispatcher resolves every registered
 /// IDomainEventHandler&lt;TEvent&gt; and runs them sequentially; exceptions propagate and an
-/// event with no handlers is a no-op. SaleMadeEvent must still reach the inventory handler.
+/// event with no handlers is a no-op.
 /// </summary>
 public class DomainEventDispatcherTests
 {
@@ -94,7 +87,7 @@ public class DomainEventDispatcherTests
     }
 
     [Fact]
-    public void AddBackendServices_RegistersDomainEventDispatcherAndInventorySaleMadeHandler()
+    public void AddBackendServices_RegistersDomainEventDispatcher()
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -108,46 +101,5 @@ public class DomainEventDispatcherTests
 
         Assert.IsType<DomainEventDispatcher>(
             scope.ServiceProvider.GetRequiredService<IDomainEventDispatcher>());
-        Assert.Contains(
-            scope.ServiceProvider.GetServices<IDomainEventHandler<SaleMadeEvent>>(),
-            handler => handler is InventorySaleMadeEventHandler);
-    }
-
-    [Fact]
-    public async Task DispatchAsync_SaleMadeEvent_ReachesInventorySaleMadeEventHandler()
-    {
-        using var inventoryDb = TestDatabaseFactory.CreateInventoryDbContext();
-        var product = new Core.Entities.Product
-        {
-            SKU = $"S9-EVT-{Guid.NewGuid():N}"[..20],
-            Name = "S9 Event Product",
-            StockQuantity = 10m,
-            CostPriceUSD = 2m,
-            PriceRetailUSD = 5m,
-            IsActive = true
-        };
-        inventoryDb.Products.Add(product);
-        await inventoryDb.SaveChangesAsync();
-
-        var admin = new Mock<ICurrentUserService>();
-        admin.Setup(user => user.CanMutateCatalog).Returns(true);
-        admin.Setup(user => user.UserId).Returns("s9-admin");
-        var inventoryService = new InventoryService(inventoryDb, admin.Object);
-
-        var services = new ServiceCollection();
-        services.AddSingleton(inventoryDb);
-        services.AddSingleton<IInventoryService>(inventoryService);
-        services.AddSingleton<IDomainEventHandler<SaleMadeEvent>, InventorySaleMadeEventHandler>();
-        using var provider = services.BuildServiceProvider();
-
-        var dispatcher = new DomainEventDispatcher(provider);
-        await dispatcher.DispatchAsync(new SaleMadeEvent(
-            9101,
-            DateTime.UtcNow,
-            new[] { new SaleItemSnapshot(product.Id, 2m) }));
-
-        var persisted = await inventoryDb.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id);
-        Assert.Equal(8m, persisted.StockQuantity);
-        Assert.True(await inventoryDb.StockMovements.AsNoTracking().AnyAsync(movement => movement.SaleId == 9101));
     }
 }

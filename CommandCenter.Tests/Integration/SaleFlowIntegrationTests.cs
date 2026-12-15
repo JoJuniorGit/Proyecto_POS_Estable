@@ -46,6 +46,12 @@ public class SaleFlowIntegrationTests
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(101)).ReturnsAsync(productInfo1);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(102)).ReturnsAsync(productInfo2);
         inventoryServiceMock.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>())).ReturnsAsync(new List<SaleProductInfoDto> { productInfo1, productInfo2 });
+        List<StockDeductionRequest>? capturedDeductions = null;
+        inventoryServiceMock.Setup(i => i.UpdateStockBatchAsync(
+                It.IsAny<IEnumerable<StockDeductionRequest>>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<StockDeductionRequest>, string?, bool, CancellationToken>(
+                (items, _, _, _) => capturedDeductions = items.ToList())
+            .Returns(Task.CompletedTask);
 
         var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerService = new CashDrawerService(salesContext);
@@ -84,8 +90,10 @@ public class SaleFlowIntegrationTests
         Assert.Equal(5.40m, completedSale.TotalUSD);
         Assert.Equal(2, completedSale.Payments.Count);
 
-        // 7. Assert SaleMadeEvent was dispatched once
-        mediatorMock.Verify(m => m.DispatchAsync(It.Is<SaleMadeEvent>(e => e.SaleId == saleDto.Id && e.Items.Count() == 2), default), Times.Once);
+        // 7. Assert pre-commit stock deduction for both items
+        Assert.Equal(2, capturedDeductions!.Count);
+        Assert.Contains(capturedDeductions, d => d.ProductId == 101 && d.QuantityChange == -2m);
+        Assert.Contains(capturedDeductions, d => d.ProductId == 102 && d.QuantityChange == -3m);
 
         // 8. Assert Cash Drawer physical balance updated
         // 2000 initial + 150 USD_Cash (converted) + 120 BsS_Cash = 2270 BsS

@@ -34,6 +34,17 @@ public class PendingPickupTests
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
+        mockInventory.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SaleProductInfoDto>
+            {
+                new SaleProductInfoDto { Id = 101, Name = "Harina Pan", PriceUSD = 2.5m, PriceRetailUSD = 2.5m, IsActive = true }
+            });
+        List<StockDeductionRequest>? capturedDeductions = null;
+        mockInventory.Setup(i => i.UpdateStockBatchAsync(
+                It.IsAny<IEnumerable<StockDeductionRequest>>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<StockDeductionRequest>, string?, bool, CancellationToken>(
+                (items, _, _, _) => capturedDeductions = items.ToList())
+            .Returns(Task.CompletedTask);
         var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -77,8 +88,9 @@ public class PendingPickupTests
         Assert.Equal(SaleDeliveryStatus.PendingPickup, savedSale.DeliveryStatus);
         Assert.Null(savedSale.PickupDate);
 
-        // Verify inventory deduction event was published immediately
-        mockMediator.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Once);
+        var deduction = Assert.Single(capturedDeductions!);
+        Assert.Equal(101, deduction.ProductId);
+        Assert.Equal(-20m, deduction.QuantityChange);
     }
 
     [Fact]

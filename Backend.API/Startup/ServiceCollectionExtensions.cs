@@ -120,13 +120,13 @@ public static class ServiceCollectionExtensions
         // Paso 14 (F3-S1): CRUD de reglas de comisión de medios de pago (Admin) con vigencia,
         // validación monetaria y baja lógica.
         builder.Services.AddScoped<Sales.Module.Interfaces.IPaymentMethodFeeRuleService, Sales.Module.Services.PaymentMethodFeeRuleService>();
-        builder.Services.AddScoped<Sales.Module.Interfaces.IPaymentMethodNotifier, Backend.API.Services.SignalRPaymentMethodNotifier>();
-        builder.Services.AddScoped<Sales.Module.Interfaces.ICashDrawerChangedNotifier, Backend.API.Services.SignalRCashDrawerNotifier>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.IPaymentMethodNotifier, Backend.API.Services.SignalRStoreEventNotifier>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.ICashDrawerChangedNotifier, Backend.API.Services.SignalRStoreEventNotifier>();
         // 8.211-T3c3b3 (S7/S11): prepara el catálogo de métodos de pago en la moneda primaria al
         // configurar un perfil Single en una instalación nueva (idempotente, caché y SignalR).
         builder.Services.AddScoped<IMonetaryPaymentMethodSeeder, Sales.Module.Services.MonetaryPaymentMethodSeeder>();
-        builder.Services.AddScoped<Sales.Module.Interfaces.IHoldOrderNotifier, Backend.API.Services.SignalRHoldOrderNotifier>();
-        builder.Services.AddScoped<Sales.Module.Interfaces.ISalesClaimNotifier, Backend.API.Services.SignalRSalesClaimNotifier>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.IHoldOrderNotifier, Backend.API.Services.SignalRStoreEventNotifier>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.ISalesClaimNotifier, Backend.API.Services.SignalRStoreEventNotifier>();
         var managementClaimLeaseSeconds = builder.Configuration.GetValue<int?>("Claims:LeaseSeconds") ?? 90;
         var managementClaimLeaseDuration = TimeSpan.FromSeconds(Math.Max(15, managementClaimLeaseSeconds));
         builder.Services.AddScoped<Sales.Module.Interfaces.IManagementClaimService>(sp =>
@@ -185,7 +185,6 @@ public static class ServiceCollectionExtensions
         builder.Services.AddHostedService<Backend.API.Jobs.DatabaseBackupBackgroundService>();
 
         builder.Services.AddScoped<Core.Events.IDomainEventDispatcher, Core.Events.DomainEventDispatcher>();
-        builder.Services.AddScoped<Core.Events.IDomainEventHandler<Core.Events.SaleMadeEvent>, Inventory.Module.EventHandlers.InventorySaleMadeEventHandler>();
 
         builder.Services.AddHttpClient<BcvScraperService>();
         builder.Services.AddHostedService<Backend.API.Services.CacheMetricsLoggerService>();

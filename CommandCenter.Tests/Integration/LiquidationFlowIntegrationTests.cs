@@ -46,6 +46,14 @@ public class LiquidationFlowIntegrationTests
         var inventoryServiceMock = new Mock<IInventoryService>();
         inventoryServiceMock.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
         inventoryServiceMock.Setup(i => i.GetSaleProductByIdAsync(301)).ReturnsAsync(product);
+        inventoryServiceMock.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<IEnumerable<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<SaleProductInfoDto> { product });
+        List<StockDeductionRequest>? capturedDeductions = null;
+        inventoryServiceMock.Setup(i => i.UpdateStockBatchAsync(
+                It.IsAny<IEnumerable<StockDeductionRequest>>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<StockDeductionRequest>, string?, bool, CancellationToken>(
+                (items, _, _, _) => capturedDeductions = items.ToList())
+            .Returns(Task.CompletedTask);
 
         var mediatorMock = new Mock<IDomainEventDispatcher>();
         var cashDrawerService = new CashDrawerService(salesContext);
@@ -83,7 +91,7 @@ public class LiquidationFlowIntegrationTests
 
         var holdSale = await salesContext.Sales.FindAsync(saleDto.Id);
         Assert.Equal(SaleStatus.OnHold, holdSale!.Status);
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
+        Assert.Null(capturedDeductions);
 
         // 4. Liquidate remaining $40.00 USD (Punto de Venta $40.00 = 2000 Bs.S)
         var finalPayments = new List<PaymentInfo>
@@ -105,6 +113,9 @@ public class LiquidationFlowIntegrationTests
         Assert.Equal(60.00m, finalizedSale.TotalUSD);
 
         // 6. Assert Stock Deduction occurred exactly once upon 100% liquidation
-        mediatorMock.Verify(m => m.DispatchAsync(It.Is<SaleMadeEvent>(e => e.SaleId == saleDto.Id), default), Times.Once);
+        var deduction = Assert.Single(capturedDeductions!);
+        Assert.Equal(301, deduction.ProductId);
+        Assert.Equal(-4m, deduction.QuantityChange);
+        Assert.Equal(saleDto.Id, deduction.SaleId);
     }
 }

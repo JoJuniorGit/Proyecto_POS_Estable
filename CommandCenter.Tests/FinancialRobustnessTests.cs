@@ -10,8 +10,6 @@ using Core.Entities;
 using Core.Events;
 using Core.Interfaces;
 using Desktop.Client.Services;
-using Inventory.Module.Data;
-using Inventory.Module.EventHandlers;
 using Inventory.Module.Services;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -42,14 +40,6 @@ public class FinancialRobustnessTests
         return new SalesDbContext(options);
     }
 
-    private InventoryDbContext GetInMemoryInventoryDbContext()
-    {
-        var options = new DbContextOptionsBuilder<InventoryDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString())
-            .Options;
-        return new InventoryDbContext(options);
-    }
-
     private (SalesService service, Mock<IDomainEventDispatcher> mediator, Mock<ICashDrawerService> cashDrawer) CreateSalesService(SalesDbContext context)
     {
         var mockInventory = new Mock<IInventoryService>();
@@ -70,7 +60,7 @@ public class FinancialRobustnessTests
     public async Task CompleteSaleAsync_WhenPaymentExceedsTotal_LogsInformationAndCompletesSuccessfully()
     {
         using var context = GetInMemorySalesDbContext();
-        var (service, mediatorMock, _) = CreateSalesService(context);
+        var (service, _, _) = CreateSalesService(context);
 
         var sale = new Sale
         {
@@ -98,14 +88,13 @@ public class FinancialRobustnessTests
         Assert.NotNull(savedSale);
         Assert.Equal(SaleStatus.Completed, savedSale.Status);
         Assert.True(invoiceNum > 0);
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Once);
     }
 
     [Fact]
     public async Task CompleteSaleAsync_WithExactPayment_CompletesSuccessfully()
     {
         using var context = GetInMemorySalesDbContext();
-        var (service, mediatorMock, _) = CreateSalesService(context);
+        var (service, _, _) = CreateSalesService(context);
 
         var sale = new Sale
         {
@@ -136,7 +125,6 @@ public class FinancialRobustnessTests
         Assert.NotNull(savedSale);
         Assert.Equal(SaleStatus.Completed, savedSale.Status);
         Assert.True(invoiceNum > 0);
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Once);
     }
 
     [Fact]
@@ -177,7 +165,7 @@ public class FinancialRobustnessTests
     public async Task AddPaymentToHoldSaleAsync_PartialPayment_RemainsOnHold()
     {
         using var context = GetInMemorySalesDbContext();
-        var (service, mediatorMock, _) = CreateSalesService(context);
+        var (service, _, _) = CreateSalesService(context);
 
         var sale = new Sale
         {
@@ -214,9 +202,6 @@ public class FinancialRobustnessTests
         Assert.Equal(SaleStatus.OnHold, savedSale.Status);
         Assert.Single(savedSale.Payments);
         Assert.Equal(30m, savedSale.Payments[0].Amount);
-
-        // SaleMadeEvent NO debe haberse publicado
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
     }
 
     [Fact]
@@ -300,10 +285,10 @@ public class FinancialRobustnessTests
     }
 
     [Fact]
-    public async Task HoldSaleAsync_WithFullInitialPayment_CompletesAndPublishesEvent()
+    public async Task HoldSaleAsync_WithFullInitialPayment_Completes()
     {
         using var context = GetInMemorySalesDbContext();
-        var (service, mediatorMock, _) = CreateSalesService(context);
+        var (service, _, _) = CreateSalesService(context);
 
         var customer = new Customer { Id = 2, Name = "Maria Perez", CedulaOrRif = "V-20000000", IsDefault = false };
         context.Customers.Add(customer);
@@ -351,16 +336,13 @@ public class FinancialRobustnessTests
         var savedItem = Assert.Single(savedSale.Items);
         Assert.Equal(20m, savedItem.UnitCostUSD);
         Assert.Equal(1000m, savedItem.UnitCostLocal);
-
-        // Publicación de SaleMadeEvent garantizada post-commit
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Once);
     }
 
     [Fact]
     public async Task HoldSaleAsync_WithFullInitialPayment_RollsBackOnDbFailure()
     {
         using var context = GetInMemorySalesDbContext();
-        var (service, mediatorMock, _) = CreateSalesService(context);
+        var (service, _, _) = CreateSalesService(context);
 
         var customer = new Customer { Id = 3, Name = "Carlos Gomez", CedulaOrRif = "V-30000000", IsDefault = false };
         context.Customers.Add(customer);
@@ -387,14 +369,13 @@ public class FinancialRobustnessTests
         var unchangedSale = await context.Sales.FindAsync(sale.Id);
         Assert.NotNull(unchangedSale);
         Assert.Equal(SaleStatus.Pending, unchangedSale.Status);
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
     }
 
     [Fact]
-    public async Task ConfirmPickupAsync_DoesNotPublishSaleMadeEvent()
+    public async Task ConfirmPickupAsync_SetsDeliveredStatusAndPickupDate()
     {
         using var context = GetInMemorySalesDbContext();
-        var (service, mediatorMock, _) = CreateSalesService(context);
+        var (service, _, _) = CreateSalesService(context);
 
         var customer = new Customer { Id = 4, Name = "Ana Ruiz", CedulaOrRif = "V-40000000", IsDefault = false };
         context.Customers.Add(customer);
@@ -421,9 +402,6 @@ public class FinancialRobustnessTests
         Assert.NotNull(updatedSale);
         Assert.Equal(SaleDeliveryStatus.Delivered, updatedSale.DeliveryStatus);
         Assert.NotNull(updatedSale.PickupDate);
-
-        // ConfirmPickup jamás debe publicar SaleMadeEvent (evita doble descuento de stock)
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
     }
 
     [Fact]
@@ -469,41 +447,6 @@ public class FinancialRobustnessTests
         service.StopPolling();
 
         Assert.False(service.IsPollingActive);
-    }
-
-    [Fact]
-    public async Task InventoryEventHandler_IdempotentDeduction_SkipsDuplicate()
-    {
-        using var db = GetInMemoryInventoryDbContext();
-        var mockInventoryService = new Mock<IInventoryService>();
-
-        var handler = new InventorySaleMadeEventHandler(mockInventoryService.Object, db);
-
-        var saleEvent = new SaleMadeEvent(
-            SaleId: 999,
-            SaleDate: DateTime.UtcNow,
-            Items: new List<SaleItemSnapshot>
-            {
-                new SaleItemSnapshot(ProductId: 101, Quantity: 5m)
-            }
-        );
-
-        // Pre-insertar un registro de StockMovement para simular que esta venta ya fue deducida
-        db.StockMovements.Add(new StockMovement
-        {
-            ProductId = 101,
-            QuantityChange = -5m,
-            NewStockLevel = 5m,
-            Reason = "Sale #999",
-            MovementDate = DateTime.UtcNow
-        });
-        await db.SaveChangesAsync();
-
-        // Ejecutar el handler
-        await handler.HandleAsync(saleEvent, CancellationToken.None);
-
-        // Como ya estaba procesado, UpdateStockAsync no debió ser llamado
-        mockInventoryService.Verify(s => s.UpdateStockAsync(It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -718,40 +661,5 @@ public class FinancialRobustnessTests
         };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.CompleteSaleAsync(sale.Id, 45m, payments));
-    }
-
-    [Fact]
-    public async Task InventoryEventHandler_IdempotencyBySaleId_RareReasonDivergence_StillSkipsDuplicate()
-    {
-        using var db = GetInMemoryInventoryDbContext();
-        var mockInventoryService = new Mock<IInventoryService>();
-
-        var handler = new InventorySaleMadeEventHandler(mockInventoryService.Object, db);
-
-        // Reason divergente (formato no estándar / cambio de numeración antigua), pero SaleId presente.
-        var saleEvent = new SaleMadeEvent(
-            SaleId: 1234,
-            SaleDate: DateTime.UtcNow,
-            Items: new List<SaleItemSnapshot>
-            {
-                new SaleItemSnapshot(ProductId: 202, Quantity: 3m)
-            }
-        );
-
-        db.StockMovements.Add(new StockMovement
-        {
-            ProductId = 202,
-            QuantityChange = -3m,
-            NewStockLevel = 7m,
-            Reason = "Pasaje manual #ABCD-xyz", // diverge del formato "Sale #..."
-            SaleId = 1234,
-            MovementDate = DateTime.UtcNow
-        });
-        await db.SaveChangesAsync();
-
-        await handler.HandleAsync(saleEvent, CancellationToken.None);
-
-        // 8.16-H03: aunque el reason diverja, la idempotencia por SaleId evita doble deducción.
-        mockInventoryService.Verify(s => s.UpdateStockBatchAsync(It.IsAny<IEnumerable<Core.Interfaces.StockDeductionRequest>>(), It.IsAny<string?>(), It.IsAny<bool>()), Times.Never);
     }
 }

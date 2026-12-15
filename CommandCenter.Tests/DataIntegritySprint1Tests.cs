@@ -4,9 +4,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Core.DTOs;
 using Core.Entities;
-using Core.Events;
+using Core.Interfaces;
 using Inventory.Module.Data;
-using Inventory.Module.EventHandlers;
 using Inventory.Module.Services;
 using Microsoft.EntityFrameworkCore;
 using Sales.Module.Data;
@@ -54,17 +53,10 @@ public class DataIntegritySprint1Tests
         db.Products.Add(product);
         await db.SaveChangesAsync();
 
-        var handler = new InventorySaleMadeEventHandler(inventoryService, db);
-        var saleEvent = new SaleMadeEvent(
-            SaleId: 101,
-            SaleDate: DateTime.UtcNow,
-            Items: new List<SaleItemSnapshot>
-            {
-                new SaleItemSnapshot(ProductId: 10, Quantity: 0.500m)
-            }
-        );
-
-        await handler.HandleAsync(saleEvent, default);
+        await inventoryService.UpdateStockBatchAsync(new[]
+        {
+            new StockDeductionRequest(10, -0.500m, "Sale #101", 101)
+        });
 
         var updated = await db.Products.FindAsync(10);
         Assert.NotNull(updated);

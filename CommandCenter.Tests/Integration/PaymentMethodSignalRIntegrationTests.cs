@@ -33,7 +33,7 @@ public class PaymentMethodSignalRIntegrationTests
         var mockHubContext = new Mock<IHubContext<ExchangeRateHub>>();
         var mockClients = new Mock<IHubClients>();
         var mockClientProxy = new Mock<IClientProxy>();
-        var mockLogger = new Mock<ILogger<SignalRPaymentMethodNotifier>>();
+        var mockLogger = new Mock<ILogger<SignalRStoreEventNotifier>>();
 
         mockHubContext.SetupGet(h => h.Clients).Returns(mockClients.Object);
         mockClients.SetupGet(c => c.All).Returns(mockClientProxy.Object);
@@ -44,7 +44,7 @@ public class PaymentMethodSignalRIntegrationTests
             It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var notifier = new SignalRPaymentMethodNotifier(mockHubContext.Object);
+        var notifier = new SignalRStoreEventNotifier(mockHubContext.Object);
 
         // Act
         await notifier.NotifyPaymentMethodsUpdatedAsync();
@@ -74,7 +74,7 @@ public class PaymentMethodSignalRIntegrationTests
             It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var notifier = new SignalRPaymentMethodNotifier(mockHubContext.Object);
+        var notifier = new SignalRStoreEventNotifier(mockHubContext.Object);
         var service = new PaymentMethodService(context, notifier: notifier);
 
         // Act 1: Create

@@ -1,6 +1,5 @@
 using Core.DTOs;
 using Core.Entities;
-using Core.Events;
 using Core.Helpers;
 using Core.Interfaces;
 using Core.Common;
@@ -494,7 +493,6 @@ public partial class SalesService
 
             bool committed = false;
             int? completedInvoiceNumber = null;
-            IReadOnlyList<SaleItemSnapshot> completedSnapshot = Array.Empty<SaleItemSnapshot>();
 
             try
             {
@@ -735,7 +733,7 @@ public partial class SalesService
             // Es liquidación total: el helper compartido (Wave2 S2) congela totales, redondeo,
             // stock y outbox más abajo; el remanente financiado se crea dentro, antes del stock.
 
-            completedSnapshot = await FinalizeCompletedSaleAsync(
+            await FinalizeCompletedSaleAsync(
                 sale,
                 monetaryProfile,
                 exchangeRate,
@@ -818,20 +816,6 @@ public partial class SalesService
         // el símbolo configurado del perfil. La lectura es best-effort: jamás falla una venta
         // ya confirmada por no poder leer settings.
         _logger?.LogInformation("[TX_COMMIT] CorrelationId={CorrelationId}, SaleId={SaleId}, InvoiceNumber={InvoiceNumber}", correlationId, saleId, completedInvoiceNumber!.Value);
-
-        try
-        {
-            var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, completedSnapshot, completedInvoiceNumber.Value);
-            await _domainEventDispatcher.DispatchAsync(saleMadeEvent, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger?.LogError(
-                ex,
-                "[SalesService] Falló el despacho post-commit de SaleMadeEvent para Venta #{SaleId} (Factura N° {InvoiceNumber}); el Outbox solo reintenta notificaciones SignalR SaleCompleted y no reejecuta consumidores de dominio de SaleMadeEvent.",
-                sale.Id,
-                completedInvoiceNumber.Value);
-        }
 
         return completedInvoiceNumber.Value;
         });

@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Core.DTOs;
 using Core.Entities;
-using Core.Events;
 using Core.Helpers;
 using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
@@ -42,7 +41,6 @@ public partial class SalesService
         bool allowsFractionalLocalCash = AllowsFractionalLocalCash(monetaryProfile);
         int holdAttempt = 0;
         Sale sale = null!;
-        IReadOnlyList<SaleItemSnapshot>? completedItemsSnapshot = null;
 
         await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
         {
@@ -129,11 +127,7 @@ public partial class SalesService
                 var resolvedCommercialInputs = new List<(AddPaymentRequestDto Request, PaymentMethod? Method, decimal Rate, decimal AmountUsd, decimal AmountBsS)>();
                 var resolvedWalletInputs = new List<(AddPaymentRequestDto Request, decimal Rate, decimal AmountUsd, decimal AmountBsS)>();
 
-                decimal newCommercialCashBsS = 0m;
-                decimal newCommercialNonCashBsS = 0m;
-                decimal newWalletPaidBsS = 0m;
-                decimal newPaidUsd = 0m;
-                decimal newPaidBsS = 0m;
+                var resolvedPayments = new List<ResolvedCheckoutPayment>();
                 decimal firstCashRate = anchoredHoldRate;
                 bool hasIncomingCashIncome = false;
 
@@ -169,9 +163,10 @@ public partial class SalesService
 
                         resolvedWalletInputs.Add((payment, rate, resolvedAmountUsd, resolvedAmountBsS));
                         // 22A-S1: los pagos NUEVOS conservan sus montos resueltos actuales.
-                        newWalletPaidBsS = PricingCalculator.RoundToDigital(newWalletPaidBsS + resolvedAmountBsS);
-                        newPaidUsd += PricingCalculator.RoundToDigital(resolvedAmountUsd);
-                        newPaidBsS += PricingCalculator.RoundToDigital(resolvedAmountBsS);
+                        resolvedPayments.Add(new ResolvedCheckoutPayment(
+                            PricingCalculator.RoundToDigital(resolvedAmountUsd),
+                            PricingCalculator.RoundToDigital(resolvedAmountBsS),
+                            CheckoutPaymentTenderKind.Wallet));
                         continue;
                     }
 
@@ -194,34 +189,24 @@ public partial class SalesService
                     }
 
                     resolvedCommercialInputs.Add((payment, pMethodForValidation, rate, resolvedAmountUsd, resolvedAmountBsS));
-                    newPaidUsd += PricingCalculator.RoundToDigital(resolvedAmountUsd);
-                    newPaidBsS += PricingCalculator.RoundToDigital(resolvedAmountBsS);
+                    resolvedPayments.Add(new ResolvedCheckoutPayment(
+                        PricingCalculator.RoundToDigital(resolvedAmountUsd),
+                        PricingCalculator.RoundToDigital(resolvedAmountBsS),
+                        pMethodForValidation != null && pMethodForValidation.IsCash
+                            ? CheckoutPaymentTenderKind.Cash
+                            : CheckoutPaymentTenderKind.NonCash));
 
-                    if (pMethodForValidation != null && pMethodForValidation.IsCash)
+                    if (pMethodForValidation != null && pMethodForValidation.IsCash
+                        && (resolvedAmountUsd > 0m || resolvedAmountBsS > 0m))
                     {
-                        newCommercialCashBsS = PricingCalculator.RoundToDigital(newCommercialCashBsS + resolvedAmountBsS);
-                        if (resolvedAmountUsd > 0m || resolvedAmountBsS > 0m)
+                        if (!hasIncomingCashIncome)
                         {
-                            if (!hasIncomingCashIncome)
-                            {
-                                firstCashRate = rate;
-                            }
-                            hasIncomingCashIncome = true;
+                            firstCashRate = rate;
                         }
-                    }
-                    else
-                    {
-                        newCommercialNonCashBsS = PricingCalculator.RoundToDigital(newCommercialNonCashBsS + resolvedAmountBsS);
+                        hasIncomingCashIncome = true;
                     }
                 }
 
-                // Segregación estricta de fuentes (existente + entrante), espejo de Checkout.
-                decimal cashPaidBsS = newCommercialCashBsS;
-                decimal nonCashCommercialPaidBsS = newCommercialNonCashBsS;
-                decimal walletPaidBsS = newWalletPaidBsS;
-
-                decimal existingPaidUsd = 0m;
-                decimal existingPaidBsS = 0m;
                 foreach (var existing in sale.Payments)
                 {
                     // 22A-S1: los pagos previos persistidos también se valoran desde su ancla USD
@@ -231,43 +216,33 @@ public partial class SalesService
                         existing.AmountBsS,
                         existing.ExchangeRate,
                         anchoredHoldRate);
-                    existingPaidUsd += existingUsd;
-                    existingPaidBsS += existingBsS;
 
+                    CheckoutPaymentTenderKind existingKind;
                     if (existing.CustomerCreditMovementId.HasValue || existing.SalesReturnId.HasValue)
                     {
-                        walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + existingBsS);
+                        existingKind = CheckoutPaymentTenderKind.Wallet;
                     }
                     else if (existing.PaymentMethodId.HasValue
                              && pMethodsDict.TryGetValue(existing.PaymentMethodId.Value, out var existingPm)
                              && existingPm.IsCash)
                     {
-                        cashPaidBsS = PricingCalculator.RoundToDigital(cashPaidBsS + existingBsS);
+                        existingKind = CheckoutPaymentTenderKind.Cash;
                     }
                     else
                     {
-                        nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + existingBsS);
+                        existingKind = CheckoutPaymentTenderKind.NonCash;
                     }
+
+                    resolvedPayments.Add(new ResolvedCheckoutPayment(existingUsd, existingBsS, existingKind));
                 }
 
-                decimal totalPaidUsd = Math.Round(existingPaidUsd + newPaidUsd, 2, MidpointRounding.AwayFromZero);
+                decimal toleranceBsS = CheckoutCalculationService.ComputeToleranceBsS(anchoredHoldRate);
+                var paymentTotals = CheckoutPaymentTotals.Compute(resolvedPayments, sale.TotalBsS, toleranceBsS);
+                decimal totalPaidUsd = PricingCalculator.RoundToDigital(paymentTotals.TotalPaidUsd);
                 decimal remainingBalanceUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
-                decimal totalPaidBsS = PricingCalculator.RoundToDigital(existingPaidBsS + newPaidBsS);
+                decimal totalPaidBsS = PricingCalculator.RoundToDigital(paymentTotals.TotalPaidBsS);
                 decimal remainingBalanceBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsS);
-                decimal toleranceBsS = 0.05m * anchoredHoldRate;
-
-                decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS);
-                if (nonCashAndWalletPaidBsS > sale.TotalBsS + toleranceBsS)
-                {
-                    if (walletPaidBsS > sale.TotalBsS + toleranceBsS)
-                    {
-                        throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.");
-                    }
-
-                    throw new ArgumentException("Los pagos electrónicos y/o Saldo a Favor no pueden exceder el total por pagar de la venta ni generar vuelto en efectivo.");
-                }
-
-                bool isUnderpaidInBothDomains = remainingBalanceUsd > 0.05m && remainingBalanceBsS > toleranceBsS;
+                bool isUnderpaidInBothDomains = CheckoutCalculationService.IsUnderpaidInBothDomains(remainingBalanceUsd, remainingBalanceBsS, anchoredHoldRate);
                 bool isFullyPaid = sale.TotalUSD > 0m && (totalPaidUsd > 0m || totalPaidBsS > 0m) && !isUnderpaidInBothDomains;
 
                 if (resolvedWalletInputs.Count > 0 && _context.Database.IsNpgsql())
@@ -391,22 +366,7 @@ public partial class SalesService
                 {
                     if (needsCashChange && _cashDrawerService != null && activeSession != null)
                     {
-                        decimal changeBsS = Math.Abs(remainingBalanceBsS);
-                        if (cashPaidBsS <= 0m || changeBsS > cashPaidBsS + toleranceBsS)
-                        {
-                            throw new ArgumentException("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.");
-                        }
-
-                        if (changeBsS > cashPaidBsS)
-                        {
-                            changeBsS = cashPaidBsS;
-                        }
-
-                        decimal changeUsd = PricingCalculator.ToUSD(changeBsS, anchoredHoldRate);
-                        if (changeUsd > 100m && changeUsd > sale.TotalUSD)
-                        {
-                            throw new ArgumentException($"El sobrepago o vuelto requerido (${changeUsd:F2} USD) excede los límites operacionales de seguridad.");
-                        }
+                        var (changeUsd, changeBsS) = CheckoutCalculationService.ComputeValidatedCashChange(-remainingBalanceBsS, paymentTotals.CashPaidBsS, sale.TotalUSD, anchoredHoldRate, toleranceBsS);
 
                         string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);
                         int? cashMethodId = null;
@@ -462,7 +422,7 @@ public partial class SalesService
 
                     // Wave2 S2: el cierre 100% pagado se congela en el helper compartido con checkout
                     // (redondeo, snapshot sin adelantos y userId de stock incluidos).
-                    completedItemsSnapshot = await FinalizeCompletedSaleAsync(
+                    await FinalizeCompletedSaleAsync(
                         sale,
                         monetaryProfile,
                         anchoredHoldRate,
@@ -520,23 +480,6 @@ public partial class SalesService
                 txn?.Dispose();
             }
         }, cancellationToken);
-
-        if (completedItemsSnapshot != null && sale.InvoiceNumber.HasValue)
-        {
-            try
-            {
-                var saleMadeEvent = new SaleMadeEvent(sale.Id, sale.Date, completedItemsSnapshot, sale.InvoiceNumber.Value);
-                await _domainEventDispatcher.DispatchAsync(saleMadeEvent, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogError(
-                    ex,
-                    "[SalesService] Falló el despacho post-commit de SaleMadeEvent para Venta #{SaleId} (Factura N° {InvoiceNumber}); el Outbox solo reintenta notificaciones SignalR SaleCompleted y no reejecuta consumidores de dominio de SaleMadeEvent.",
-                    sale.Id,
-                    sale.InvoiceNumber.Value);
-            }
-        }
 
         await NotifyHoldOrdersChangedAsync();
         await PopulateItemsMetadataAsync(sale);

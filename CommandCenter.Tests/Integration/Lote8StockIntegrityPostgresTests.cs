@@ -6,10 +6,8 @@ using System.Threading.Tasks;
 using Core.Common;
 using Core.DTOs;
 using Core.Entities;
-using Core.Events;
 using Core.Helpers;
 using Core.Interfaces;
-using Inventory.Module.EventHandlers;
 using Inventory.Module.Services;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -18,7 +16,7 @@ using Xunit;
 namespace CommandCenter.Tests.Integration;
 
 /// <summary>
-/// Lote 8 contra PostgreSQL 18 real: carrera de conteo físico, idempotencia de import/handler,
+/// Lote 8 contra PostgreSQL 18 real: carrera de conteo físico, idempotencia de import,
 /// escala numeric(18,4), constraints CHECK >= 0 y expiración de reservas.
 /// </summary>
 [Trait("Category", "RequiresDocker")]
@@ -107,40 +105,6 @@ public sealed class Lote8StockIntegrityPostgresTests
         Assert.Equal(5m, saved.StockQuantity);
         Assert.Equal(-2m, countMovement.QuantityChange);
         Assert.Equal(5m, countMovement.NewStockLevel);
-    }
-
-    [Fact]
-    public async Task InventorySaleMadeEventHandler_ConcurrentSameSaleId_DeductsOnceOnPostgres()
-    {
-        await using var database = await IsolatedPostgresDatabase.CreateAsync(applyInventoryMigrations: true);
-        int productId;
-        await using (var seed = database.CreateInventoryDbContext())
-        {
-            var product = NewProduct("PG8-EVT-1", stock: 10m);
-            seed.Products.Add(product);
-            await seed.SaveChangesAsync();
-            productId = product.Id;
-        }
-
-        var saleEvent = new SaleMadeEvent(8001, DateTime.UtcNow, new[] { new SaleItemSnapshot(productId, 2m) });
-        await Task.WhenAll(
-            Task.Run(async () =>
-            {
-                await using var ctx = database.CreateInventoryDbContext();
-                var handler = new InventorySaleMadeEventHandler(new InventoryService(ctx, CreateAdminUser().Object), ctx);
-                await handler.HandleAsync(saleEvent, CancellationToken.None);
-            }),
-            Task.Run(async () =>
-            {
-                await using var ctx = database.CreateInventoryDbContext();
-                var handler = new InventorySaleMadeEventHandler(new InventoryService(ctx, CreateAdminUser().Object), ctx);
-                await handler.HandleAsync(saleEvent, CancellationToken.None);
-            }));
-
-        await using var verify = database.CreateInventoryDbContext();
-        var saved = await verify.Products.AsNoTracking().SingleAsync(p => p.Id == productId);
-        Assert.Equal(8m, saved.StockQuantity);
-        Assert.Equal(1, await verify.StockMovements.CountAsync(m => m.SaleId == 8001));
     }
 
     [Fact]

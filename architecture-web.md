@@ -25,17 +25,6 @@ Dependencias: Backend API (HTTP + SignalR)
 
 ## 4. Flujos de Eventos
 
-### 4.1 SaleMadeEvent (DomainEventDispatcher)
-
-```
-SalesService ──► IDomainEventDispatcher ──► InventorySaleMadeEventHandler
-(venta completada, post-commit)              (deducción idempotente)
-```
-
-- La deducción normal ocurre dentro de la transacción de `CompleteSale`; el evento post-commit es una red de seguridad idempotente que verifica los movimientos por `SaleId` antes de deducir.
-- Handler con 3 reintentos y backoff; ítems `IsCashAdvance` se excluyen de la deducción física.
-- `Core.Events.DomainEventDispatcher` resuelve `IDomainEventHandler<TEvent>` por DI; no hay MediatR en el stack.
-
 ### 4.2 ExchangeRateHub (SignalR)
 
 **Modelo Híbrido:**

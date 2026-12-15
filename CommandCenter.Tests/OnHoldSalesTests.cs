@@ -522,6 +522,17 @@ public partial class OnHoldSalesTests
         using var context = GetInMemoryDbContext();
         var mockInventory = new Mock<IInventoryService>();
         mockInventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(40m);
+        mockInventory.Setup(i => i.GetSaleProductsByIdsAsync(It.IsAny<System.Collections.Generic.IEnumerable<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new System.Collections.Generic.List<SaleProductInfoDto>
+            {
+                new SaleProductInfoDto { Id = 10, Name = "Harina", PriceUSD = 50m, PriceRetailUSD = 50m, IsActive = true }
+            });
+        System.Collections.Generic.List<StockDeductionRequest>? capturedDeductions = null;
+        mockInventory.Setup(i => i.UpdateStockBatchAsync(
+                It.IsAny<System.Collections.Generic.IEnumerable<StockDeductionRequest>>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<System.Collections.Generic.IEnumerable<StockDeductionRequest>, string?, bool, CancellationToken>(
+                (items, _, _, _) => capturedDeductions = items.ToList())
+            .Returns(System.Threading.Tasks.Task.CompletedTask);
         var mockMediator = new Mock<IDomainEventDispatcher>();
         var mockCashDrawer = new Mock<ICashDrawerService>();
         var mockSettings = new Mock<ISystemSettingsService>();
@@ -558,8 +569,9 @@ public partial class OnHoldSalesTests
         Assert.Equal(SaleStatus.Completed, completedSale.Status);
         Assert.Equal(SaleDeliveryStatus.PendingPickup, completedSale.DeliveryStatus);
 
-        // Verifica que se publicó el evento para descontar inventario
-        mockMediator.Verify(m => m.DispatchAsync(It.Is<Core.Events.SaleMadeEvent>(e => e.SaleId == 1), default), Times.Once);
+        var deduction = Assert.Single(capturedDeductions!);
+        Assert.Equal(10, deduction.ProductId);
+        Assert.Equal(-2m, deduction.QuantityChange);
     }
 
 }

@@ -31,7 +31,7 @@ public class SignalRCashDrawerNotifierTests
         var hub = new Mock<IHubContext<ExchangeRateHub>>();
         hub.SetupGet(candidate => candidate.Clients).Returns(clients.Object);
 
-        var notifier = new SignalRCashDrawerNotifier(hub.Object);
+        var notifier = new SignalRStoreEventNotifier(hub.Object);
 
         await notifier.NotifyCashDrawerChangedAsync(42);
 

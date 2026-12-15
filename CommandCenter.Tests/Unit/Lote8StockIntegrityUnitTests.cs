@@ -8,11 +8,9 @@ using CommandCenter.Tests.Builders;
 using Core.Common;
 using Core.DTOs;
 using Core.Entities;
-using Core.Events;
 using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
-using Inventory.Module.EventHandlers;
 using Inventory.Module.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -308,50 +306,6 @@ public sealed class Lote8StockIntegrityUnitTests
         };
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.UpdateProductFromDtoAsync(headerCandidate.Id, headerUpdateDto));
-    }
-
-    [Fact]
-    public async Task InventorySaleMadeEventHandler_RetryRequeriesExistingMovements_PreventingDoubleDeduction()
-    {
-        using var context = TestDatabaseFactory.CreateInventoryDbContext();
-
-        var product = CreateFractionalProduct("L8-EVT-1", stock: 10m);
-        context.Products.Add(product);
-        await context.SaveChangesAsync();
-
-        var inventoryMock = new Mock<IInventoryService>();
-        int calls = 0;
-        inventoryMock.Setup(s => s.UpdateStockBatchAsync(
-                It.IsAny<IEnumerable<StockDeductionRequest>>(),
-                It.IsAny<string?>(),
-                It.IsAny<bool>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(async (IEnumerable<StockDeductionRequest> items, string? _, bool _, CancellationToken ct) =>
-            {
-                calls++;
-                foreach (var req in items)
-                {
-                    context.StockMovements.Add(new StockMovement
-                    {
-                        ProductId = req.ProductId,
-                        QuantityChange = req.QuantityChange,
-                        NewStockLevel = 8m,
-                        Reason = req.Reason,
-                        SaleId = req.SaleId,
-                        MovementDate = DateTime.UtcNow
-                    });
-                }
-                await context.SaveChangesAsync(ct);
-                throw new InvalidOperationException("Simulated transient post-commit network interruption");
-            });
-
-        var handler = new InventorySaleMadeEventHandler(inventoryMock.Object, context);
-        await handler.HandleAsync(
-            new SaleMadeEvent(777, DateTime.UtcNow, new[] { new SaleItemSnapshot(product.Id, 2m) }),
-            CancellationToken.None);
-
-        Assert.Equal(1, calls);
-        Assert.Equal(1, await context.StockMovements.CountAsync(m => m.SaleId == 777));
     }
 
     [Fact]

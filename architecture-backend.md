@@ -15,7 +15,7 @@ Dependencias: **Ninguna** (raíz del grafo).
 | `Entities/` | BaseEntity + entidades de catálogo, clientes, stock, proveedores y conteos. |
 | `DTOs/` | BulkImportRequestDto, CustomerDto, PagedResultDto, ProductDto, SaleDto, UserDto |
 | `Interfaces/` | ICurrentUserService, IInventoryService, ISystemSettingsService |
-| `Events/` | DomainEvents (IDomainEventHandler, IDomainEventDispatcher, DomainEventDispatcher) + SaleMadeEvent |
+| `Events/` | DomainEvents (IDomainEventHandler, IDomainEventDispatcher, DomainEventDispatcher) |
 | `Helpers/` | PricingCalculator, TimeZoneHelper, DefaultCustomerMarkers, ManualPriceConsistency |
 
 **Entidades principales:**
@@ -43,7 +43,6 @@ Dependencias: `Core`
 |---|---|
 | `Services/` | InventoryService (partials: ExchangeRate, StockDeduction, CatalogQueries, Import, Export, ProductCrud, ProductUpdates, BulkPrices, VariantQueries, Returns) |
 | `Data/` | InventoryDbContext |
-| `EventHandlers/` | InventorySaleMadeEventHandler |
 
 ### 2.4 `Backend.API`
 

@@ -113,7 +113,8 @@ public class PartialPaymentFlowIntegrationTests
         Assert.Equal(50.00m, remainingBalance);
 
         // 7. Inventory deduction must NOT have occurred yet
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
+        inventoryServiceMock.Verify(i => i.UpdateStockBatchAsync(
+            It.IsAny<IEnumerable<StockDeductionRequest>>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<System.Threading.CancellationToken>()), Times.Never);
 
         // 8. Drawer must reflect the physical cash installment
         var cashTx = await salesContext.CashTransactions.FirstOrDefaultAsync(ct => ct.SaleId == saleDto.Id && ct.AmountUsd == 30.00m);

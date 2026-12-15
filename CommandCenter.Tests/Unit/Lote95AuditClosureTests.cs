@@ -11,13 +11,11 @@ using CommandCenter.Tests.Builders;
 using Core.Common;
 using Core.DTOs;
 using Core.Entities;
-using Core.Events;
 using Core.Helpers;
 using Core.Interfaces;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Inventory.Module.Data;
-using Inventory.Module.EventHandlers;
 using Inventory.Module.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -691,31 +689,6 @@ public sealed class Lote95AuditClosureTests
         var pdfText = Encoding.ASCII.GetString(pdfBytes);
         Assert.Contains("9.9996", pdfText);
         Assert.Contains("-0.0004", pdfText);
-    }
-
-    [Fact]
-    public async Task InventorySaleMadeEventHandler_RethrowsAfterExhaustingRetries()
-    {
-        using var db = TestDatabaseFactory.CreateInventoryDbContext();
-        var mockInventory = new Mock<IInventoryService>();
-        mockInventory
-            .Setup(s => s.UpdateStockBatchAsync(
-                It.IsAny<IEnumerable<StockDeductionRequest>>(),
-                It.IsAny<string?>(),
-                It.IsAny<bool>(),
-                It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("DB transient failure"));
-
-        var handler = new InventorySaleMadeEventHandler(mockInventory.Object, db);
-        var evt = new SaleMadeEvent(9595, DateTime.UtcNow, new[] { new SaleItemSnapshot(1, 2m) });
-
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(evt, CancellationToken.None));
-        Assert.Equal("DB transient failure", ex.Message);
-        mockInventory.Verify(s => s.UpdateStockBatchAsync(
-            It.IsAny<IEnumerable<StockDeductionRequest>>(),
-            It.IsAny<string?>(),
-            It.IsAny<bool>(),
-            It.IsAny<CancellationToken>()), Times.Exactly(4));
     }
 
     [Fact]

@@ -169,7 +169,7 @@ public class SalesServiceUnitTests
     [Fact]
     public async Task CompleteSaleAsync_WithOverpayment_CompletesSaleAndLogsInfo()
     {
-        var (service, context, _, mediatorMock, _) = CreateService();
+        var (service, context, _, _, _) = CreateService();
         await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
 
         var sale = new SaleBuilder().WithId(20).WithAppliedRate(50m).WithItem(1, "Prod", 2, 25m).Build();
@@ -188,7 +188,6 @@ public class SalesServiceUnitTests
         Assert.NotNull(saved);
         Assert.Equal(SaleStatus.Completed, saved.Status);
         Assert.True(invoiceNum > 0);
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Once);
     }
 
     [Fact]
@@ -284,7 +283,7 @@ public class SalesServiceUnitTests
     [Fact]
     public async Task ConfirmPickupAsync_SetsDeliveredStatus_AndPickupDate()
     {
-        var (service, context, _, mediatorMock, _) = CreateService();
+        var (service, context, _, _, _) = CreateService();
         await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
 
         var customer = new CustomerBuilder().WithId(200).WithName("Lucia").Build();
@@ -305,7 +304,6 @@ public class SalesServiceUnitTests
 
         Assert.Equal("Delivered", detail.DeliveryStatus);
         Assert.NotNull(detail.PickupDate);
-        mediatorMock.Verify(m => m.DispatchAsync(It.IsAny<SaleMadeEvent>(), default), Times.Never);
     }
 
     [Fact]
