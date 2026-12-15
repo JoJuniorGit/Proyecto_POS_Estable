@@ -22515,3 +22515,24 @@ D. RESIDUAL
 D1. Lane Postgres no ejecutada en este entorno (TEST_POSTGRES_CONNECTION ausente): la migracion AddUserClosePermissions y su backfill Role=3 quedan para CI con el carril Postgres real.
 D2. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a 1f693a1 (este commit de docs).
 D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXIX: RONDA 14 (correcciones Model A: permisos live fail-closed, fondo parcial con arrastre, cierre ciego WPF, caja chica no Admin y desglose USD/Single) (2026-12-15)
+
+A. ALCANCE
+A1. Backend: los helpers de permiso live de CashDrawerController, DailyClosureController y ShiftsController fallan cerrados (403) cuando hay actor resoluble pero la fila de usuario no existe o esta inactiva. En CashDrawerService, un next-opening fund parcial conserva el arrastre declarado por metodo para la moneda no especificada (null) y solo un valor explicito (incluido 0) reemplaza ese lado; el cierre manual sin fondos mantiene el comportamiento limpio en cero.
+A2. WPF: el dialogo de cierre recibe showExpectedBalances y oculta franja/hint de efectivo esperado a no Admin; CashDrawerViewModel limpia la cache de caja chica al cargar sesion no Admin y el badge de conteo queda Admin-only. DailyClosureViewModel falla cerrado si no hay usuario autenticado, muestra aviso visible de permiso, limpia detalle/desglose/fondos obsoletos, carga el desglose al navegar y tras recuperacion 409, mapea closureId del POST CloseShiftResult y limpia los textos de fondo inicial tras guardar.
+A3. Web: Manager/Cashier reciben boton directo para registrar caja chica sin exponer listados/saldos Admin-only; DailyClosureCashierBreakdown formatea los montos de metodos USD con el formateador USD y oculta columnas USD en modo Single conservando totales locales.
+
+B. ARCHIVOS
+B1. 0780c89 fix(cash-control): Backend.API/Controllers/CashDrawerController.cs, DailyClosureController.cs, ShiftsController.cs, Sales.Module/Services/CashDrawerService.cs, Unit/AuditFindingsClosureAndDrawerTests.cs, Unit/ModelAClosurePermissionsAndBreakdownTests.cs.
+B2. 831b91a fix(desktop): Desktop.Client.Core/Services/IDailyClosureClientService.cs, IDialogService.cs, ViewModels/CashDrawerViewModel(.PettyCash).cs, DailyClosureViewModel.cs, MainViewModel.cs, Desktop.Client/Services/WpfDialogService.Modals.cs, Views/CashDrawerCloseDialog.xaml(.cs), CashDrawerView.xaml, DailyClosureView.xaml, Unit/ModelAWpfPermissionsAndBreakdownTests.cs, Unit/PettyCashWpfViewModelTests.cs.
+B3. b416f99 fix(web): Web.Frontend/src/components/register/DailyClosureCashierBreakdown.jsx/.test.jsx, pages/RegisterPage.jsx, pages/RegisterPage.pettyCash.test.js.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre el arbol completo -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 6611/6611, 11/11 lotes PASS.
+C3. Web (secuencial tras .NET): npm --prefix Web.Frontend test 1585/1585 PASS (3/3 lotes), lint 0 warnings / 0 errores (420 archivos).
+
+D. RESIDUAL
+D1. Lane Postgres no ejecutada en este entorno (TEST_POSTGRES_CONNECTION ausente); las correcciones de esta ronda no agregan migraciones nuevas.
+D2. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a b416f99 (este commit de docs).
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
