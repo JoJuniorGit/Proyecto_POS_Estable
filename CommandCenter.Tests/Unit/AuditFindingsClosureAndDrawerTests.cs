@@ -138,11 +138,20 @@ public class AuditFindingsClosureAndDrawerTests
         currentUser.Setup(u => u.UserRole).Returns(Enum.Parse<UserRole>(role));
 
         var coordinator = new CashAdvanceCoordinator(salesDb, Mock.Of<ISalesService>(), drawerService, settings.Object);
+        var authenticatedUser = new Mock<IUserService>();
+        authenticatedUser
+            .Setup(service => service.GetUserAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Core.DTOs.UserDto
+            {
+                Id = int.Parse(userId),
+                Role = Enum.Parse<UserRole>(role),
+                IsActive = true
+            });
         return new CashDrawerController(
             drawerService,
             settings.Object,
             new InventoryService(inventoryDb),
-            new UserService(salesDb),
+            authenticatedUser.Object,
             currentUser.Object,
             new TimeZoneProvider(settings.Object),
             coordinator,

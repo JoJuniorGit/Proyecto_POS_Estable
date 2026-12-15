@@ -311,6 +311,39 @@ public class ModelAClosurePermissionsAndBreakdownTests
         };
 
     [Fact]
+    public async Task CloseSession_UnknownUser_FailsClosedAndNeverCloses()
+    {
+        var drawer = new Mock<ICashDrawerService>();
+        var users = new Mock<IUserService>();
+        users.Setup(service => service.GetUserAsync(CashierId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((UserDto?)null);
+        var (controller, _) = CreateCashDrawerController(drawer, users.Object, UserRole.Manager);
+
+        var result = await controller.CloseSessionAsync(
+            new CloseSessionRequest { ActualClosingBalanceLocal = 500m, CurrentExchangeRate = 60m },
+            CancellationToken.None);
+
+        AssertForbidden(result);
+        drawer.Verify(service => service.CloseSessionAsync(
+            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetClosureByDate_UnknownUser_FailsClosed()
+    {
+        var service = new Mock<IDailyClosureService>();
+        var users = new Mock<IUserService>();
+        users.Setup(userService => userService.GetUserAsync(CashierId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((UserDto?)null);
+        var (controller, _) = CreateDailyClosureController(service, users.Object, UserRole.Manager);
+
+        var result = await controller.GetClosureByDateAsync("2026-12-10", CancellationToken.None);
+
+        AssertForbidden(result);
+        service.Verify(s => s.GetClosureByDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task CreateDailyClosure_CashierWithoutDailyGrant_Returns403AndNeverCloses()
     {
         var service = new Mock<IDailyClosureService>();
@@ -649,6 +682,73 @@ public class ModelAClosurePermissionsAndBreakdownTests
             Assert.NotNull(legacy);
             Assert.Equal(300m, legacy!.OpeningBalanceLocal);
             Assert.Equal(3m, legacy.OpeningBalanceUsd);
+        }
+    }
+
+    [Fact]
+    public async Task Rollover_WithPartialExplicitFund_KeepsDeclaredCarryOverForUnspecifiedCurrency()
+    {
+        var (context, service) = await CreateDrawerWithMethodsAsync();
+        using (context)
+        {
+            var opened = await service.OpenSessionAsync(1000m, 50m, openingBalanceUsd: 10m);
+            context.DailyClosures.Add(new DailyClosure
+            {
+                Id = 901,
+                ClosureDate = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Utc),
+                ExchangeRate = 50m,
+                SessionId = opened.Id,
+                Details = new List<ClosureDetail>
+                {
+                    new()
+                    {
+                        PaymentMethodId = 1,
+                        PaymentMethodName = "Efectivo BsS",
+                        ExpectedAmountBsS = 1000m,
+                        ActualAmountBsS = 900m,
+                        DifferenceBsS = -100m
+                    },
+                    new()
+                    {
+                        PaymentMethodId = 91,
+                        PaymentMethodName = "Efectivo USD",
+                        ExpectedAmountBsS = 500m,
+                        ActualAmountBsS = 200m,
+                        DifferenceBsS = -300m
+                    }
+                }
+            });
+            await context.SaveChangesAsync();
+            context.ChangeTracker.Clear();
+
+            // Only the local fund is overridden; the null USD side keeps the declared carry-over (4).
+            await service.RolloverSessionAfterClosureAsync(
+                50m,
+                new Dictionary<int, decimal> { [1] = 900m, [91] = 4m },
+                nextOpeningFundLocal: 300m,
+                nextOpeningFundUsd: null);
+
+            var withLocalFund = await service.GetActiveSessionHeaderAsync();
+            Assert.NotNull(withLocalFund);
+            Assert.Equal(300m, withLocalFund!.OpeningBalanceLocal);
+            Assert.Equal(4m, withLocalFund.OpeningBalanceUsd);
+            var rows = await context.CashDrawerSessionMethodBalances.AsNoTracking()
+                .Where(row => row.CashDrawerSessionId == withLocalFund.Id)
+                .ToListAsync();
+            Assert.Equal(300m, rows.Single(row => row.PaymentMethodId == 1).OpeningAmount);
+            Assert.Equal(4m, rows.Single(row => row.PaymentMethodId == 91).OpeningAmount);
+
+            // Only the USD fund is overridden; the null local side keeps the carried local balance.
+            await service.RolloverSessionAfterClosureAsync(
+                50m,
+                new Dictionary<int, decimal> { [1] = 300m, [91] = 4m },
+                nextOpeningFundLocal: null,
+                nextOpeningFundUsd: 3m);
+
+            var withUsdFund = await service.GetActiveSessionHeaderAsync();
+            Assert.NotNull(withUsdFund);
+            Assert.Equal(300m, withUsdFund!.OpeningBalanceLocal);
+            Assert.Equal(3m, withUsdFund.OpeningBalanceUsd);
         }
     }
 

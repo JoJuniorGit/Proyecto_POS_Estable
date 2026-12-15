@@ -40,9 +40,9 @@ public class DailyClosureController : ControllerBase
         _idempotencyResolver = new IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 
-    // Model A (S3): live check via IUserService at this HTTP boundary only. Indeterminate
-    // legacy constructions (no resolvable actor or user service) keep the role gate; the real
-    // pipeline always resolves an active user through the JWT + security stamp.
+    // Model A (S3): live check via IUserService at this HTTP boundary only. A resolvable
+    // actor whose user row is missing fails closed; only an indeterminate legacy construction
+    // without a user service keeps the role gate. The real pipeline always resolves an active user.
     private async Task<bool> CanCloseDailySalesLiveAsync(CancellationToken cancellationToken)
     {
         string? actorId = _currentUserService.UserId
@@ -63,7 +63,7 @@ public class DailyClosureController : ControllerBase
         var user = await userService.GetUserAsync(authUserId, cancellationToken);
         if (user is null)
         {
-            return true;
+            return false;
         }
 
         return user.IsActive

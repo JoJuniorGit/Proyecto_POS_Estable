@@ -679,6 +679,8 @@ public class CashDrawerService : ICashDrawerService
                     var explicitOpening = await BuildExplicitNextOpeningBalancesAsync(
                         nextOpeningFundLocal ?? 0m,
                         nextOpeningFundUsd ?? 0m,
+                        carriedAmountsByMethodId: null,
+                        carriedCurrencyByMethodId: null,
                         cancellationToken);
                     await OpenSessionAsync(
                         explicitOpening.TotalLocal,
@@ -977,9 +979,13 @@ public class CashDrawerService : ICashDrawerService
         // opens clean with the specified funds (primary physical method per currency).
         if (nextOpeningFundLocal.HasValue || nextOpeningFundUsd.HasValue)
         {
+            // Model A correction: a null side keeps the legacy declared-amount carry-over for
+            // that currency (per method); only an explicit value replaces it (0 opens at zero).
             var explicitOpening = await BuildExplicitNextOpeningBalancesAsync(
-                nextOpeningFundLocal ?? 0m,
-                nextOpeningFundUsd ?? 0m,
+                nextOpeningFundLocal,
+                nextOpeningFundUsd,
+                openingAmountByMethodId,
+                currencyByMethodId,
                 cancellationToken);
             await OpenSessionAsync(
                 explicitOpening.TotalLocal,
@@ -1041,18 +1047,22 @@ public class CashDrawerService : ICashDrawerService
 
     /// <summary>
     /// Model A (S2): per-method opening breakdown for an operator-specified next-shift fund.
-    /// The full fund of each currency goes to its primary physical method (DisplayOrder, then
-    /// Id, same ordering as session snapshots); every other active physical method opens at
-    /// zero so the breakdown sums exactly to the session opening totals.
+    /// An explicit fund goes in full to the primary physical method of its currency
+    /// (DisplayOrder, then Id, same ordering as session snapshots) and zeroes the sibling
+    /// methods of that currency. A null side falls back to the carried per-method amounts when
+    /// supplied (Daily Closure rollover), or to zero when no carry-over map exists (manual close).
     /// </summary>
     private async Task<(IReadOnlyList<OpenSessionMethodBalanceRequest>? Requested, decimal TotalLocal, decimal TotalUsd)>
         BuildExplicitNextOpeningBalancesAsync(
-            decimal nextOpeningFundLocal,
-            decimal nextOpeningFundUsd,
+            decimal? nextOpeningFundLocal,
+            decimal? nextOpeningFundUsd,
+            IReadOnlyDictionary<int, decimal>? carriedAmountsByMethodId,
+            IReadOnlyDictionary<int, string>? carriedCurrencyByMethodId,
             CancellationToken cancellationToken)
     {
         string localDrawerCurrency = await ResolveLocalDrawerCurrencyAsync(cancellationToken);
         string localIso = CurrencyCodeNormalizer.NormalizeToIso(localDrawerCurrency) ?? localDrawerCurrency;
+        bool localIsUsd = string.Equals(localIso, PaymentMethodCurrencyResolver.Usd, StringComparison.Ordinal);
         var profile = await ResolveMonetaryProfileOrNullAsync(cancellationToken);
         var allowedCurrencies = ResolveAllowedPhysicalCurrencies(profile, localDrawerCurrency);
 
@@ -1076,9 +1086,31 @@ public class CashDrawerService : ICashDrawerService
             candidates.Add((method, currency));
         }
 
+        decimal CarriedAmount(int methodId)
+            => carriedAmountsByMethodId is not null
+                && carriedAmountsByMethodId.TryGetValue(methodId, out decimal carried)
+                    ? carried
+                    : 0m;
+
+        decimal CarriedTotal(string currencyCode)
+        {
+            if (carriedAmountsByMethodId is null || carriedCurrencyByMethodId is null)
+            {
+                return 0m;
+            }
+
+            return carriedAmountsByMethodId
+                .Where(entry => carriedCurrencyByMethodId.TryGetValue(entry.Key, out string? currency)
+                    && string.Equals(currency, currencyCode, StringComparison.Ordinal))
+                .Sum(entry => entry.Value);
+        }
+
         if (candidates.Count == 0)
         {
-            return (null, nextOpeningFundLocal, nextOpeningFundUsd);
+            decimal fallbackLocal = nextOpeningFundLocal ?? CarriedTotal(localIso);
+            decimal fallbackUsd = nextOpeningFundUsd
+                ?? (localIsUsd ? 0m : CarriedTotal(PaymentMethodCurrencyResolver.Usd));
+            return (null, fallbackLocal, fallbackUsd);
         }
 
         var primaryLocal = candidates.FirstOrDefault(candidate => candidate.CurrencyCode == localIso);
@@ -1086,18 +1118,69 @@ public class CashDrawerService : ICashDrawerService
             candidate.CurrencyCode == PaymentMethodCurrencyResolver.Usd
             && candidate.Method.Id != primaryLocal.Method?.Id);
 
+        decimal ResolveOpeningAmount((PaymentMethod Method, string CurrencyCode) candidate)
+        {
+            if (localIsUsd && candidate.CurrencyCode == PaymentMethodCurrencyResolver.Usd)
+            {
+                if (primaryLocal.Method is not null && candidate.Method.Id == primaryLocal.Method.Id)
+                {
+                    return nextOpeningFundLocal ?? CarriedAmount(candidate.Method.Id);
+                }
+
+                if (primaryUsd.Method is not null && candidate.Method.Id == primaryUsd.Method.Id)
+                {
+                    return nextOpeningFundUsd ?? CarriedAmount(candidate.Method.Id);
+                }
+
+                return CarriedAmount(candidate.Method.Id);
+            }
+
+            if (candidate.CurrencyCode == localIso)
+            {
+                if (nextOpeningFundLocal.HasValue)
+                {
+                    return candidate.Method.Id == primaryLocal.Method?.Id ? nextOpeningFundLocal.Value : 0m;
+                }
+
+                return CarriedAmount(candidate.Method.Id);
+            }
+
+            if (candidate.CurrencyCode == PaymentMethodCurrencyResolver.Usd)
+            {
+                if (nextOpeningFundUsd.HasValue)
+                {
+                    return candidate.Method.Id == primaryUsd.Method?.Id ? nextOpeningFundUsd.Value : 0m;
+                }
+
+                return CarriedAmount(candidate.Method.Id);
+            }
+
+            return CarriedAmount(candidate.Method.Id);
+        }
+
         var requested = candidates
             .Select(candidate => new OpenSessionMethodBalanceRequest
             {
                 PaymentMethodId = candidate.Method.Id,
-                OpeningAmount =
-                    candidate.Method.Id == primaryLocal.Method?.Id ? nextOpeningFundLocal :
-                    candidate.Method.Id == primaryUsd.Method?.Id ? nextOpeningFundUsd :
-                    0m
+                OpeningAmount = ResolveOpeningAmount(candidate)
             })
             .ToList();
 
-        return (requested, nextOpeningFundLocal, nextOpeningFundUsd);
+        bool hasLocalCandidate = candidates.Any(candidate => candidate.CurrencyCode == localIso);
+        bool hasUsdCandidate = !localIsUsd
+            && candidates.Any(candidate => candidate.CurrencyCode == PaymentMethodCurrencyResolver.Usd);
+        decimal totalLocal = hasLocalCandidate
+            ? requested
+                .Where((_, index) => candidates[index].CurrencyCode == localIso)
+                .Sum(request => request.OpeningAmount)
+            : nextOpeningFundLocal ?? CarriedTotal(localIso);
+        decimal totalUsd = hasUsdCandidate
+            ? requested
+                .Where((_, index) => candidates[index].CurrencyCode == PaymentMethodCurrencyResolver.Usd)
+                .Sum(request => request.OpeningAmount)
+            : nextOpeningFundUsd ?? (localIsUsd ? 0m : CarriedTotal(PaymentMethodCurrencyResolver.Usd));
+
+        return (requested, totalLocal, totalUsd);
     }
 
     private sealed record DeclaredSessionAmount(decimal Amount, string CurrencyCode);

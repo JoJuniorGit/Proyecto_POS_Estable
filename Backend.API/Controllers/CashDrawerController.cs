@@ -149,9 +149,8 @@ public class CashDrawerController : ControllerBase
         };
 
     // Model A (S3): live check via IUserService (same pattern as ProcessCashAdvanceAsync).
-    // Indeterminate legacy constructions (no resolvable actor id, or a mock/empty user store
-    // that cannot resolve the row) keep the historical role-attribute gate; in the real
-    // pipeline the JWT + security-stamp validation guarantee a resolvable active user.
+    // A resolvable actor whose user row is missing/inactive fails closed; only an
+    // indeterminate legacy construction without an actor id keeps the role-attribute gate.
     private async Task<bool> CanCloseCashDrawerLiveAsync(CancellationToken cancellationToken)
     {
         string? actorId = _currentUserService.UserId
@@ -165,7 +164,7 @@ public class CashDrawerController : ControllerBase
         var user = await _userService.GetUserAsync(authUserId, cancellationToken);
         if (user is null)
         {
-            return true;
+            return false;
         }
 
         return user.IsActive

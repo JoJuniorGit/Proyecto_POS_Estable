@@ -61,7 +61,7 @@ public class ShiftsController : ControllerBase
         var user = await userService.GetUserAsync(authUserId, cancellationToken);
         if (user is null)
         {
-            return true;
+            return false;
         }
 
         return user.IsActive
