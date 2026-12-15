@@ -47,6 +47,16 @@ public interface ISalesReturnService
         int returnId,
         CancellationToken cancellationToken = default);
 
+    Task<(bool Exists, int? CashierId)> GetSaleOwnershipAsync(
+        int saleId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<(bool Exists, int? CashierId)>((false, null));
+
+    Task<(int? CreatedByUserId, int? OriginalSaleCashierId)?> GetReturnOwnershipAsync(
+        int returnId,
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<(int? CreatedByUserId, int? OriginalSaleCashierId)?>(null);
+
     Task<int> GetReturnWindowDaysAsync(CancellationToken cancellationToken = default);
 
     Task<int> SetReturnWindowDaysAsync(int days, CancellationToken cancellationToken = default);

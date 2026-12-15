@@ -506,10 +506,12 @@ public sealed class SalesReturnPostgresTests
         await using var app = await AuthorizationEndToEndApplication.CreateAsync("sr_rbac_auth");
         var admin = await app.CreateUserAsync(8205, UserRole.Admin, "Admin Auth", "Pass123!");
         var cashier = await app.CreateUserAsync(8206, UserRole.Cashier, "Cashier Auth", "Pass123!");
+        var thirdPartyCashier = await app.CreateUserAsync(8299, UserRole.Cashier, "Cashier ThirdParty", "Pass123!");
         var driver = await app.CreateUserAsync(8207, UserRole.Driver, "Driver Auth", "Pass123!");
 
         var adminHttp = app.CreateHttpClient(app.IssueToken(admin));
         var cashierHttp = app.CreateHttpClient(app.IssueToken(cashier));
+        var thirdPartyCashierHttp = app.CreateHttpClient(app.IssueToken(thirdPartyCashier));
         var driverHttp = app.CreateHttpClient(app.IssueToken(driver));
 
         var cust = await SeedCustomerAsync(app);
@@ -574,11 +576,26 @@ public sealed class SalesReturnPostgresTests
             Assert.Equal(cashier.Id, r.CreatedByUserId);
             Assert.Equal(admin.Id, r.AuthorizedByUserId);
 
-            // Ticket & PDF endpoints
+            // Ticket & PDF endpoints: executing cashier succeeds; unrelated third-party cashier gets 403
+            using var ticketResp = await cashierHttp.GetAsync($"/api/sales-returns/{r.Id}/ticket");
+            Assert.Equal(HttpStatusCode.OK, ticketResp.StatusCode);
+
             using var pdfResp = await cashierHttp.GetAsync($"/api/sales-returns/{r.Id}/receipt");
             Assert.Equal(HttpStatusCode.OK, pdfResp.StatusCode);
             string pdf = Encoding.ASCII.GetString(await pdfResp.Content.ReadAsByteArrayAsync());
             Assert.StartsWith("%PDF-1.4", pdf, StringComparison.Ordinal);
+
+            Assert.Equal(HttpStatusCode.Forbidden, (await thirdPartyCashierHttp.GetAsync($"/api/sales-returns/sales/{sale.Id}/returnable")).StatusCode);
+            using (var foreignPreview = PostJson($"/api/sales-returns/sales/{sale.Id}/preview", new PreviewSalesReturnRequest()))
+            {
+                Assert.Equal(HttpStatusCode.Forbidden, (await thirdPartyCashierHttp.SendAsync(foreignPreview)).StatusCode);
+            }
+            Assert.Equal(HttpStatusCode.Forbidden, (await thirdPartyCashierHttp.GetAsync($"/api/sales-returns/sales/{sale.Id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await thirdPartyCashierHttp.GetAsync($"/api/sales-returns/{r.Id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await thirdPartyCashierHttp.GetAsync($"/api/sales-returns/{r.Id}/ticket")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await thirdPartyCashierHttp.GetAsync($"/api/sales-returns/{r.Id}/receipt")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await thirdPartyCashierHttp.GetAsync("/api/sales-returns/sales/999999/returnable")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await thirdPartyCashierHttp.GetAsync("/api/sales-returns/999999/receipt")).StatusCode);
         }
 
         // Plazo máximo configurable rechaza factura vencida

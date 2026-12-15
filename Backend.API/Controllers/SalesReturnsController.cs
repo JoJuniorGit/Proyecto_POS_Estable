@@ -85,11 +85,17 @@ public class SalesReturnsController : ControllerBase
 
     [HttpGet("sales/{saleId:int}/returnable")]
     [ProducesResponseType(typeof(ReturnableSaleDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReturnableSaleDto>> GetReturnableSaleAsync(
         int saleId,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsAuthorizedForSaleAsync(saleId, cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar esta venta.");
+        }
+
         try
         {
             var result = await _salesReturnService.GetReturnableSaleAsync(saleId, cancellationToken);
@@ -105,6 +111,7 @@ public class SalesReturnsController : ControllerBase
     [HttpPost("sales/{saleId:int}/preview")]
     [ProducesResponseType(typeof(SalesReturnPreviewDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<SalesReturnPreviewDto>> PreviewReturnAsync(
@@ -112,6 +119,11 @@ public class SalesReturnsController : ControllerBase
         [FromBody] PreviewSalesReturnRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsAuthorizedForSaleAsync(saleId, cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para previsualizar devoluciones de esta venta.");
+        }
+
         if (request == null)
         {
             return this.ApiBadRequest("La solicitud de previsualización es requerida.");
@@ -138,21 +150,33 @@ public class SalesReturnsController : ControllerBase
 
     [HttpGet("sales/{saleId:int}")]
     [ProducesResponseType(typeof(IReadOnlyList<SalesReturnSummaryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IReadOnlyList<SalesReturnSummaryDto>>> GetReturnsForSaleAsync(
         int saleId,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsAuthorizedForSaleAsync(saleId, cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar las devoluciones de esta venta.");
+        }
+
         var returns = await _salesReturnService.GetReturnsForSaleAsync(saleId, cancellationToken);
         return Ok(CanViewReturnCosts() ? returns : ReturnCostMasker.Mask(returns));
     }
 
     [HttpGet("{returnId:int}")]
     [ProducesResponseType(typeof(SalesReturnResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<SalesReturnResultDto>> GetReturnByIdAsync(
         int returnId,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsAuthorizedForReturnAsync(returnId, cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar esta devolución.");
+        }
+
         var result = await _salesReturnService.GetReturnByIdAsync(returnId, cancellationToken);
         if (result == null)
         {
@@ -390,11 +414,17 @@ public class SalesReturnsController : ControllerBase
 
     [HttpGet("{returnId:int}/ticket")]
     [ProducesResponseType(typeof(SalesReturnTicketDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<SalesReturnTicketDto>> GetReturnTicketAsync(
         int returnId,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsAuthorizedForReturnAsync(returnId, cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar el comprobante de esta devolución.");
+        }
+
         var ticket = await _salesReturnService.GetReturnTicketDataAsync(returnId, cancellationToken);
         if (ticket == null)
         {
@@ -406,11 +436,17 @@ public class SalesReturnsController : ControllerBase
 
     [HttpGet("{returnId:int}/receipt")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetReturnReceiptPdfAsync(
         int returnId,
         CancellationToken cancellationToken = default)
     {
+        if (!await IsAuthorizedForReturnAsync(returnId, cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para descargar el recibo de esta devolución.");
+        }
+
         var ticket = await _salesReturnService.GetReturnTicketDataAsync(returnId, cancellationToken);
         if (ticket == null)
         {
@@ -429,6 +465,83 @@ public class SalesReturnsController : ControllerBase
 
         byte[] pdfBytes = SalesReturnReceiptPdfGenerator.BuildPdf(ticket, MoneyFormat.ParseFormat(currencyFormat));
         return File(pdfBytes, "application/pdf", $"Devolucion_{ticket.ReturnNumber}.pdf");
+    }
+
+    private bool TryGetAuthorizedActor(out bool isElevated, out int actorUserId)
+    {
+        actorUserId = 0;
+        UserRole? role = ResolveActorRole();
+        if (role is UserRole.Admin or UserRole.Manager)
+        {
+            isElevated = true;
+            return true;
+        }
+
+        isElevated = false;
+        if (role is null or UserRole.Driver)
+        {
+            return false;
+        }
+
+        string? rawUserId = !string.IsNullOrWhiteSpace(_currentUserService.UserId)
+            ? _currentUserService.UserId
+            : User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        return !string.IsNullOrWhiteSpace(rawUserId)
+               && int.TryParse(rawUserId, out actorUserId)
+               && actorUserId > 0;
+    }
+
+    private async Task<bool> IsAuthorizedForSaleAsync(int saleId, CancellationToken cancellationToken)
+    {
+        if (!TryGetAuthorizedActor(out bool isElevated, out int currentUserId))
+        {
+            return false;
+        }
+
+        if (isElevated)
+        {
+            return true;
+        }
+
+        try
+        {
+            var ownership = await _salesReturnService.GetSaleOwnershipAsync(saleId, cancellationToken);
+            return ownership.Exists && ownership.CashierId == currentUserId;
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> IsAuthorizedForReturnAsync(int returnId, CancellationToken cancellationToken)
+    {
+        if (!TryGetAuthorizedActor(out bool isElevated, out int currentUserId))
+        {
+            return false;
+        }
+
+        if (isElevated)
+        {
+            return true;
+        }
+
+        try
+        {
+            var ownership = await _salesReturnService.GetReturnOwnershipAsync(returnId, cancellationToken);
+            if (ownership is null)
+            {
+                return false;
+            }
+
+            return ownership.Value.CreatedByUserId == currentUserId
+                || ownership.Value.OriginalSaleCashierId == currentUserId;
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
     }
 
     private bool TryGetActorUserId(out int userId)

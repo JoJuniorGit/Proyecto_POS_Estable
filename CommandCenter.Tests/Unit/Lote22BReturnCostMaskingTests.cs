@@ -97,6 +97,8 @@ public class Lote22BReturnCostMaskingTests
     public async Task Cashier_Returnable_MasksItemAndPreviousReturnCosts()
     {
         var service = new Mock<ISalesReturnService>();
+        service.Setup(s => s.GetSaleOwnershipAsync(1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((true, 7));
         service.Setup(s => s.GetReturnableSaleAsync(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ReturnableSaleDto
             {
@@ -137,6 +139,8 @@ public class Lote22BReturnCostMaskingTests
     public async Task Cashier_Preview_MasksLineCosts()
     {
         var service = new Mock<ISalesReturnService>();
+        service.Setup(s => s.GetSaleOwnershipAsync(1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((true, 7));
         service.Setup(s => s.PreviewReturnAsync(1, It.IsAny<PreviewSalesReturnRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SalesReturnPreviewDto { OriginalSaleId = 1, Lines = new List<SalesReturnItemDto> { ReturnItem() } });
         var controller = CreateReturnsController(service, UserRole.Cashier);
@@ -165,6 +169,8 @@ public class Lote22BReturnCostMaskingTests
     public async Task Cashier_SummaryList_MasksCosts()
     {
         var service = new Mock<ISalesReturnService>();
+        service.Setup(s => s.GetSaleOwnershipAsync(1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((true, 7));
         service.Setup(s => s.GetReturnsForSaleAsync(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<SalesReturnSummaryDto> { Summary() });
         var controller = CreateReturnsController(service, UserRole.Cashier);
@@ -180,6 +186,8 @@ public class Lote22BReturnCostMaskingTests
     public async Task Cashier_Detail_MasksCosts()
     {
         var service = new Mock<ISalesReturnService>();
+        service.Setup(s => s.GetReturnOwnershipAsync(41, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((7, 7));
         service.Setup(s => s.GetReturnByIdAsync(41, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Result());
         var controller = CreateReturnsController(service, UserRole.Cashier);

@@ -262,6 +262,36 @@ public partial class SalesReturnService
         return BuildResultDto(entity, entity.OriginalOrder, entity.ExchangeOrder, entity.CreditLot, entity.Receivable, newPocketBalance: null, isReplay: false, cashRefund);
     }
 
+    public async Task<(bool Exists, int? CashierId)> GetSaleOwnershipAsync(
+        int saleId,
+        CancellationToken cancellationToken = default)
+    {
+        var row = await _context.Sales
+            .AsNoTracking()
+            .Where(s => s.Id == saleId)
+            .Select(s => new { s.CashierId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return row is null ? (false, null) : (true, row.CashierId);
+    }
+
+    public async Task<(int? CreatedByUserId, int? OriginalSaleCashierId)?> GetReturnOwnershipAsync(
+        int returnId,
+        CancellationToken cancellationToken = default)
+    {
+        var row = await _context.SalesReturns
+            .AsNoTracking()
+            .Where(r => r.Id == returnId)
+            .Select(r => new
+            {
+                r.CreatedByUserId,
+                OriginalSaleCashierId = r.OriginalOrder != null ? r.OriginalOrder.CashierId : null
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return row is null ? null : (row.CreatedByUserId, row.OriginalSaleCashierId);
+    }
+
     private sealed record ComputedReturnImpact(
         decimal TotalReturnedBsS,
         decimal TotalReturnedUsd,
