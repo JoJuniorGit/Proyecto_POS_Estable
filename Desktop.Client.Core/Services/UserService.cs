@@ -50,12 +50,35 @@ public class UserService : IUserService
         return await response.Content.ReadFromJsonAsync<LoginResultDto>();
     }
 
-    public async Task<bool> CheckSessionStatusAsync()
+    public async Task<bool> CheckSessionStatusAsync(UserSession? sessionToRefresh = null)
     {
         try
         {
             var response = await _httpClient.GetAsync("api/auth/me");
-            return response.IsSuccessStatusCode;
+            if (!response.IsSuccessStatusCode)
+            {
+                return false;
+            }
+
+            // Model A (S3): tras un restore JWT los flags de cierre por usuario no viajan en el
+            // token; el perfil de /me los restaura en la sesión sin tocar la validez del chequeo.
+            if (sessionToRefresh != null)
+            {
+                try
+                {
+                    var profile = await response.Content.ReadFromJsonAsync<UserDto>();
+                    if (profile != null)
+                    {
+                        sessionToRefresh.ApplyProfile(profile);
+                    }
+                }
+                catch
+                {
+                    // Cuerpo sin perfil legible: la sesión sigue siendo válida (comportamiento legacy).
+                }
+            }
+
+            return true;
         }
         catch
         {

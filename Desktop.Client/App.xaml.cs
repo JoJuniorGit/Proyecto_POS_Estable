@@ -504,7 +504,9 @@ public partial class App : Application
                     restoredSession = userSession;
                     Core.Logging.AppLogger.LogStart($"Sesión previa restaurada exitosamente para '{userSession.UserName}' ({userSession.CurrentUser?.Role}). Validando con el backend...");
                     var userService = _host.Services.GetRequiredService<IUserService>();
-                    sessionCheckTask = userService.CheckSessionStatusAsync();
+                    // Model A (S3): pasar la sesión restaura en ella los flags de cierre por
+                    // usuario del perfil /me (el JWT restaurado no los transporta).
+                    sessionCheckTask = userService.CheckSessionStatusAsync(userSession);
                 }
             }
             catch (Exception ex)

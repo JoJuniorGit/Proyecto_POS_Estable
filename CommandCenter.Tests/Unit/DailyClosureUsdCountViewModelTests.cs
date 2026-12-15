@@ -22,12 +22,21 @@ public class DailyClosureUsdCountViewModelTests
     private readonly Mock<IDialogService> _dialogService = new();
     private readonly Mock<IFilePickerDialog> _filePicker = new();
 
-    private DailyClosureViewModel CreateViewModel(UserRole? role = null)
+    private DailyClosureViewModel CreateViewModel(UserRole? role = null, bool canCloseDailySales = true)
     {
         var session = new UserSession();
         if (role.HasValue)
         {
-            session.CurrentUser = new UserDto { Id = 1, Name = "Usuario", Role = role.Value };
+            // Model A (S3): Manager/Cashier actors carry the per-user daily-close grant by
+            // default so these USD-count tests exercise their original intent; pass false to
+            // assert the blocked path explicitly.
+            session.CurrentUser = new UserDto
+            {
+                Id = 1,
+                Name = "Usuario",
+                Role = role.Value,
+                CanCloseDailySales = canCloseDailySales
+            };
         }
 
         _closureService
@@ -232,6 +241,20 @@ public class DailyClosureUsdCountViewModelTests
         Assert.False(vm.ShowUsdReconciliation);
         Assert.Equal("—", vm.ExpectedClosingBalanceUsdDisplay);
         Assert.Equal("—", vm.DifferenceUsdDisplay);
+    }
+
+    [Fact]
+    public async Task ConfirmClosure_ManagerWithoutDailyGrant_IsBlockedWithPermissionMessage()
+    {
+        // Model A (S3): a Manager without the per-user grant cannot register the daily closure.
+        var vm = CreateViewModel(UserRole.Manager, canCloseDailySales: false);
+        vm.ActualClosingBalanceUsdText = "13.25";
+
+        Assert.False(vm.CanConfirmClosure);
+        await vm.ConfirmClosureCommand.ExecuteAsync(null);
+
+        _dialogService.Verify(d => d.ShowWarning("Advertencia", It.Is<string>(m => m.Contains("permiso"))), Times.Once);
+        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]

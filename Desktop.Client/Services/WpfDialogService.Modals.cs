@@ -1130,7 +1130,9 @@ public partial class WpfDialogService
             {
                 result = new CashDrawerCloseResult(
                     dialog.ActualClosingBalanceLocal,
-                    dialog.ActualClosingBalanceUsd);
+                    dialog.ActualClosingBalanceUsd,
+                    dialog.NextOpeningFundLocal,
+                    dialog.NextOpeningFundUsd);
             }
         };
 

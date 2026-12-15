@@ -41,6 +41,35 @@ public class DailyClosureClientService : IDailyClosureClientService
         return await response.Content.ReadFromJsonAsync<DailyClosureDto>(cancellationToken: cancellationToken);
     }
 
+    public async Task<DailyClosureCashierBreakdownClientDto?> GetCashierBreakdownAsync(int closureId, CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync(
+            $"api/dailyclosure/{closureId}/cashier-breakdown",
+            cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<DailyClosureCashierBreakdownClientDto>(cancellationToken: cancellationToken);
+    }
+
+    public async Task<DailyClosureCashierBreakdownClientDto?> GetCashierBreakdownByDateAsync(DateTime date, CancellationToken cancellationToken = default)
+    {
+        var dateParam = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        using var response = await _httpClient.GetAsync(
+            $"api/dailyclosure/by-date/cashier-breakdown?date={dateParam}",
+            cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<DailyClosureCashierBreakdownClientDto>(cancellationToken: cancellationToken);
+    }
+
     public async Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request, string? idempotencyKey = null)
     {
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/dailyclosure")

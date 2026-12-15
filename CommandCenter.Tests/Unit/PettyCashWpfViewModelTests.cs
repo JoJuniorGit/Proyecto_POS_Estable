@@ -19,10 +19,17 @@ namespace CommandCenter.Tests.Unit;
 /// </summary>
 public class PettyCashWpfViewModelTests
 {
-    private static UserSession LoggedUser(UserRole role)
+    private static UserSession LoggedUser(UserRole role, bool canCloseCashDrawer = false)
     {
         var session = new UserSession();
-        session.SetUser(new UserDto { Id = 1, Name = "Usuario Test", Cedula = "V-1", Role = role });
+        session.SetUser(new UserDto
+        {
+            Id = 1,
+            Name = "Usuario Test",
+            Cedula = "V-1",
+            Role = role,
+            CanCloseCashDrawer = canCloseCashDrawer
+        });
         return session;
     }
 
@@ -95,7 +102,7 @@ public class PettyCashWpfViewModelTests
     }
 
     [Fact]
-    public async Task LoadPettyCash_CashierDoesNotFetchPhysicalBalances()
+    public async Task LoadPettyCash_CashierDoesNotFetchPettyListOrPhysicalBalances()
     {
         var cash = IdleCash();
         cash.Setup(s => s.GetActiveSessionAsync()).ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open });
@@ -106,10 +113,13 @@ public class PettyCashWpfViewModelTests
         await vm.LoadSessionAsync();
         await vm.LoadPettyCashAsync();
 
+        // Model A (S1): non-Admin never fetches the petty list nor the physical balances.
+        cash.Verify(s => s.GetPettyCashExpensesAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         cash.Verify(s => s.GetPhysicalBalancesAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        cash.Verify(s => s.GetHistoryAsync(It.IsAny<int>()), Times.Never);
         Assert.Equal("—", vm.PettyCashPhysicalBalanceBsSDisplay);
         Assert.Equal("—", vm.PettyCashPhysicalBalanceUsdDisplay);
-        Assert.Single(vm.PettyCashExpenses);
+        Assert.Empty(vm.PettyCashExpenses);
     }
 
     [Fact]
@@ -165,7 +175,7 @@ public class PettyCashWpfViewModelTests
         dialog.Setup(d => d.ShowPettyCashCancelDialogAsync(It.IsAny<PettyCashCancelDialogViewModel>()))
             .ReturnsAsync(NewExpense(1, PettyCashStatusClient.Cancelled));
 
-        var vm = NewViewModel(cash, new Mock<IExchangeRateService>(), dialog, LoggedUser(UserRole.Manager));
+        var vm = NewViewModel(cash, new Mock<IExchangeRateService>(), dialog, LoggedUser(UserRole.Admin));
         await vm.LoadSessionAsync();
         await vm.LoadPettyCashAsync();
 
@@ -185,7 +195,7 @@ public class PettyCashWpfViewModelTests
         var dialog = new Mock<IDialogService>();
         dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>()))
             .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m));
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3))
+        cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, null, null))
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
 
         var rate = new Mock<IExchangeRateService>();
@@ -196,7 +206,7 @@ public class PettyCashWpfViewModelTests
 
         await vm.CloseCashDrawerCommand.ExecuteAsync(null);
 
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3), Times.Once);
+        cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, null, null), Times.Once);
     }
 
     [Fact]
@@ -206,18 +216,19 @@ public class PettyCashWpfViewModelTests
         var dialog = new Mock<IDialogService>();
         dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>()))
             .ReturnsAsync(new CashDrawerCloseResult(700m, null));
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, (decimal?)null, 3))
+        cash.Setup(s => s.CloseSessionAsync(700m, 50m, (decimal?)null, 3, null, null))
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
 
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(r => r.CurrentRate).Returns(50m);
 
-        var vm = NewViewModel(cash, rate, dialog, LoggedUser(UserRole.Manager));
+        // Model A (S3): a Manager may close only with the per-user grant enabled.
+        var vm = NewViewModel(cash, rate, dialog, LoggedUser(UserRole.Manager, canCloseCashDrawer: true));
         vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
 
         await vm.CloseCashDrawerCommand.ExecuteAsync(null);
 
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, (decimal?)null, 3), Times.Once);
+        cash.Verify(s => s.CloseSessionAsync(700m, 50m, (decimal?)null, 3, null, null), Times.Once);
     }
 
     [Fact]
@@ -241,6 +252,8 @@ public class PettyCashWpfViewModelTests
             It.IsAny<decimal>(),
             It.IsAny<decimal>(),
             It.IsAny<decimal?>(),
-            It.IsAny<int?>()), Times.Never);
+            It.IsAny<int?>(),
+            It.IsAny<decimal?>(),
+            It.IsAny<decimal?>()), Times.Never);
     }
 }

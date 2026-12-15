@@ -241,10 +241,13 @@ public interface IDialogService
 /// <summary>V0.15 (S1): resultado del modal de edición de categorías.</summary>
 public sealed record CategoryEditResult(CategoryDto? UpdatedCategory, bool WasDeleted);
 
-/// <summary>T4 (Paso 13 / 8.188, S2): conteo capturado en el cierre de la sesión de caja.</summary>
+/// <summary>T4 (Paso 13 / 8.188, S2): conteo capturado en el cierre de la sesión de caja.
+/// Model A (S2): NextOpeningFund* carry the optional next-shift opening fund captured in the dialog.</summary>
 public sealed record CashDrawerCloseResult(
     decimal ActualClosingBalanceLocal,
-    decimal? ActualClosingBalanceUsd);
+    decimal? ActualClosingBalanceUsd,
+    decimal? NextOpeningFundLocal = null,
+    decimal? NextOpeningFundUsd = null);
 
 /// <summary>
 /// 8.212-WU4: result of the method-aware cash advance dialog. Legacy fields stay populated so

@@ -12,9 +12,9 @@ using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
-// 8.153 (SEC-06, REQ-BCB-03/04): arqueo ciego del cliente WPF. Un no-supervisor no debe disparar
-// el fetch del saldo teórico ni ver un "0" engañoso; el diálogo de adelanto opera sin tope local
-// (el servidor valida) y los supervisores conservan el comportamiento vigente.
+// 8.153 (SEC-06, REQ-BCB-03/04) + Model A (S1): arqueo ciego del cliente WPF. Solo Admin ve el
+// saldo teórico de caja; un no-Admin (incluido Manager) no dispara el fetch ni ve un "0" engañoso;
+// el diálogo de adelanto opera sin tope local (el servidor valida).
 public class CashDrawerBlindBalanceTests
 {
     private const decimal ServiceBalance = 1300m;
@@ -84,15 +84,13 @@ public class CashDrawerBlindBalanceTests
         Assert.Equal(string.Empty, vm.FormattedBalanceUsd);
     }
 
-    [Theory]
-    [InlineData(UserRole.Admin)]
-    [InlineData(UserRole.Manager)]
-    public async Task LoadSessionAsync_WithSupervisorSession_FetchesAndFormatsBalanceAsToday(UserRole role)
+    [Fact]
+    public async Task LoadSessionAsync_WithAdminSession_FetchesAndFormatsBalanceAsToday()
     {
         var (cash, rate, dialog, payments) = CreateMocks();
         var session = new UserSession();
         using var vm = CreateVm(cash, rate, dialog, payments, session);
-        session.SetUser(new UserDto { Id = 1, Name = "Usuario Test", Cedula = "V-1", Role = role });
+        session.SetUser(new UserDto { Id = 1, Name = "Usuario Test", Cedula = "V-1", Role = UserRole.Admin });
 
         await vm.LoadSessionAsync();
 
@@ -100,6 +98,22 @@ public class CashDrawerBlindBalanceTests
         Assert.Equal(ServiceBalance, vm.CurrentBalanceBsS);
         Assert.Equal("1.300", vm.FormattedBalanceBsS);
         Assert.Equal("26,00 $", vm.FormattedBalanceUsd);
+    }
+
+    [Fact]
+    public async Task LoadSessionAsync_WithManagerSession_DoesNotFetchTheoreticalBalance_AndShowsNeutralRepresentation()
+    {
+        // Model A (S1): Manager no longer sees the theoretical cash balance (Admin-only).
+        var (cash, rate, dialog, payments) = CreateMocks();
+        var session = new UserSession();
+        using var vm = CreateVm(cash, rate, dialog, payments, session);
+        session.SetUser(new UserDto { Id = 1, Name = "Usuario Test", Cedula = "V-1", Role = UserRole.Manager });
+
+        await vm.LoadSessionAsync();
+
+        cash.Verify(s => s.GetCurrentBalanceLocalAsync(It.IsAny<int>()), Times.Never);
+        Assert.Equal("—", vm.FormattedBalanceBsS);
+        Assert.Equal(string.Empty, vm.FormattedBalanceUsd);
     }
 
     [Fact]
@@ -169,9 +183,9 @@ public class CashDrawerBlindBalanceTests
 
     [Theory]
     [InlineData(UserRole.Admin, true)]
-    [InlineData(UserRole.Manager, true)]
+    [InlineData(UserRole.Manager, false)]
     [InlineData(UserRole.Cashier, false)]
-    public void CanViewTheoreticalBalance_IsTrueOnlyForSupervisorRoles(UserRole role, bool expected)
+    public void CanViewTheoreticalBalance_IsTrueOnlyForAdmin(UserRole role, bool expected)
     {
         var (cash, rate, dialog, payments) = CreateMocks();
         using var vm = CreateVm(cash, rate, dialog, payments, CreateLoggedSession(role));

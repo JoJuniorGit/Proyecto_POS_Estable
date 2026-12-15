@@ -39,6 +39,11 @@ public partial class CashDrawerCloseDialog : Window
 
     public decimal? ActualClosingBalanceUsd { get; private set; }
 
+    /// <summary>Model A (S2): optional next-shift opening fund captured in the dialog (blank = legacy).</summary>
+    public decimal? NextOpeningFundLocal { get; private set; }
+
+    public decimal? NextOpeningFundUsd { get; private set; }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         if (!TryParseAmount(LocalAmountBox.Text, out decimal local) || local < 0m)
@@ -59,8 +64,35 @@ public partial class CashDrawerCloseDialog : Window
             usd = parsedUsd;
         }
 
+        // Model A (S2): fondo inicial del siguiente turno opcional por moneda (vacío = legacy, 0 = apertura en cero).
+        decimal? nextOpeningFundLocal = null;
+        if (!string.IsNullOrWhiteSpace(NextOpeningFundLocalBox.Text))
+        {
+            if (!TryParseAmount(NextOpeningFundLocalBox.Text, out decimal parsedLocal) || parsedLocal < 0m)
+            {
+                ShowError("Ingrese un fondo inicial siguiente turno válido en moneda local (mayor o igual a cero) o déjelo vacío.");
+                return;
+            }
+
+            nextOpeningFundLocal = parsedLocal;
+        }
+
+        decimal? nextOpeningFundUsd = null;
+        if (!string.IsNullOrWhiteSpace(NextOpeningFundUsdBox.Text))
+        {
+            if (!TryParseAmount(NextOpeningFundUsdBox.Text, out decimal parsedUsdFund) || parsedUsdFund < 0m)
+            {
+                ShowError($"Ingrese un fondo inicial siguiente turno válido en {CurrencyDisplay.PrimaryCurrencyCode} (mayor o igual a cero) o déjelo vacío.");
+                return;
+            }
+
+            nextOpeningFundUsd = parsedUsdFund;
+        }
+
         ActualClosingBalanceLocal = local;
         ActualClosingBalanceUsd = usd;
+        NextOpeningFundLocal = nextOpeningFundLocal;
+        NextOpeningFundUsd = nextOpeningFundUsd;
         DialogResult = true;
     }
 

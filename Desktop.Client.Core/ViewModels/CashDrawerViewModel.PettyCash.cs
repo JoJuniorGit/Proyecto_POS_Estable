@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -47,9 +48,46 @@ public partial class CashDrawerViewModel
     public bool CanUsePettyCash => IsSessionActive
         && (_userSession?.IsAdmin == true || _userSession?.IsManager == true || _userSession?.IsCashier == true);
 
-    /// <summary>El cierre de la sesión de caja se reserva a la supervisión.</summary>
+    /// <summary>Model A (S3): el cierre de la sesión de caja exige el permiso por usuario (Admin siempre).</summary>
     public bool CanCloseCashDrawer => IsSessionActive
-        && (_userSession?.IsAdmin == true || _userSession?.IsManager == true);
+        && (_userSession == null || _userSession.CanCloseCashDrawer);
+
+    /// <summary>Model A (S2): fallback headless del fondo inicial siguiente turno (la fuente real es el resultado del diálogo; vacío = legacy).</summary>
+    [ObservableProperty]
+    private string _nextOpeningFundLocalText = string.Empty;
+
+    [ObservableProperty]
+    private string _nextOpeningFundUsdText = string.Empty;
+
+    private bool TryParseNextOpeningFunds(out decimal? nextOpeningFundLocal, out decimal? nextOpeningFundUsd)
+    {
+        nextOpeningFundLocal = null;
+        nextOpeningFundUsd = null;
+
+        if (!string.IsNullOrWhiteSpace(NextOpeningFundLocalText))
+        {
+            if (!DesktopMoneyParser.TryParse(NextOpeningFundLocalText, out decimal parsedLocal) || parsedLocal < 0m)
+            {
+                _dialogService?.ShowWarning("Cierre de Caja", "Ingrese un fondo inicial siguiente turno válido en moneda local (mayor o igual a cero) o déjelo vacío.");
+                return false;
+            }
+
+            nextOpeningFundLocal = parsedLocal;
+        }
+
+        if (!string.IsNullOrWhiteSpace(NextOpeningFundUsdText))
+        {
+            if (!DesktopMoneyParser.TryParse(NextOpeningFundUsdText, out decimal parsedUsd) || parsedUsd < 0m)
+            {
+                _dialogService?.ShowWarning("Cierre de Caja", "Ingrese un fondo inicial siguiente turno válido en USD (mayor o igual a cero) o déjelo vacío.");
+                return false;
+            }
+
+            nextOpeningFundUsd = parsedUsd;
+        }
+
+        return true;
+    }
 
     public bool HasPettyCashExpenses => PettyCashExpenses.Count > 0;
 
@@ -127,7 +165,10 @@ public partial class CashDrawerViewModel
     private async Task RefreshPettyCashAsync() => await LoadPettyCashAsync();
 
     partial void OnIsPettyCashPanelOpenChanged(bool value)
-        => OnPropertyChanged(nameof(IsCashMovementsSectionVisible));
+    {
+        OnPropertyChanged(nameof(IsCashMovementsSectionVisible));
+        OnPropertyChanged(nameof(CanViewCashMovements));
+    }
 
     /// <summary>
     /// Carga los gastos del turno y, solo para supervisores, los saldos físicos por moneda. El
@@ -137,6 +178,16 @@ public partial class CashDrawerViewModel
     {
         var session = ActiveSession;
         if (session is null)
+        {
+            PettyCashExpenses.Clear();
+            PettyCashPhysicalBalanceBsS = 0m;
+            PettyCashPhysicalBalanceUsd = 0m;
+            NotifyPettyCashChanged();
+            return;
+        }
+
+        // Model A (S1): el listado de movimientos de caja chica solo se consulta para Admin.
+        if (!CanFetchAdminCashData)
         {
             PettyCashExpenses.Clear();
             PettyCashPhysicalBalanceBsS = 0m;
@@ -294,7 +345,7 @@ public partial class CashDrawerViewModel
 
         if (!CanCloseCashDrawer)
         {
-            _dialogService.ShowWarning("Cierre de Caja", "Solo un Administrador o Gerente puede cerrar la sesión de caja.");
+            _dialogService.ShowWarning("Cierre de Caja", "Su usuario no tiene el permiso «Puede cerrar caja de efectivo». Solicite a un Administrador que lo habilite.");
             return;
         }
 
@@ -302,6 +353,11 @@ public partial class CashDrawerViewModel
         if (rate <= 0m)
         {
             _dialogService.ShowWarning("Cierre de Caja", "Configure la tasa de cambio vigente antes de cerrar la caja.");
+            return;
+        }
+
+        if (!TryParseNextOpeningFunds(out decimal? nextOpeningFundLocal, out decimal? nextOpeningFundUsd))
+        {
             return;
         }
 
@@ -332,11 +388,23 @@ public partial class CashDrawerViewModel
             var result = await _dialogService.ShowCashDrawerCloseDialogAsync(rate, CurrentBalanceBsS, theoreticalUsd);
             if (result is null) return;
 
+            // Model A (S2): the dialog result is the single source of truth for the next-shift
+            // fund; the VM texts only back headless/legacy dialog doubles that return no funds.
+            decimal? effectiveNextOpeningFundLocal = result.NextOpeningFundLocal ?? nextOpeningFundLocal;
+            decimal? effectiveNextOpeningFundUsd = result.NextOpeningFundUsd ?? nextOpeningFundUsd;
+            if (effectiveNextOpeningFundLocal < 0m || effectiveNextOpeningFundUsd < 0m)
+            {
+                _dialogService.ShowWarning("Cierre de Caja", "Ingrese un fondo inicial siguiente turno válido (mayor o igual a cero) o déjelo vacío.");
+                return;
+            }
+
             await _cashDrawerService.CloseSessionAsync(
                 result.ActualClosingBalanceLocal,
                 rate,
                 result.ActualClosingBalanceUsd,
-                ActiveSession?.Id);
+                ActiveSession?.Id,
+                effectiveNextOpeningFundLocal,
+                effectiveNextOpeningFundUsd);
             await LoadSessionAsync();
             _dialogService.ShowInfo("Cierre de Caja", "La sesión de caja se cerró correctamente.");
         }

@@ -18,6 +18,8 @@ public partial class UserSession : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanMutateCatalog))]
     [NotifyPropertyChangedFor(nameof(CanMutateSettings))]
     [NotifyPropertyChangedFor(nameof(CanMutateExchangeRate))]
+    [NotifyPropertyChangedFor(nameof(CanCloseCashDrawer))]
+    [NotifyPropertyChangedFor(nameof(CanCloseDailySales))]
     [NotifyPropertyChangedFor(nameof(UserName))]
     [NotifyPropertyChangedFor(nameof(UserRoleDisplay))]
     private UserDto? _currentUser;
@@ -49,6 +51,16 @@ public partial class UserSession : ObservableObject
     public bool CanMutateSettings => CurrentUser != null && CurrentUser.Role == UserRole.Admin;
     public bool CanMutateExchangeRate => CurrentUser != null && CurrentUser.Role == UserRole.Admin;
 
+    // Model A (S3): Admin always true (non-revocable), Manager/Cashier only when the per-user
+    // flag was granted server-side, Driver always false even if a stale payload says otherwise.
+    public bool CanCloseCashDrawer => CurrentUser != null
+        && (CurrentUser.Role == UserRole.Admin
+            || (CurrentUser.Role is UserRole.Manager or UserRole.Cashier && CurrentUser.CanCloseCashDrawer));
+
+    public bool CanCloseDailySales => CurrentUser != null
+        && (CurrentUser.Role == UserRole.Admin
+            || (CurrentUser.Role is UserRole.Manager or UserRole.Cashier && CurrentUser.CanCloseDailySales));
+
     public string UserName => CurrentUser != null ? CurrentUser.Name : "Sin sesión";
     public string ClaimSessionId { get; private set; } = Guid.NewGuid().ToString("N");
     public string ClaimTerminalName => string.IsNullOrWhiteSpace(Environment.MachineName)
@@ -73,6 +85,34 @@ public partial class UserSession : ObservableObject
         {
             _secureTokenStorage?.SaveToken(token);
         }
+        SessionChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Model A (S3): applies the server profile returned by /api/auth/me after a JWT restore.
+    /// The persisted close-permission flags are normalized by role (Admin true, Driver false,
+    /// Manager/Cashier from the DTO) so a granted user keeps the UI after restart until /me
+    /// refreshes it; the JWT itself carries no close-permission claims.
+    /// </summary>
+    public void ApplyProfile(UserDto profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        var role = profile.Role;
+        var current = CurrentUser;
+        CurrentUser = new UserDto
+        {
+            Id = profile.Id != 0 ? profile.Id : current?.Id ?? 0,
+            Cedula = !string.IsNullOrWhiteSpace(profile.Cedula) ? profile.Cedula : current?.Cedula ?? string.Empty,
+            Name = !string.IsNullOrWhiteSpace(profile.Name) ? profile.Name : current?.Name ?? string.Empty,
+            Role = role,
+            IsActive = current?.IsActive ?? profile.IsActive,
+            CanDirectOverrideManualPrice = profile.CanDirectOverrideManualPrice,
+            CanCloseCashDrawer = role == UserRole.Admin
+                || (role is UserRole.Manager or UserRole.Cashier && profile.CanCloseCashDrawer),
+            CanCloseDailySales = role == UserRole.Admin
+                || (role is UserRole.Manager or UserRole.Cashier && profile.CanCloseDailySales)
+        };
         SessionChanged?.Invoke();
     }
 
@@ -163,7 +203,11 @@ public partial class UserSession : ObservableObject
                 Name = name,
                 Role = userRole,
                 Cedula = cedula,
-                IsActive = true
+                IsActive = true,
+                // Model A (S3): the JWT carries no close-permission claims; Admin is restored as
+                // always-true so the flag is never lost, non-Admin restores to the false default.
+                CanCloseCashDrawer = userRole == UserRole.Admin,
+                CanCloseDailySales = userRole == UserRole.Admin
             };
 
             CurrentUser = userDto;

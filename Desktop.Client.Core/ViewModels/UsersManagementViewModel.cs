@@ -86,6 +86,51 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isActive = true;
 
+    private bool _canCloseCashDrawer;
+
+    /// <summary>Model A (S3): Admin is locked checked, Driver locked unchecked; Manager/Cashier toggle freely.</summary>
+    public bool CanCloseCashDrawer
+    {
+        get => _canCloseCashDrawer;
+        set => SetProperty(ref _canCloseCashDrawer, CoerceClosePermission(value));
+    }
+
+    private bool _canCloseDailySales;
+
+    /// <summary>Model A (S3): daily-close counterpart of <see cref="CanCloseCashDrawer"/>.</summary>
+    public bool CanCloseDailySales
+    {
+        get => _canCloseDailySales;
+        set => SetProperty(ref _canCloseDailySales, CoerceClosePermission(value));
+    }
+
+    private bool CoerceClosePermission(bool value)
+    {
+        if (Role == UserRole.Admin) return true;
+        if (Role == UserRole.Driver) return false;
+        return value;
+    }
+
+    /// <summary>Only Manager/Cashier may change the close permissions; Admin and Driver are locked.</summary>
+    public bool CanEditClosePermissions => Role is UserRole.Manager or UserRole.Cashier;
+
+    partial void OnRoleChanged(UserRole value)
+    {
+        // Locking transitions reset to the role-imposed value; Manager<->Cashier keeps the grant.
+        if (value == UserRole.Admin)
+        {
+            CanCloseCashDrawer = true;
+            CanCloseDailySales = true;
+        }
+        else if (value == UserRole.Driver)
+        {
+            CanCloseCashDrawer = false;
+            CanCloseDailySales = false;
+        }
+
+        OnPropertyChanged(nameof(CanEditClosePermissions));
+    }
+
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
@@ -250,6 +295,9 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
             Cedula = value.Cedula;
             Name = value.Name;
             Role = value.Role;
+            // Model A (S3): effective values after the role lock — Admin true, Driver false, else the stored grant.
+            CanCloseCashDrawer = value.Role == UserRole.Admin || (value.Role is UserRole.Manager or UserRole.Cashier && value.CanCloseCashDrawer);
+            CanCloseDailySales = value.Role == UserRole.Admin || (value.Role is UserRole.Manager or UserRole.Cashier && value.CanCloseDailySales);
             IsActive = value.IsActive;
             Password = string.Empty;
             IsPasswordVisible = false;
@@ -281,6 +329,9 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
         Password = string.Empty;
         IsPasswordVisible = false;
         Role = UserRole.Cashier;
+        // Model A (S3): a brand-new Manager/Cashier starts without close permissions unless Admin grants them.
+        CanCloseCashDrawer = false;
+        CanCloseDailySales = false;
         IsActive = true;
     }
 
@@ -341,7 +392,9 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
                     Name = Name.Trim(),
                     Password = string.IsNullOrWhiteSpace(Password) ? null : Password.Trim(),
                     Role = Role,
-                    IsActive = isMainAdmin ? true : IsActive
+                    IsActive = isMainAdmin ? true : IsActive,
+                    CanCloseCashDrawer = CanCloseCashDrawer,
+                    CanCloseDailySales = CanCloseDailySales
                 };
                 await _userService.UpdateUserAsync(SelectedUser.Id, updateDto);
             }
@@ -352,7 +405,9 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
                     Cedula = Cedula.Trim(),
                     Name = Name.Trim(),
                     Password = string.IsNullOrWhiteSpace(Password) ? null : Password.Trim(),
-                    Role = Role
+                    Role = Role,
+                    CanCloseCashDrawer = CanCloseCashDrawer,
+                    CanCloseDailySales = CanCloseDailySales
                 };
                 await _userService.CreateUserAsync(createDto);
             }

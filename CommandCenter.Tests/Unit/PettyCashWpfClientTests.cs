@@ -273,6 +273,24 @@ public class PettyCashWpfClientTests
     }
 
     [Fact]
+    public async Task CloseSession_WithNextOpeningFunds_SendsFieldsOnlyWhenProvided()
+    {
+        var sessionJson = """
+            {"id":7,"status":1,"openingBalanceLocal":500.00,"openingExchangeRate":50.00,"transactions":[]}
+            """;
+
+        var (withFunds, withFundsHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
+        await withFunds.CloseSessionAsync(700m, 50m, 25.5m, expectedSessionId: 7, nextOpeningFundLocal: 100m, nextOpeningFundUsd: 0m);
+        Assert.Contains("\"nextOpeningFundLocal\":100", withFundsHandler.LastBody);
+        Assert.Contains("\"nextOpeningFundUsd\":0", withFundsHandler.LastBody);
+
+        var (withoutFunds, withoutFundsHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
+        await withoutFunds.CloseSessionAsync(700m, 50m, 25.5m, expectedSessionId: 7, nextOpeningFundLocal: null, nextOpeningFundUsd: null);
+        Assert.DoesNotContain("nextOpeningFundLocal", withoutFundsHandler.LastBody);
+        Assert.DoesNotContain("nextOpeningFundUsd", withoutFundsHandler.LastBody);
+    }
+
+    [Fact]
     public void BuildRequestPayload_PettyCash_CarriesNumericActionAndExactContextWithoutSale()
     {
         var context = new PettyCashExpenseAuthorizationRequestContext

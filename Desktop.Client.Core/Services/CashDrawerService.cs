@@ -77,11 +77,29 @@ public class CashDrawerService : ICashDrawerService
         decimal? actualClosingBalanceUsd)
         => CloseSessionAsync(actualClosingBalanceLocal, currentExchangeRate, actualClosingBalanceUsd, expectedSessionId: null);
 
-    public async Task<CashDrawerSessionDto> CloseSessionAsync(
+    public Task<CashDrawerSessionDto> CloseSessionAsync(
         decimal actualClosingBalanceLocal,
         decimal currentExchangeRate,
         decimal? actualClosingBalanceUsd,
         int? expectedSessionId)
+        => CloseSessionCoreAsync(actualClosingBalanceLocal, currentExchangeRate, actualClosingBalanceUsd, expectedSessionId, null, null);
+
+    public Task<CashDrawerSessionDto> CloseSessionAsync(
+        decimal actualClosingBalanceLocal,
+        decimal currentExchangeRate,
+        decimal? actualClosingBalanceUsd,
+        int? expectedSessionId,
+        decimal? nextOpeningFundLocal,
+        decimal? nextOpeningFundUsd)
+        => CloseSessionCoreAsync(actualClosingBalanceLocal, currentExchangeRate, actualClosingBalanceUsd, expectedSessionId, nextOpeningFundLocal, nextOpeningFundUsd);
+
+    private async Task<CashDrawerSessionDto> CloseSessionCoreAsync(
+        decimal actualClosingBalanceLocal,
+        decimal currentExchangeRate,
+        decimal? actualClosingBalanceUsd,
+        int? expectedSessionId,
+        decimal? nextOpeningFundLocal,
+        decimal? nextOpeningFundUsd)
     {
         // T4 (Paso 13 / 8.188, S2): el campo USD solo viaja cuando el operador informó el conteo;
         // sin él, el servidor conserva el comportamiento previo y deja ClosingBalanceUsd en null.
@@ -97,6 +115,15 @@ public class CashDrawerService : ICashDrawerService
         if (expectedSessionId.HasValue)
         {
             request["expectedSessionId"] = expectedSessionId.Value;
+        }
+        // Model A (S2): the next-shift fund only travels when informed (0 is a valid zero open).
+        if (nextOpeningFundLocal.HasValue)
+        {
+            request["nextOpeningFundLocal"] = nextOpeningFundLocal.Value;
+        }
+        if (nextOpeningFundUsd.HasValue)
+        {
+            request["nextOpeningFundUsd"] = nextOpeningFundUsd.Value;
         }
 
         var signature = JsonSerializer.Serialize(request);

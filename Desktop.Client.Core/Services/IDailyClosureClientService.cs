@@ -75,6 +75,11 @@ public class CreateClosureRequest
     /// </summary>
     public decimal? ActualClosingBalanceUsd { get; set; }
 
+    /// <summary>Model A (S2): next-shift opening fund; null = legacy behavior, 0 = zero open.</summary>
+    public decimal? NextOpeningFundLocal { get; set; }
+
+    public decimal? NextOpeningFundUsd { get; set; }
+
     public List<CreateClosureDetailRequest> Details { get; set; } = new();
 }
 
@@ -92,9 +97,74 @@ public sealed class DailyClosureConflictException : InvalidOperationException
     public DailyClosureConflictException(string message) : base(message) { }
 }
 
+/// <summary>Model A (S4): one payment-method slice of a cashier breakdown row.</summary>
+public class CashierBreakdownMethodClientDto
+{
+    public string PaymentMethod { get; set; } = string.Empty;
+    public string CurrencyCode { get; set; } = string.Empty;
+    public decimal ExpectedAmount { get; set; }
+}
+
+/// <summary>Model A (S4): per-user expected-cash breakdown (Admin-only endpoint).</summary>
+public class DailyClosureCashierBreakdownUserClientDto
+{
+    public int? UserId { get; set; }
+    public string CashierName { get; set; } = string.Empty;
+    public string? CashierCedula { get; set; }
+    public int SalesCount { get; set; }
+    public decimal GrossSalesLocal { get; set; }
+    public decimal GrossSalesUsd { get; set; }
+    public decimal CollectionsLocal { get; set; }
+    public decimal CollectionsUsd { get; set; }
+    public int ReturnsCount { get; set; }
+    public decimal ReturnsLocal { get; set; }
+    public decimal ReturnsUsd { get; set; }
+    public decimal PettyCashLocal { get; set; }
+    public decimal PettyCashUsd { get; set; }
+    public decimal NetExpectedLocal { get; set; }
+    public decimal NetExpectedUsd { get; set; }
+    public List<CashierBreakdownMethodClientDto> MethodBreakdown { get; set; } = new();
+}
+
+/// <summary>Model A (S4): store-wide totals; invariant sum(users) + unattributed === storeGrandTotal.</summary>
+public class DailyClosureCashierBreakdownTotalsClientDto
+{
+    public int SalesCount { get; set; }
+    public decimal GrossSalesLocal { get; set; }
+    public decimal GrossSalesUsd { get; set; }
+    public decimal CollectionsLocal { get; set; }
+    public decimal CollectionsUsd { get; set; }
+    public int ReturnsCount { get; set; }
+    public decimal ReturnsLocal { get; set; }
+    public decimal ReturnsUsd { get; set; }
+    public decimal PettyCashLocal { get; set; }
+    public decimal PettyCashUsd { get; set; }
+    public decimal NetExpectedLocal { get; set; }
+    public decimal NetExpectedUsd { get; set; }
+    public List<CashierBreakdownMethodClientDto> MethodBreakdown { get; set; } = new();
+}
+
+/// <summary>Model A (S4): Admin-only per-user breakdown window for one daily closure.</summary>
+public class DailyClosureCashierBreakdownClientDto
+{
+    public int ClosureId { get; set; }
+    public DateTime ClosureDate { get; set; }
+    public DateTime WindowStartUtc { get; set; }
+    public DateTime WindowEndUtc { get; set; }
+    public List<DailyClosureCashierBreakdownUserClientDto> Users { get; set; } = new();
+    public DailyClosureCashierBreakdownUserClientDto? Unattributed { get; set; }
+    public DailyClosureCashierBreakdownTotalsClientDto? StoreGrandTotal { get; set; }
+}
+
 public interface IDailyClosureClientService
 {
     Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc);
     Task<DailyClosureDto?> GetClosureByDateAsync(DateTime date, CancellationToken cancellationToken = default);
     Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request, string? idempotencyKey = null);
+
+    /// <summary>Model A (S4): Admin-only breakdown by closure id; null when the closure does not exist.</summary>
+    Task<DailyClosureCashierBreakdownClientDto?> GetCashierBreakdownAsync(int closureId, CancellationToken cancellationToken = default);
+
+    /// <summary>Model A (S4): Admin-only breakdown by closure date; null when no closure exists that day.</summary>
+    Task<DailyClosureCashierBreakdownClientDto?> GetCashierBreakdownByDateAsync(DateTime date, CancellationToken cancellationToken = default);
 }

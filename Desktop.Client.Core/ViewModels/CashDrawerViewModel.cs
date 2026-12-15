@@ -211,10 +211,17 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
     public bool IsAdmin => _userSession?.IsAdmin == true;
 
     /// <summary>
-    /// 8.153 (SEC-06): arqueo ciego. Solo Admin/Manager ven el efectivo teórico de la caja; sin
-    /// sesión el permiso falla cerrado (mismo criterio que <see cref="IsAdmin"/>).
+    /// Model A (S1): solo Admin ve el efectivo teórico de la caja; sin sesión el permiso falla
+    /// cerrado (mismo criterio que <see cref="IsAdmin"/>).
     /// </summary>
-    public bool CanViewTheoreticalBalance => _userSession?.IsAdmin == true || _userSession?.IsManager == true;
+    public bool CanViewTheoreticalBalance => _userSession?.IsAdmin == true;
+
+    // Model A (S1): historial y gastos de caja chica solo se consultan para Admin. Sin
+    // UserSession inyectada (dobles headless) se conserva el legacy; con sesión real, Admin.
+    private bool CanFetchAdminCashData => _userSession == null || _userSession.IsAdmin;
+
+    /// <summary>Model A (S1): la sección de movimientos de caja solo es visible para Admin.</summary>
+    public bool CanViewCashMovements => CanFetchAdminCashData && IsCashMovementsSectionVisible;
 
     /// <summary>
     /// 8.201 (S1): apertura manual con fondo dual. Sin sesión activa, el overlay de apertura
@@ -469,7 +476,10 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
             ActiveSession = await _cashDrawerService.GetActiveSessionAsync();
 
             // Despues de resolver la sesion activa, balances/historial/saldo son independientes.
-            var historyTask = _cashDrawerService.GetHistoryAsync(HistoryWindowSize);
+            // Model A (S1): el historial solo se consulta para Admin (un no-Admin nunca recibe 403 al abrir la caja).
+            var historyTask = CanFetchAdminCashData
+                ? _cashDrawerService.GetHistoryAsync(HistoryWindowSize)
+                : Task.FromResult(new System.Collections.Generic.List<CashTransactionDto>());
             var physicalTask = LoadPhysicalMethodBalancesAsync();
             var balanceTask = ActiveSession != null && CanViewTheoreticalBalance
                 ? _cashDrawerService.GetCurrentBalanceLocalAsync(ActiveSession.Id)
@@ -516,7 +526,8 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
             StartupTimeline.Mark("Wpf.CashDrawer.Load.Done");
 
             // T4 (Paso 13 / 8.188, S1): el panel de caja chica conserva el turno sincronizado.
-            if (IsPettyCashPanelOpen)
+            // Model A (S1): el listado de caja chica solo se refresca para Admin.
+            if (IsPettyCashPanelOpen && CanFetchAdminCashData)
             {
                 await LoadPettyCashAsync();
             }

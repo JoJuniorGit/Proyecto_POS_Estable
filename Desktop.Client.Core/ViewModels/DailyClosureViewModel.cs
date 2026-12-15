@@ -186,6 +186,68 @@ public sealed class ElectronicRefundRowViewModel
     }
 }
 
+/// <summary>Model A (S4): one attributed (or unattributed) row of the Admin-only breakdown.</summary>
+public sealed class CashierBreakdownRowViewModel
+{
+    public CashierBreakdownRowViewModel(DailyClosureCashierBreakdownUserClientDto source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        UserId = source.UserId;
+        CashierName = string.IsNullOrWhiteSpace(source.CashierName) ? "Sin atribuir" : source.CashierName;
+        CashierCedula = string.IsNullOrWhiteSpace(source.CashierCedula) ? "—" : source.CashierCedula;
+        SalesCount = source.SalesCount;
+        GrossSalesLocal = source.GrossSalesLocal;
+        GrossSalesUsd = source.GrossSalesUsd;
+        CollectionsLocal = source.CollectionsLocal;
+        CollectionsUsd = source.CollectionsUsd;
+        ReturnsCount = source.ReturnsCount;
+        ReturnsLocal = source.ReturnsLocal;
+        ReturnsUsd = source.ReturnsUsd;
+        PettyCashLocal = source.PettyCashLocal;
+        PettyCashUsd = source.PettyCashUsd;
+        NetExpectedLocal = source.NetExpectedLocal;
+        NetExpectedUsd = source.NetExpectedUsd;
+        MethodBreakdown = source.MethodBreakdown ?? new System.Collections.Generic.List<CashierBreakdownMethodClientDto>();
+    }
+
+    public int? UserId { get; }
+    public string CashierName { get; }
+    public string CashierCedula { get; }
+    public int SalesCount { get; }
+    public decimal GrossSalesLocal { get; }
+    public decimal GrossSalesUsd { get; }
+    public decimal CollectionsLocal { get; }
+    public decimal CollectionsUsd { get; }
+    public int ReturnsCount { get; }
+    public decimal ReturnsLocal { get; }
+    public decimal ReturnsUsd { get; }
+    public decimal PettyCashLocal { get; }
+    public decimal PettyCashUsd { get; }
+    public decimal NetExpectedLocal { get; }
+    public decimal NetExpectedUsd { get; }
+    public System.Collections.Generic.List<CashierBreakdownMethodClientDto> MethodBreakdown { get; }
+
+    public bool HasAnyActivity => SalesCount != 0 || ReturnsCount != 0
+        || GrossSalesLocal != 0m || GrossSalesUsd != 0m
+        || CollectionsLocal != 0m || CollectionsUsd != 0m
+        || ReturnsLocal != 0m || ReturnsUsd != 0m
+        || PettyCashLocal != 0m || PettyCashUsd != 0m
+        || NetExpectedLocal != 0m || NetExpectedUsd != 0m;
+
+    public string GrossSalesLocalDisplay => CurrencyDisplay.FormatSecondary(GrossSalesLocal);
+    public string GrossSalesUsdDisplay => CurrencyDisplay.FormatPrimary(GrossSalesUsd);
+    public string CollectionsLocalDisplay => CurrencyDisplay.FormatSecondary(CollectionsLocal);
+    public string CollectionsUsdDisplay => CurrencyDisplay.FormatPrimary(CollectionsUsd);
+    public string ReturnsLocalDisplay => CurrencyDisplay.FormatSecondary(ReturnsLocal);
+    public string ReturnsUsdDisplay => CurrencyDisplay.FormatPrimary(ReturnsUsd);
+    public string PettyCashLocalDisplay => CurrencyDisplay.FormatSecondary(PettyCashLocal);
+    public string PettyCashUsdDisplay => CurrencyDisplay.FormatPrimary(PettyCashUsd);
+    public string NetExpectedLocalDisplay => CurrencyDisplay.FormatSecondary(NetExpectedLocal);
+    public string NetExpectedUsdDisplay => CurrencyDisplay.FormatPrimary(NetExpectedUsd);
+    public string SalesSummaryDisplay => $"{SalesCount} venta(s)";
+    public string ReturnsSummaryDisplay => $"{ReturnsCount} devolución(es)";
+}
+
 public partial class DailyClosureViewModel : ObservableObject, IDisposable
 {
     private readonly IDailyClosureClientService _closureService;
@@ -204,6 +266,141 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     /// igual que el esperado Bs.S (blind closing 8.153). El cajero conserva el conteo ciego.
     /// </summary>
     public bool CanViewExpectedUsd => UserSession?.IsAdmin == true || UserSession?.IsManager == true;
+
+    /// <summary>Model A (S4): the per-user breakdown is strictly Admin-only.</summary>
+    public bool CanViewCashierBreakdown => UserSession?.IsAdmin == true;
+
+    // Model A (S3): sin UserSession/usuario inyectado (dobles headless) se conserva el legacy;
+    // con sesión real solo Admin o el permiso por usuario habilitan el cierre general.
+    private bool HasDailyClosurePermission => UserSession == null
+        || UserSession.CurrentUser == null
+        || UserSession.CanCloseDailySales;
+
+    /// <summary>Model A (S2): fondo inicial del siguiente turno (vacío = legacy).</summary>
+    private string _nextOpeningFundLocalText = string.Empty;
+    public string NextOpeningFundLocalText
+    {
+        get => _nextOpeningFundLocalText;
+        set => SetProperty(ref _nextOpeningFundLocalText, value);
+    }
+
+    private string _nextOpeningFundUsdText = string.Empty;
+    public string NextOpeningFundUsdText
+    {
+        get => _nextOpeningFundUsdText;
+        set => SetProperty(ref _nextOpeningFundUsdText, value);
+    }
+
+    public bool TryGetNextOpeningFunds(out decimal? nextOpeningFundLocal, out decimal? nextOpeningFundUsd, out string? error)
+    {
+        nextOpeningFundLocal = null;
+        nextOpeningFundUsd = null;
+        error = null;
+
+        if (!string.IsNullOrWhiteSpace(NextOpeningFundLocalText))
+        {
+            if (!DesktopMoneyParser.TryParse(NextOpeningFundLocalText, out decimal parsedLocal) || parsedLocal < 0m)
+            {
+                error = "Ingrese un fondo inicial siguiente turno válido en moneda local (mayor o igual a cero) o déjelo vacío.";
+                return false;
+            }
+
+            nextOpeningFundLocal = parsedLocal;
+        }
+
+        if (!string.IsNullOrWhiteSpace(NextOpeningFundUsdText))
+        {
+            if (!DesktopMoneyParser.TryParse(NextOpeningFundUsdText, out decimal parsedUsd) || parsedUsd < 0m)
+            {
+                error = "Ingrese un fondo inicial siguiente turno válido en USD (mayor o igual a cero) o déjelo vacío.";
+                return false;
+            }
+
+            nextOpeningFundUsd = parsedUsd;
+        }
+
+        return true;
+    }
+
+    public ObservableCollection<CashierBreakdownRowViewModel> CashierBreakdownRows { get; } = new();
+
+    private CashierBreakdownRowViewModel? _unattributedBreakdownRow;
+    public CashierBreakdownRowViewModel? UnattributedBreakdownRow
+    {
+        get => _unattributedBreakdownRow;
+        private set
+        {
+            if (SetProperty(ref _unattributedBreakdownRow, value))
+            {
+                OnPropertyChanged(nameof(HasUnattributedBreakdown));
+            }
+        }
+    }
+
+    public bool HasUnattributedBreakdown => UnattributedBreakdownRow?.HasAnyActivity == true;
+
+    private DailyClosureCashierBreakdownClientDto? _cashierBreakdown;
+    public DailyClosureCashierBreakdownClientDto? CashierBreakdown
+    {
+        get => _cashierBreakdown;
+        private set
+        {
+            if (SetProperty(ref _cashierBreakdown, value))
+            {
+                OnPropertyChanged(nameof(HasCashierBreakdown));
+                OnPropertyChanged(nameof(StoreGrandTotalLocalDisplay));
+                OnPropertyChanged(nameof(StoreGrandTotalUsdDisplay));
+            }
+        }
+    }
+
+    public bool HasCashierBreakdown => CashierBreakdown != null;
+
+    public string StoreGrandTotalLocalDisplay => CashierBreakdown?.StoreGrandTotal is { } total
+        ? CurrencyDisplay.FormatSecondary(total.NetExpectedLocal)
+        : "—";
+
+    public string StoreGrandTotalUsdDisplay => CashierBreakdown?.StoreGrandTotal is { } total
+        ? CurrencyDisplay.FormatPrimary(total.NetExpectedUsd)
+        : "—";
+
+    [RelayCommand]
+    private async Task LoadCashierBreakdownAsync()
+    {
+        CashierBreakdownRows.Clear();
+        UnattributedBreakdownRow = null;
+        CashierBreakdown = null;
+
+        if (!CanViewCashierBreakdown) return;
+
+        try
+        {
+            var dto = LastCreatedClosure?.Id > 0
+                ? await _closureService.GetCashierBreakdownAsync(LastCreatedClosure!.Id)
+                : await _closureService.GetCashierBreakdownByDateAsync(LocalClosureNow().Date);
+            if (dto == null) return;
+
+            CashierBreakdown = dto;
+            if (dto.Users != null)
+            {
+                foreach (var user in dto.Users)
+                {
+                    if (user != null)
+                    {
+                        CashierBreakdownRows.Add(new CashierBreakdownRowViewModel(user));
+                    }
+                }
+            }
+
+            UnattributedBreakdownRow = dto.Unattributed == null
+                ? null
+                : new CashierBreakdownRowViewModel(dto.Unattributed);
+        }
+        catch (Exception ex)
+        {
+            _dialogService.ShowError("Desglose por usuario", $"No se pudo cargar el desglose por usuario: {ex.Message}");
+        }
+    }
 
     /// <summary>
     /// El metodo USD solo participa del cierre cuando tuvo cobros en la jornada. En ese caso
@@ -602,8 +799,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The command must never fire while loading, after a saved closure, or with no rows.</summary>
-    public bool CanConfirmClosure => !IsLoading && !IsSaved && DetailRows.Count > 0;
+    /// <summary>The command must never fire while loading, after a saved closure, with no rows, or without the per-user permission.</summary>
+    public bool CanConfirmClosure => HasDailyClosurePermission && !IsLoading && !IsSaved && DetailRows.Count > 0;
 
     /// <summary>
     /// Permite exportar desde el cierre oficial devuelto por el servidor o desde el borrador
@@ -668,6 +865,10 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     public async Task LoadExpectedTotalsAsync()
     {
         if (UserSession != null && !UserSession.IsLoggedIn) return;
+
+        // Model A (S3, advisory): sin el permiso de cierre general no se consultan los totales
+        // del servidor (el panel ya está gateado en XAML; esto evita la llamada y su diálogo).
+        if (!HasDailyClosurePermission) return;
 
         ResetClosureAttempt();
         HasConflictRecoveryFailure = false;
@@ -824,6 +1025,12 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanConfirmClosure))]
     private async Task ConfirmClosure()
     {
+        if (!HasDailyClosurePermission)
+        {
+            _dialogService.ShowWarning("Advertencia", "Su usuario no tiene el permiso para realizar el cierre general del día. Solicite a un Administrador que lo habilite en su usuario.");
+            return;
+        }
+
         if (!DetailRows.Any())
         {
             _dialogService.ShowWarning("Advertencia", "No hay datos de métodos de pago para procesar el cierre.");
@@ -838,6 +1045,12 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (!TryGetNextOpeningFunds(out decimal? nextOpeningFundLocal, out decimal? nextOpeningFundUsd, out string? fundError))
+        {
+            _dialogService.ShowWarning("Advertencia", fundError ?? "Ingrese un fondo inicial siguiente turno válido o déjelo vacío.");
+            return;
+        }
+
         string confirmMessage = BuildConfirmationMessage(actualClosingBalanceUsd);
         string dialogTitle = IsBlindClosing ? "Confirmar Arqueo a Ciegas" : "Confirmar Cierre Diario (Admin)";
 
@@ -849,6 +1062,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             UserId = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Admin",
             Observation = Observation,
             ActualClosingBalanceUsd = actualClosingBalanceUsd,
+            NextOpeningFundLocal = nextOpeningFundLocal,
+            NextOpeningFundUsd = nextOpeningFundUsd,
             Details = DetailRows.Select(r => new Services.CreateClosureDetailRequest
             {
                 PaymentMethodId = r.PaymentMethodId,
@@ -865,6 +1080,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             request.UserId,
             request.Observation,
             request.ActualClosingBalanceUsd,
+            request.NextOpeningFundLocal,
+            request.NextOpeningFundUsd,
             Details = request.Details.Select(d => new
             {
                 d.PaymentMethodId,
@@ -899,6 +1116,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             }
             await LoadExpectedTotalsAsync();
             IsSaved = true;
+            await LoadCashierBreakdownAsync();
         }
         catch (DailyClosureConflictException ex)
         {
