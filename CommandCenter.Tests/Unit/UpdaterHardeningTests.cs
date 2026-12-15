@@ -751,6 +751,43 @@ public sealed class UpdaterHardeningTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => RollbackJournal.Load(missingTargetBackup));
     }
 
+    [Fact]
+    public void DrainOutputAfterExit_WhenStreamsNeverComplete_KillsProcessTreeAndReturnsTimeoutResult()
+    {
+        var neverCompleting = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        int killCalls = 0;
+
+        var result = UpdaterService.Program.DrainOutputAfterExit(
+            neverCompleting,
+            neverCompleting,
+            () => 0,
+            () => killCalls++,
+            "dummy.exe",
+            "--arg",
+            TimeSpan.FromMilliseconds(50));
+
+        Assert.Equal((-1, string.Empty), result);
+        Assert.Equal(1, killCalls);
+    }
+
+    [Fact]
+    public void DrainOutputAfterExit_WhenStreamsComplete_ReturnsExitCodeAndStdoutWithoutKilling()
+    {
+        int killCalls = 0;
+
+        var result = UpdaterService.Program.DrainOutputAfterExit(
+            Task.FromResult("ok"),
+            Task.FromResult(string.Empty),
+            () => 7,
+            () => killCalls++,
+            "dummy.exe",
+            "--arg",
+            TimeSpan.FromSeconds(2));
+
+        Assert.Equal((7, "ok"), result);
+        Assert.Equal(0, killCalls);
+    }
+
     private string CreateJournalBackupDir(string folderName, DateTimeOffset timestampUtc, bool commitVerified)
     {
         string dir = Path.Combine(_backupsRoot, folderName);

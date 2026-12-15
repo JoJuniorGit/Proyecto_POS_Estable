@@ -699,24 +699,53 @@ public class Program
                 return (-1, string.Empty);
             }
 
-            var stdout = stdoutTask.Result;
-            var stderr = stderrTask.Result;
-
-            if (!string.IsNullOrWhiteSpace(stdout))
-            {
-                Console.WriteLine($"[Updater] {fileName} {argumentsDisplay} -> {stdout.Trim()}");
-            }
-            if (!string.IsNullOrWhiteSpace(stderr))
-            {
-                Console.WriteLine($"[Updater] {fileName} {argumentsDisplay} (stderr) -> {stderr.Trim()}");
-            }
-            return (p.ExitCode, stdout ?? string.Empty);
+            return DrainOutputAfterExit(
+                stdoutTask,
+                stderrTask,
+                () => p.ExitCode,
+                () => p.Kill(entireProcessTree: true),
+                fileName,
+                argumentsDisplay);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[Updater] Command failed ({fileName} {argumentsDisplay}): {ex.Message}");
             return (-1, string.Empty);
         }
+    }
+
+    internal static (int ExitCode, string StdOut) DrainOutputAfterExit(
+        Task<string> stdoutTask,
+        Task<string> stderrTask,
+        Func<int> exitCodeAccessor,
+        Action killProcessTree,
+        string fileName,
+        string argumentsDisplay,
+        TimeSpan? drainTimeout = null)
+    {
+        var timeout = drainTimeout ?? TimeSpan.FromSeconds(2);
+        var drainTask = Task.WhenAll(stdoutTask, stderrTask);
+        var completed = Task.WhenAny(drainTask, Task.Delay(timeout)).GetAwaiter().GetResult();
+        if (!ReferenceEquals(completed, drainTask))
+        {
+            Console.WriteLine($"[Updater] [AVISO] El comando terminó pero stdout/stderr no se cerró en {timeout.TotalSeconds:0.#}s; se terminó el árbol de procesos ({fileName} {argumentsDisplay}).");
+            try { killProcessTree(); }
+            catch { }
+            return (-1, string.Empty);
+        }
+
+        var stdout = stdoutTask.Result;
+        var stderr = stderrTask.Result;
+
+        if (!string.IsNullOrWhiteSpace(stdout))
+        {
+            Console.WriteLine($"[Updater] {fileName} {argumentsDisplay} -> {stdout.Trim()}");
+        }
+        if (!string.IsNullOrWhiteSpace(stderr))
+        {
+            Console.WriteLine($"[Updater] {fileName} {argumentsDisplay} (stderr) -> {stderr.Trim()}");
+        }
+        return (exitCodeAccessor(), stdout ?? string.Empty);
     }
 
     static bool WaitForServiceStopped(string serviceName, int timeoutMs = 20000)
