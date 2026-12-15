@@ -742,105 +742,83 @@ public sealed class SelectedProductMarginViewModel : ObservableObject
     public decimal MarginRetail
     {
         get => _marginRetail;
-        set
-        {
-            var normalized = decimal.Round(Math.Max(0m, value), 2, MidpointRounding.AwayFromZero);
-            var formatted = SupplierInvoiceLineViewModel.FormatEditableDecimal(normalized);
-            if (_marginRetail == normalized && string.Equals(_marginRetailText, formatted, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            _marginRetail = normalized;
-            _marginRetailText = formatted;
-            OnPropertyChanged(nameof(MarginRetail));
-            OnPropertyChanged(nameof(MarginRetailText));
-            OnPropertyChanged(nameof(SuggestedRetailPriceUSD));
-            OnPropertyChanged(nameof(HasMarginCoherenceWarning));
-            OnPropertyChanged(nameof(MarginCoherenceWarningMessage));
-            _onMarginChanged?.Invoke();
-        }
+        set => SetMarginValue(value, ref _marginRetail, ref _marginRetailText, nameof(MarginRetail), nameof(MarginRetailText), nameof(SuggestedRetailPriceUSD));
     }
 
     public string MarginRetailText
     {
         get => _marginRetailText;
-        set
-        {
-            var next = value ?? string.Empty;
-            if (string.Equals(_marginRetailText, next, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            _marginRetailText = next;
-            OnPropertyChanged(nameof(MarginRetailText));
-
-            if (SupplierInvoiceLineViewModel.TryParseFlexibleDecimal(next, out var parsed))
-            {
-                var normalized = decimal.Round(Math.Max(0m, parsed), 2, MidpointRounding.AwayFromZero);
-                if (_marginRetail != normalized)
-                {
-                    _marginRetail = normalized;
-                    OnPropertyChanged(nameof(MarginRetail));
-                    OnPropertyChanged(nameof(SuggestedRetailPriceUSD));
-                    OnPropertyChanged(nameof(HasMarginCoherenceWarning));
-                    OnPropertyChanged(nameof(MarginCoherenceWarningMessage));
-                    _onMarginChanged?.Invoke();
-                }
-            }
-        }
+        set => SetMarginText(value, ref _marginRetail, ref _marginRetailText, nameof(MarginRetail), nameof(MarginRetailText), nameof(SuggestedRetailPriceUSD));
     }
 
     public decimal MarginWholesale
     {
         get => _marginWholesale;
-        set
-        {
-            var normalized = decimal.Round(Math.Max(0m, value), 2, MidpointRounding.AwayFromZero);
-            var formatted = SupplierInvoiceLineViewModel.FormatEditableDecimal(normalized);
-            if (_marginWholesale == normalized && string.Equals(_marginWholesaleText, formatted, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            _marginWholesale = normalized;
-            _marginWholesaleText = formatted;
-            OnPropertyChanged(nameof(MarginWholesale));
-            OnPropertyChanged(nameof(MarginWholesaleText));
-            OnPropertyChanged(nameof(SuggestedWholesalePriceUSD));
-            OnPropertyChanged(nameof(HasMarginCoherenceWarning));
-            OnPropertyChanged(nameof(MarginCoherenceWarningMessage));
-            _onMarginChanged?.Invoke();
-        }
+        set => SetMarginValue(value, ref _marginWholesale, ref _marginWholesaleText, nameof(MarginWholesale), nameof(MarginWholesaleText), nameof(SuggestedWholesalePriceUSD));
     }
 
     public string MarginWholesaleText
     {
         get => _marginWholesaleText;
-        set
+        set => SetMarginText(value, ref _marginWholesale, ref _marginWholesaleText, nameof(MarginWholesale), nameof(MarginWholesaleText), nameof(SuggestedWholesalePriceUSD));
+    }
+
+    private static decimal NormalizeMargin(decimal value)
+        => decimal.Round(Math.Max(0m, value), 2, MidpointRounding.AwayFromZero);
+
+    private void SetMarginValue(
+        decimal value,
+        ref decimal field,
+        ref string textField,
+        string marginPropertyName,
+        string textPropertyName,
+        string suggestedPricePropertyName)
+    {
+        var normalized = NormalizeMargin(value);
+        var formatted = SupplierInvoiceLineViewModel.FormatEditableDecimal(normalized);
+        if (field == normalized && string.Equals(textField, formatted, StringComparison.Ordinal))
         {
-            var next = value ?? string.Empty;
-            if (string.Equals(_marginWholesaleText, next, StringComparison.Ordinal))
-            {
-                return;
-            }
+            return;
+        }
 
-            _marginWholesaleText = next;
-            OnPropertyChanged(nameof(MarginWholesaleText));
+        field = normalized;
+        textField = formatted;
+        OnPropertyChanged(marginPropertyName);
+        OnPropertyChanged(textPropertyName);
+        OnPropertyChanged(suggestedPricePropertyName);
+        OnPropertyChanged(nameof(HasMarginCoherenceWarning));
+        OnPropertyChanged(nameof(MarginCoherenceWarningMessage));
+        _onMarginChanged?.Invoke();
+    }
 
-            if (SupplierInvoiceLineViewModel.TryParseFlexibleDecimal(next, out var parsed))
+    private void SetMarginText(
+        string? value,
+        ref decimal field,
+        ref string textField,
+        string marginPropertyName,
+        string textPropertyName,
+        string suggestedPricePropertyName)
+    {
+        var next = value ?? string.Empty;
+        if (string.Equals(textField, next, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        textField = next;
+        OnPropertyChanged(textPropertyName);
+
+        if (SupplierInvoiceLineViewModel.TryParseFlexibleDecimal(next, out var parsed))
+        {
+            var normalized = NormalizeMargin(parsed);
+            if (field != normalized)
             {
-                var normalized = decimal.Round(Math.Max(0m, parsed), 2, MidpointRounding.AwayFromZero);
-                if (_marginWholesale != normalized)
-                {
-                    _marginWholesale = normalized;
-                    OnPropertyChanged(nameof(MarginWholesale));
-                    OnPropertyChanged(nameof(SuggestedWholesalePriceUSD));
-                    OnPropertyChanged(nameof(HasMarginCoherenceWarning));
-                    OnPropertyChanged(nameof(MarginCoherenceWarningMessage));
-                    _onMarginChanged?.Invoke();
-                }
+                field = normalized;
+                OnPropertyChanged(marginPropertyName);
+                OnPropertyChanged(suggestedPricePropertyName);
+                OnPropertyChanged(nameof(HasMarginCoherenceWarning));
+                OnPropertyChanged(nameof(MarginCoherenceWarningMessage));
+                _onMarginChanged?.Invoke();
             }
         }
     }
