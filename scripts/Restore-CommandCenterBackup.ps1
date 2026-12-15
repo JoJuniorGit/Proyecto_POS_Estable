@@ -3,7 +3,8 @@
     Script local de emergencia para restaurar un respaldo binario (.dump) de CommandCenter POS.
 .DESCRIPTION
     Ejecutable unicamente en el servidor local como Administrador:
-    1. Valida el archivo de respaldo y su SHA-256 contra backup-history.jsonl (si existe registro).
+    1. Valida de forma fail-closed el archivo de respaldo y su SHA-256 contra backup-history.jsonl
+       (aborta si falta el manifiesto, es ilegible o no hay registro, salvo -AllowUnverifiedBackup; nunca omite mismatch de hash).
     2. Toma un respaldo de seguridad previo de la base actual antes de modificar nada.
     3. Detiene el servicio PosBackendService esperando estado Stopped.
     4. Termina conexiones activas y ejecuta pg_restore (--clean --if-exists --no-owner --no-privileges --exit-on-error).
@@ -16,6 +17,8 @@ param(
     [string]$BackupFile,
 
     [switch]$Force,
+
+    [switch]$AllowUnverifiedBackup,
 
     [string]$InstallDir = "",
 
@@ -114,18 +117,46 @@ try {
     $backupName = Split-Path -Leaf $resolvedBackup
     $journalPath = Join-Path $backupDir "backup-history.jsonl"
 
-    if (Test-Path $journalPath) {
-        $matchedLine = Get-Content -Path $journalPath -ErrorAction SilentlyContinue |
-            ForEach-Object { try { $_ | ConvertFrom-Json } catch { $null } } |
-            Where-Object { $_ -and $_.fileName -eq $backupName -and $_.sha256Hash } |
-            Select-Object -Last 1
+    $matchedLine = $null
+    $verificationFailureReason = $null
 
-        if ($matchedLine) {
-            if ($matchedLine.sha256Hash.ToLowerInvariant() -ne $actualHash) {
-                throw "Fallo de integridad SHA-256: el archivo fue alterado o esta corrupto (esperado=$($matchedLine.sha256Hash), actual=$actualHash)."
+    if (-not (Test-Path -LiteralPath $journalPath -PathType Leaf)) {
+        $verificationFailureReason = "No se encontro el manifiesto de integridad '$journalPath'."
+    } else {
+        try {
+            $journalLines = [System.IO.File]::ReadAllLines($journalPath, [System.Text.Encoding]::UTF8)
+            foreach ($line in $journalLines) {
+                if ([string]::IsNullOrWhiteSpace($line)) {
+                    continue
+                }
+                try {
+                    $entry = $line | ConvertFrom-Json -ErrorAction Stop
+                } catch {
+                    continue
+                }
+                if ($entry -and ($entry.PSObject.Properties['fileName']) -and ($entry.PSObject.Properties['sha256Hash']) -and
+                    $entry.fileName -eq $backupName -and -not [string]::IsNullOrWhiteSpace([string]$entry.sha256Hash)) {
+                    $matchedLine = $entry
+                }
             }
-            Write-Host "      SHA-256 verificado contra backup-history.jsonl: OK" -ForegroundColor Green
+            if (-not $matchedLine) {
+                $verificationFailureReason = "No existe entrada con sha256Hash para '$backupName' en '$journalPath'."
+            }
+        } catch {
+            $verificationFailureReason = "No se pudo leer el manifiesto de integridad '$journalPath': $($_.Exception.Message)"
         }
+    }
+
+    if ($matchedLine) {
+        $expectedHash = ([string]$matchedLine.sha256Hash).Trim().ToLowerInvariant()
+        if ($expectedHash -ne $actualHash) {
+            throw "Fallo de integridad SHA-256: el archivo fue alterado o esta corrupto (esperado=$expectedHash, actual=$actualHash)."
+        }
+        Write-Host "      SHA-256 verificado contra backup-history.jsonl: OK" -ForegroundColor Green
+    } elseif ($AllowUnverifiedBackup) {
+        Write-Host "ADVERTENCIA (-AllowUnverifiedBackup): $verificationFailureReason Continuando restauracion sin verificacion contra manifiesto (SHA-256 actual=$actualHash)." -ForegroundColor Yellow
+    } else {
+        throw "Verificacion de respaldo abortada (fail-closed): $verificationFailureReason Use -AllowUnverifiedBackup solo para restauraciones de emergencia sin manifiesto."
     }
 
     if (-not $Force) {
