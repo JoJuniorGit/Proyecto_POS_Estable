@@ -214,19 +214,34 @@ public class Program
     private static bool TryParseArguments(string[] args, out UpdaterOptions options)
     {
         options = new UpdaterOptions();
+        var seenFlags = new HashSet<string>(StringComparer.Ordinal);
 
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
             if (arg == "--rollback-latest")
             {
+                if (!seenFlags.Add(arg))
+                {
+                    Console.WriteLine($"[Updater] ERROR CRÍTICO: El argumento '{arg}' está duplicado.");
+                    return false;
+                }
+
                 options.RollbackLatest = true;
                 continue;
             }
 
             if (arg is "--targetDir" or "--serviceName" or "--package" or "--hash" or "--healthUrl" or "--rollback")
             {
-                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
+                if (!seenFlags.Add(arg))
+                {
+                    Console.WriteLine($"[Updater] ERROR CRÍTICO: El argumento '{arg}' está duplicado.");
+                    return false;
+                }
+
+                if (i + 1 >= args.Length
+                    || string.IsNullOrWhiteSpace(args[i + 1])
+                    || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 {
                     Console.WriteLine($"[Updater] ERROR CRÍTICO: El argumento '{arg}' requiere un valor.");
                     return false;
@@ -255,6 +270,11 @@ public class Program
                         options.RollbackDir = value;
                         break;
                 }
+            }
+            else
+            {
+                Console.WriteLine($"[Updater] ERROR CRÍTICO: Argumento desconocido o inesperado: '{arg}'.");
+                return false;
             }
         }
 

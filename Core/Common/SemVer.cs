@@ -1,17 +1,27 @@
 using System.Globalization;
 
+#if UPDATER_SERVICE_STANDALONE
 namespace UpdaterService;
+#else
+namespace Core.Common;
+#endif
 
 /// <summary>
-/// Parser y comparador estricto de SemVer 2.0.0 para validar versiones de manifiestos y evitar downgrades.
+/// Parser y comparador de SemVer 2.0.0 (con soporte opcional para versiones heredadas de 4 partes)
+/// para validar manifiestos, evitar downgrades y verificar compatibilidad cliente/servidor.
 /// </summary>
+#if UPDATER_SERVICE_STANDALONE
 internal readonly record struct SemVer : IComparable<SemVer>
+#else
+public readonly record struct SemVer : IComparable<SemVer>
+#endif
 {
-    private SemVer(int major, int minor, int patch, string? preRelease, string? buildMetadata, string raw)
+    private SemVer(int major, int minor, int patch, int revision, string? preRelease, string? buildMetadata, string raw)
     {
         Major = major;
         Minor = minor;
         Patch = patch;
+        Revision = revision;
         PreRelease = preRelease;
         BuildMetadata = buildMetadata;
         Raw = raw;
@@ -23,13 +33,15 @@ internal readonly record struct SemVer : IComparable<SemVer>
 
     public int Patch { get; }
 
+    public int Revision { get; }
+
     public string? PreRelease { get; }
 
     public string? BuildMetadata { get; }
 
     public string Raw { get; }
 
-    public static bool TryParse(string? value, out SemVer result)
+    public static bool TryParse(string? value, out SemVer result, bool allowFourPartVersion = false)
     {
         result = default;
         if (string.IsNullOrEmpty(value))
@@ -69,7 +81,9 @@ internal readonly record struct SemVer : IComparable<SemVer>
         }
 
         string[] coreParts = core.Split('.');
-        if (coreParts.Length != 3)
+        bool isThreePart = coreParts.Length == 3;
+        bool isFourPart = allowFourPartVersion && coreParts.Length == 4;
+        if (!isThreePart && !isFourPart)
         {
             return false;
         }
@@ -81,7 +95,13 @@ internal readonly record struct SemVer : IComparable<SemVer>
             return false;
         }
 
-        result = new SemVer(major, minor, patch, preRelease, buildMetadata, value);
+        int revision = 0;
+        if (isFourPart && !TryParseCorePart(coreParts[3], out revision))
+        {
+            return false;
+        }
+
+        result = new SemVer(major, minor, patch, revision, preRelease, buildMetadata, value);
         return true;
     }
 
@@ -100,6 +120,12 @@ internal readonly record struct SemVer : IComparable<SemVer>
         }
 
         cmp = Patch.CompareTo(other.Patch);
+        if (cmp != 0)
+        {
+            return cmp;
+        }
+
+        cmp = Revision.CompareTo(other.Revision);
         if (cmp != 0)
         {
             return cmp;

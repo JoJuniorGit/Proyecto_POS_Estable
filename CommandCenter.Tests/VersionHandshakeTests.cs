@@ -92,4 +92,50 @@ public class VersionHandshakeTests
 
         Assert.True(nextCalled);
     }
+
+    [Theory]
+    [InlineData("1.2.3-rc.1", "1.2.3-rc.1", true, (int)HttpStatusCode.OK)]
+    [InlineData("1.2.3-rc.1", "1.2.2", true, (int)HttpStatusCode.OK)]
+    [InlineData("1.2.3.0", "1.2.3", true, (int)HttpStatusCode.OK)]
+    [InlineData("1.2.3-rc.1", "1.2.3", false, (int)HttpStatusCode.UpgradeRequired)]
+    [InlineData("not-a-version", "1.2.3", false, (int)HttpStatusCode.UpgradeRequired)]
+    public async Task VersionCheckMiddleware_SemVerAndLegacyVersions_EnforcesPrecedenceAndFailClosed(
+        string clientVersion,
+        string minimumClientVersion,
+        bool expectedAllowed,
+        int expectedStatusCode)
+    {
+        var (nextCalled, context) = await InvokeMiddlewareAsync(clientVersion, minimumClientVersion);
+
+        Assert.Equal(expectedAllowed, nextCalled);
+        Assert.Equal(expectedStatusCode, context.Response.StatusCode);
+    }
+
+    private static async Task<(bool NextCalled, DefaultHttpContext Context)> InvokeMiddlewareAsync(
+        string clientVersion,
+        string minimumClientVersion)
+    {
+        var settings = new SystemSettingsOptions
+        {
+            MinimumClientVersion = minimumClientVersion,
+            ServerVersion = minimumClientVersion
+        };
+        var optionsMonitor = new MockOptionsMonitor<SystemSettingsOptions>(settings);
+
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/api/sales";
+        context.Request.Method = "GET";
+        context.Request.Headers["X-Client-Version"] = clientVersion;
+        context.Response.Body = new MemoryStream();
+
+        bool nextCalled = false;
+        var middleware = new VersionCheckMiddleware(_ =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(context, optionsMonitor);
+        return (nextCalled, context);
+    }
 }

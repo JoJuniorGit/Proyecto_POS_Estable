@@ -133,6 +133,26 @@ public class Lote14BVersionCheckMiddlewareTests
         Assert.True(nextCalled);
     }
 
+    [Theory]
+    [InlineData("1.2.3-rc.1", "1.2.3-rc.1", true, (int)HttpStatusCode.OK)]
+    [InlineData("1.2.3-rc.1", "1.2.2", true, (int)HttpStatusCode.OK)]
+    [InlineData("1.2.3.0", "1.2.3", true, (int)HttpStatusCode.OK)]
+    [InlineData("1.2.3-rc.1", "1.2.3", false, (int)HttpStatusCode.UpgradeRequired)]
+    [InlineData("not-a-version", "1.2.3", false, (int)HttpStatusCode.UpgradeRequired)]
+    public async Task VersionCheckMiddleware_SemVerAndLegacyVersions_EnforcesPrecedenceAndFailClosed(
+        string clientVersion,
+        string minimumClientVersion,
+        bool expectedAllowed,
+        int expectedStatusCode)
+    {
+        var (nextCalled, context) = await InvokeAsync(
+            request => request.Headers["X-Client-Version"] = clientVersion,
+            minimumClientVersion: minimumClientVersion);
+
+        Assert.Equal(expectedAllowed, nextCalled);
+        Assert.Equal(expectedStatusCode, context.Response.StatusCode);
+    }
+
     private static async Task<(bool NextCalled, DefaultHttpContext Context)> InvokeAsync(
         Action<HttpRequest> configureRequest,
         string minimumClientVersion = "1.2.0",

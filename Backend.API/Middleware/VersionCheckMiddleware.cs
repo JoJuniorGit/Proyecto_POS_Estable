@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+using Core.Common;
 using Core.Configuration;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -78,16 +79,9 @@ public class VersionCheckMiddleware
             return;
         }
 
-        bool isVersionOk = false;
-        if (!string.IsNullOrWhiteSpace(clientVersionHeader) &&
-            Version.TryParse(clientVersionHeader, out var clientVer) &&
-            Version.TryParse(settings.MinimumClientVersion, out var minVer))
-        {
-            if (clientVer >= minVer)
-            {
-                isVersionOk = true;
-            }
-        }
+        bool isVersionOk = SemVer.TryParse(clientVersionHeader.Trim(), out var clientVer, allowFourPartVersion: true)
+            && SemVer.TryParse(settings.MinimumClientVersion?.Trim(), out var minVer, allowFourPartVersion: true)
+            && clientVer >= minVer;
 
         if (!isVersionOk)
         {

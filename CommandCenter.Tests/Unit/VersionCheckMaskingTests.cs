@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Backend.API.Controllers;
 using Backend.API.DTOs;
+using Core.Common;
 using Core.Configuration;
 using Desktop.Client.ViewModels;
 using Microsoft.AspNetCore.Http;
@@ -112,9 +113,60 @@ public class VersionCheckMaskingTests
         Assert.False(vm.StartUpdateCommand.CanExecute(null));
     }
 
-    private static VersionCheckController CreateController(bool isAuthenticated)
+    [Theory]
+    [InlineData("1.2.3-rc.1", "1.2.3-rc.1", true)]
+    [InlineData("1.2.3-rc.1", "1.2.2", true)]
+    [InlineData("1.2.3-rc.1", "1.2.3", false)]
+    [InlineData("1.2.3.0", "1.2.3", true)]
+    [InlineData("not-a-version", "1.2.3", false)]
+    public void CheckVersion_SemVerAndLegacyClientVersions_EvaluatesCompatibilityCorrectly(
+        string clientVersion,
+        string minimumClientVersion,
+        bool expectedCompatible)
     {
-        var controller = new VersionCheckController(new MockOptionsMonitor<SystemSettingsOptions>(SampleSettings));
+        var controller = CreateController(
+            isAuthenticated: false,
+            new SystemSettingsOptions
+            {
+                ServerVersion = SampleSettings.ServerVersion,
+                MinimumClientVersion = minimumClientVersion,
+                UpdateServerUrl = SampleSettings.UpdateServerUrl
+            });
+
+        var result = Assert.IsType<OkObjectResult>(controller.CheckVersion("Desktop", clientVersion));
+        var dto = Assert.IsType<VersionCheckResponseDto>(result.Value);
+
+        Assert.Equal(expectedCompatible, dto.IsClientCompatible);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("auto")]
+    [InlineData("AUTO")]
+    public void CheckVersion_AuthenticatedClientWithAutoOrBlankServerVersion_ResolvesFromAssemblyVersion(
+        string configuredServerVersion)
+    {
+        var controller = CreateController(
+            isAuthenticated: true,
+            new SystemSettingsOptions
+            {
+                ServerVersion = configuredServerVersion,
+                MinimumClientVersion = "1.0.0",
+                UpdateServerUrl = SampleSettings.UpdateServerUrl
+            });
+
+        var result = Assert.IsType<OkObjectResult>(controller.CheckVersion("Desktop", "1.0.0"));
+        var dto = Assert.IsType<VersionCheckResponseDto>(result.Value);
+
+        Assert.Equal(AppVersionHelper.CurrentVersion, dto.ServerVersion);
+    }
+
+    private static VersionCheckController CreateController(
+        bool isAuthenticated,
+        SystemSettingsOptions? settings = null)
+    {
+        var controller = new VersionCheckController(new MockOptionsMonitor<SystemSettingsOptions>(settings ?? SampleSettings));
         var httpContext = new DefaultHttpContext();
         if (isAuthenticated)
         {

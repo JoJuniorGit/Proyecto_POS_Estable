@@ -1,5 +1,6 @@
 using System;
 using Backend.API.DTOs;
+using Core.Common;
 using Core.Configuration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -41,22 +42,28 @@ public class VersionCheckController : ControllerBase
             });
         }
 
+        string minimumClientVersion = settings.MinimumClientVersion ?? string.Empty;
         bool isCompatible = true;
-        if (!string.IsNullOrWhiteSpace(clientVersion) &&
-            Version.TryParse(clientVersion, out var clientVer) &&
-            Version.TryParse(settings.MinimumClientVersion, out var minVer))
+        if (!string.IsNullOrWhiteSpace(clientVersion))
         {
-            isCompatible = clientVer >= minVer;
+            isCompatible = SemVer.TryParse(clientVersion.Trim(), out var clientVer, allowFourPartVersion: true)
+                && SemVer.TryParse(minimumClientVersion.Trim(), out var minVer, allowFourPartVersion: true)
+                && clientVer >= minVer;
         }
 
         // Round 5 #6: ocultar versión exacta del servidor, mínimo requerido y URL de actualización
         // a invocadores no autenticados manteniendo IsClientCompatible exacto para el lockout pre-login.
         bool isAuthenticated = User?.Identity?.IsAuthenticated == true;
+        string resolvedServerVersion =
+            string.IsNullOrWhiteSpace(settings.ServerVersion) ||
+            string.Equals(settings.ServerVersion.Trim(), "auto", StringComparison.OrdinalIgnoreCase)
+                ? AppVersionHelper.CurrentVersion
+                : settings.ServerVersion.Trim();
 
         return Ok(new VersionCheckResponseDto
         {
-            ServerVersion = isAuthenticated ? settings.ServerVersion : "*",
-            MinimumClientVersion = isAuthenticated ? settings.MinimumClientVersion : "*",
+            ServerVersion = isAuthenticated ? resolvedServerVersion : "*",
+            MinimumClientVersion = isAuthenticated ? minimumClientVersion : "*",
             UpdateServerUrl = isAuthenticated ? settings.UpdateServerUrl : null,
             ClientVersionReceived = clientVersion ?? "0.0.0",
             IsClientCompatible = isCompatible

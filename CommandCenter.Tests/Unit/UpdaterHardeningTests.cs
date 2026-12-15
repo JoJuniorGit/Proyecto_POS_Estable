@@ -139,6 +139,27 @@ public sealed class UpdaterHardeningTests : IDisposable
         Assert.True(hugeA.CompareTo(hugeB) < 0);
     }
 
+    [Fact]
+    public void SemVer_TryParse_FourPartVersion_AllowedOnlyWhenOptedInAndComparesEqualToThreePart()
+    {
+        Assert.False(SemVer.TryParse("1.0.0.0", out _));
+        Assert.True(SemVer.TryParse("1.2.3.0", out var v, allowFourPartVersion: true));
+        Assert.True(SemVer.TryParse("1.2.3", out var threePart));
+        Assert.True(SemVer.TryParse("1.2.3.1", out var higherRevision, allowFourPartVersion: true));
+
+        Assert.Equal(1, v.Major);
+        Assert.Equal(2, v.Minor);
+        Assert.Equal(3, v.Patch);
+        Assert.Equal(0, v.Revision);
+        Assert.Equal(0, v.CompareTo(threePart));
+        Assert.True(higherRevision > v);
+
+        Assert.False(Core.Common.SemVer.TryParse("1.0.0.0", out _));
+        Assert.True(Core.Common.SemVer.TryParse("1.2.3.0", out var coreFourPart, allowFourPartVersion: true));
+        Assert.True(Core.Common.SemVer.TryParse("1.2.3", out var coreThreePart));
+        Assert.Equal(0, coreFourPart.CompareTo(coreThreePart));
+    }
+
     [Theory]
     [InlineData("1.0")]
     [InlineData("v1.0.0")]
@@ -270,6 +291,50 @@ public sealed class UpdaterHardeningTests : IDisposable
             actions.Add(action);
             return true;
         });
+
+        Assert.Equal(1, exitCode);
+        Assert.Empty(actions);
+    }
+
+    [Theory]
+    [InlineData("misspelled-flag")]
+    [InlineData("stray-positional")]
+    [InlineData("missing-value-end")]
+    [InlineData("missing-value-before-flag")]
+    [InlineData("whitespace-value")]
+    [InlineData("duplicate-targetDir")]
+    [InlineData("duplicate-rollback-latest")]
+    public void ProgramRun_InvalidCliArguments_FailsClosedBeforeServiceControl(string caseKey)
+    {
+        string pkg = CreateSignedPackage("v100_cli.zip", "1.0.0", new Dictionary<string, string>
+        {
+            ["Backend.API.dll"] = "V100"
+        });
+
+        string[] args = caseKey switch
+        {
+            "misspelled-flag" => new[] { "--targetdir", _targetDir, "--package", pkg },
+            "stray-positional" => new[] { "stray-token", "--targetDir", _targetDir, "--package", pkg },
+            "missing-value-end" => new[] { "--package", pkg, "--targetDir" },
+            "missing-value-before-flag" => new[] { "--targetDir", "--package", pkg },
+            "whitespace-value" => new[] { "--targetDir", "   ", "--package", pkg },
+            "duplicate-targetDir" => new[] { "--targetDir", _targetDir, "--targetDir", _targetDir, "--package", pkg },
+            "duplicate-rollback-latest" => new[] { "--rollback-latest", "--rollback-latest" },
+            _ => throw new ArgumentOutOfRangeException(nameof(caseKey), caseKey, null)
+        };
+
+        var actions = new List<string>();
+        int exitCode = UpdaterService.Program.Run(
+            args,
+            testPublicKeyPemOverride: _publicKeyPem,
+            controlService: (action, _, _) =>
+            {
+                actions.Add(action);
+                return true;
+            },
+            waitForStopped: _ => true,
+            waitForRunning: _ => true,
+            updaterDataRoot: _dataRoot);
 
         Assert.Equal(1, exitCode);
         Assert.Empty(actions);
