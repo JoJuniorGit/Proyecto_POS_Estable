@@ -30,6 +30,8 @@ if defined PORT_OWNER (
     echo         y este script no puede terminarlo sin privilegios.
     echo         Ejecute scripts\deshabilitar_servicio_windows.bat como Administrador
     echo         o detenga el servicio antes de continuar.
+    :: pause: con doble clic la ventana se cierra al instante y el error quedaria invisible
+    pause
     exit /b 1
 )
 
@@ -63,6 +65,7 @@ if not "%NEED_BACKEND%"=="0" (
         dotnet build "%ROOT%\Backend.API\Backend.API.csproj" -v q --nologo -m
         if errorlevel 1 (
             echo [ERROR] Backend API build failed.
+            pause
             exit /b 1
         )
     )
@@ -78,6 +81,7 @@ if not "%NEED_DESKTOP%"=="0" (
         dotnet build "%ROOT%\Desktop.Client\Desktop.Client.csproj" -v q --nologo -m
         if errorlevel 1 (
             echo [ERROR] Desktop Client build failed.
+            pause
             exit /b 1
         )
     )
