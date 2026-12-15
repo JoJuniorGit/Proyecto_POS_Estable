@@ -63,7 +63,8 @@ public class CashDrawerPhysicalMethodBalancesTests
 
         var authorize = method.GetCustomAttribute<AuthorizeAttribute>();
         Assert.NotNull(authorize);
-        Assert.Equal("Admin,Manager", authorize!.Roles);
+        // Model A (S1): physical method balances are Admin-only.
+        Assert.Equal("Admin", authorize!.Roles);
 
         var sessionIdParameter = method.GetParameters().Single(parameter => parameter.Name == "sessionId");
         Assert.Equal(typeof(int), sessionIdParameter.ParameterType);

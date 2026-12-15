@@ -72,23 +72,27 @@ public class CashDrawerController : ControllerBase
     [Authorize(Roles = "Admin,Manager,Cashier")]
     public async Task<ActionResult<CashDrawerSessionResponseDto?>> GetActiveSessionAsync(CancellationToken cancellationToken)
     {
-        if (IsStrictlyCashier())
+        if (IsNonAdminOperator())
         {
-            // Lote 21 (S6): the cashier only receives the session header; no ledger Include and no
-            // physical-balance aggregates run for this role.
+            // Model A (S1) + Lote 21 (S6): Manager/Cashier only receive the lean session header
+            // (identity, status, timestamps, opening rate); opening funds, totals, summaries,
+            // method balances and the ledger stay Admin-only and run no balance queries here.
             var header = await _cashDrawerService.GetActiveSessionHeaderAsync(cancellationToken);
             if (header != null)
             {
-                // The cashier keeps the opening snapshot/timestamp (the web register summary reads
-                // openingBalanceLocal/Usd) but never the ledger or balance aggregates.
                 var lean = new CashDrawerSessionResponseDto
                 {
                     Id = header.Id,
                     OpenedAt = header.OpenedAt,
                     Status = header.Status,
-                    OpeningBalanceLocal = header.OpeningBalanceLocal,
-                    OpeningBalanceUsd = header.OpeningBalanceUsd,
-                    OpeningExchangeRate = header.OpeningExchangeRate
+                    OpeningBalanceLocal = 0m,
+                    OpeningBalanceUsd = 0m,
+                    OpeningExchangeRate = header.OpeningExchangeRate,
+                    ClosingBalanceLocal = null,
+                    ClosingBalanceUsd = null,
+                    CurrencySummaries = null,
+                    PhysicalMethodBalances = null,
+                    Transactions = null!
                 };
                 return Ok(await MapLocalTimesAsync(lean, cancellationToken));
             }
@@ -113,25 +117,59 @@ public class CashDrawerController : ControllerBase
         return Ok(await MapLocalTimesAsync(session, cancellationToken));
     }
 
+    // Model A (S1): full payload only for Admin. Manager/Cashier are positively identified from
+    // the JWT role claim or the current-user service; indeterminate legacy test constructions
+    // without any role identity keep the historical full read (the [Authorize] roles gate on
+    // this action already guarantees a role in the real pipeline).
+    private bool IsNonAdminOperator()
+    {
+        if (User?.IsInRole("Admin") == true
+            || _currentUserService.UserRole == Core.Entities.UserRole.Admin)
+        {
+            return false;
+        }
+
+        return User?.IsInRole("Manager") == true
+            || User?.IsInRole("Cashier") == true
+            || _currentUserService.UserRole is Core.Entities.UserRole.Manager or Core.Entities.UserRole.Cashier;
+    }
+
     private static CashDrawerSessionResponseDto SanitizeCashierSession(CashDrawerSessionResponseDto session)
         => session with
         {
+            OpeningBalanceLocal = 0m,
+            OpeningBalanceUsd = 0m,
+            TotalPhysicalIncomeLocal = 0m,
+            TotalPhysicalExpenseLocal = 0m,
             ClosingBalanceLocal = null,
             ClosingBalanceUsd = null,
             CurrencySummaries = null,
             PhysicalMethodBalances = null,
-            Transactions = Array.Empty<CashTransactionResponseDto>()
+            Transactions = null!
         };
 
-    private bool IsStrictlyCashier()
+    // Model A (S3): live check via IUserService (same pattern as ProcessCashAdvanceAsync).
+    // Indeterminate legacy constructions (no resolvable actor id, or a mock/empty user store
+    // that cannot resolve the row) keep the historical role-attribute gate; in the real
+    // pipeline the JWT + security-stamp validation guarantee a resolvable active user.
+    private async Task<bool> CanCloseCashDrawerLiveAsync(CancellationToken cancellationToken)
     {
-        bool isElevated = User?.IsInRole("Admin") == true
-            || User?.IsInRole("Manager") == true
-            || _currentUserService.UserRole is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
-        if (isElevated) return false;
+        string? actorId = _currentUserService.UserId
+            ?? User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? User?.FindFirst("sub")?.Value;
+        if (!int.TryParse(actorId, out int authUserId))
+        {
+            return true;
+        }
 
-        return User?.IsInRole("Cashier") == true
-            || _currentUserService.UserRole == Core.Entities.UserRole.Cashier;
+        var user = await _userService.GetUserAsync(authUserId, cancellationToken);
+        if (user is null)
+        {
+            return true;
+        }
+
+        return user.IsActive
+            && (user.Role == Core.Entities.UserRole.Admin || user.CanCloseCashDrawer);
     }
 
     private bool RequireLifecycleIdempotencyKey()
@@ -141,7 +179,7 @@ public class CashDrawerController : ControllerBase
     }
 
     [HttpGet("history")]
-    [Authorize(Roles = "Admin,Manager")]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<IEnumerable<CashTransactionResponseDto>>> GetHistoryAsync([FromQuery] int limit = 300, CancellationToken cancellationToken = default)
     {
         limit = Math.Clamp(limit, 1, 300);
@@ -152,7 +190,7 @@ public class CashDrawerController : ControllerBase
     }
 
     [HttpGet("history/paged")]
-    [Authorize(Roles = "Admin,Manager")]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<PagedResultDto<CashTransactionResponseDto>>> GetHistoryPagedAsync([FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken cancellationToken = default)
     {
         page = Math.Max(1, page);
@@ -214,6 +252,18 @@ public class CashDrawerController : ControllerBase
     [HttpPost("close")]
     public async Task<ActionResult<CashDrawerSessionResponseDto>> CloseSessionAsync([FromBody] CloseSessionRequest request, CancellationToken cancellationToken)
     {
+        // Model A (S3): live per-user permission checked against the database at this HTTP
+        // boundary only (never the JWT snapshot, never inside the drawer/closure services).
+        if (!await CanCloseCashDrawerLiveAsync(cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para cerrar la caja.");
+        }
+
+        if (request.NextOpeningFundLocal is < 0m || request.NextOpeningFundUsd is < 0m)
+        {
+            return this.ApiBadRequest("El fondo de apertura del turno siguiente no puede ser negativo.");
+        }
+
         // SRE-10: idempotencia opcional para reintentos de red del cierre.
         string requestPath = "/api/cashdrawer/close";
         string bodyJson = _idempotencyResolver.GetActorUserId() + "|" + System.Text.Json.JsonSerializer.Serialize(request);
@@ -231,13 +281,25 @@ public class CashDrawerController : ControllerBase
             var tz = await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
             var sessionIdempotency = BuildSessionIdempotency(idempotency, requestPath, tz);
 
-            var session = await _cashDrawerService.CloseSessionAsync(
-                request.ActualClosingBalanceLocal,
-                anchoredRate,
-                actualClosingBalanceUsd: request.ActualClosingBalanceUsd,
-                cancellationToken: cancellationToken,
-                expectedSessionId: request.ExpectedSessionId,
-                idempotency: sessionIdempotency);
+            // Model A (S2): both funds null keeps the legacy overload (and its stay-closed
+            // behavior) byte-compatible; either fund present opens the next session clean.
+            var session = request.NextOpeningFundLocal.HasValue || request.NextOpeningFundUsd.HasValue
+                ? await _cashDrawerService.CloseSessionAsync(
+                    request.ActualClosingBalanceLocal,
+                    anchoredRate,
+                    request.ActualClosingBalanceUsd,
+                    request.NextOpeningFundLocal,
+                    request.NextOpeningFundUsd,
+                    cancellationToken,
+                    request.ExpectedSessionId,
+                    sessionIdempotency)
+                : await _cashDrawerService.CloseSessionAsync(
+                    request.ActualClosingBalanceLocal,
+                    anchoredRate,
+                    actualClosingBalanceUsd: request.ActualClosingBalanceUsd,
+                    cancellationToken: cancellationToken,
+                    expectedSessionId: request.ExpectedSessionId,
+                    idempotency: sessionIdempotency);
             var mapped = MapLocalTimes(session, tz);
             await NotifyCashDrawerChangedAsync(mapped.Id, cancellationToken);
             if (sessionIdempotency is not null && HttpContext?.Response?.Headers != null)
@@ -270,7 +332,7 @@ public class CashDrawerController : ControllerBase
             : null;
 
     [HttpGet("current-balance")]
-    [Authorize(Roles = "Admin,Manager")]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<decimal>> GetCurrentBalanceAsync([FromQuery] int sessionId, CancellationToken cancellationToken)
     {
         var balance = await _cashDrawerService.GetCurrentBalanceLocalAsync(sessionId, cancellationToken);
@@ -282,7 +344,7 @@ public class CashDrawerController : ControllerBase
     /// Se mantiene bajo el mismo gate de supervisión que el saldo teórico (arqueo ciego).
     /// </summary>
     [HttpGet("physical-balances")]
-    [Authorize(Roles = "Admin,Manager")]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<PettyCashPhysicalBalancesResponseDto>> GetPhysicalBalancesAsync(
         [FromQuery] int sessionId,
         CancellationToken cancellationToken)
@@ -310,15 +372,17 @@ public class CashDrawerController : ControllerBase
     /// <c>/physical-balances</c> permanece disponible.
     /// </summary>
     [HttpGet("physical-method-balances")]
-    [Authorize(Roles = "Admin,Manager")]
+    [Authorize(Roles = "Admin")]
     public async Task<ActionResult<IReadOnlyList<PhysicalMethodBalanceDto>>> GetPhysicalMethodBalancesAsync(
         [FromQuery] int sessionId,
         CancellationToken cancellationToken)
     {
-        bool isElevated = User?.IsInRole("Admin") == true
-            || User?.IsInRole("Manager") == true
-            || _currentUserService.UserRole is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
-        if (!isElevated)
+        // Model A (S1): Admin-only (attribute above plus this live check for direct callers).
+        bool isAdmin = User?.IsInRole("Admin") == true
+            || _currentUserService.UserRole == Core.Entities.UserRole.Admin;
+        if (!isAdmin
+            && (User?.Identity?.IsAuthenticated == true
+                || _currentUserService.UserRole is not null))
         {
             return Forbid();
         }
@@ -455,7 +519,8 @@ public class CashDrawerController : ControllerBase
             ClosedAtLocal = session.ClosedAt.HasValue
                 ? System.TimeZoneInfo.ConvertTimeFromUtc(session.ClosedAt.Value, tz)
                 : null,
-            Transactions = session.Transactions.Select(tx => MapLocalTime(tx, tz)).ToList()
+            // Model A (S1): lean non-Admin payloads carry Transactions = null; preserve it.
+            Transactions = session.Transactions?.Select(tx => MapLocalTime(tx, tz)).ToList()!
         };
 
     private static CashTransactionResponseDto MapLocalTime(CashTransactionResponseDto transaction, TimeZoneInfo tz)

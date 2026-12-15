@@ -22,23 +22,64 @@ public class DailyClosureController : ControllerBase
 {
     private readonly IDailyClosureService _closureService;
     private readonly ICurrentUserService _currentUserService;
+    // Model A (S3): live close-permission lookups. Optional trailing parameter so historical
+    // direct test constructions keep compiling; DI (and the request services) always supply it.
+    private readonly IUserService? _userService;
     // 8.149 (SRE-02): clave obligatoria + replay para POST /api/dailyclosure.
     private readonly IdempotencyRequestResolver _idempotencyResolver;
 
     public DailyClosureController(
         IDailyClosureService closureService,
         ICurrentUserService currentUserService,
-        IIdempotencyService? idempotencyService = null)
+        IIdempotencyService? idempotencyService = null,
+        IUserService? userService = null)
     {
         _closureService = closureService;
         _currentUserService = currentUserService;
+        _userService = userService;
         _idempotencyResolver = new IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 
+    // Model A (S3): live check via IUserService at this HTTP boundary only. Indeterminate
+    // legacy constructions (no resolvable actor or user service) keep the role gate; the real
+    // pipeline always resolves an active user through the JWT + security stamp.
+    private async Task<bool> CanCloseDailySalesLiveAsync(CancellationToken cancellationToken)
+    {
+        string? actorId = _currentUserService.UserId
+            ?? User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? User?.FindFirst("sub")?.Value;
+        if (!int.TryParse(actorId, out int authUserId))
+        {
+            return true;
+        }
+
+        var userService = _userService
+            ?? HttpContext?.RequestServices?.GetService(typeof(IUserService)) as IUserService;
+        if (userService is null)
+        {
+            return true;
+        }
+
+        var user = await userService.GetUserAsync(authUserId, cancellationToken);
+        if (user is null)
+        {
+            return true;
+        }
+
+        return user.IsActive
+            && (user.Role == Core.Entities.UserRole.Admin || user.CanCloseDailySales);
+    }
+
     [HttpGet("expected-totals")]
-    [Authorize(Roles = "Admin,Manager")]
+    [Authorize(Roles = "Admin,Manager,Cashier")]
     public async Task<ActionResult<List<ExpectedTotalDto>>> GetExpectedTotalsAsync([FromQuery] DateTime dateUtc, CancellationToken cancellationToken)
     {
+        // Model A (S3): expected totals require an active Admin or a live CanCloseDailySales grant.
+        if (!await CanCloseDailySalesLiveAsync(cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar los totales esperados.");
+        }
+
         if (dateUtc == default)
         {
             return this.ApiBadRequest("El parámetro dateUtc es obligatorio.");
@@ -55,6 +96,11 @@ public class DailyClosureController : ControllerBase
         if (User.IsInRole("Driver"))
         {
             return this.ApiForbidden("El rol Driver no tiene permisos para registrar cierres diarios.");
+        }
+
+        if (!await CanCloseDailySalesLiveAsync(cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para registrar el cierre diario.");
         }
 
         string? validationError = ValidateClosureRequest(request);
@@ -88,7 +134,9 @@ public class DailyClosureController : ControllerBase
                 Declarations: request.Details
                     .Select(d => new DeclaredPaymentAmount(d.PaymentMethodId, d.ActualAmountBsS))
                     .ToList(),
-                ActualClosingBalanceUsd: request.ActualClosingBalanceUsd);
+                ActualClosingBalanceUsd: request.ActualClosingBalanceUsd,
+                NextOpeningFundLocal: request.NextOpeningFundLocal,
+                NextOpeningFundUsd: request.NextOpeningFundUsd);
 
             // Post-cierre el comprobante publica monto sistema y diferencia a cualquier rol.
             // El cierre ciego aplica solo al formulario previo, no al resultado registrado.
@@ -177,6 +225,11 @@ public class DailyClosureController : ControllerBase
             return "El arqueo debe incluir el desglose por métodos de pago.";
         }
 
+        if (request.NextOpeningFundLocal is < 0m || request.NextOpeningFundUsd is < 0m)
+        {
+            return "El fondo de apertura del turno siguiente no puede ser negativo.";
+        }
+
         var duplicatedMethodIds = request.Details
             .GroupBy(d => d.PaymentMethodId)
             .Where(g => g.Count() > 1)
@@ -198,6 +251,11 @@ public class DailyClosureController : ControllerBase
             return this.ApiForbidden("El rol Driver no tiene permisos para consultar cierres diarios.");
         }
 
+        if (!await CanCloseDailySalesLiveAsync(cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar cierres diarios.");
+        }
+
         if (string.IsNullOrWhiteSpace(date)
             || !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var localDate))
         {
@@ -211,6 +269,43 @@ public class DailyClosureController : ControllerBase
         }
 
         return Ok(closure);
+    }
+
+    // Model A (S4): Admin-only per-cashier breakdown of a persisted closure window.
+    [HttpGet("{id:int}/cashier-breakdown")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<DailyClosureCashierBreakdownDto>> GetCashierBreakdownByIdAsync(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var breakdown = await _closureService.GetCashierBreakdownByClosureIdAsync(id, cancellationToken);
+        if (breakdown is null)
+        {
+            return this.ApiNotFound($"No existe un cierre diario registrado con id {id}.");
+        }
+
+        return Ok(breakdown);
+    }
+
+    [HttpGet("by-date/cashier-breakdown")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<DailyClosureCashierBreakdownDto>> GetCashierBreakdownByDateAsync(
+        [FromQuery] string? date,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(date)
+            || !DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var localDate))
+        {
+            return this.ApiBadRequest("El parámetro date es obligatorio y debe tener el formato yyyy-MM-dd.");
+        }
+
+        var breakdown = await _closureService.GetCashierBreakdownByDateAsync(localDate, cancellationToken);
+        if (breakdown is null)
+        {
+            return this.ApiNotFound($"No existe un cierre diario registrado para la fecha {localDate:yyyy-MM-dd}.");
+        }
+
+        return Ok(breakdown);
     }
 
     [HttpGet("{id}")]

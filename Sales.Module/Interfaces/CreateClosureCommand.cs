@@ -12,4 +12,8 @@ public sealed record CreateClosureCommand(
     IReadOnlyList<DeclaredPaymentAmount> Declarations,
     // Residual 8.187-8.188: conteo fisico USD opcional del cierre diario. null conserva el
     // contrato previo (no se persiste arqueo USD).
-    decimal? ActualClosingBalanceUsd = null);
+    decimal? ActualClosingBalanceUsd = null,
+    // Model A (S2): optional next-shift opening fund (trailing defaults keep the legacy
+    // positional constructions unchanged). Either present overrides the rollover opening.
+    decimal? NextOpeningFundLocal = null,
+    decimal? NextOpeningFundUsd = null);

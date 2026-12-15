@@ -13,6 +13,10 @@ public class CloseShiftRequest
     /// comportamiento previo (el cierre no persiste arqueo USD).
     /// </summary>
     public decimal? ActualClosingBalanceUsd { get; set; }
+
+    // Model A (S2): optional next-shift opening fund (see CreateClosureRequest).
+    public decimal? NextOpeningFundLocal { get; set; }
+    public decimal? NextOpeningFundUsd { get; set; }
 }
 
 public class DeclaredAmountDto

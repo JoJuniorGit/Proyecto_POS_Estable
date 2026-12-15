@@ -82,6 +82,10 @@ public interface IDailyClosureService
     Task<CloseShiftResult> CreateClosureFromCommandAsync(CreateClosureCommand command, CancellationToken cancellationToken);
     Task<DailyClosureResponseDto?> GetClosureAsync(int id, CancellationToken cancellationToken = default);
     Task<DailyClosureResponseDto?> GetClosureByDateAsync(DateOnly localDate, CancellationToken cancellationToken = default);
+
+    // Model A (S4): Admin-only per-cashier breakdown of the persisted closure window.
+    Task<DailyClosureCashierBreakdownDto?> GetCashierBreakdownByClosureIdAsync(int closureId, CancellationToken cancellationToken = default);
+    Task<DailyClosureCashierBreakdownDto?> GetCashierBreakdownByDateAsync(DateOnly localDate, CancellationToken cancellationToken = default);
     Task<DailyClosureResponseDto?> GetLatestClosureAsync(CancellationToken cancellationToken = default);
     Task<string?> GetCashierDisplayNameAsync(int userId, CancellationToken cancellationToken = default);
 

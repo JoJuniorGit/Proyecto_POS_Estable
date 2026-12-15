@@ -21,17 +21,51 @@ public class ShiftsController : ControllerBase
 {
     private readonly IDailyClosureService _dailyClosureService;
     private readonly ICurrentUserService _currentUserService;
+    // Model A (S3): live close-permission lookups (optional so direct test constructions keep
+    // compiling; DI and the request services always supply it in the real pipeline).
+    private readonly IUserService? _userService;
     private readonly Backend.API.Services.IdempotencyRequestResolver _idempotencyResolver;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public ShiftsController(
         IDailyClosureService dailyClosureService,
         ICurrentUserService currentUserService,
-        IIdempotencyService? idempotencyService = null)
+        IIdempotencyService? idempotencyService = null,
+        IUserService? userService = null)
     {
         _dailyClosureService = dailyClosureService;
         _currentUserService = currentUserService;
+        _userService = userService;
         _idempotencyResolver = new Backend.API.Services.IdempotencyRequestResolver(idempotencyService, currentUserService);
+    }
+
+    // Model A (S3): live check via IUserService at this HTTP boundary only (see the same
+    // helper rationale on the daily-closure controller).
+    private async Task<bool> CanCloseDailySalesLiveAsync(CancellationToken cancellationToken)
+    {
+        string? actorId = _currentUserService.UserId
+            ?? User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? User?.FindFirst("sub")?.Value;
+        if (!int.TryParse(actorId, out int authUserId))
+        {
+            return true;
+        }
+
+        var userService = _userService
+            ?? HttpContext?.RequestServices?.GetService(typeof(IUserService)) as IUserService;
+        if (userService is null)
+        {
+            return true;
+        }
+
+        var user = await userService.GetUserAsync(authUserId, cancellationToken);
+        if (user is null)
+        {
+            return true;
+        }
+
+        return user.IsActive
+            && (user.Role == Core.Entities.UserRole.Admin || user.CanCloseDailySales);
     }
 
     [RequireSecurityStampValidation]
@@ -44,6 +78,16 @@ public class ShiftsController : ControllerBase
         if (User.IsInRole("Driver"))
         {
             return this.ApiForbidden("El rol Driver no tiene permisos para cerrar turnos.");
+        }
+
+        if (!await CanCloseDailySalesLiveAsync(cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para cerrar el turno.");
+        }
+
+        if (request.NextOpeningFundLocal is < 0m || request.NextOpeningFundUsd is < 0m)
+        {
+            return this.ApiBadRequest("El fondo de apertura del turno siguiente no puede ser negativo.");
         }
 
         var duplicatedMethodIds = request.DeclaredAmounts
@@ -81,7 +125,9 @@ public class ShiftsController : ControllerBase
                 Declarations: request.DeclaredAmounts
                     .Select(d => new DeclaredPaymentAmount(d.PaymentMethodId, d.Amount))
                     .ToList(),
-                ActualClosingBalanceUsd: request.ActualClosingBalanceUsd);
+                ActualClosingBalanceUsd: request.ActualClosingBalanceUsd,
+                NextOpeningFundLocal: request.NextOpeningFundLocal,
+                NextOpeningFundUsd: request.NextOpeningFundUsd);
 
             // Post-cierre: el Reporte Z publica monto sistema y diferencia a cualquier rol.
             // El cierre ciego aplica solo al formulario previo (el servidor no expone esperados

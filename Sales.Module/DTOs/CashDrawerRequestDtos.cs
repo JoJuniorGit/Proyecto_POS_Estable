@@ -41,6 +41,12 @@ public class CloseSessionRequest
     /// responde 409 Conflict sin mutar la sesión en curso.
     /// </summary>
     public int? ExpectedSessionId { get; set; }
+
+    // Model A (S2): optional next-shift opening fund. Either value present closes the drawer
+    // and immediately opens the next session with these funds; both null keeps the legacy
+    // closed behavior. Values must be >= 0 when provided (0 opens with zero fund).
+    public decimal? NextOpeningFundLocal { get; set; }
+    public decimal? NextOpeningFundUsd { get; set; }
 }
 
 public class AddTransactionRequest

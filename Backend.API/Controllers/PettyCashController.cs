@@ -218,7 +218,9 @@ public class PettyCashController : ControllerBase
     }
 
     /// <summary>Gastos del turno (activos y anulados) para el listado de caja y supervisión.</summary>
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    // Model A (S1): the operational list is Admin-only; register/cancel keep their policies and
+    // the voucher receipt keeps its owner check below.
+    [Authorize(Roles = "Admin")]
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<PettyCashExpenseResultDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

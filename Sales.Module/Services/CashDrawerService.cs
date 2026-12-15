@@ -462,6 +462,29 @@ public class CashDrawerService : ICashDrawerService
             requireDailyClosure: true,
             expectedSessionId,
             idempotency,
+            nextOpeningFundLocal: null,
+            nextOpeningFundUsd: null,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<CashDrawerSessionResponseDto> CloseSessionAsync(
+        decimal actualClosingBalanceLocal,
+        decimal currentExchangeRate,
+        decimal? actualClosingBalanceUsd,
+        decimal? nextOpeningFundLocal,
+        decimal? nextOpeningFundUsd,
+        CancellationToken cancellationToken = default,
+        int? expectedSessionId = null,
+        CashDrawerSessionIdempotency? idempotency = null)
+        => CloseSessionCoreAsync(
+            actualClosingBalanceLocal,
+            currentExchangeRate,
+            actualClosingBalanceUsd,
+            requireDailyClosure: true,
+            expectedSessionId,
+            idempotency,
+            nextOpeningFundLocal,
+            nextOpeningFundUsd,
             cancellationToken);
 
     /// <summary>
@@ -476,11 +499,24 @@ public class CashDrawerService : ICashDrawerService
         bool requireDailyClosure,
         int? expectedSessionId,
         CashDrawerSessionIdempotency? idempotency,
+        decimal? nextOpeningFundLocal,
+        decimal? nextOpeningFundUsd,
         CancellationToken cancellationToken)
     {
         if (actualClosingBalanceLocal < 0)
         {
             throw new ArgumentException("El saldo final de arqueo de caja no puede ser negativo.", nameof(actualClosingBalanceLocal));
+        }
+
+        // Model A (S2): the operator-specified next-shift fund, when provided, must be >= 0.
+        if (nextOpeningFundLocal is < 0m)
+        {
+            throw new ArgumentException("El fondo de apertura del turno siguiente no puede ser negativo.", nameof(nextOpeningFundLocal));
+        }
+
+        if (nextOpeningFundUsd is < 0m)
+        {
+            throw new ArgumentException("El fondo de apertura en USD del turno siguiente no puede ser negativo.", nameof(nextOpeningFundUsd));
         }
 
         // T2b (Paso 13 / 8.188, S2): arqueo fisico de la gaveta USD. Opcional para no romper las
@@ -632,6 +668,24 @@ public class CashDrawerService : ICashDrawerService
                 if (idempotency is not null)
                 {
                     await _idempotency.PersistAsync(idempotency, dto, cancellationToken);
+                }
+
+                // Model A (S2): either fund present opens the next session clean (only its
+                // opening snapshot, no carried movements or petty cash) in this same
+                // transaction; both null keeps the legacy stay-closed behavior. The internal
+                // rollover passes null here because it opens its own next session below.
+                if (nextOpeningFundLocal.HasValue || nextOpeningFundUsd.HasValue)
+                {
+                    var explicitOpening = await BuildExplicitNextOpeningBalancesAsync(
+                        nextOpeningFundLocal ?? 0m,
+                        nextOpeningFundUsd ?? 0m,
+                        cancellationToken);
+                    await OpenSessionAsync(
+                        explicitOpening.TotalLocal,
+                        currentExchangeRate,
+                        cancellationToken,
+                        explicitOpening.TotalUsd,
+                        explicitOpening.Requested);
                 }
 
                 if (ownTransaction != null)
@@ -797,11 +851,49 @@ public class CashDrawerService : ICashDrawerService
             declaredNativeAmountsByMethodId: null,
             cancellationToken: cancellationToken);
 
-    public async Task RolloverSessionAfterClosureAsync(
+    public Task RolloverSessionAfterClosureAsync(
         decimal currentExchangeRate,
         IReadOnlyDictionary<int, decimal>? declaredNativeAmountsByMethodId,
         CancellationToken cancellationToken = default)
+        => RolloverSessionAfterClosureCoreAsync(
+            currentExchangeRate,
+            declaredNativeAmountsByMethodId,
+            nextOpeningFundLocal: null,
+            nextOpeningFundUsd: null,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task RolloverSessionAfterClosureAsync(
+        decimal currentExchangeRate,
+        IReadOnlyDictionary<int, decimal>? declaredNativeAmountsByMethodId,
+        decimal? nextOpeningFundLocal,
+        decimal? nextOpeningFundUsd,
+        CancellationToken cancellationToken = default)
+        => RolloverSessionAfterClosureCoreAsync(
+            currentExchangeRate,
+            declaredNativeAmountsByMethodId,
+            nextOpeningFundLocal,
+            nextOpeningFundUsd,
+            cancellationToken);
+
+    private async Task RolloverSessionAfterClosureCoreAsync(
+        decimal currentExchangeRate,
+        IReadOnlyDictionary<int, decimal>? declaredNativeAmountsByMethodId,
+        decimal? nextOpeningFundLocal,
+        decimal? nextOpeningFundUsd,
+        CancellationToken cancellationToken)
     {
+        // Model A (S2): the operator-specified next-shift fund, when provided, must be >= 0.
+        if (nextOpeningFundLocal is < 0m)
+        {
+            throw new ArgumentException("El fondo de apertura del turno siguiente no puede ser negativo.", nameof(nextOpeningFundLocal));
+        }
+
+        if (nextOpeningFundUsd is < 0m)
+        {
+            throw new ArgumentException("El fondo de apertura en USD del turno siguiente no puede ser negativo.", nameof(nextOpeningFundUsd));
+        }
+
         var activeSession = await LoadActiveSessionEntityAsync(cancellationToken);
         if (activeSession == null) return;
 
@@ -876,7 +968,27 @@ public class CashDrawerService : ICashDrawerService
             requireDailyClosure: false,
             expectedSessionId: null,
             idempotency: null,
+            nextOpeningFundLocal: null,
+            nextOpeningFundUsd: null,
             cancellationToken: cancellationToken);
+
+        // Model A (S2): an explicit fund overrides the declared carry-over opening entirely;
+        // the just-closed session keeps its counted balances above, and the next session
+        // opens clean with the specified funds (primary physical method per currency).
+        if (nextOpeningFundLocal.HasValue || nextOpeningFundUsd.HasValue)
+        {
+            var explicitOpening = await BuildExplicitNextOpeningBalancesAsync(
+                nextOpeningFundLocal ?? 0m,
+                nextOpeningFundUsd ?? 0m,
+                cancellationToken);
+            await OpenSessionAsync(
+                explicitOpening.TotalLocal,
+                currentExchangeRate,
+                cancellationToken,
+                explicitOpening.TotalUsd,
+                explicitOpening.Requested);
+            return;
+        }
 
         var requestedOpeningBalances = openingAmountByMethodId
             .Select(entry => new OpenSessionMethodBalanceRequest
@@ -925,6 +1037,67 @@ public class CashDrawerService : ICashDrawerService
             cancellationToken,
             closingBalanceUsd,
             requestedOpeningBalances.Count > 0 ? requestedOpeningBalances : null);
+    }
+
+    /// <summary>
+    /// Model A (S2): per-method opening breakdown for an operator-specified next-shift fund.
+    /// The full fund of each currency goes to its primary physical method (DisplayOrder, then
+    /// Id, same ordering as session snapshots); every other active physical method opens at
+    /// zero so the breakdown sums exactly to the session opening totals.
+    /// </summary>
+    private async Task<(IReadOnlyList<OpenSessionMethodBalanceRequest>? Requested, decimal TotalLocal, decimal TotalUsd)>
+        BuildExplicitNextOpeningBalancesAsync(
+            decimal nextOpeningFundLocal,
+            decimal nextOpeningFundUsd,
+            CancellationToken cancellationToken)
+    {
+        string localDrawerCurrency = await ResolveLocalDrawerCurrencyAsync(cancellationToken);
+        string localIso = CurrencyCodeNormalizer.NormalizeToIso(localDrawerCurrency) ?? localDrawerCurrency;
+        var profile = await ResolveMonetaryProfileOrNullAsync(cancellationToken);
+        var allowedCurrencies = ResolveAllowedPhysicalCurrencies(profile, localDrawerCurrency);
+
+        var activeCashMethods = await _context.PaymentMethods
+            .AsNoTracking()
+            .Where(method => method.IsCash && method.IsActive && !method.IsDeleted)
+            .OrderBy(method => method.DisplayOrder)
+            .ThenBy(method => method.Id)
+            .ToListAsync(cancellationToken);
+
+        var candidates = new List<(PaymentMethod Method, string CurrencyCode)>();
+        foreach (var method in activeCashMethods)
+        {
+            string? currency = CurrencyCodeNormalizer.NormalizeToIso(
+                PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name));
+            if (currency is null || !allowedCurrencies.Contains(currency))
+            {
+                continue;
+            }
+
+            candidates.Add((method, currency));
+        }
+
+        if (candidates.Count == 0)
+        {
+            return (null, nextOpeningFundLocal, nextOpeningFundUsd);
+        }
+
+        var primaryLocal = candidates.FirstOrDefault(candidate => candidate.CurrencyCode == localIso);
+        var primaryUsd = candidates.FirstOrDefault(candidate =>
+            candidate.CurrencyCode == PaymentMethodCurrencyResolver.Usd
+            && candidate.Method.Id != primaryLocal.Method?.Id);
+
+        var requested = candidates
+            .Select(candidate => new OpenSessionMethodBalanceRequest
+            {
+                PaymentMethodId = candidate.Method.Id,
+                OpeningAmount =
+                    candidate.Method.Id == primaryLocal.Method?.Id ? nextOpeningFundLocal :
+                    candidate.Method.Id == primaryUsd.Method?.Id ? nextOpeningFundUsd :
+                    0m
+            })
+            .ToList();
+
+        return (requested, nextOpeningFundLocal, nextOpeningFundUsd);
     }
 
     private sealed record DeclaredSessionAmount(decimal Amount, string CurrencyCode);

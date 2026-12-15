@@ -38,7 +38,13 @@ public class UserService : IUserService
                 Cedula = u.Cedula,
                 Name = string.IsNullOrWhiteSpace(u.Name) ? u.FullName : u.Name,
                 Role = u.Role,
-                IsActive = u.IsActive
+                IsActive = u.IsActive,
+                // Model A (S3): same normalization as UserDto.FromEntity, expressed for SQL
+                // translation so the list read stays a single projection.
+                CanCloseCashDrawer = u.Role == UserRole.Admin
+                    || (u.Role != UserRole.Driver && u.CanCloseCashDrawer),
+                CanCloseDailySales = u.Role == UserRole.Admin
+                    || (u.Role != UserRole.Driver && u.CanCloseDailySales)
             })
             .ToListAsync(cancellationToken);
     }
@@ -112,6 +118,9 @@ public class UserService : IUserService
             PasswordHash = PasswordHasher.HashPassword(rawPassword),
             IsActive = true,
             MustChangePassword = mustChange,
+            // Model A (S3): Admin always true, Driver always false, others persist the grant.
+            CanCloseCashDrawer = UserDto.NormalizeClosePermission(dto.Role, dto.CanCloseCashDrawer),
+            CanCloseDailySales = UserDto.NormalizeClosePermission(dto.Role, dto.CanCloseDailySales),
             SecurityStamp = Guid.NewGuid().ToString("N")
         };
 
@@ -125,6 +134,8 @@ public class UserService : IUserService
             Name = user.Name,
             Role = user.Role,
             IsActive = user.IsActive,
+            CanCloseCashDrawer = user.CanCloseCashDrawer,
+            CanCloseDailySales = user.CanCloseDailySales,
             MustChangePassword = mustChange,
             TemporaryPassword = mustChange ? rawPassword : null
         };
@@ -195,6 +206,15 @@ public class UserService : IUserService
             var effectiveRole = dto.Role ?? user.Role;
             bool effectiveIsActive = dto.IsActive ?? user.IsActive;
 
+            // Model A (S3): omitted flags keep the stored grant; Admin/Driver roles then
+            // normalize the result (Admin always true, Driver always false).
+            bool effectiveCanCloseCashDrawer = UserDto.NormalizeClosePermission(
+                effectiveRole,
+                dto.CanCloseCashDrawer ?? user.CanCloseCashDrawer);
+            bool effectiveCanCloseDailySales = UserDto.NormalizeClosePermission(
+                effectiveRole,
+                dto.CanCloseDailySales ?? user.CanCloseDailySales);
+
             bool isMainAdmin = SecurityConstants.IsRootAdmin(user.Cedula, user.Username);
             if (isMainAdmin)
             {
@@ -256,7 +276,12 @@ public class UserService : IUserService
                 credentialsOrRoleChanged = true;
             }
 
-            if (user.Role != effectiveRole || user.IsActive != effectiveIsActive)
+            // Model A (S3): a close-permission change rotates the SecurityStamp exactly like a
+            // role/active change, so a revoked grant kills the live session instead of the JWT.
+            if (user.Role != effectiveRole
+                || user.IsActive != effectiveIsActive
+                || user.CanCloseCashDrawer != effectiveCanCloseCashDrawer
+                || user.CanCloseDailySales != effectiveCanCloseDailySales)
             {
                 credentialsOrRoleChanged = true;
             }
@@ -273,6 +298,8 @@ public class UserService : IUserService
             {
                 user.IsActive = effectiveIsActive;
             }
+            user.CanCloseCashDrawer = effectiveCanCloseCashDrawer;
+            user.CanCloseDailySales = effectiveCanCloseDailySales;
 
             if (credentialsOrRoleChanged)
             {

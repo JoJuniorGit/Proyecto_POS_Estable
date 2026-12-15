@@ -214,7 +214,10 @@ public sealed class Lote2AccountingAndMoraUnitTests
         Assert.Null(cashierPayload.ClosingBalanceLocal);
         Assert.Null(cashierPayload.ClosingBalanceUsd);
         Assert.Null(cashierPayload.CurrencySummaries);
-        Assert.Empty(cashierPayload.Transactions);
+        // Model A (S1): the non-Admin lean payload carries no ledger at all.
+        Assert.Null(cashierPayload.Transactions);
+        Assert.Equal(0m, cashierPayload.OpeningBalanceLocal);
+        Assert.Equal(0m, cashierPayload.OpeningBalanceUsd);
 
         var adminController = CreateCashDrawerController(drawerMock.Object, "1", UserRole.Admin);
         var adminResult = Assert.IsType<OkObjectResult>((await adminController.GetActiveSessionAsync(CancellationToken.None)).Result);

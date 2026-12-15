@@ -126,6 +126,9 @@ modelBuilder.Entity<User>().HasData(
                 Username = "admin",
                 Role = UserRole.Admin,
                 IsActive = true,
+                // Model A (S3): the seeded administrator always holds both close permissions.
+                CanCloseCashDrawer = true,
+                CanCloseDailySales = true,
                 CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                 SecurityStamp = ""
             }

@@ -170,8 +170,9 @@ public class Lote21CashDrawerLeanReadsTests
         Assert.Equal(7, payload.Id);
         Assert.Equal(36.5m, payload.OpeningExchangeRate);
         Assert.Equal(openedAt, payload.OpenedAt);
-        Assert.Equal(1000m, payload.OpeningBalanceLocal);
-        Assert.Equal(20m, payload.OpeningBalanceUsd);
+        // Model A (S1): non-Admin lean payload never exposes opening funds or the ledger.
+        Assert.Equal(0m, payload.OpeningBalanceLocal);
+        Assert.Equal(0m, payload.OpeningBalanceUsd);
         Assert.NotEqual(default, payload.OpenedAtLocal);
         Assert.Equal(
             TimeZoneInfo.ConvertTimeFromUtc(openedAt, Core.Helpers.TimeZoneHelper.GetVenezuelaTimeZone()),
@@ -180,7 +181,7 @@ public class Lote21CashDrawerLeanReadsTests
         Assert.Null(payload.ClosingBalanceUsd);
         Assert.Null(payload.CurrencySummaries);
         Assert.Null(payload.PhysicalMethodBalances);
-        Assert.Empty(payload.Transactions);
+        Assert.Null(payload.Transactions);
         Assert.Equal(0m, payload.TotalPhysicalIncomeLocal);
         drawer.Verify(service => service.GetActiveSessionWithTransactionsAsync(It.IsAny<CancellationToken>()), Times.Never);
         drawer.Verify(service => service.GetActiveSessionHeaderAsync(It.IsAny<CancellationToken>()), Times.Once);

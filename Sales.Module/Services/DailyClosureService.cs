@@ -504,6 +504,637 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     /// <summary>Proyección liviana del gasto para el cálculo del esperado del cierre.</summary>
     private sealed record PettyCashExpenseAmount(PettyCashCurrency Currency, decimal AmountBsS, decimal AmountUsd);
 
+    // Model A (S4): per-cashier breakdown of a persisted closure. The money sources and their
+    // dedup/exclusion rules mirror GetExpectedTotalsForWindowAsync exactly (sale payments by
+    // real payment date with the legacy floor fallback, voided-credit rule, non-cash advances
+    // and electronic refunds, then the physical ledger without SalePayment-Income /
+    // CreditPayment / PettyCash*), partitioned by the attributed user instead of by method.
+    // Petty cash deducts once through PettyCashExpenses (their ledger rows are excluded), and
+    // refund rows feed only the returns bucket because their payout already flows through the
+    // ledger/electronic-refund contributions — subtracting them again would double count.
+    public async Task<DailyClosureCashierBreakdownDto?> GetCashierBreakdownByClosureIdAsync(
+        int closureId,
+        CancellationToken cancellationToken = default)
+    {
+        var closure = await LoadClosureEntityAsync(closureId, cancellationToken);
+        return closure is null ? null : await BuildCashierBreakdownAsync(closure, cancellationToken);
+    }
+
+    public async Task<DailyClosureCashierBreakdownDto?> GetCashierBreakdownByDateAsync(
+        DateOnly localDate,
+        CancellationToken cancellationToken = default)
+    {
+        var tz = await ResolveClosureTimeZoneAsync(cancellationToken);
+        var startOfDayUtc = TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(localDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
+            tz);
+        var endExclusiveUtc = TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(localDate.AddDays(1).ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
+            tz);
+
+        var closure = await _context.DailyClosures
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(dc => dc.Details)
+            .ThenInclude(detail => detail.PaymentMethod)
+            .Where(dc => dc.ClosureDate >= startOfDayUtc && dc.ClosureDate < endExclusiveUtc)
+            .OrderByDescending(dc => dc.ClosureDate)
+            .ThenByDescending(dc => dc.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return closure is null ? null : await BuildCashierBreakdownAsync(closure, cancellationToken);
+    }
+
+    private sealed record CashTransactionBreakdownRow(
+        int Id,
+        CashTransactionType Type,
+        CashTransactionSource Source,
+        decimal AmountLocal,
+        decimal AmountUsd,
+        int? PaymentMethodId,
+        bool IsPhysicalCash,
+        int? SaleId,
+        int? PettyCashExpenseId,
+        DateTime TransactionTime);
+
+    private sealed class CashierBreakdownAccumulator
+    {
+        public HashSet<int> SaleIds { get; } = new();
+        public decimal GrossSalesLocal { get; set; }
+        public decimal GrossSalesUsd { get; set; }
+        public decimal CollectionsLocal { get; set; }
+        public decimal CollectionsUsd { get; set; }
+        public int ReturnsCount { get; set; }
+        public decimal ReturnsLocal { get; set; }
+        public decimal ReturnsUsd { get; set; }
+        public decimal PettyCashLocal { get; set; }
+        public decimal PettyCashUsd { get; set; }
+        public decimal NetExpectedLocal { get; set; }
+        public decimal NetExpectedUsd { get; set; }
+        public Dictionary<int, decimal> MethodNativeAmounts { get; } = new();
+    }
+
+    private async Task<DailyClosureCashierBreakdownDto> BuildCashierBreakdownAsync(
+        DailyClosure closure,
+        CancellationToken cancellationToken)
+    {
+        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
+        bool InWindow(DateTime timestampUtc)
+            => timestampUtc >= startUtc && (endInclusive ? timestampUtc <= effectiveEndUtc : timestampUtc < effectiveEndUtc);
+
+        MonetaryProfileDto? monetaryProfile = await GetMonetaryProfileAsync(cancellationToken);
+        string localCurrency = MonetaryRateResolver.ResolveLocalCurrency(monetaryProfile);
+        DateTime voidCutoffUtc = effectiveEndUtc;
+
+        var allMethods = await _context.PaymentMethods
+            .AsNoTracking()
+            .Where(p => !p.IsDeleted)
+            .OrderBy(p => p.DisplayOrder)
+            .ThenBy(p => p.Name)
+            .ToListAsync(cancellationToken);
+        var methodsById = allMethods.ToDictionary(method => method.Id);
+        var currencyByMethodId = allMethods.ToDictionary(
+            method => method.Id,
+            method => PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name));
+        var firstCashMethodId = allMethods.FirstOrDefault(p => p.IsActive && p.IsCash)?.Id
+            ?? allMethods.FirstOrDefault(p => p.IsCash)?.Id;
+
+        var buckets = new Dictionary<int, CashierBreakdownAccumulator>();
+        var unattributedBucket = new CashierBreakdownAccumulator();
+
+        CashierBreakdownAccumulator BucketFor(int? userId)
+        {
+            if (userId is null)
+            {
+                return unattributedBucket;
+            }
+
+            if (!buckets.TryGetValue(userId.Value, out var accumulator))
+            {
+                accumulator = new CashierBreakdownAccumulator();
+                buckets[userId.Value] = accumulator;
+            }
+
+            return accumulator;
+        }
+
+        void AddContribution(int? userId, int? paymentMethodId, decimal amountLocal, decimal amountUsd)
+        {
+            var accumulator = BucketFor(userId);
+            accumulator.NetExpectedLocal += amountLocal;
+            accumulator.NetExpectedUsd += amountUsd;
+            if (paymentMethodId is int methodId
+                && currencyByMethodId.TryGetValue(methodId, out string? currencyCode))
+            {
+                decimal nativeAmount = string.Equals(currencyCode, PaymentMethodCurrencyResolver.Usd, StringComparison.Ordinal)
+                    ? amountUsd
+                    : amountLocal;
+                accumulator.MethodNativeAmounts[methodId] =
+                    accumulator.MethodNativeAmounts.GetValueOrDefault(methodId) + nativeAmount;
+            }
+        }
+
+        // Sale payments by real payment date; legacy rows below the floor fall back to the
+        // sale date (same rule as the expected totals). SQL uses a superset window and the
+        // exact inclusive/exclusive end is applied in memory.
+        var salePaymentRows = await _context.SalePayments
+            .AsNoTracking()
+            .Where(sp => sp.Sale != null
+                && sp.PaymentMethodId != null
+                && ((sp.CreatedAt >= startUtc && sp.CreatedAt <= effectiveEndUtc)
+                    || (sp.CreatedAt < LegacyPaymentTimestampFloor
+                        && sp.Sale.Date >= startUtc
+                        && sp.Sale.Date <= effectiveEndUtc)))
+            .Select(sp => new
+            {
+                sp.SaleId,
+                CashierId = sp.Sale!.CashierId,
+                PaymentMethodId = sp.PaymentMethodId!.Value,
+                sp.Amount,
+                sp.AmountBsS,
+                sp.CreatedAt,
+                SaleDate = sp.Sale!.Date
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in salePaymentRows)
+        {
+            DateTime timestampUtc = row.CreatedAt < LegacyPaymentTimestampFloor ? row.SaleDate : row.CreatedAt;
+            if (!InWindow(timestampUtc))
+            {
+                continue;
+            }
+
+            var accumulator = BucketFor(row.CashierId);
+            accumulator.SaleIds.Add(row.SaleId);
+            accumulator.GrossSalesLocal += row.AmountBsS;
+            accumulator.GrossSalesUsd += row.Amount;
+            AddContribution(row.CashierId, row.PaymentMethodId, row.AmountBsS, row.Amount);
+        }
+
+        // Receivable (CxC) collections, with the same voided-payment rule as the expected totals.
+        var creditPaymentRows = await _context.ReceivablePayments
+            .AsNoTracking()
+            .Where(payment => payment.PaymentMethodId != null
+                && payment.ReceivedAtUtc >= startUtc
+                && payment.ReceivedAtUtc <= effectiveEndUtc
+                && (!payment.IsVoided
+                    || payment.CashTransactionId != null
+                    || (payment.VoidedAtUtc.HasValue && payment.VoidedAtUtc.Value >= voidCutoffUtc)))
+            .Select(payment => new
+            {
+                payment.ReceivedByUserId,
+                PaymentMethodId = payment.PaymentMethodId!.Value,
+                payment.AmountBsS,
+                payment.AmountUSD,
+                payment.ReceivedAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in creditPaymentRows)
+        {
+            if (!InWindow(row.ReceivedAtUtc))
+            {
+                continue;
+            }
+
+            var accumulator = BucketFor(row.ReceivedByUserId);
+            accumulator.CollectionsLocal += row.AmountBsS;
+            accumulator.CollectionsUsd += row.AmountUSD;
+            AddContribution(row.ReceivedByUserId, row.PaymentMethodId, row.AmountBsS, row.AmountUSD);
+        }
+
+        // Ledger movements classified exactly like the expected totals: non-cash advances and
+        // electronic credit refunds by their own method; the physical ledger without the
+        // SalePayment-Income / CreditPayment / PettyCash* sources already counted elsewhere.
+        var cashTransactionRows = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(ct => ct.TransactionTime >= startUtc && ct.TransactionTime <= effectiveEndUtc)
+            .Select(ct => new CashTransactionBreakdownRow(
+                ct.Id,
+                ct.Type,
+                ct.Source,
+                ct.AmountLocal,
+                ct.AmountUsd,
+                ct.PaymentMethodId,
+                ct.IsPhysicalCash,
+                ct.SaleId,
+                ct.PettyCashExpenseId,
+                ct.TransactionTime))
+            .ToListAsync(cancellationToken);
+        var inWindowCashTransactions = cashTransactionRows
+            .Where(row => InWindow(row.TransactionTime))
+            .ToList();
+
+        var cashTransactionIds = inWindowCashTransactions.Select(row => row.Id).ToList();
+        var saleCashierBySaleId = new Dictionary<int, int?>();
+        var referencedSaleIds = inWindowCashTransactions
+            .Where(row => row.SaleId.HasValue)
+            .Select(row => row.SaleId!.Value)
+            .Distinct()
+            .ToList();
+        if (referencedSaleIds.Count > 0)
+        {
+            var saleRows = await _context.Sales
+                .AsNoTracking()
+                .Where(sale => referencedSaleIds.Contains(sale.Id))
+                .Select(sale => new { sale.Id, sale.CashierId })
+                .ToListAsync(cancellationToken);
+            foreach (var saleRow in saleRows)
+            {
+                saleCashierBySaleId[saleRow.Id] = saleRow.CashierId;
+            }
+        }
+
+        var pettyCreatorByExpenseId = new Dictionary<int, int>();
+        var referencedPettyExpenseIds = inWindowCashTransactions
+            .Where(row => row.PettyCashExpenseId.HasValue)
+            .Select(row => row.PettyCashExpenseId!.Value)
+            .Distinct()
+            .ToList();
+        if (referencedPettyExpenseIds.Count > 0)
+        {
+            var pettyRows = await _context.PettyCashExpenses
+                .AsNoTracking()
+                .Where(expense => referencedPettyExpenseIds.Contains(expense.Id))
+                .Select(expense => new { expense.Id, expense.CreatedByUserId })
+                .ToListAsync(cancellationToken);
+            foreach (var pettyRow in pettyRows)
+            {
+                pettyCreatorByExpenseId[pettyRow.Id] = pettyRow.CreatedByUserId;
+            }
+        }
+
+        async Task<Dictionary<int, int>> ResolveLinkedUsersAsync<T>(
+            IQueryable<T> query,
+            Func<T, int> transactionIdOf,
+            Func<T, int?> userIdOf)
+        {
+            var rows = await query.ToListAsync(cancellationToken);
+            var linked = new Dictionary<int, int>();
+            foreach (var row in rows)
+            {
+                if (userIdOf(row) is int linkedUserId)
+                {
+                    linked.TryAdd(transactionIdOf(row), linkedUserId);
+                }
+            }
+
+            return linked;
+        }
+
+        Dictionary<int, int> creditMovementUserByTransaction = new();
+        Dictionary<int, int> receivableUserByTransaction = new();
+        Dictionary<int, int> creditReturnUserByTransaction = new();
+        Dictionary<int, int> salesReturnUserByTransaction = new();
+        if (cashTransactionIds.Count > 0)
+        {
+            creditMovementUserByTransaction = await ResolveLinkedUsersAsync(
+                _context.CustomerCreditMovements
+                    .AsNoTracking()
+                    .Where(movement => movement.CashTransactionId != null && cashTransactionIds.Contains(movement.CashTransactionId.Value))
+                    .Select(movement => new { TransactionId = movement.CashTransactionId!.Value, movement.UserId }),
+                row => row.TransactionId,
+                row => (int?)row.UserId);
+            receivableUserByTransaction = await ResolveLinkedUsersAsync(
+                _context.ReceivablePayments
+                    .AsNoTracking()
+                    .Where(payment => payment.CashTransactionId != null && cashTransactionIds.Contains(payment.CashTransactionId.Value))
+                    .Select(payment => new { TransactionId = payment.CashTransactionId!.Value, payment.ReceivedByUserId }),
+                row => row.TransactionId,
+                row => row.ReceivedByUserId);
+            creditReturnUserByTransaction = await ResolveLinkedUsersAsync(
+                _context.CreditReturns
+                    .AsNoTracking()
+                    .Where(returnRow => returnRow.CashTransactionId != null && cashTransactionIds.Contains(returnRow.CashTransactionId.Value))
+                    .Select(returnRow => new { TransactionId = returnRow.CashTransactionId!.Value, returnRow.CreatedByUserId }),
+                row => row.TransactionId,
+                row => row.CreatedByUserId);
+            salesReturnUserByTransaction = await ResolveLinkedUsersAsync(
+                _context.SalesReturns
+                    .AsNoTracking()
+                    .Where(returnRow => returnRow.RefundCashTransactionId != null && cashTransactionIds.Contains(returnRow.RefundCashTransactionId.Value))
+                    .Select(returnRow => new { TransactionId = returnRow.RefundCashTransactionId!.Value, returnRow.CreatedByUserId }),
+                row => row.TransactionId,
+                row => row.CreatedByUserId);
+        }
+
+        int? ResolveCashTransactionUser(CashTransactionBreakdownRow row)
+        {
+            if (row.SaleId is int saleId
+                && saleCashierBySaleId.TryGetValue(saleId, out int? saleCashierId))
+            {
+                return saleCashierId;
+            }
+
+            if (row.PettyCashExpenseId is int pettyExpenseId
+                && pettyCreatorByExpenseId.TryGetValue(pettyExpenseId, out int pettyCreatorId))
+            {
+                return pettyCreatorId;
+            }
+
+            if (creditMovementUserByTransaction.TryGetValue(row.Id, out int creditMovementUserId))
+            {
+                return creditMovementUserId;
+            }
+
+            if (receivableUserByTransaction.TryGetValue(row.Id, out int receivableUserId))
+            {
+                return receivableUserId;
+            }
+
+            if (creditReturnUserByTransaction.TryGetValue(row.Id, out int creditReturnUserId))
+            {
+                return creditReturnUserId;
+            }
+
+            if (salesReturnUserByTransaction.TryGetValue(row.Id, out int salesReturnUserId))
+            {
+                return salesReturnUserId;
+            }
+
+            return null;
+        }
+
+        foreach (var movement in cashTransactionRows)
+        {
+            if (!InWindow(movement.TransactionTime))
+            {
+                continue;
+            }
+
+            if (!movement.IsPhysicalCash)
+            {
+                if (movement.PaymentMethodId is null)
+                {
+                    continue;
+                }
+
+                bool isAdvance = movement.Source is CashTransactionSource.CustomerAdvance or CashTransactionSource.CustomerAdvanceVoid;
+                bool isElectronicRefund = movement.Source == CashTransactionSource.CreditRefund;
+                if (!isAdvance && !isElectronicRefund)
+                {
+                    continue;
+                }
+
+                decimal signedLocal = movement.Type == CashTransactionType.Expense ? -movement.AmountLocal : movement.AmountLocal;
+                decimal signedUsd = movement.Type == CashTransactionType.Expense ? -movement.AmountUsd : movement.AmountUsd;
+                AddContribution(ResolveCashTransactionUser(movement), movement.PaymentMethodId, signedLocal, signedUsd);
+                continue;
+            }
+
+            if (movement.Source is CashTransactionSource.Opening or CashTransactionSource.Closing)
+            {
+                continue;
+            }
+
+            if (movement.Source == CashTransactionSource.CreditPayment)
+            {
+                continue;
+            }
+
+            if (movement.Source == CashTransactionSource.SalePayment
+                && movement.Type == CashTransactionType.Income)
+            {
+                continue;
+            }
+
+            if (movement.Source is CashTransactionSource.PettyCashExpense or CashTransactionSource.PettyCashReversal)
+            {
+                continue;
+            }
+
+            decimal signedAmount = movement.Type == CashTransactionType.Expense ? -movement.AmountLocal : movement.AmountLocal;
+            decimal signedUsdAmount = movement.Type == CashTransactionType.Expense ? -movement.AmountUsd : movement.AmountUsd;
+            int? attributedMethodId = movement.PaymentMethodId ?? firstCashMethodId;
+            AddContribution(ResolveCashTransactionUser(movement), attributedMethodId, signedAmount, signedUsdAmount);
+        }
+
+        // Petty cash: each Active expense deducts once from the cash method of its own currency
+        // (lowest Id, same rule as ResolvePettyCashDeductions); the ledger rows are excluded above.
+        var pettyCashRows = await _context.PettyCashExpenses
+            .AsNoTracking()
+            .Where(expense => expense.Status == PettyCashStatus.Active
+                && expense.CreatedAtUtc >= startUtc
+                && expense.CreatedAtUtc <= effectiveEndUtc)
+            .Select(expense => new
+            {
+                expense.CreatedByUserId,
+                expense.Currency,
+                expense.AmountBsS,
+                expense.AmountUsd,
+                expense.CreatedAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var expense in pettyCashRows)
+        {
+            if (!InWindow(expense.CreatedAtUtc))
+            {
+                continue;
+            }
+
+            var accumulator = BucketFor(expense.CreatedByUserId);
+            accumulator.PettyCashLocal += expense.AmountBsS;
+            accumulator.PettyCashUsd += expense.AmountUsd;
+
+            string expectedCurrency = expense.Currency == PettyCashCurrency.Usd
+                ? PaymentMethodCurrencyResolver.Usd
+                : localCurrency;
+            var targetMethod = allMethods
+                .Where(method => method.IsCash
+                    && MonetaryRateResolver.IsSameCurrency(
+                        PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name),
+                        expectedCurrency))
+                .OrderBy(method => method.Id)
+                .FirstOrDefault();
+            if (targetMethod is not null)
+            {
+                AddContribution(expense.CreatedByUserId, targetMethod.Id, -expense.AmountBsS, -expense.AmountUsd);
+            }
+        }
+
+        // Returns bucket: payout snapshots of sales/credit returns in the window (informational;
+        // the money itself already counted through the ledger contributions above).
+        var salesReturnRows = await _context.SalesReturns
+            .AsNoTracking()
+            .Where(returnRow => returnRow.CreatedAtUtc >= startUtc && returnRow.CreatedAtUtc <= effectiveEndUtc)
+            .Select(returnRow => new
+            {
+                returnRow.CreatedByUserId,
+                returnRow.RefundedLocal,
+                returnRow.RefundedUsd,
+                returnRow.CreatedAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var returnRow in salesReturnRows)
+        {
+            if (!InWindow(returnRow.CreatedAtUtc))
+            {
+                continue;
+            }
+
+            var accumulator = BucketFor(returnRow.CreatedByUserId);
+            accumulator.ReturnsCount++;
+            accumulator.ReturnsLocal += returnRow.RefundedLocal;
+            accumulator.ReturnsUsd += returnRow.RefundedUsd;
+        }
+
+        var creditReturnRows = await _context.CreditReturns
+            .AsNoTracking()
+            .Where(returnRow => returnRow.CreatedAtUtc >= startUtc && returnRow.CreatedAtUtc <= effectiveEndUtc)
+            .Select(returnRow => new
+            {
+                returnRow.CreatedByUserId,
+                returnRow.RefundedBsS,
+                returnRow.RefundedUSD,
+                returnRow.CreatedAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var returnRow in creditReturnRows)
+        {
+            if (!InWindow(returnRow.CreatedAtUtc))
+            {
+                continue;
+            }
+
+            var accumulator = BucketFor(returnRow.CreatedByUserId);
+            accumulator.ReturnsCount++;
+            accumulator.ReturnsLocal += returnRow.RefundedBsS;
+            accumulator.ReturnsUsd += returnRow.RefundedUSD;
+        }
+
+        // Identities resolve ignoring query filters so historical actors stay named.
+        var identityByUserId = new Dictionary<int, (string Name, string? Cedula)>();
+        var bucketUserIds = buckets.Keys.Distinct().ToList();
+        if (bucketUserIds.Count > 0)
+        {
+            var identityRows = await _context.Users
+                .AsNoTracking()
+                .IgnoreQueryFilters()
+                .Where(user => bucketUserIds.Contains(user.Id))
+                .Select(user => new { user.Id, user.Name, user.FullName, user.Cedula, user.Username })
+                .ToListAsync(cancellationToken);
+            foreach (var identity in identityRows)
+            {
+                string displayName = !string.IsNullOrWhiteSpace(identity.Name)
+                    ? identity.Name
+                    : !string.IsNullOrWhiteSpace(identity.FullName)
+                        ? identity.FullName
+                        : identity.Username;
+                string? cedula = !string.IsNullOrWhiteSpace(identity.Cedula)
+                    ? identity.Cedula
+                    : (!string.IsNullOrWhiteSpace(identity.Username) ? identity.Username : null);
+                identityByUserId[identity.Id] = (displayName, cedula);
+            }
+        }
+
+        CashierBreakdownUserDto ToDto(int? userId, CashierBreakdownAccumulator accumulator, string? forcedName = null)
+        {
+            string cashierName;
+            string? cashierCedula = null;
+            if (forcedName is not null)
+            {
+                cashierName = forcedName;
+            }
+            else if (userId is null)
+            {
+                cashierName = "Sin atribuir";
+            }
+            else if (identityByUserId.TryGetValue(userId.Value, out var identity))
+            {
+                cashierName = identity.Name;
+                cashierCedula = identity.Cedula;
+            }
+            else
+            {
+                cashierName = $"Usuario #{userId.Value}";
+            }
+
+            var methodBreakdown = accumulator.MethodNativeAmounts
+                .Select(entry => (Method: methodsById.GetValueOrDefault(entry.Key), Amount: entry.Value))
+                .Where(entry => entry.Method is not null)
+                .OrderBy(entry => entry.Method!.DisplayOrder)
+                .ThenBy(entry => entry.Method!.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(entry => new CashierBreakdownMethodDto
+                {
+                    PaymentMethod = entry.Method!.Name,
+                    CurrencyCode = currencyByMethodId[entry.Method.Id],
+                    ExpectedAmount = entry.Amount
+                })
+                .ToList();
+
+            return new CashierBreakdownUserDto
+            {
+                UserId = userId,
+                CashierName = cashierName,
+                CashierCedula = cashierCedula,
+                SalesCount = accumulator.SaleIds.Count,
+                GrossSalesLocal = accumulator.GrossSalesLocal,
+                GrossSalesUsd = accumulator.GrossSalesUsd,
+                CollectionsLocal = accumulator.CollectionsLocal,
+                CollectionsUsd = accumulator.CollectionsUsd,
+                ReturnsCount = accumulator.ReturnsCount,
+                ReturnsLocal = accumulator.ReturnsLocal,
+                ReturnsUsd = accumulator.ReturnsUsd,
+                PettyCashLocal = accumulator.PettyCashLocal,
+                PettyCashUsd = accumulator.PettyCashUsd,
+                NetExpectedLocal = accumulator.NetExpectedLocal,
+                NetExpectedUsd = accumulator.NetExpectedUsd,
+                MethodBreakdown = methodBreakdown
+            };
+        }
+
+        var users = buckets
+            .Select(bucket => ToDto(bucket.Key, bucket.Value))
+            .OrderBy(user => user.CashierName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(user => user.UserId)
+            .ToList();
+
+        var unattributed = ToDto(null, BucketFor(null));
+
+        var grandTotalAccumulator = new CashierBreakdownAccumulator();
+        foreach (var accumulator in buckets.Values.Append(unattributedBucket))
+        {
+            foreach (int saleId in accumulator.SaleIds)
+            {
+                grandTotalAccumulator.SaleIds.Add(saleId);
+            }
+
+            grandTotalAccumulator.GrossSalesLocal += accumulator.GrossSalesLocal;
+            grandTotalAccumulator.GrossSalesUsd += accumulator.GrossSalesUsd;
+            grandTotalAccumulator.CollectionsLocal += accumulator.CollectionsLocal;
+            grandTotalAccumulator.CollectionsUsd += accumulator.CollectionsUsd;
+            grandTotalAccumulator.ReturnsCount += accumulator.ReturnsCount;
+            grandTotalAccumulator.ReturnsLocal += accumulator.ReturnsLocal;
+            grandTotalAccumulator.ReturnsUsd += accumulator.ReturnsUsd;
+            grandTotalAccumulator.PettyCashLocal += accumulator.PettyCashLocal;
+            grandTotalAccumulator.PettyCashUsd += accumulator.PettyCashUsd;
+            grandTotalAccumulator.NetExpectedLocal += accumulator.NetExpectedLocal;
+            grandTotalAccumulator.NetExpectedUsd += accumulator.NetExpectedUsd;
+            foreach (var entry in accumulator.MethodNativeAmounts)
+            {
+                grandTotalAccumulator.MethodNativeAmounts[entry.Key] =
+                    grandTotalAccumulator.MethodNativeAmounts.GetValueOrDefault(entry.Key) + entry.Value;
+            }
+        }
+
+        var storeGrandTotal = ToDto(null, grandTotalAccumulator, forcedName: "Total tienda");
+
+        return new DailyClosureCashierBreakdownDto
+        {
+            ClosureId = closure.Id,
+            ClosureDate = closure.ClosureDate,
+            WindowStartUtc = startUtc,
+            WindowEndUtc = effectiveEndUtc,
+            Users = users,
+            Unattributed = unattributed,
+            StoreGrandTotal = storeGrandTotal
+        };
+    }
+
     private async Task<(DateTime StartUtc, DateTime EndExclusiveUtc, int? SessionId, bool HasLaterOpenSession)> ResolveClosureWindowAsync(
         DateTime dateUtc,
         CancellationToken cancellationToken)
@@ -808,6 +1439,21 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 nameof(command));
         }
 
+        // Model A (S2): the optional next-shift opening fund must be >= 0 when provided.
+        if (command.NextOpeningFundLocal is < 0m)
+        {
+            throw new ArgumentException(
+                "El fondo de apertura del turno siguiente no puede ser negativo.",
+                nameof(command));
+        }
+
+        if (command.NextOpeningFundUsd is < 0m)
+        {
+            throw new ArgumentException(
+                "El fondo de apertura en USD del turno siguiente no puede ser negativo.",
+                nameof(command));
+        }
+
         string? normalizedObservation = string.IsNullOrWhiteSpace(command.Observation)
             ? null
             : command.Observation.Trim();
@@ -953,10 +1599,24 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             {
                 // Lote 20: el rollover lee el cierre recién persistido y abre la caja siguiente con
                 // el efectivo contado por método, liquidando el faltante/sobrante en esta sesión.
-                await _cashDrawerService.RolloverSessionAfterClosureAsync(
-                    resolvedRate.SnapshotRate,
-                    declaredNativeAmounts,
-                    cancellationToken);
+                // Model A (S2): an explicit next-shift fund uses the dedicated overload; both
+                // null keeps the legacy 3-argument rollover (declared carry-over) untouched.
+                if (command.NextOpeningFundLocal.HasValue || command.NextOpeningFundUsd.HasValue)
+                {
+                    await _cashDrawerService.RolloverSessionAfterClosureAsync(
+                        resolvedRate.SnapshotRate,
+                        declaredNativeAmounts,
+                        command.NextOpeningFundLocal,
+                        command.NextOpeningFundUsd,
+                        cancellationToken);
+                }
+                else
+                {
+                    await _cashDrawerService.RolloverSessionAfterClosureAsync(
+                        resolvedRate.SnapshotRate,
+                        declaredNativeAmounts,
+                        cancellationToken);
+                }
             }
 
             var result = new CloseShiftResult(

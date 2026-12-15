@@ -436,7 +436,8 @@ public sealed class Lote4FinancialSecurityUnitTests
         Assert.NotNull(method);
         var authorize = method!.GetCustomAttribute<AuthorizeAttribute>();
         Assert.NotNull(authorize);
-        Assert.Equal("Admin,Manager", authorize!.Roles);
+        // Model A (S1): physical method balances are Admin-only.
+        Assert.Equal("Admin", authorize!.Roles);
 
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var invDb = TestDatabaseFactory.CreateInventoryDbContext();

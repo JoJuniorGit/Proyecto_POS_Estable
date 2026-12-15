@@ -15,6 +15,11 @@ public class CreateClosureRequest
     /// </summary>
     public decimal? ActualClosingBalanceUsd { get; set; }
 
+    // Model A (S2): optional next-shift opening fund. Either value present overrides the
+    // rollover opening (null side opens with zero); both null keeps the declared carry-over.
+    public decimal? NextOpeningFundLocal { get; set; }
+    public decimal? NextOpeningFundUsd { get; set; }
+
     public List<CreateClosureDetailRequest> Details { get; set; } = new();
 }
 

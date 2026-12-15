@@ -60,6 +60,21 @@ public interface ICashDrawerService
         CancellationToken cancellationToken = default,
         int? expectedSessionId = null,
         CashDrawerSessionIdempotency? idempotency = null);
+
+    /// <summary>
+    /// Model A (S2): close plus immediate clean next-session opening with the operator-specified
+    /// fund (either value present; a null side opens with zero). Kept as a distinct overload so
+    /// every legacy CloseSessionAsync call site and mock keeps its exact signature.
+    /// </summary>
+    Task<CashDrawerSessionResponseDto> CloseSessionAsync(
+        decimal actualClosingBalanceLocal,
+        decimal currentExchangeRate,
+        decimal? actualClosingBalanceUsd,
+        decimal? nextOpeningFundLocal,
+        decimal? nextOpeningFundUsd,
+        CancellationToken cancellationToken = default,
+        int? expectedSessionId = null,
+        CashDrawerSessionIdempotency? idempotency = null);
     Task RolloverSessionAfterClosureAsync(decimal currentExchangeRate, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -70,6 +85,18 @@ public interface ICashDrawerService
     Task RolloverSessionAfterClosureAsync(
         decimal currentExchangeRate,
         IReadOnlyDictionary<int, decimal>? declaredNativeAmountsByMethodId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Model A (S2): rollover whose next session opens with the operator-specified fund instead
+    /// of the declared carry-over (either value present; a null side opens with zero). Kept as a
+    /// distinct overload so the legacy 3-argument overload above stays byte-compatible.
+    /// </summary>
+    Task RolloverSessionAfterClosureAsync(
+        decimal currentExchangeRate,
+        IReadOnlyDictionary<int, decimal>? declaredNativeAmountsByMethodId,
+        decimal? nextOpeningFundLocal,
+        decimal? nextOpeningFundUsd,
         CancellationToken cancellationToken = default);
 
     Task<CashTransactionResponseDto> AddTransactionAsync(

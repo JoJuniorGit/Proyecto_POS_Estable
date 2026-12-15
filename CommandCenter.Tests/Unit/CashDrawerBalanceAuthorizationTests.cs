@@ -10,7 +10,7 @@ namespace CommandCenter.Tests.Unit;
 public class CashDrawerBalanceAuthorizationTests
 {
     [Fact]
-    public void GetCurrentBalanceAsync_IsRestrictedToAdminAndManager_WithoutCashier()
+    public void GetCurrentBalanceAsync_IsRestrictedToAdminOnly()
     {
         var method = typeof(CashDrawerController).GetMethod(nameof(CashDrawerController.GetCurrentBalanceAsync));
 
@@ -19,11 +19,12 @@ public class CashDrawerBalanceAuthorizationTests
 
         var authorize = (AuthorizeAttribute?)Attribute.GetCustomAttribute(method!, typeof(AuthorizeAttribute));
         Assert.NotNull(authorize);
-        Assert.Equal("Admin,Manager", authorize!.Roles);
+        // Model A (S1): available cash is Admin-only.
+        Assert.Equal("Admin", authorize!.Roles);
 
         var allowedRoles = authorize.Roles?.Split(',', StringSplitOptions.TrimEntries) ?? Array.Empty<string>();
         Assert.Contains("Admin", allowedRoles);
-        Assert.Contains("Manager", allowedRoles);
+        Assert.DoesNotContain("Manager", allowedRoles);
         Assert.DoesNotContain("Cashier", allowedRoles);
         Assert.DoesNotContain("Driver", allowedRoles);
     }

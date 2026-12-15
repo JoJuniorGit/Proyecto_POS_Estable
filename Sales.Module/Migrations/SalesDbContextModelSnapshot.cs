@@ -366,6 +366,12 @@ namespace Sales.Module.Migrations
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("CanCloseCashDrawer")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("CanCloseDailySales")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Cedula")
                         .IsRequired()
                         .HasColumnType("text");
@@ -432,6 +438,8 @@ namespace Sales.Module.Migrations
                         {
                             Id = 1,
                             AccessFailedCount = 0,
+                            CanCloseCashDrawer = true,
+                            CanCloseDailySales = true,
                             Cedula = "12345678",
                             CreatedAt = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             FullName = "",
