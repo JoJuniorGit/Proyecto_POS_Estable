@@ -2,7 +2,7 @@
 // redondeo AwayFromZero de `PricingCalculator.EffectiveUsdFromBsS` del backend.
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { bsToUsd, ceilToTwoDecimals, roundAwayFromZero, roundBs, roundQty, roundUsd, roundUsd4, usdToBs } from './money.js';
+import { bsToUsd, ceilToTwoDecimals, getQuantityStep, resolveQuantityStep, roundAwayFromZero, roundBs, roundQty, roundUsd, roundUsd4, usdToBs } from './money.js';
 
 describe('money.js bsToUsd [14B/S4]', () => {
   it('1. preserves 4-decimal precision', () => {
@@ -132,5 +132,41 @@ describe('money.js roundAwayFromZero and roundQty [Audit #4/#5]', () => {
     assert.strictEqual(roundQty(0.1 + 0.2), 0.3);
     assert.strictEqual(roundQty(-0.0001), 0);
     assert.strictEqual(roundQty(NaN), 0);
+  });
+});
+
+describe('money.js quantity step [canonical WPF/docs rule]', () => {
+  it('16. getQuantityStep pins Und/Oz=1, Kg/Lt=0.1, Lb=0.25, Grs/Ml=100 and fallback=1', () => {
+    assert.strictEqual(getQuantityStep('Und'), 1);
+    assert.strictEqual(getQuantityStep('Oz'), 1);
+    assert.strictEqual(getQuantityStep('Kg'), 0.1);
+    assert.strictEqual(getQuantityStep('Lt'), 0.1);
+    assert.strictEqual(getQuantityStep('Lb'), 0.25);
+    assert.strictEqual(getQuantityStep('Grs'), 100);
+    assert.strictEqual(getQuantityStep('Ml'), 100);
+    assert.strictEqual(getQuantityStep('Xyz'), 1);
+    assert.strictEqual(getQuantityStep(null), 1);
+    assert.strictEqual(getQuantityStep(undefined), 1);
+    assert.strictEqual(getQuantityStep(''), 1);
+  });
+
+  it('17. resolveQuantityStep keeps Oz/Und at 1 even when isFractional is true', () => {
+    assert.strictEqual(resolveQuantityStep({ unitOfMeasure: 'Oz', isFractional: true }), 1);
+    assert.strictEqual(resolveQuantityStep({ unitOfMeasure: 'Und', isFractional: true }), 1);
+    assert.strictEqual(resolveQuantityStep({ unitOfMeasure: 'Kg', isFractional: true }), 0.1);
+    assert.strictEqual(resolveQuantityStep({ unitOfMeasure: 'Lt', isFractional: true }), 0.1);
+    assert.strictEqual(resolveQuantityStep({ unitOfMeasure: 'Lb', isFractional: true }), 0.25);
+    assert.strictEqual(resolveQuantityStep({ unitOfMeasure: 'Grs', isFractional: true }), 100);
+    assert.strictEqual(resolveQuantityStep({ unitOfMeasure: 'Ml', isFractional: true }), 100);
+    assert.strictEqual(resolveQuantityStep({ unitOfMeasure: 'Grs' }), 100);
+    assert.strictEqual(resolveQuantityStep({ isFractional: false }), 1);
+    assert.strictEqual(resolveQuantityStep(null), 1);
+  });
+
+  it('18. preserves the existing unit normalization (case, trim and numeric enum)', () => {
+    assert.strictEqual(getQuantityStep(' kg '), 0.1);
+    assert.strictEqual(getQuantityStep('ML'), 100);
+    assert.strictEqual(getQuantityStep(2), 100);
+    assert.strictEqual(getQuantityStep('5'), 0.1);
   });
 });

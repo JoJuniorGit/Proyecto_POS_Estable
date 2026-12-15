@@ -55,17 +55,7 @@ public partial class EditableSaleItemVm : ObservableObject
         }
     }
 
-    public decimal StepAmount => UnitOfMeasure switch
-    {
-        UnitOfMeasureType.Und => 1.0m,
-        UnitOfMeasureType.Kg => 0.100m,
-        UnitOfMeasureType.Lt => 0.100m,
-        UnitOfMeasureType.Grs => 100.0m,
-        UnitOfMeasureType.Ml => 100.0m,
-        UnitOfMeasureType.Lb => 0.250m,
-        UnitOfMeasureType.Oz => 1.0m,
-        _ => 1.0m
-    };
+    public decimal StepAmount => QuantityStepHelper.GetStepAmount(UnitOfMeasure);
 
     private decimal _quantity = 1m;
     public decimal Quantity

@@ -18,7 +18,7 @@ import ManualPriceModal from '../components/pos/ManualPriceModal';
 import ConfirmModal from '../components/ui/ConfirmModal';
 import { getProductBySku } from '../services/productsApi';
 import { isValidBarcode } from '../utils/barcodeValidator';
-import { roundQty } from '../utils/money';
+import { resolveQuantityStep, roundQty } from '../utils/money';
 import { Edit2, ScanLine, Trash2 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import { useExchangeReturn } from '../context/ExchangeReturnContext';
@@ -173,7 +173,7 @@ function PosPageContent({
       if (targetId) {
         const item = items.find((i) => i.id === targetId);
         if (item) {
-          const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
+          const step = resolveQuantityStep(item);
           const newQty = roundQty(item.quantity + step);
           updateQuantity(item.id, newQty);
         }
@@ -184,7 +184,7 @@ function PosPageContent({
       if (targetId) {
         const item = items.find((i) => i.id === targetId);
         if (item) {
-          const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
+          const step = resolveQuantityStep(item);
           const newQty = roundQty(item.quantity - step);
           if (newQty >= step) {
             updateQuantity(item.id, newQty);

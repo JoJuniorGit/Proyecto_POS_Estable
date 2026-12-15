@@ -238,4 +238,40 @@ public class CartQuantityFloorTests
 
         Assert.Contains(nameof(CartItemViewModel.CanDecrease), raised);
     }
+
+    public static IEnumerable<object[]> CanonicalFractionalUnitSteps()
+    {
+        yield return new object[] { Core.Entities.UnitOfMeasureType.Und, 1m };
+        yield return new object[] { Core.Entities.UnitOfMeasureType.Oz, 1m };
+        yield return new object[] { Core.Entities.UnitOfMeasureType.Kg, 0.100m };
+        yield return new object[] { Core.Entities.UnitOfMeasureType.Lt, 0.100m };
+        yield return new object[] { Core.Entities.UnitOfMeasureType.Lb, 0.250m };
+        yield return new object[] { Core.Entities.UnitOfMeasureType.Grs, 100m };
+        yield return new object[] { Core.Entities.UnitOfMeasureType.Ml, 100m };
+    }
+
+    [Theory]
+    [MemberData(nameof(CanonicalFractionalUnitSteps))]
+    public void StepAmount_WhenIsFractional_UsesCanonicalUnitStep(
+        Core.Entities.UnitOfMeasureType unitOfMeasure,
+        decimal expectedStep)
+    {
+        var item = new CartItemViewModel(
+            new SaleItemDto
+            {
+                Id = 1,
+                ProductId = 1,
+                ProductName = "Item 1",
+                Quantity = 1m,
+                IsFractional = true,
+                UnitOfMeasure = unitOfMeasure,
+                UnitPrice = 1m
+            },
+            onQuantityChanged: () => { },
+            currentRate: Rate,
+            isHistorical: false);
+
+        Assert.True(item.IsFractional);
+        Assert.Equal(expectedStep, item.StepAmount);
+    }
 }

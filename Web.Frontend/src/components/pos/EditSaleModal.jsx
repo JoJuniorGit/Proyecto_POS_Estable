@@ -4,7 +4,7 @@ import SearchBar from './SearchBar';
 import QuantityInput from './QuantityInput';
 import { updateSaleItems } from '../../services/salesApi';
 import { formatNumberEs, formatQuantity } from '../../utils/formatters';
-import { roundBs, roundQty, roundUsd, roundUsd4, usdToBs } from '../../utils/money';
+import { getQuantityStep, resolveQuantityStep, roundBs, roundQty, roundUsd, roundUsd4, usdToBs } from '../../utils/money';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { Trash2, AlertTriangle, Save, Loader2, Plus, Minus, Pencil, Lock } from 'lucide-react';
 import '../register/RegisterModals.css';
@@ -163,14 +163,14 @@ export function addOrIncrementProduct(items, prod, accountRate, isWholesaleSale 
   if (existingIdx >= 0) {
     const updated = [...items];
     const current = updated[existingIdx];
-    const step = !current.isFractional ? 1 : (current.unitOfMeasure === 'Grs' || current.unitOfMeasure === 'Ml' ? 100 : current.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
+    const step = resolveQuantityStep(current);
     const newQty = roundQty((Number(current.quantity) || 0) + step);
 
     updated[existingIdx] = repriceLine({ ...current, quantity: newQty }, accountRate);
     return updated;
   }
 
-  const initialQty = isFrac && (unitOfMeasure === 'Grs' || unitOfMeasure === 'Ml') ? 100 : (isFrac && unitOfMeasure === 'Lb' ? 0.25 : (isFrac ? 0.100 : 1));
+  const initialQty = getQuantityStep(unitOfMeasure);
   const newItem = {
     saleItemId: 0,
     productId: prod.id,
@@ -303,19 +303,12 @@ function isLineQuantityLocked(item) {
 }
 
 /**
- * Paso de cantidad de una línea: el mismo que usan el stepper y el alta de productos
- * (unidades enteras, 100 Grs/Ml, 0,25 Lb, 0,100 Kg/Lt). Función pura para teclado y render.
+ * Paso de cantidad de una línea: el helper canónico compartido (`utils/money`), el mismo que
+ * usan el stepper, el teclado y el alta de productos (Und/Oz 1, 100 Grs/Ml, 0,25 Lb,
+ * 0,100 Kg/Lt). Se conserva el nombre exportado para los consumidores existentes.
  */
 export function resolveItemStep(item) {
-  const isFrac = Boolean(
-    item?.isFractional ||
-    item?.isFractionable ||
-    (item?.unitOfMeasure && item?.unitOfMeasure !== 'Und' && item?.unitOfMeasure !== 0)
-  );
-  if (!isFrac) return 1;
-  if (item?.unitOfMeasure === 'Grs' || item?.unitOfMeasure === 'Ml') return 100;
-  if (item?.unitOfMeasure === 'Lb') return 0.25;
-  return 0.100;
+  return resolveQuantityStep(item);
 }
 
 /** Fila activa tras agregar: la última si el producto entró nuevo, o la línea de catálogo tocada. */

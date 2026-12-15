@@ -4,7 +4,7 @@ import QuantityInput from './QuantityInput';
 import { useCart, selectEffectiveRate } from '../../context/CartContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { getLineAmounts } from '../../utils/formatters';
-import { roundQty } from '../../utils/money';
+import { resolveQuantityStep, roundQty } from '../../utils/money';
 
 export default function CartList({ items, selectedItemId, onSelectItem, onUpdateQty, onRemoveItem }) {
   const { exchangeRate } = useExchangeRate();
@@ -47,7 +47,7 @@ export default function CartList({ items, selectedItemId, onSelectItem, onUpdate
               <div className="cart-card-bottom">
                 <div className="qty-controls" onClick={(e) => e.stopPropagation()}>
                   {(() => {
-                    const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
+                    const step = resolveQuantityStep(item);
                     const isAtMin = item.quantity <= step;
                     return (
                       <button
@@ -71,7 +71,7 @@ export default function CartList({ items, selectedItemId, onSelectItem, onUpdate
                     type="button"
                     className="qty-btn"
                     onClick={() => {
-                      const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
+                      const step = resolveQuantityStep(item);
                       const newQty = roundQty(item.quantity + step);
                       updateQty?.(item.id, newQty);
                     }}

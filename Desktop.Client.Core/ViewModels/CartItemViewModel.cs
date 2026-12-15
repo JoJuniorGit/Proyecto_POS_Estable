@@ -117,17 +117,7 @@ public partial class CartItemViewModel : ObservableObject
     /// </summary>
     public bool CanDecrease => _saleItem.Quantity > StepAmount;
 
-    public decimal StepAmount => _saleItem.UnitOfMeasure switch
-    {
-        Core.Entities.UnitOfMeasureType.Und => 1.0m,
-        Core.Entities.UnitOfMeasureType.Kg => 0.100m,
-        Core.Entities.UnitOfMeasureType.Lt => 0.100m,
-        Core.Entities.UnitOfMeasureType.Grs => 100.0m,
-        Core.Entities.UnitOfMeasureType.Ml => 100.0m,
-        Core.Entities.UnitOfMeasureType.Lb => 0.250m,
-        Core.Entities.UnitOfMeasureType.Oz => 1.0m,
-        _ => 1.0m
-    };
+    public decimal StepAmount => QuantityStepHelper.GetStepAmount(_saleItem.UnitOfMeasure);
 
     public decimal Step => StepAmount;
 

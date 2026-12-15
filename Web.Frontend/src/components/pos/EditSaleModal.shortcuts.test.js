@@ -165,6 +165,11 @@ describe('EditSaleModal — atajos de teclado', () => {
 
   it('9. El paso es el mismo del stepper y la fila activa sigue al producto agregado', () => {
     assert.strictEqual(resolveItemStep({ isFractional: false }), 1);
+    assert.strictEqual(resolveItemStep({ unitOfMeasure: 'Oz', isFractional: true }), 1);
+    assert.strictEqual(resolveItemStep({ unitOfMeasure: 'Und', isFractional: true }), 1);
+    assert.strictEqual(resolveItemStep({ unitOfMeasure: 'Kg', isFractional: true }), 0.1);
+    assert.strictEqual(resolveItemStep({ unitOfMeasure: 'Lt', isFractional: true }), 0.1);
+    assert.strictEqual(resolveItemStep({ unitOfMeasure: 'Ml', isFractional: true }), 100);
     assert.strictEqual(resolveItemStep({ unitOfMeasure: 'Grs' }), 100);
     assert.strictEqual(resolveItemStep({ unitOfMeasure: 'Lb' }), 0.25);
 

@@ -1,3 +1,39 @@
+import { resolveUnitOfMeasureLabel } from './unitOfMeasure.js';
+
+/**
+ * Canonical quantity step per unit of measure (WPF/docs rule): Und/Oz always 1, Kg/Lt 0.100,
+ * Lb 0.250, Grs/Ml 100, unknown fallback 1. Unit normalization reuses
+ * `resolveUnitOfMeasureLabel` (case/trim/numeric enum), the existing convention.
+ * @param {string|number|null|undefined} unitOfMeasure
+ * @returns {number}
+ */
+export function getQuantityStep(unitOfMeasure) {
+  switch (resolveUnitOfMeasureLabel(unitOfMeasure)) {
+    case 'Kg':
+    case 'Lt':
+      return 0.1;
+    case 'Lb':
+      return 0.25;
+    case 'Grs':
+    case 'Ml':
+      return 100;
+    default:
+      return 1;
+  }
+}
+
+/**
+ * Quantity step for a cart/sale line. Purely unit-driven: Und/Oz stay at 1 even when
+ * `isFractional` is true. Accepts a line object (or a raw unit) for stepper call sites.
+ * @param {{unitOfMeasure?: string|number}|string|number|null|undefined} item
+ * @returns {number}
+ */
+export function resolveQuantityStep(item) {
+  if (item === null || item === undefined) return 1;
+  const unitOfMeasure = typeof item === 'object' ? item.unitOfMeasure : item;
+  return getQuantityStep(unitOfMeasure);
+}
+
 /**
  * Precision-safe AwayFromZero rounding at a fixed decimal scale. The 12-significant-digit snap
  * cancels IEEE-754 midpoint drift (e.g. 1.005 * 100 = 100.499999...) so a decimal

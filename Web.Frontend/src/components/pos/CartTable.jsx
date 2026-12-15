@@ -4,7 +4,7 @@ import QuantityInput from './QuantityInput';
 import { useCart, selectEffectiveRate } from '../../context/CartContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { getLineAmounts } from '../../utils/formatters';
-import { roundQty } from '../../utils/money';
+import { resolveQuantityStep, roundQty } from '../../utils/money';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import './CartTable.css';
 
@@ -60,7 +60,7 @@ export default function CartTable({ items, selectedItemId, onSelectItem, onUpdat
                 <td className="text-center ct-valign-middle">
                   <div className="qty-controls ct-qty-center" onClick={(e) => e.stopPropagation()}>
                     {(() => {
-                      const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
+                      const step = resolveQuantityStep(item);
                       const isAtMin = item.quantity <= step;
                       return (
                         <button
@@ -84,7 +84,7 @@ export default function CartTable({ items, selectedItemId, onSelectItem, onUpdat
                       type="button"
                       className="qty-btn"
                       onClick={() => {
-                        const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
+                        const step = resolveQuantityStep(item);
                         const newQty = roundQty(item.quantity + step);
                         updateQty?.(item.id, newQty);
                       }}

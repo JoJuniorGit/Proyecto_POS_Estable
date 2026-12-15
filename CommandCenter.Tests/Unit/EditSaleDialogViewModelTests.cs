@@ -252,6 +252,35 @@ public class EditSaleDialogViewModelTests
         vm.Dispose();
     }
 
+    public static IEnumerable<object[]> CanonicalFractionalUnitSteps()
+    {
+        yield return new object[] { UnitOfMeasureType.Und, 1m };
+        yield return new object[] { UnitOfMeasureType.Oz, 1m };
+        yield return new object[] { UnitOfMeasureType.Kg, 0.100m };
+        yield return new object[] { UnitOfMeasureType.Lt, 0.100m };
+        yield return new object[] { UnitOfMeasureType.Lb, 0.250m };
+        yield return new object[] { UnitOfMeasureType.Grs, 100m };
+        yield return new object[] { UnitOfMeasureType.Ml, 100m };
+    }
+
+    [Theory]
+    [MemberData(nameof(CanonicalFractionalUnitSteps))]
+    public void StepAmount_WhenIsFractional_UsesCanonicalUnitStep(
+        UnitOfMeasureType unitOfMeasure,
+        decimal expectedStep)
+    {
+        var vm = new EditSaleDialogViewModel();
+        vm.LoadSale(
+            CreateSale(totalPaid: 0m, itemUnitPrice: 5m, isFractional: true, unitOfMeasure: unitOfMeasure),
+            exchangeRate: 50m);
+
+        var item = Assert.Single(vm.Items);
+        Assert.True(item.IsFractional);
+        Assert.Equal(unitOfMeasure, item.UnitOfMeasure);
+        Assert.Equal(expectedStep, item.StepAmount);
+        vm.Dispose();
+    }
+
     private static SaleDto CreateWholesaleSale(
         decimal quantity,
         decimal unitPrice,
