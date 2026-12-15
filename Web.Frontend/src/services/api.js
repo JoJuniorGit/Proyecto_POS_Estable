@@ -10,16 +10,14 @@ export { CLIENT_VERSION };
 /**
  * Resuelve la URL base del Backend dinámicamente con la siguiente precedencia:
  * 1. Modo Kestrel integrado en puerto 5000 o 5001 -> window.location.origin.
- * 2. Parámetro en URL (?api=... o ?server=...) al escanear QR -> Sanitiza y guarda en localStorage.
- * 3. Valor guardado en localStorage ('pos_custom_api_url') -> Sanitiza si la página está en HTTPS para evitar Mixed Content.
- * 4. Variable de entorno VITE_API_URL (si está configurada).
- * 5. Modo desarrollo Vite (puerto 5173 u otros) -> http://${hostname}:5000 o https://${hostname}:5001 según protocolo.
- * 6. Fallback general: window.location.origin o http://${hostname}:5000.
+ * 2. Variable de entorno VITE_API_URL (si está configurada y en red privada/loopback).
+ * 3. Modo desarrollo Vite (puerto 5173 u otros) -> http://${hostname}:5000 o https://${hostname}:5001 según protocolo.
+ * 4. Fallback general: window.location.origin o http://${hostname}:5000.
  */
 
 /**
- * 8.9-M4: reclama el secreto efímero de emparejamiento (single-use) incrustado en el QR.
- * Solo persiste la URL si el backend confirma el token antes de su expiración y consumo.
+ * 8.9-M4: reclama el secreto efímero de emparejamiento (single-use) incrustado en el QR
+ * contra el propio origen del backend.
  */
 export async function claimPairingToken(apiBaseUrl, token) {
   if (!token) return false;
@@ -98,124 +96,7 @@ export function resolveBaseUrl() {
     return origin || (isHttps ? `https://${hostname}:5001` : `http://${hostname}:5000`);
   }
 
-  // 2. Parámetro en URL (?api=... o ?server=...)
-  try {
-    const search = window.location?.search || '';
-    const urlParams = new URLSearchParams(search);
-    const paramApi = urlParams.get('api') || urlParams.get('server') || urlParams.get('backend');
-    if (paramApi) {
-      let normalized = paramApi.trim();
-      if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
-        normalized = isHttps ? `https://${normalized}` : `http://${normalized}`;
-      }
-      if (normalized.endsWith('/')) {
-        normalized = normalized.slice(0, -1);
-      }
-      // Sanitización: si la página es HTTPS pero el param trajo http:// o :5000, actualizar protocolo y mapear :5000 -> :5001
-      if (isHttps) {
-        if (normalized.startsWith('http://')) {
-          normalized = normalized.replace(/^http:\/\//i, 'https://');
-        }
-        if (normalized.endsWith(':5000')) {
-          normalized = normalized.replace(/:5000$/, ':5001');
-        }
-      }
-
-      // Validar host contra lista blanca LAN/Loopback (H-WEB-2)
-      let isAllowed = false;
-      try {
-        const parsed = new URL(normalized);
-        isAllowed = isAllowedApiHost(parsed.hostname);
-      } catch (err) {
-        if (typeof console !== 'undefined' && console.warn) {
-          console.warn('Invalid URL in search param:', err);
-        }
-        isAllowed = false;
-      }
-
-      if (isAllowed) {
-        // 8.16-ALTO-4: Fail-closed. Sin claim exitoso no se persiste ni usa el override.
-        // Rechazar URLs con ?api= sin ?pair.
-        const pairToken = urlParams.get('pair');
-        if (pairToken) {
-          claimPairingToken(normalized, pairToken).then((claimed) => {
-            try {
-              if (claimed) {
-                localStorage.setItem('pos_custom_api_url', normalized);
-                urlParams.delete('api');
-                urlParams.delete('server');
-                urlParams.delete('backend');
-                scrubPairingParams(urlParams);
-                // Si cambió, forzar recarga para usar la nueva URL validada
-                window.location.reload();
-              } else {
-                // #7: el token se quema también en fallo; sin scrub quedaría en el
-                // historial y podría reintentarse en cada resolveBaseUrl.
-                scrubPairingParams(urlParams);
-              }
-            } catch (err) {
-              if (typeof console !== 'undefined' && console.warn) {
-                console.warn('Failed to update URL history state:', err);
-              }
-            }
-          });
-        }
-        // No retornamos `normalized` aquí. Se resolverá usando la URL anterior o por defecto
-        // hasta que el claim sea exitoso y recargue la página.
-      }
-    }
-  } catch (err) {
-    if (typeof console !== 'undefined' && console.warn) {
-      console.warn('Error resolving URL from search params:', err);
-    }
-  }
-
-  // 3. Sanitización de valor almacenado en localStorage
-  try {
-    let stored = localStorage.getItem('pos_custom_api_url');
-    if (stored) {
-      let sanitized = stored.trim();
-      if (isHttps && sanitized.startsWith('http://')) {
-        sanitized = sanitized.replace(/^http:\/\//i, 'https://').replace(/:5000$/, ':5001');
-      }
-      // 8.9-L11: revalidación zero-trust del host guardado (una URL previamente válida puede
-      // quedar comprometida o ser manipulada en localStorage).
-      let storedHostAllowed = false;
-      try {
-        storedHostAllowed = isAllowedApiHost(new URL(sanitized).hostname);
-      } catch (err) {
-        if (typeof console !== 'undefined' && console.warn) {
-          console.warn('Failed to validate stored API URL:', err);
-        }
-        storedHostAllowed = false;
-      }
-      if (storedHostAllowed) {
-        if (sanitized !== stored) {
-          try {
-            localStorage.setItem('pos_custom_api_url', sanitized);
-          } catch (err) {
-            if (typeof console !== 'undefined' && console.warn) {
-              console.warn('Failed to save sanitized API URL to localStorage:', err);
-            }
-          }
-        }
-        return sanitized;
-      }
-      try {
-        localStorage.removeItem('pos_custom_api_url');
-      } catch (err) {
-        if (typeof console !== 'undefined' && console.warn) {
-          console.warn('Failed to remove invalid API URL from localStorage:', err);
-        }
-      }
-    }
-  } catch (err) {
-    if (typeof console !== 'undefined' && console.warn) {
-      console.warn('Error accessing localStorage for custom API URL:', err);
-    }
-  }
-
-  // 4. Variables de entorno (con guard seguro para Node/Jest/Vitest/Vite).
+  // 2. Variables de entorno (con guard seguro para Node/Jest/Vitest/Vite).
   // 8.9-L11: también se revalidan contra la whitelist LAN/Loopback.
   const isDev = typeof import.meta !== 'undefined' && import.meta.env?.DEV;
   const viteApiUrl = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_API_URL : undefined;
@@ -232,12 +113,12 @@ export function resolveBaseUrl() {
     if (viteAllowed) return viteApiUrl;
   }
 
-  // 5. Servidor de desarrollo Vite (ej. puerto 5173 o puerto no Kestrel)
+  // 3. Servidor de desarrollo Vite (ej. puerto 5173 o puerto no Kestrel)
   if (port === '5173' || (isDev && port !== '5000' && port !== '5001')) {
     return isHttps ? `https://${hostname}:5001` : `http://${hostname}:5000`;
   }
 
-  // 6. Si hay origin válido en Kestrel u otro servidor
+  // 4. Si hay origin válido en Kestrel u otro servidor
   if (origin && origin.startsWith('http')) {
     return origin;
   }
@@ -246,51 +127,6 @@ export function resolveBaseUrl() {
 }
 
 let CURRENT_BASE_URL = resolveBaseUrl();
-
-export function setCustomBaseUrl(url) {
-  if (typeof window === 'undefined') return;
-  const isHttps = window.location?.protocol === 'https:';
-
-  if (!url) {
-    localStorage.removeItem('pos_custom_api_url');
-    CURRENT_BASE_URL = resolveBaseUrl();
-  } else {
-    let normalized = url.trim();
-    if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
-      normalized = isHttps ? `https://${normalized}` : `http://${normalized}`;
-    }
-    if (normalized.endsWith('/')) normalized = normalized.slice(0, -1);
-
-    if (isHttps) {
-      if (normalized.startsWith('http://')) {
-        normalized = normalized.replace(/^http:\/\//i, 'https://');
-      }
-      if (normalized.endsWith(':5000')) {
-        normalized = normalized.replace(/:5000$/, ':5001');
-      }
-    }
-
-    // Validación zero-trust del host contra la whitelist LAN/Loopback (H-WEB-2, 8.4-N1)
-    let isAllowed = false;
-    try {
-      const parsed = new URL(normalized);
-      isAllowed = isAllowedApiHost(parsed.hostname);
-    } catch {
-      isAllowed = false;
-    }
-
-    if (!isAllowed) {
-      localStorage.removeItem('pos_custom_api_url');
-      // 8.9-L11: al rechazar se revierte la URL base activa a la resolución válida (no se
-      // mantiene un estado huérfano apuntando al host rechazado).
-      CURRENT_BASE_URL = resolveBaseUrl();
-      return;
-    }
-
-    localStorage.setItem('pos_custom_api_url', normalized);
-    CURRENT_BASE_URL = normalized;
-  }
-}
 
 
 const API_TIMEOUT_MS = 15000;

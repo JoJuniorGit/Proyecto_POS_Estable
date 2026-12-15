@@ -1,10 +1,11 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
-import { resolveBaseUrl, setCustomBaseUrl, apiFetch, api, resolvePaginationState } from './api.js';
+import * as apiModule from './api.js';
+import { resolveBaseUrl, apiFetch, api, resolvePaginationState } from './api.js';
 import { canOfferRecovery, hasOrphanedSnapshot, isSnapshotOwnedByCashier, saveRecoverySnapshot, readRecoverySnapshot } from '../utils/saleRecovery.js';
 import { resolveVisiblePendingRecovery } from '../context/CartContext.jsx';
 
-describe('api.js resolveBaseUrl & setCustomBaseUrl', () => {
+describe('api.js resolveBaseUrl', () => {
   let originalWindow;
   let originalLocalStorage;
   let mockStorage = {};
@@ -63,100 +64,128 @@ describe('api.js resolveBaseUrl & setCustomBaseUrl', () => {
     assert.strictEqual(url, 'http://192.168.1.50:5000');
   });
 
-  it('4. When page is HTTPS and localStorage has http://192.168.1.10:5000, sanitizes to https://192.168.1.10:5001 and updates localStorage', () => {
-    mockStorage['pos_custom_api_url'] = 'http://192.168.1.10:5000';
+  it('4. Security (#1): ignores ?api=http://192.168.1.99:5000&pair=x on Kestrel HTTPS origin without fetching or persisting', async () => {
+    const fetchCalls = [];
+    const originalFetch = global.fetch;
+    global.fetch = async (url, config) => {
+      fetchCalls.push({ url, config });
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
     global.window = {
       location: {
         protocol: 'https:',
-        origin: 'https://192.168.1.50:5173',
+        origin: 'https://192.168.1.50:5001',
         hostname: '192.168.1.50',
-        port: '5173',
-        search: ''
-      }
+        port: '5001',
+        search: '?api=http://192.168.1.99:5000&pair=x',
+        pathname: '/',
+      },
+      history: {
+        replaceState: () => {},
+      },
     };
 
-    const url = resolveBaseUrl();
-    assert.strictEqual(url, 'https://192.168.1.10:5001');
-    assert.strictEqual(mockStorage['pos_custom_api_url'], 'https://192.168.1.10:5001');
+    try {
+      const url = resolveBaseUrl();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.strictEqual(url, 'https://192.168.1.50:5001');
+      assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
+      assert.strictEqual(fetchCalls.length, 0);
+    } finally {
+      if (originalFetch) global.fetch = originalFetch; else delete global.fetch;
+    }
   });
 
-  it('5. When page is HTTP and localStorage has http://192.168.1.10:5000, preserves stored value', () => {
-    mockStorage['pos_custom_api_url'] = 'http://192.168.1.10:5000';
+  it('5. Security (#1): ignores ?api=...&pair=x on non-5000/5001 HTTPS origin, keeping window.location.origin without persistence', async () => {
+    const fetchCalls = [];
+    const originalFetch = global.fetch;
+    global.fetch = async (url, config) => {
+      fetchCalls.push({ url, config });
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
     global.window = {
       location: {
-        protocol: 'http:',
-        origin: 'http://192.168.1.50:5173',
-        hostname: '192.168.1.50',
-        port: '5173',
-        search: ''
-      }
+        protocol: 'https:',
+        origin: 'https://pos.tienda.local',
+        hostname: 'pos.tienda.local',
+        port: '',
+        search: '?api=http://192.168.1.99:5000&pair=x',
+        pathname: '/',
+      },
     };
 
-    const url = resolveBaseUrl();
-    assert.strictEqual(url, 'http://192.168.1.10:5000');
+    try {
+      const url = resolveBaseUrl();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.strictEqual(url, 'https://pos.tienda.local');
+      assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
+      assert.strictEqual(fetchCalls.length, 0);
+    } finally {
+      if (originalFetch) global.fetch = originalFetch; else delete global.fetch;
+    }
   });
 
-  it('6. With ?server=192.168.1.100:5000 on HTTPS page without ?pair token, does not persist to localStorage immediately (Fail-closed)', () => {
+  it('6. Security (#1): ignores ?server= and ?backend= query overrides without persisting to localStorage', () => {
+    for (const search of [
+      '?server=http://192.168.1.99:5000',
+      '?server=192.168.1.99:5000&pair=x',
+      '?backend=https://192.168.1.99:5001&pair=x',
+    ]) {
+      mockStorage = {};
+      global.window = {
+        location: {
+          protocol: 'https:',
+          origin: 'https://pos.tienda.local',
+          hostname: 'pos.tienda.local',
+          port: '',
+          search,
+          pathname: '/',
+        },
+      };
+
+      const url = resolveBaseUrl();
+      assert.strictEqual(url, 'https://pos.tienda.local', `search ${search} must not override origin`);
+      assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
+    }
+  });
+
+  it('7. Security (#1): ignores ?server=192.168.1.99:5000 on Vite dev port 5173 and resolves to local dev host', () => {
     global.window = {
       location: {
         protocol: 'https:',
         origin: 'https://192.168.1.100:5173',
         hostname: '192.168.1.100',
         port: '5173',
-        search: '?server=192.168.1.100:5000',
-        pathname: '/'
+        search: '?server=192.168.1.99:5000&pair=x',
+        pathname: '/',
       },
-      history: {
-        replaceState: () => {}
-      }
     };
 
     const url = resolveBaseUrl();
-    assert.strictEqual(url, 'https://192.168.1.100:5001'); // Falls back to hostname:5001
+    assert.strictEqual(url, 'https://192.168.1.100:5001');
     assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
   });
 
-  it('7. setCustomBaseUrl sanitizes http to https on HTTPS page for a permitted LAN host', () => {
+  it('8. Security (#1): ignores pre-existing pos_custom_api_url in localStorage and resolves to window.location.origin', () => {
+    mockStorage['pos_custom_api_url'] = 'http://192.168.1.99:5000';
     global.window = {
       location: {
         protocol: 'https:',
-        origin: 'https://localhost:5001',
-        hostname: 'localhost',
-        port: '5001'
-      }
+        origin: 'https://pos.tienda.local',
+        hostname: 'pos.tienda.local',
+        port: '',
+        search: '',
+      },
     };
 
-    setCustomBaseUrl('http://192.168.1.20:5000');
-    assert.strictEqual(mockStorage['pos_custom_api_url'], 'https://192.168.1.20:5001');
+    const url = resolveBaseUrl();
+    assert.strictEqual(url, 'https://pos.tienda.local');
+    assert.strictEqual(mockStorage['pos_custom_api_url'], 'http://192.168.1.99:5000');
   });
 
-  it('8. setCustomBaseUrl rejects a remote (non-private, non-loopback) host', () => {
-    global.window = {
-      location: {
-        protocol: 'https:',
-        origin: 'https://localhost:5001',
-        hostname: 'localhost',
-        port: '5001'
-      }
-    };
-
-    setCustomBaseUrl('https://api.evil.com');
-    // No debe persistirse ni actualizar la URL base
-    assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
-  });
-
-  it('9. setCustomBaseUrl rejects a public-IP LAN-looking host', () => {
-    global.window = {
-      location: {
-        protocol: 'https:',
-        origin: 'https://localhost:5001',
-        hostname: 'localhost',
-        port: '5001'
-      }
-    };
-
-    setCustomBaseUrl('https://8.8.8.8');
-    assert.strictEqual(mockStorage['pos_custom_api_url'], undefined);
+  it('9. Security (#1): removes the dead setCustomBaseUrl export', () => {
+    assert.strictEqual('setCustomBaseUrl' in apiModule, false);
+    assert.strictEqual(apiModule.setCustomBaseUrl, undefined);
   });
 
   it('10. On port 5001 with ?paired=true&pair=<token> (no ?api=) claims against origin, scrubs URL, without persisting or reloading', async () => {
