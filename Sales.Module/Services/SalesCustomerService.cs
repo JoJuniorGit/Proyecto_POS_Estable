@@ -35,6 +35,20 @@ internal sealed class SalesCustomerService
         _logger = logger;
     }
 
+    // Dirección opcional (S3/S6): mismo invariante trim que el resto de campos de texto del
+    // contacto; vacío/solo-espacios normaliza a null y el exceso sobre 300 se rechaza.
+    private static string? NormalizeOptionalAddress(string? address)
+    {
+        if (address is null)
+            return null;
+
+        var trimmed = address.Trim();
+        if (trimmed.Length > 300)
+            throw new ArgumentException("La dirección no puede exceder 300 caracteres.");
+
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
     public async Task<CustomerDto> GetDefaultCustomerAsync(System.Threading.CancellationToken cancellationToken = default)
     {
         try
@@ -64,6 +78,7 @@ internal sealed class SalesCustomerService
             CedulaOrRif = defaultCustomer.CedulaOrRif,
             Name = defaultCustomer.Name,
             Phone = defaultCustomer.Phone,
+            Address = defaultCustomer.Address,
             CreditLimitUSD = defaultCustomer.CreditLimitUSD,
             IsActive = defaultCustomer.IsActive,
             IsDefault = defaultCustomer.IsDefault
@@ -140,6 +155,7 @@ internal sealed class SalesCustomerService
                     CedulaOrRif = c.CedulaOrRif,
                     Name = c.Name,
                     Phone = c.Phone,
+                    Address = c.Address,
                     CreditLimitUSD = c.CreditLimitUSD,
                     IsActive = c.IsActive,
                     IsDefault = c.IsDefault
@@ -162,12 +178,12 @@ internal sealed class SalesCustomerService
             if (_context.Database.IsNpgsql())
             {
                 var pattern = $"%{term}%";
-                q = q.Where(c => EF.Functions.ILike(c.Name, pattern) || EF.Functions.ILike(c.CedulaOrRif, pattern) || EF.Functions.ILike(c.Phone, pattern));
+                q = q.Where(c => EF.Functions.ILike(c.Name, pattern) || EF.Functions.ILike(c.CedulaOrRif, pattern) || EF.Functions.ILike(c.Phone, pattern) || (c.Address != null && EF.Functions.ILike(c.Address, pattern)));
             }
             else
             {
                 var lower = term.ToLower();
-                q = q.Where(c => c.Name.ToLower().Contains(lower) || c.CedulaOrRif.ToLower().Contains(lower) || c.Phone.ToLower().Contains(lower));
+                q = q.Where(c => c.Name.ToLower().Contains(lower) || c.CedulaOrRif.ToLower().Contains(lower) || c.Phone.ToLower().Contains(lower) || (c.Address != null && c.Address.ToLower().Contains(lower)));
             }
         }
 
@@ -187,6 +203,7 @@ internal sealed class SalesCustomerService
                 CedulaOrRif = c.CedulaOrRif,
                 Name = c.Name,
                 Phone = c.Phone,
+                Address = c.Address,
                 CreditLimitUSD = c.CreditLimitUSD,
                 IsActive = c.IsActive,
                 IsDefault = c.IsDefault
@@ -213,6 +230,7 @@ internal sealed class SalesCustomerService
             CedulaOrRif = normalizedCedula,
             Name = request.Name.Trim(),
             Phone = request.Phone?.Trim() ?? string.Empty,
+            Address = NormalizeOptionalAddress(request.Address),
             // 8.188: el alta de contacto NO administra crédito. La línea (habilitación, cupo,
             // plazo, gracia, notas y bloqueo) se configura después por PUT credit-profile
             // (Admin/Manager); cualquier campo crediticio del payload se descarta para todos
@@ -237,6 +255,7 @@ internal sealed class SalesCustomerService
             CedulaOrRif = customer.CedulaOrRif,
             Name = customer.Name,
             Phone = customer.Phone,
+            Address = customer.Address,
             CreditLimitUSD = customer.CreditLimitUSD,
             IsActive = customer.IsActive
         };
@@ -269,6 +288,12 @@ internal sealed class SalesCustomerService
         customer.CedulaOrRif = normalizedCedula;
         customer.Name = request.Name.Trim();
         customer.Phone = request.Phone?.Trim() ?? string.Empty;
+        // Dirección opcional: null = omitida por el cliente (se conserva la actual para no
+        // romper llamadores previos); ""/solo-espacios limpia el valor a null.
+        if (request.Address is not null)
+        {
+            customer.Address = NormalizeOptionalAddress(request.Address);
+        }
         // 8.188: el contacto nunca escribe crédito, ni siquiera para Admin/Manager. El cupo
         // solicitado en el payload se descarta y la entidad conserva su línea intacta: los
         // parámetros crediticios solo cambian por UpdateCustomerCreditProfileAsync.
@@ -299,6 +324,7 @@ internal sealed class SalesCustomerService
             CedulaOrRif = customer.CedulaOrRif,
             Name = customer.Name,
             Phone = customer.Phone,
+            Address = customer.Address,
             CreditLimitUSD = customer.CreditLimitUSD,
             IsActive = customer.IsActive,
             IsDefault = customer.IsDefault

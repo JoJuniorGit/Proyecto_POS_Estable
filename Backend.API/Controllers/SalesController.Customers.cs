@@ -67,6 +67,7 @@ public partial class SalesController
             CedulaOrRif = customer.CedulaOrRif,
             Name = customer.Name,
             Phone = customer.Phone,
+            Address = customer.Address,
             IsActive = customer.IsActive,
             IsDefault = customer.IsDefault,
             CreditLimitUSD = 0m

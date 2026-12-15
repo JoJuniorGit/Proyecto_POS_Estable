@@ -78,6 +78,7 @@ public partial class CustomerManagementViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _cedulaOrRif = string.Empty;
     [ObservableProperty] private string _name = string.Empty;
     [ObservableProperty] private string _phone = string.Empty;
+    [ObservableProperty] private string _address = string.Empty;
     [ObservableProperty] private string _creditLimitText = "0.00";
     [ObservableProperty] private bool _isActive = true;
 
@@ -213,6 +214,7 @@ public partial class CustomerManagementViewModel : ObservableObject, IDisposable
             CedulaOrRif = value.CedulaOrRif;
             Name = value.Name;
             Phone = value.Phone;
+            Address = value.Address ?? string.Empty;
             CreditLimitText = value.CreditLimitUSD.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
             IsActive = value.IsActive;
 

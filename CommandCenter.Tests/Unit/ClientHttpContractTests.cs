@@ -1331,7 +1331,7 @@ public class ClientHttpContractShapeTests
     [Fact]
     public async Task Sales_GetCustomersAsync_DeserializesCamelCasePagedCustomerPayload()
     {
-        const string payload = "{\"items\":[{\"id\":11,\"name\":\"Pedro\",\"cedulaOrRif\":\"V-11111111\",\"phone\":\"04120000000\"}],\"totalCount\":4,\"page\":1,\"pageSize\":20}";
+        const string payload = "{\"items\":[{\"id\":11,\"name\":\"Pedro\",\"cedulaOrRif\":\"V-11111111\",\"phone\":\"04120000000\",\"address\":\"Calle 5, Casa #12\"}],\"totalCount\":4,\"page\":1,\"pageSize\":20}";
 
         var (items, totalCount) = await RunAsync<SalesService, (IEnumerable<CustomerDto> Items, int TotalCount)>(
             c => new SalesService(c),
@@ -1342,6 +1342,7 @@ public class ClientHttpContractShapeTests
         Assert.Equal(11, customer.Id);
         Assert.Equal("Pedro", customer.Name);
         Assert.Equal("V-11111111", customer.CedulaOrRif);
+        Assert.Equal("Calle 5, Casa #12", customer.Address);
         Assert.Equal(4, totalCount);
     }
 

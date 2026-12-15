@@ -1,3 +1,17 @@
+/**
+ * Normalizes the optional customer address (Dirección): trims whitespace and
+ * maps empty/whitespace-only or non-string values to `null`. Free text is
+ * preserved as-is (no numeric-only restriction); the 300-char limit is
+ * enforced by `maxLength={300}` on the inputs.
+ * @param {unknown} value
+ * @returns {string | null}
+ */
+export function normalizeCustomerAddress(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
 export const GENERIC_CUSTOMER_DOCUMENT = 'V-00000000';
 export const GENERIC_CUSTOMER_NAME_PREFIXES = Object.freeze([
   'consumidor final',

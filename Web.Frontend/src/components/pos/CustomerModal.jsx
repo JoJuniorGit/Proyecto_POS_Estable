@@ -5,6 +5,7 @@ import CreditProfilePanel from '../credit/CreditProfilePanel';
 import { canEditCreditProfileByRole } from '../credit/creditLogic';
 import { useAuth } from '../../context/AuthContext';
 import useDebounce from '../../hooks/useDebounce';
+import { normalizeCustomerAddress } from '../../utils/customer';
 import { Search, UserPlus, Users, AlertCircle, Check, CheckCircle2, X } from 'lucide-react';
 import './CustomerModal.css';
 import '../credit/credit.css';
@@ -18,6 +19,7 @@ export default function CustomerModal({
   isOpen,
   onClose,
   onSelectCustomer,
+  customer = null,
 }) {
   const [tab, setTab] = useState('search'); // 'search' | 'create'
   const [query, setQuery] = useState('');
@@ -36,6 +38,12 @@ export default function CustomerModal({
   const [cedulaOrRif, setCedulaOrRif] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+
+  // Pre-populate Dirección when editing an existing customer (optional prop).
+  useEffect(() => {
+    if (isOpen) setAddress(customer?.address ?? '');
+  }, [isOpen, customer?.address]);
 
   // 8.7-M9: búsqueda de clientes con debounce (250 ms) + AbortController. El input solo cambia
   // estado; el efecto dispara un único fetch por consulta. Se refresca cuando el modal abre.
@@ -142,6 +150,7 @@ export default function CustomerModal({
         cedulaOrRif: cedulaOrRif.trim(),
         name: name.trim(),
         phone: phone.trim(),
+        address: normalizeCustomerAddress(address),
       });
       setSelectedCustomer(created);
       if (onSelectCustomer) onSelectCustomer(created.id);
@@ -217,6 +226,7 @@ export default function CustomerModal({
                   type="text"
                   className="cm-input cm-search-input"
                   placeholder="Buscar por Cédula/RIF o Nombre..."
+                  maxLength={120}
                   value={query}
                   onChange={handleSearchChange}
                 />
@@ -246,6 +256,7 @@ export default function CustomerModal({
                           <div className="cm-item-sub">
                             <span className="cm-tabular">Cédula/RIF: <strong>{c.cedulaOrRif}</strong></span>
                             {c.phone && <span className="cm-tabular">• Tel: {c.phone}</span>}
+                            {c.address && <span>• Dir: {c.address}</span>}
                           </div>
                         </div>
                         {isSelected ? (
@@ -283,6 +294,7 @@ export default function CustomerModal({
                       name="cedulaOrRif"
                       type="text"
                       required
+                      maxLength={20}
                       className={`cm-input cm-tabular${isCedulaValid ? ' has-valid-icon' : ''}`}
                       placeholder="V-12345678"
                       value={cedulaOrRif}
@@ -307,6 +319,7 @@ export default function CustomerModal({
                       id="customer-phone-input"
                       name="phone"
                       type="text"
+                      maxLength={20}
                       className={`cm-input cm-tabular${isPhoneValid ? ' has-valid-icon' : ''}`}
                       placeholder="0412-1234567"
                       value={phone}
@@ -347,6 +360,23 @@ export default function CustomerModal({
                   >
                     {name.length} / 50
                   </span>
+                </div>
+              </div>
+
+              {/* Dirección (opcional): texto libre, máximo 300 caracteres */}
+              <div className="cm-field customer-form-group">
+                <label htmlFor="customer-address-input" className="cm-field-label">Dirección (opcional)</label>
+                <div className="cm-input-wrap">
+                  <input
+                    id="customer-address-input"
+                    name="address"
+                    type="text"
+                    maxLength={300}
+                    className="cm-input"
+                    placeholder="Ej. Urb. El Centro, Calle 5, Casa #12 (opcional)"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                  />
                 </div>
               </div>
 

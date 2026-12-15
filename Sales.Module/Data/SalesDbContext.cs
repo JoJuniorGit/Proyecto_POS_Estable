@@ -102,6 +102,10 @@ public class SalesDbContext : DbContext
             .Property(c => c.CreditLimitUSD)
             .HasColumnType("decimal(18,2)");
 
+        modelBuilder.Entity<Customer>()
+            .Property(c => c.Address)
+            .HasMaxLength(300);
+
         // User configurations
         modelBuilder.Entity<User>()
             .HasIndex(u => u.Cedula)

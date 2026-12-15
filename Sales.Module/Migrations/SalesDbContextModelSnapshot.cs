@@ -172,6 +172,10 @@ namespace Sales.Module.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<string>("CedulaOrRif")
                         .IsRequired()
                         .HasMaxLength(20)

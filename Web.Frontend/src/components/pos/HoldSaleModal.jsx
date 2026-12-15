@@ -4,6 +4,8 @@ import useDebounce from '../../hooks/useDebounce';
 import { getCustomers, createCustomer } from '../../services/customerApi';
 import { holdSale } from '../../services/salesApi';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
+import { sanitizeCedulaRifInput, sanitizePhoneInput } from '../../utils/inputSanitizers';
+import { normalizeCustomerAddress } from '../../utils/customer';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import { roundUsd } from '../../utils/money';
@@ -61,6 +63,7 @@ export function HoldSaleCustomerRow({ customer, active = false, onSelect, onHove
         <span className="hold-customer-meta">
           <span className="hold-customer-doc">{customer?.cedulaOrRif}</span>
           {customer?.phone && <span className="hold-customer-phone">{customer.phone}</span>}
+          {customer?.address && <span className="hold-customer-phone">{customer.address}</span>}
         </span>
       </span>
       <ChevronRight size={15} className="hold-customer-chevron" aria-hidden="true" />
@@ -105,7 +108,7 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
 
   // New customer creation state
   const [isCreatingCustomer, setIsCreatingCustomer] = useState(false);
-  const [newCustomer, setNewCustomer] = useState({ cedulaOrRif: '', name: '', phone: '' });
+  const [newCustomer, setNewCustomer] = useState({ cedulaOrRif: '', name: '', phone: '', address: '' });
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -133,6 +136,7 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
       setQuery('');
     } else {
       setQuery('');
+      setNewCustomer((prev) => ({ ...prev, address: '' }));
       customerAbortRef.current?.abort();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -258,7 +262,7 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
   };
 
   const openCreateCustomerForm = (prefill = '') => {
-    setNewCustomer({ cedulaOrRif: '', name: String(prefill ?? '').trim(), phone: '' });
+    setNewCustomer({ cedulaOrRif: '', name: String(prefill ?? '').trim(), phone: '', address: '' });
     setIsCreatingCustomer(true);
     setIsDropdownOpen(false);
     setActiveIndex(-1);
@@ -281,6 +285,7 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
         cedulaOrRif: newCustomer.cedulaOrRif,
         name: newCustomer.name,
         phone: newCustomer.phone,
+        address: normalizeCustomerAddress(newCustomer.address),
       });
       setSelectedCustomer(created);
       setIsCreatingCustomer(false);
@@ -382,6 +387,9 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
                   {selectedCustomer.phone && (
                     <span className="hold-customer-phone">{selectedCustomer.phone}</span>
                   )}
+                  {selectedCustomer.address && (
+                    <span className="hold-customer-phone">{selectedCustomer.address}</span>
+                  )}
                 </div>
               </div>
               <button
@@ -408,6 +416,7 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
                     type="text"
                     className="form-input hold-search-input"
                     placeholder="Buscar por Nombre o Cédula/RIF..."
+                    maxLength={120}
                     value={query}
                     onChange={handleSearchChange}
                     onKeyDown={handleSearchKeyDown}
@@ -493,11 +502,14 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
                 >
                   <div className="hold-form-heading">Registrar Nuevo Cliente</div>
                   <div className="hold-field-row">
-                    <input type="text" className="form-input hold-field" placeholder="Cédula/RIF" value={newCustomer.cedulaOrRif} onChange={e => setNewCustomer({...newCustomer, cedulaOrRif: e.target.value})} required />
-                    <input type="text" className="form-input hold-field" placeholder="Nombre completo" value={newCustomer.name} onChange={e => setNewCustomer({...newCustomer, name: e.target.value})} required />
+                    <input type="text" className="form-input hold-field" placeholder="Cédula/RIF" maxLength={20} value={newCustomer.cedulaOrRif} onChange={e => setNewCustomer({...newCustomer, cedulaOrRif: sanitizeCedulaRifInput(e.target.value)})} required />
+                    <input type="text" className="form-input hold-field" placeholder="Nombre completo" maxLength={50} value={newCustomer.name} onChange={e => setNewCustomer({...newCustomer, name: e.target.value})} required />
                   </div>
                   <div className="hold-field-row">
-                    <input type="text" className="form-input hold-field" placeholder="Teléfono (Opcional)" value={newCustomer.phone} onChange={e => setNewCustomer({...newCustomer, phone: e.target.value})} />
+                    <input type="text" className="form-input hold-field" placeholder="Teléfono (Opcional)" maxLength={20} value={newCustomer.phone} onChange={e => setNewCustomer({...newCustomer, phone: sanitizePhoneInput(e.target.value)})} />
+                  </div>
+                  <div className="hold-field-row">
+                    <input type="text" className="form-input hold-field" placeholder="Dirección (opcional)" maxLength={300} value={newCustomer.address ?? ''} onChange={e => setNewCustomer({...newCustomer, address: e.target.value})} />
                   </div>
                   <button type="submit" className="btn btn-sm btn-primary hold-save-customer-btn">Guardar Cliente</button>
                 </form>

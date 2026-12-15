@@ -9,6 +9,7 @@ public class CustomerDto
     public string CedulaOrRif { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Phone { get; set; } = string.Empty;
+    public string? Address { get; set; }
     public decimal CreditLimitUSD { get; set; }
     public bool IsActive { get; set; } = true;
     public bool IsDefault { get; set; }
@@ -28,6 +29,9 @@ public class CreateCustomerDto
     [StringLength(20, ErrorMessage = "El teléfono no puede exceder 20 caracteres.")]
     [RegularExpression(@"^(?:0(?:412|414|416|424|426)\d{7}|\+?\d{10,15}|)$", ErrorMessage = "Formato de teléfono inválido.")]
     public string Phone { get; set; } = string.Empty;
+
+    [StringLength(300, ErrorMessage = "La dirección no puede exceder 300 caracteres.")]
+    public string? Address { get; set; }
 
     /// <summary>
     /// Campo legado del contrato de contacto. Se conserva por compatibilidad de clientes, pero el
@@ -52,6 +56,9 @@ public class UpdateCustomerDto
     [StringLength(20, ErrorMessage = "El teléfono no puede exceder 20 caracteres.")]
     [RegularExpression(@"^(?:0(?:412|414|416|424|426)\d{7}|\+?\d{10,15}|)$", ErrorMessage = "Formato de teléfono inválido.")]
     public string Phone { get; set; } = string.Empty;
+
+    [StringLength(300, ErrorMessage = "La dirección no puede exceder 300 caracteres.")]
+    public string? Address { get; set; }
 
     /// <summary>
     /// Campo legado del contrato de contacto. Se conserva por compatibilidad de clientes, pero el

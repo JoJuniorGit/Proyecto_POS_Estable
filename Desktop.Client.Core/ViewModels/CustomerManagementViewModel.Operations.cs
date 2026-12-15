@@ -20,6 +20,7 @@ public partial class CustomerManagementViewModel
         CedulaOrRif = string.Empty;
         Name = string.Empty;
         Phone = string.Empty;
+        Address = string.Empty;
         CreditLimitText = "0.00";
         IsActive = true;
         ClearCreditProfileFields();
@@ -66,6 +67,12 @@ public partial class CustomerManagementViewModel
             return;
         }
 
+        if (Address?.Trim().Length > 300)
+        {
+            CustomerModalError = "La dirección no puede exceder 300 caracteres.";
+            return;
+        }
+
         decimal creditLimit = DesktopMoneyParser.ParseOrZero(CreditLimitText);
 
         IsSavingCustomer = true;
@@ -80,6 +87,7 @@ public partial class CustomerManagementViewModel
                     CedulaOrRif = CedulaOrRif.Trim(),
                     Name = Name.Trim(),
                     Phone = Phone.Trim(),
+                    Address = Address?.Trim() ?? string.Empty,
                     CreditLimitUSD = creditLimit,
                     IsActive = IsActive
                 });
@@ -92,6 +100,7 @@ public partial class CustomerManagementViewModel
                     CedulaOrRif = CedulaOrRif.Trim(),
                     Name = Name.Trim(),
                     Phone = Phone.Trim(),
+                    Address = Address?.Trim() ?? string.Empty,
                     CreditLimitUSD = creditLimit
                 });
                 savedName = created.Name;
@@ -148,6 +157,7 @@ public partial class CustomerManagementViewModel
                 CedulaOrRif = CedulaOrRif.Trim(),
                 Name = Name.Trim(),
                 Phone = Phone.Trim(),
+                Address = Address?.Trim() ?? string.Empty,
                 CreditLimitUSD = DesktopMoneyParser.ParseOrZero(CreditLimitText),
                 IsActive = newStatus
             });

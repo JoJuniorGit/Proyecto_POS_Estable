@@ -26,6 +26,9 @@ public class Customer : BaseEntity
     [MaxLength(50)]
     public string Phone { get; set; } = string.Empty;
 
+    [MaxLength(300)]
+    public string? Address { get; set; }
+
     public decimal CreditLimitUSD { get; set; } = 0m;
 
     // Perfil crediticio (Paso 11, S1): habilitacion explicita, plazo/periodo de gracia en dias

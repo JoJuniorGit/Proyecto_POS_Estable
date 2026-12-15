@@ -4,6 +4,7 @@
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:converters="clr-namespace:Desktop.Client.Converters"
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
+             xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d"
@@ -159,6 +160,9 @@
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="CedulaOrRifTextBox" Grid.Column="0"
                                      Text="{Binding CedulaOrRif, UpdateSourceTrigger=PropertyChanged}"
+                                     behaviors:NumericInputBehavior.IsEnabled="True"
+                                     behaviors:NumericInputBehavior.Kind="CedulaRif"
+                                     MaxLength="20"
                                      Style="{StaticResource ModalTextBoxStyle}"
                                      IsReadOnly="{Binding IsDefaultCustomer}"
                                      AutomationProperties.AutomationId="CustomerModal_Cedula"/>
@@ -244,6 +248,9 @@
                             </Grid.ColumnDefinitions>
                             <TextBox Grid.Column="0"
                                      Text="{Binding Phone, UpdateSourceTrigger=PropertyChanged}"
+                                     behaviors:NumericInputBehavior.IsEnabled="True"
+                                     behaviors:NumericInputBehavior.Kind="Phone"
+                                     MaxLength="20"
                                      Style="{StaticResource ModalTextBoxStyle}"
                                      AutomationProperties.AutomationId="CustomerModal_Phone"/>
                             <TextBlock Grid.Column="0" Text="Ej. 0412-1234567" FontSize="12" Foreground="#94A3B8"
@@ -265,6 +272,31 @@
                         </Grid>
                     </Border>
                     <TextBlock Text="11 dígitos nacionales" Style="{StaticResource ModalHelperStyle}" Margin="2,0,0,14"/>
+
+                    <TextBlock Text="Dirección (opcional)" Style="{StaticResource ModalFieldLabelStyle}"/>
+                    <Border Style="{StaticResource ModalFieldFrameStyle}" Margin="0,0,0,4"
+                            IsEnabled="{Binding CanEditCustomerContact}">
+                        <Grid>
+                            <TextBox Text="{Binding Address, UpdateSourceTrigger=PropertyChanged}"
+                                     MaxLength="300"
+                                     Style="{StaticResource ModalTextBoxStyle}"
+                                     AutomationProperties.AutomationId="CustomerModal_Address"/>
+                            <TextBlock Text="Ej. Urb. El Centro, Calle 5, Casa #12 (opcional)" FontSize="12" Foreground="#94A3B8"
+                                       Margin="12,0,12,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Address}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="Máximo 300 caracteres." Style="{StaticResource ModalHelperStyle}" Margin="2,0,0,14"/>
 
                     <Border Style="{StaticResource ModalStatusCardStyle}" Margin="0,0,0,16"
                             IsEnabled="{Binding CanMutate}">
@@ -361,6 +393,9 @@
 
                             <TextBox AutomationProperties.AutomationId="Customers_CreditLimit"
                                      Text="{Binding CreditLimitText, UpdateSourceTrigger=PropertyChanged}"
+                                     behaviors:NumericInputBehavior.IsEnabled="True"
+                                     behaviors:NumericInputBehavior.Kind="Money"
+                                     MaxLength="15"
                                      materialDesign:HintAssist.Hint="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='Límite de crédito ({0})'}"
                                      materialDesign:HintAssist.IsFloating="True"
                                      Style="{StaticResource MaterialDesignOutlinedTextBox}"
@@ -376,6 +411,9 @@
                                 <TextBox Grid.Column="0"
                                          AutomationProperties.AutomationId="Customers_PaymentTermDays"
                                          Text="{Binding PaymentTermDaysText, UpdateSourceTrigger=PropertyChanged}"
+                                         behaviors:NumericInputBehavior.IsEnabled="True"
+                                         behaviors:NumericInputBehavior.Kind="Integer"
+                                         MaxLength="3"
                                          materialDesign:HintAssist.Hint="Plazo de pago (días)"
                                          materialDesign:HintAssist.IsFloating="True"
                                          Style="{StaticResource MaterialDesignOutlinedTextBox}"
@@ -383,6 +421,9 @@
                                 <TextBox Grid.Column="2"
                                          AutomationProperties.AutomationId="Customers_CreditGraceDays"
                                          Text="{Binding CreditGraceDaysText, UpdateSourceTrigger=PropertyChanged}"
+                                         behaviors:NumericInputBehavior.IsEnabled="True"
+                                         behaviors:NumericInputBehavior.Kind="Integer"
+                                         MaxLength="3"
                                          materialDesign:HintAssist.Hint="Días de gracia"
                                          materialDesign:HintAssist.IsFloating="True"
                                          Style="{StaticResource MaterialDesignOutlinedTextBox}"

@@ -2,7 +2,8 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { User, Search, UserPlus, X, ChevronDown, ChevronUp, Loader2, Check } from 'lucide-react';
 import { getCustomers, createCustomer } from '../../services/customerApi';
 import useDebounce from '../../hooks/useDebounce';
-import { isDefaultCustomer } from '../../utils/customer';
+import { isDefaultCustomer, normalizeCustomerAddress } from '../../utils/customer';
+import { sanitizeCedulaRifInput, sanitizePhoneInput } from '../../utils/inputSanitizers';
 import './CustomerSelectorCard.css';
 
 const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
@@ -23,7 +24,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
 
   // Form para crear cliente nuevo
   const [isCreatingCustomer, setIsCreatingCustomer] = useState(false);
-  const [newCustomer, setNewCustomer] = useState({ cedulaOrRif: '', name: '', phone: '' });
+  const [newCustomer, setNewCustomer] = useState({ cedulaOrRif: '', name: '', phone: '', address: '' });
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -41,6 +42,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
     setIsCreatingCustomer(false);
     setQuery('');
     setError(null);
+    setNewCustomer((prev) => ({ ...prev, address: '' }));
   };
 
   const loadCustomers = useCallback(async (q) => {
@@ -199,13 +201,14 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
       const created = await createCustomer({
         cedulaOrRif: newCustomer.cedulaOrRif.trim(),
         name: newCustomer.name.trim(),
-        phone: newCustomer.phone.trim() || undefined
+        phone: newCustomer.phone.trim() || undefined,
+        address: normalizeCustomerAddress(newCustomer.address)
       });
       await onSelectCustomer(created);
       setIsCreatingCustomer(false);
       setIsExpanded(false);
       setIsDropdownOpen(false);
-      setNewCustomer({ cedulaOrRif: '', name: '', phone: '' });
+      setNewCustomer({ cedulaOrRif: '', name: '', phone: '', address: '' });
       setQuery('');
     } catch (err) {
       console.error('[CustomerSelectorCard] Error al crear cliente:', err);
@@ -223,7 +226,8 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
   const chipCedula = isDefaultCust
     ? 'V-00000000'
     : (currentCustomer?.cedulaOrRif || currentCustomer?.customerCedula || '');
-  const chipText = chipCedula ? `${chipName} · ${chipCedula}` : chipName;
+  const chipAddress = !isDefaultCust ? currentCustomer?.address : null;
+  const chipText = `${chipCedula ? `${chipName} · ${chipCedula}` : chipName}${chipAddress ? ` · ${chipAddress}` : ''}`;
 
   return (
     <div
@@ -272,6 +276,11 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
                 ? 'Consumidor Final (V-00000000)'
                 : `${currentCustomer.name || currentCustomer.customerName} ${currentCustomer.cedulaOrRif || currentCustomer.customerCedula ? `(${currentCustomer.cedulaOrRif || currentCustomer.customerCedula})` : ''}`}
             </div>
+            {!!currentCustomer?.address && !isDefaultCust && (
+              <div className="text-xs text-muted text-truncate" title={currentCustomer.address}>
+                Dirección: {currentCustomer.address}
+              </div>
+            )}
           </div>
         </div>
 
@@ -331,6 +340,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
                     type="text"
                     className="form-input text-sm csc-search-input"
                     placeholder="Buscar por Nombre o Cédula/RIF..."
+                    maxLength={120}
                     value={query}
                     onChange={handleSearchChange}
                     onFocus={handleInputFocus}
@@ -399,7 +409,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
                               {c.name}
                             </div>
                             <div className="text-xs text-muted csc-result-meta">
-                              {c.cedulaOrRif} {c.phone ? `• ${c.phone}` : ''}
+                              {c.cedulaOrRif} {c.phone ? `• ${c.phone}` : ''} {c.address ? `• ${c.address}` : ''}
                             </div>
                           </div>
                           {isChosen && <Check size={16} className="text-primary flex-shrink-0 ml-2" />}
@@ -420,14 +430,16 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
                   type="text"
                   className="form-input text-xs csc-create-input"
                   placeholder="Cédula / RIF (ej. V-12345678)"
+                  maxLength={20}
                   value={newCustomer.cedulaOrRif}
-                  onChange={(e) => setNewCustomer({ ...newCustomer, cedulaOrRif: e.target.value })}
+                  onChange={(e) => setNewCustomer({ ...newCustomer, cedulaOrRif: sanitizeCedulaRifInput(e.target.value) })}
                   required
                 />
                 <input
                   type="text"
                   className="form-input text-xs csc-create-input"
                   placeholder="Nombre completo"
+                  maxLength={50}
                   value={newCustomer.name}
                   onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })}
                   required
@@ -439,8 +451,20 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
                   type="text"
                   className="form-input text-xs csc-create-input"
                   placeholder="Teléfono (Opcional)"
+                  maxLength={20}
                   value={newCustomer.phone}
-                  onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
+                  onChange={(e) => setNewCustomer({ ...newCustomer, phone: sanitizePhoneInput(e.target.value) })}
+                />
+              </div>
+
+              <div className="d-flex gap-2 mb-3">
+                <input
+                  type="text"
+                  className="form-input text-xs csc-create-input"
+                  placeholder="Dirección (opcional)"
+                  maxLength={300}
+                  value={newCustomer.address ?? ''}
+                  onChange={(e) => setNewCustomer({ ...newCustomer, address: e.target.value })}
                 />
               </div>
 
@@ -448,7 +472,7 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
                 <button
                   type="button"
                   className="btn btn-xs btn-outline-secondary csc-cancel-btn"
-                  onClick={() => setIsCreatingCustomer(false)}
+                  onClick={() => { setIsCreatingCustomer(false); setNewCustomer((prev) => ({ ...prev, address: '' })); }}
                 >
                   Cancelar
                 </button>

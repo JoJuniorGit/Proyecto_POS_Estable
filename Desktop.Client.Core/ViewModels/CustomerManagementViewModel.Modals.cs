@@ -81,6 +81,7 @@ public partial class CustomerManagementViewModel
         CedulaOrRif = customer.CedulaOrRif;
         Name = customer.Name;
         Phone = customer.Phone;
+        Address = customer.Address ?? string.Empty;
         CreditLimitText = customer.CreditLimitUSD.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
         IsActive = customer.IsActive;
     }

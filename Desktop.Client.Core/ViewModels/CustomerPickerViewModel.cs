@@ -134,6 +134,7 @@ public partial class CustomerPickerViewModel : ObservableObject, IDisposable
     private string _newName = string.Empty;
 
     [ObservableProperty] private string _newPhone = string.Empty;
+    [ObservableProperty] private string _newAddress = string.Empty;
     [ObservableProperty] private string _newCreditLimitText = "0.00";
 
     // Dynamic Validation Indicators & Length Tracking
@@ -516,6 +517,7 @@ public partial class CustomerPickerViewModel : ObservableObject, IDisposable
                 CedulaOrRif = NewCedula,
                 Name = NewName.Trim(),
                 Phone = NewPhone.Trim(),
+                Address = string.IsNullOrWhiteSpace(NewAddress) ? null : NewAddress.Trim(),
                 CreditLimitUSD = creditLimit
             });
 

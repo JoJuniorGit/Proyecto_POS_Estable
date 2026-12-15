@@ -6,6 +6,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:CustomerPickerViewModel}"
         Title="Seleccionar / cambiar cliente"
@@ -613,7 +614,7 @@
                                                              Margin="12,0,0,0"
                                                              IsHitTestVisible="False"/>
 
-                                    <TextBox x:Name="SearchBox"
+                                    <TextBox x:Name="SearchBox" MaxLength="120"
                                              Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                                              Padding="38,0,34,0"
                                              FontSize="14"
@@ -740,6 +741,7 @@
                                                         <Grid.RowDefinitions>
                                                             <RowDefinition Height="Auto"/>
                                                             <RowDefinition Height="Auto"/>
+                                                            <RowDefinition Height="Auto"/>
                                                         </Grid.RowDefinitions>
 
                                                         <Grid Grid.Row="0">
@@ -833,6 +835,14 @@
                                                                 </Style>
                                                             </TextBlock.Style>
                                                         </TextBlock>
+                                                        <TextBlock Grid.Row="2"
+                                                                   Text="{Binding Address}"
+                                                                   ToolTip="{Binding Address}"
+                                                                   Visibility="{Binding Address, Converter={StaticResource StringToVisibilityConverter}}"
+                                                                   FontSize="11.5"
+                                                                   Foreground="#64748B"
+                                                                   Margin="0,2,0,0"
+                                                                   TextTrimming="CharacterEllipsis"/>
                                                     </Grid>
 
                                                     <materialDesign:PackIcon Grid.Column="2"
@@ -942,6 +952,8 @@
                                                 <Grid>
                                                     <TextBox x:Name="CedulaDigitsBox"
                                                              Text="{Binding CedulaDigits, UpdateSourceTrigger=PropertyChanged}"
+                                                             behaviors:NumericInputBehavior.IsEnabled="True"
+                                                             behaviors:NumericInputBehavior.Kind="Integer"
                                                              MaxLength="8"
                                                              Padding="12,0,34,0"
                                                              FontSize="13.5"
@@ -989,6 +1001,8 @@
                                             <Grid>
                                                 <TextBox x:Name="PhoneBox"
                                                          Text="{Binding NewPhone, UpdateSourceTrigger=PropertyChanged}"
+                                                         behaviors:NumericInputBehavior.IsEnabled="True"
+                                                         behaviors:NumericInputBehavior.Kind="Phone"
                                                          MaxLength="12"
                                                          Padding="12,0,34,0"
                                                          FontSize="13.5"
@@ -1077,6 +1091,28 @@
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
+                                </StackPanel>
+
+                                <!-- Dirección (opcional) -->
+                                <StackPanel Margin="0,16,0,0">
+                                    <TextBlock Text="Dirección (opcional)"
+                                               FontSize="12.5"
+                                               FontWeight="Bold"
+                                               Foreground="#1E293B"
+                                               Margin="0,0,0,6"/>
+                                    <Border Style="{StaticResource InputBorderStyle}">
+                                        <TextBox x:Name="AddressBox"
+                                                 Text="{Binding NewAddress, UpdateSourceTrigger=PropertyChanged}"
+                                                 MaxLength="300"
+                                                 Padding="12,0,12,0"
+                                                 FontSize="13.5"
+                                                 AutomationProperties.AutomationId="CustomerPicker_Address"/>
+                                    </Border>
+                                    <TextBlock Text="Ej. Urb. El Centro, Calle 5, Casa #12 (opcional)."
+                                               FontSize="11"
+                                               Foreground="#64748B"
+                                               Margin="4,4,0,0"
+                                               TextWrapping="Wrap"/>
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
