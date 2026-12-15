@@ -272,6 +272,28 @@
                              Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}"
                              Margin="0,0,0,12"/>
 
+                <!-- Model A (S3): clear Spanish notice when the user lacks the daily-close grant. -->
+                <Border Background="#FEF3C7"
+                        BorderBrush="#FDE68A"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14,10"
+                        Margin="0,0,0,16"
+                        AutomationProperties.AutomationId="DailyClosure_PermissionDeniedNotice"
+                        Visibility="{Binding IsDailyClosurePermissionDenied, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="LockOutline" Width="18" Height="18"
+                                                 Foreground="#92400E" VerticalAlignment="Center"/>
+                        <TextBlock Text="No tienes permiso para realizar el cierre general del día. Solicita a un Administrador que habilite «Puede realizar cierre general del día» en tu usuario."
+                                   Margin="10,0,0,0"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#92400E"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- KPI row: three direct cards, no wrapper container -->
                 <Grid Margin="0,0,0,16"
                       Visibility="{Binding IsBlindClosing, Converter={StaticResource InverseBoolToVis}}">

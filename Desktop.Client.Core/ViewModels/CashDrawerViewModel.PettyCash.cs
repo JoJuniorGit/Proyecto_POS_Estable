@@ -385,7 +385,11 @@ public partial class CashDrawerViewModel
                 theoreticalUsd = PettyCashPhysicalBalanceUsd;
             }
 
-            var result = await _dialogService.ShowCashDrawerCloseDialogAsync(rate, CurrentBalanceBsS, theoreticalUsd);
+            var result = await _dialogService.ShowCashDrawerCloseDialogAsync(
+                rate,
+                CurrentBalanceBsS,
+                theoreticalUsd,
+                CanViewTheoreticalBalance);
             if (result is null) return;
 
             // Model A (S2): the dialog result is the single source of truth for the next-shift

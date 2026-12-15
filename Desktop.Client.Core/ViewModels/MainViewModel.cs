@@ -592,7 +592,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (!CanNavigate(WpfNavigationPolicy.Closing) || _dailyClosureViewModel == null) return;
         Title = "CIERRE DIARIO Y ARQUEO DE CAJA";
         CurrentViewModel = _dailyClosureViewModel;
-        _dailyClosureViewModel.LoadExpectedTotalsAsync().SafeFireAndForget("MainViewModel.NavigateToDailyClosure");
+        LoadDailyClosureAsync(_dailyClosureViewModel).SafeFireAndForget("MainViewModel.NavigateToDailyClosure");
+    }
+
+    private static async Task LoadDailyClosureAsync(DailyClosureViewModel viewModel)
+    {
+        await viewModel.LoadExpectedTotalsAsync();
+        await viewModel.LoadCashierBreakdownAsync();
     }
 
     [RelayCommand]

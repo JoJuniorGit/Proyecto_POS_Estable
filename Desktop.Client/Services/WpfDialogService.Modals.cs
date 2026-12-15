@@ -1109,7 +1109,8 @@ public partial class WpfDialogService
     public System.Threading.Tasks.Task<CashDrawerCloseResult?> ShowCashDrawerCloseDialogAsync(
         decimal exchangeRate,
         decimal currentBalanceBsS,
-        decimal? currentBalanceUsd)
+        decimal? currentBalanceUsd,
+        bool showExpectedBalances = true)
     {
         if (Application.Current == null)
         {
@@ -1120,7 +1121,7 @@ public partial class WpfDialogService
         CashDrawerCloseResult? result = null;
         Action openDialog = () =>
         {
-            var dialog = new CashDrawerCloseDialog(exchangeRate, currentBalanceBsS, currentBalanceUsd);
+            var dialog = new CashDrawerCloseDialog(exchangeRate, currentBalanceBsS, currentBalanceUsd, showExpectedBalances);
             if (Application.Current.MainWindow != null && Application.Current.MainWindow.IsVisible)
             {
                 dialog.Owner = Application.Current.MainWindow;

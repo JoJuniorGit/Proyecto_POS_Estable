@@ -193,7 +193,7 @@ public class PettyCashWpfViewModelTests
     {
         var cash = IdleCash();
         var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>()))
+        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>(), It.IsAny<bool>()))
             .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m));
         cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, null, null))
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
@@ -206,6 +206,7 @@ public class PettyCashWpfViewModelTests
 
         await vm.CloseCashDrawerCommand.ExecuteAsync(null);
 
+        dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>(), true), Times.Once);
         cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, null, null), Times.Once);
     }
 
@@ -214,7 +215,7 @@ public class PettyCashWpfViewModelTests
     {
         var cash = IdleCash();
         var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>()))
+        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>(), It.IsAny<bool>()))
             .ReturnsAsync(new CashDrawerCloseResult(700m, null));
         cash.Setup(s => s.CloseSessionAsync(700m, 50m, (decimal?)null, 3, null, null))
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
@@ -247,7 +248,8 @@ public class PettyCashWpfViewModelTests
         dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
             It.IsAny<decimal>(),
             It.IsAny<decimal>(),
-            It.IsAny<decimal?>()), Times.Never);
+            It.IsAny<decimal?>(),
+            It.IsAny<bool>()), Times.Never);
         cash.Verify(s => s.CloseSessionAsync(
             It.IsAny<decimal>(),
             It.IsAny<decimal>(),

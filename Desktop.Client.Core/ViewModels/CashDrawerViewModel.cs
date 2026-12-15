@@ -475,6 +475,16 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
             StartupTimeline.Mark("Wpf.CashDrawer.Load.Start");
             ActiveSession = await _cashDrawerService.GetActiveSessionAsync();
 
+            // Model A (S1): drop any Admin petty-cash rows cached by this singleton VM so a
+            // non-Admin session (or a user switch without restart) never sees stale counts.
+            if (!CanFetchAdminCashData)
+            {
+                PettyCashExpenses.Clear();
+                PettyCashPhysicalBalanceBsS = 0m;
+                PettyCashPhysicalBalanceUsd = 0m;
+                NotifyPettyCashChanged();
+            }
+
             // Despues de resolver la sesion activa, balances/historial/saldo son independientes.
             // Model A (S1): el historial solo se consulta para Admin (un no-Admin nunca recibe 403 al abrir la caja).
             var historyTask = CanFetchAdminCashData

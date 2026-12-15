@@ -234,7 +234,8 @@ public interface IDialogService
     Task<CashDrawerCloseResult?> ShowCashDrawerCloseDialogAsync(
         decimal exchangeRate,
         decimal currentBalanceBsS,
-        decimal? currentBalanceUsd) =>
+        decimal? currentBalanceUsd,
+        bool showExpectedBalances = true) =>
         Task.FromResult<CashDrawerCloseResult?>(null);
 }
 

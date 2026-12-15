@@ -243,6 +243,34 @@ public class ModelAWpfPermissionsAndBreakdownTests
     }
 
     [Fact]
+    public async Task LoadSessionAsync_NonAdmin_ClearsStalePettyCashCache()
+    {
+        var cash = new Mock<ICashDrawerService>();
+        cash.Setup(s => s.GetActiveSessionAsync())
+            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open });
+
+        var vm = NewCashDrawerViewModel(cash, new Mock<IExchangeRateService>(), new Mock<IDialogService>(), Session(UserRole.Cashier));
+        vm.PettyCashExpenses.Add(new PettyCashExpenseRowViewModel(new PettyCashExpenseClientDto
+        {
+            Id = 1,
+            VoucherNumber = 1,
+            SessionId = 3,
+            Status = PettyCashStatusClient.Active,
+            Concept = "Detergente",
+            Beneficiary = "Limpieza",
+            CreatedAtUtc = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc)
+        }));
+        Assert.Single(vm.PettyCashExpenses);
+
+        await vm.LoadSessionAsync();
+
+        Assert.Empty(vm.PettyCashExpenses);
+        Assert.Equal(0, vm.PettyCashActiveCount);
+        Assert.Equal(0m, vm.PettyCashPhysicalBalanceBsS);
+        Assert.Equal(0m, vm.PettyCashPhysicalBalanceUsd);
+    }
+
+    [Fact]
     public async Task CloseCashDrawer_CashierWithGrant_ForwardsNextOpeningFunds()
     {
         var cash = new Mock<ICashDrawerService>();
@@ -252,7 +280,7 @@ public class ModelAWpfPermissionsAndBreakdownTests
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
 
         var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>()))
+        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()))
             .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m));
 
         var rate = new Mock<IExchangeRateService>();
@@ -265,6 +293,9 @@ public class ModelAWpfPermissionsAndBreakdownTests
 
         await vm.CloseCashDrawerCommand.ExecuteAsync(null);
 
+        // Non-Admin closers get a blind dialog: expected/available cash strip stays hidden.
+        dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
+            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), false), Times.Once);
         cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, 100m, 10m), Times.Once);
     }
 
@@ -278,7 +309,7 @@ public class ModelAWpfPermissionsAndBreakdownTests
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
 
         var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>()))
+        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()))
             .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m, NextOpeningFundLocal: 250m, NextOpeningFundUsd: 5m));
 
         var rate = new Mock<IExchangeRateService>();
@@ -313,7 +344,7 @@ public class ModelAWpfPermissionsAndBreakdownTests
 
         dialog.Verify(d => d.ShowWarning("Cierre de Caja", It.Is<string>(m => m.Contains("permiso"))), Times.Once);
         dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
-            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>()), Times.Never);
+            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()), Times.Never);
         cash.Verify(s => s.CloseSessionAsync(
             It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<int?>(),
             It.IsAny<decimal?>(), It.IsAny<decimal?>()), Times.Never);
@@ -369,6 +400,55 @@ public class ModelAWpfPermissionsAndBreakdownTests
 
         dialog.Verify(d => d.ShowWarning("Advertencia", It.Is<string>(m => m.Contains("permiso"))), Times.Once);
         closure.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task LoadExpectedTotals_WithoutDailyGrant_FlagsNoticeAndClearsStaleState()
+    {
+        var (vm, closure, _) = NewDailyViewModel(Session(UserRole.Cashier));
+        vm.DetailRows.Add(new ClosureDetailRow(1, "Efectivo", 500m, () => { }));
+        vm.NextOpeningFundLocalText = "100";
+        vm.NextOpeningFundUsdText = "5";
+
+        Assert.True(vm.IsDailyClosurePermissionDenied);
+        await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IsDailyClosurePermissionDenied);
+        Assert.Empty(vm.DetailRows);
+        Assert.Equal(string.Empty, vm.NextOpeningFundLocalText);
+        Assert.Equal(string.Empty, vm.NextOpeningFundUsdText);
+        closure.Verify(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public void LoggedOutSession_FailsClosedForDailyClosure()
+    {
+        var (vm, _, _) = NewDailyViewModel(new UserSession());
+        Assert.True(vm.IsDailyClosurePermissionDenied);
+        Assert.False(vm.CanConfirmClosure);
+    }
+
+    [Fact]
+    public async Task ConfirmClosure_Admin_LoadsBreakdownByClosureIdFromPost_AndClearsFunds()
+    {
+        var (vm, closure, _) = NewDailyViewModel(Session(UserRole.Admin));
+        closure.Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
+            .ReturnsAsync(new DailyClosureDto { ClosureId = 9 });
+        closure.Setup(s => s.GetCashierBreakdownAsync(9, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SampleBreakdown());
+
+        await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
+        vm.DetailRows[0].ActualAmountBsS = 500m;
+        vm.NextOpeningFundLocalText = "250";
+        vm.NextOpeningFundUsdText = "5";
+
+        await vm.ConfirmClosureCommand.ExecuteAsync(null);
+
+        closure.Verify(s => s.GetCashierBreakdownAsync(9, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Single(vm.CashierBreakdownRows);
+        Assert.True(vm.HasCashierBreakdown);
+        Assert.Equal(string.Empty, vm.NextOpeningFundLocalText);
+        Assert.Equal(string.Empty, vm.NextOpeningFundUsdText);
     }
 
     private static DailyClosureCashierBreakdownClientDto SampleBreakdown() => new()
@@ -482,6 +562,21 @@ public class ModelAWpfPermissionsAndBreakdownTests
         var byId = await service.GetCashierBreakdownAsync(9);
         Assert.Equal("/api/dailyclosure/9/cashier-breakdown", handler.LastRequest!.RequestUri!.AbsolutePath);
         Assert.Equal(9, byId!.ClosureId);
+    }
+
+    [Fact]
+    public async Task DailyClosureClient_CreateClosure_ParsesClosureIdFromShiftResult()
+    {
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"closureId":9,"cashierName":"Cajero Uno"}""", Encoding.UTF8, "application/json")
+        });
+        var service = new DailyClosureClientService(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") });
+
+        var dto = await service.CreateClosureAsync(new CreateClosureRequest());
+
+        Assert.Equal(9, dto.ClosureId);
+        Assert.Equal(0, dto.Id);
     }
 
     private sealed class RecordingHandler : HttpMessageHandler

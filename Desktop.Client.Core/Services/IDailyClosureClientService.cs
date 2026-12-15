@@ -18,6 +18,8 @@ public class ExpectedTotalDto
 public class DailyClosureDto
 {
     public int Id { get; set; }
+    /// <summary>POST /api/dailyclosure returns CloseShiftResult with closureId instead of id.</summary>
+    public int ClosureId { get; set; }
     public DateTime ClosureDate { get; set; }
     public string? UserId { get; set; }
     public decimal TotalExpectedBsS { get; set; }

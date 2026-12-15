@@ -270,11 +270,14 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
     /// <summary>Model A (S4): the per-user breakdown is strictly Admin-only.</summary>
     public bool CanViewCashierBreakdown => UserSession?.IsAdmin == true;
 
-    // Model A (S3): sin UserSession/usuario inyectado (dobles headless) se conserva el legacy;
+    // Model A (S3): sin UserSession inyectado (dobles headless) se conserva el legacy;
     // con sesión real solo Admin o el permiso por usuario habilitan el cierre general.
+    // Una sesión sin usuario autenticado falla cerrada.
     private bool HasDailyClosurePermission => UserSession == null
-        || UserSession.CurrentUser == null
-        || UserSession.CanCloseDailySales;
+        || (UserSession.CurrentUser != null && UserSession.CanCloseDailySales);
+
+    /// <summary>Model A (S3): drives the Spanish permission notice on the Daily Closure view.</summary>
+    public bool IsDailyClosurePermissionDenied => !HasDailyClosurePermission;
 
     /// <summary>Model A (S2): fondo inicial del siguiente turno (vacío = legacy).</summary>
     private string _nextOpeningFundLocalText = string.Empty;
@@ -364,8 +367,15 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         ? CurrencyDisplay.FormatPrimary(total.NetExpectedUsd)
         : "—";
 
+    private static int ResolveClosureId(DailyClosureDto? closure)
+        => closure is null
+            ? 0
+            : closure.Id > 0
+                ? closure.Id
+                : closure.ClosureId;
+
     [RelayCommand]
-    private async Task LoadCashierBreakdownAsync()
+    public async Task LoadCashierBreakdownAsync()
     {
         CashierBreakdownRows.Clear();
         UnattributedBreakdownRow = null;
@@ -375,8 +385,9 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
 
         try
         {
-            var dto = LastCreatedClosure?.Id > 0
-                ? await _closureService.GetCashierBreakdownAsync(LastCreatedClosure!.Id)
+            int closureId = ResolveClosureId(LastCreatedClosure);
+            var dto = closureId > 0
+                ? await _closureService.GetCashierBreakdownAsync(closureId)
                 : await _closureService.GetCashierBreakdownByDateAsync(LocalClosureNow().Date);
             if (dto == null) return;
 
@@ -861,14 +872,38 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         row.ActualAmountBsS = row.ExpectedAmountBsS;
     }
 
+    private void ClearForDeniedPermission()
+    {
+        DetailRows.Clear();
+        ElectronicRefunds.Clear();
+        CashierBreakdownRows.Clear();
+        UnattributedBreakdownRow = null;
+        CashierBreakdown = null;
+        LastCreatedClosure = null;
+        NextOpeningFundLocalText = string.Empty;
+        NextOpeningFundUsdText = string.Empty;
+        IsSaved = false;
+        OnPropertyChanged(nameof(IsDailyClosurePermissionDenied));
+    }
+
     [RelayCommand]
     public async Task LoadExpectedTotalsAsync()
     {
-        if (UserSession != null && !UserSession.IsLoggedIn) return;
+        if (UserSession != null && !UserSession.IsLoggedIn)
+        {
+            ClearForDeniedPermission();
+            return;
+        }
+
+        OnPropertyChanged(nameof(IsDailyClosurePermissionDenied));
 
         // Model A (S3, advisory): sin el permiso de cierre general no se consultan los totales
         // del servidor (el panel ya está gateado en XAML; esto evita la llamada y su diálogo).
-        if (!HasDailyClosurePermission) return;
+        if (!HasDailyClosurePermission)
+        {
+            ClearForDeniedPermission();
+            return;
+        }
 
         ResetClosureAttempt();
         HasConflictRecoveryFailure = false;
@@ -1105,6 +1140,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         {
             HasConflictRecoveryFailure = false;
             LastCreatedClosure = await _closureService.CreateClosureAsync(request, idempotencyKey);
+            NextOpeningFundLocalText = string.Empty;
+            NextOpeningFundUsdText = string.Empty;
             ResetClosureAttempt();
             WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
             _dialogService.ShowInfo("Éxito de Cierre", BuildSuccessMessage());
@@ -1139,11 +1176,14 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
             {
                 HasConflictRecoveryFailure = false;
                 LastCreatedClosure = serverClosure;
+                NextOpeningFundLocalText = string.Empty;
+                NextOpeningFundUsdText = string.Empty;
                 ResetClosureAttempt();
                 WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.ShiftClosedMessage());
                 _dialogService.ShowInfo("Cierre ya registrado", ex.Message);
                 await LoadExpectedTotalsAsync();
                 IsSaved = true;
+                await LoadCashierBreakdownAsync();
             }
             else
             {

@@ -208,7 +208,7 @@
         </Border>
 
         <!-- Franja de efectivo esperado -->
-        <Border Grid.Row="1" Background="#F1F5F9" Padding="20,14,20,10">
+        <Border x:Name="ExpectedStrip" Grid.Row="1" Background="#F1F5F9" Padding="20,14,20,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>

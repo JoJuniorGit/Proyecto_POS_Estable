@@ -12,22 +12,39 @@ namespace Desktop.Client.Views;
 /// </summary>
 public partial class CashDrawerCloseDialog : Window
 {
-    public CashDrawerCloseDialog(decimal exchangeRate, decimal currentBalanceBsS, decimal? currentBalanceUsd)
+    public CashDrawerCloseDialog(
+        decimal exchangeRate,
+        decimal currentBalanceBsS,
+        decimal? currentBalanceUsd,
+        bool showExpectedBalances = true)
     {
         InitializeComponent();
 
         RateText.Text = $"Tasa: {CurrencyDisplay.LocalCurrencyCode} {CurrencyDisplay.Number(exchangeRate, 2)} / {CurrencyDisplay.PrimaryCurrencyCode}";
 
-        ExpectedLocalCaption.Text = $"EFECTIVO ESPERADO {CurrencyDisplay.LocalCurrencyCode}";
-        ExpectedLocalAmount.Text = CurrencyDisplay.FormatSecondary(currentBalanceBsS);
-        ExpectedLocalInline.Text = $"Esperado: {CurrencyDisplay.FormatSecondary(currentBalanceBsS)}";
+        // Model A (S1): only Admin may see expected/available cash figures. Non-Admin closers
+        // get a blind dialog with no expected strip or inline expected hint.
+        ExpectedStrip.Visibility = showExpectedBalances ? Visibility.Visible : Visibility.Collapsed;
+        ExpectedLocalInline.Visibility = showExpectedBalances ? Visibility.Visible : Visibility.Collapsed;
+        if (showExpectedBalances)
+        {
+            ExpectedLocalCaption.Text = $"EFECTIVO ESPERADO {CurrencyDisplay.LocalCurrencyCode}";
+            ExpectedLocalAmount.Text = CurrencyDisplay.FormatSecondary(currentBalanceBsS);
+            ExpectedLocalInline.Text = $"Esperado: {CurrencyDisplay.FormatSecondary(currentBalanceBsS)}";
+            ExpectedUsdCaption.Text = $"EFECTIVO ESPERADO {CurrencyDisplay.PrimaryCurrencyCode}";
+            ExpectedUsdAmount.Text = currentBalanceUsd.HasValue
+                ? CurrencyDisplay.FormatPrimary(currentBalanceUsd.Value)
+                : "No disponible";
+        }
+        else
+        {
+            ExpectedLocalAmount.Text = string.Empty;
+            ExpectedLocalInline.Text = string.Empty;
+            ExpectedUsdAmount.Text = string.Empty;
+        }
+
         LocalFieldLabel.Text = $"Efectivo contado ({CurrencyDisplay.LocalCurrencySymbol} / Moneda local)";
         LocalCurrencyAdornmentText.Text = CurrencyDisplay.LocalCurrencySymbol;
-
-        ExpectedUsdCaption.Text = $"EFECTIVO ESPERADO {CurrencyDisplay.PrimaryCurrencyCode}";
-        ExpectedUsdAmount.Text = currentBalanceUsd.HasValue
-            ? CurrencyDisplay.FormatPrimary(currentBalanceUsd.Value)
-            : "No disponible";
         UsdFieldLabel.Text = $"Efectivo contado ({CurrencyDisplay.PrimaryCurrencyCode})";
         UsdCurrencyAdornmentText.Text = CurrencyDisplay.PrimaryCurrencySymbol;
         UsdOptionalNoteText.Text = $"El conteo en {CurrencyDisplay.PrimaryCurrencyCode} es opcional; si se deja vacío, el cierre se registra únicamente con el conteo en moneda local.";
