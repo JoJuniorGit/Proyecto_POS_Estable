@@ -6,6 +6,7 @@ import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { normalizeRole } from '../navigation/roleViews';
 import { displayCurrencyCode, MONETARY_MODE_DUAL, normalizeMonetaryProfile } from '../utils/monetaryProfile';
 import { formatNumberEs, parseAmount } from '../utils/formatters';
+import { ceilToTwoDecimals } from '../utils/money';
 import { sanitizeDecimalInput, RATE_MAX_LENGTH } from '../utils/inputSanitizers';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { RefreshCw, Save, Loader2, History, DollarSign, AlertTriangle, Lock } from 'lucide-react';
@@ -23,6 +24,7 @@ const OUTDATED_NOTICE = 'Tasa desactualizada: no se ha registrado una actualizac
 const READ_ONLY_NOTICE = 'Modo Solo Lectura: Su cuenta tiene permisos de consulta. Los cambios e importaciones están bloqueados.';
 const SYNC_ERROR_FALLBACK = 'No se pudo sincronizar la tasa con el BCV. Verifique la conexión o ingrese la tasa manualmente.';
 const SAVE_SUCCESS_MESSAGE = 'Tasa de cambio actualizada correctamente.';
+export const EXCHANGE_RATE_LIMIT_MESSAGE = 'La tasa redondeada no puede ser mayor o igual a 1.000.000.';
 const VENEZUELA_TIME_ZONE = 'America/Caracas';
 const EMPTY_VALUE = '—';
 
@@ -104,7 +106,8 @@ export function formatExchangeRateInput(value) {
 }
 
 /**
- * Valida el borrador manual: positivo, hasta 4 decimales y distinto de la tasa vigente.
+ * Valida el borrador manual: positivo, hasta 4 decimales, techo a 2 decimales < 1.000.000
+ * (misma regla que el backend) y distinto de la tasa vigente.
  */
 export function evaluateExchangeRateDraft(rawText, currentRate) {
   const text = String(rawText ?? '').trim();
@@ -118,6 +121,10 @@ export function evaluateExchangeRateDraft(rawText, currentRate) {
   const value = parseAmount(text, { mode: 'decimal' });
   if (!Number.isFinite(value) || value <= 0) {
     return { valid: false, dirty: false, value: 0 };
+  }
+
+  if (ceilToTwoDecimals(value) >= 1_000_000) {
+    return { valid: false, dirty: false, value: 0, error: EXCHANGE_RATE_LIMIT_MESSAGE };
   }
 
   const current = toFiniteNumber(currentRate) ?? 0;
@@ -365,8 +372,7 @@ function ExchangeRatePageContent() {
     setIsSaving(true);
     setMessage(null);
     try {
-      const today = new Date().toISOString().split('T')[0];
-      const res = await api.post('/api/exchange-rate', { value: draft.value, date: today });
+      const res = await api.post('/api/exchange-rate', { value: draft.value });
       if (res?.value) {
         setExchangeRate(res.value);
         setLastUpdated(res.updatedAt || res.UpdatedAt || new Date().toISOString());
@@ -524,7 +530,7 @@ function ExchangeRatePageContent() {
               </button>
             </div>
             <p id="xr-rate-helper" className="ent-helper xr-rate-helper">
-              Ingrese la tasa oficial del día con hasta 4 decimales, por ejemplo 924,3600.
+              {rateDraft.error ?? 'Ingrese la tasa oficial del día con hasta 4 decimales, por ejemplo 924,3600.'}
             </p>
           </form>
         )}

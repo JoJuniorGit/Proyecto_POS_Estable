@@ -105,10 +105,14 @@ public class ExchangeRateController : ControllerBase
         {
             return this.ApiBadRequest(nonBcvError);
         }
-        if (request.Value <= 0 || request.Value > 1_000_000m)
-            return this.ApiBadRequest("Exchange rate must be greater than zero and less than or equal to 1,000,000.");
+        const string invalidRateMessage = "Exchange rate must be greater than zero and less than 1,000,000.";
+        if (request.Value <= 0m || request.Value >= ExchangeRateWriteService.MaxExclusiveRate)
+            return this.ApiBadRequest(invalidRateMessage);
 
         var roundedRate = Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(request.Value);
+        // Validar el valor redondeado: el ceiling puede empujar 999_999.999 hasta la cota exclusiva 1_000_000.
+        if (!ExchangeRateWriteService.IsValidRoundedRate(roundedRate))
+            return this.ApiBadRequest(invalidRateMessage);
         var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
 
         var effectiveWriteService = rateWriteService ?? _writeService;
@@ -117,6 +121,7 @@ public class ExchangeRateController : ControllerBase
         // upsert cannot race an automatic insert for today's date (PK violation). On
         // non-Postgres providers TryAcquireAsync is a safe no-op. Direct constructions
         // without DI (unit tests) pass no context and keep the previous unlocked behavior.
+        ExchangeRateWriteResult? writeResult = null;
         if (inventoryDbContext != null)
         {
             bool lockAcquired = await BcvSyncAdvisoryLock.TryAcquireAsync(inventoryDbContext, cancellationToken);
@@ -133,7 +138,12 @@ public class ExchangeRateController : ControllerBase
             {
                 if (effectiveWriteService != null)
                 {
-                    await effectiveWriteService.UpsertTodayRateAsync(roundedRate, cancellationToken);
+                    writeResult = await effectiveWriteService.UpsertRateAsync(
+                        roundedRate,
+                        today,
+                        isManualOverride: true,
+                        allowSpike: true,
+                        cancellationToken);
                 }
             }
             finally
@@ -143,7 +153,18 @@ public class ExchangeRateController : ControllerBase
         }
         else if (effectiveWriteService != null)
         {
-            await effectiveWriteService.UpsertTodayRateAsync(roundedRate, cancellationToken);
+            writeResult = await effectiveWriteService.UpsertRateAsync(
+                roundedRate,
+                today,
+                isManualOverride: true,
+                allowSpike: true,
+                cancellationToken);
+        }
+
+        // InvalidRate es un rechazo explícito (400), nunca un 200 silencioso; Unchanged (re-guardado idempotente) sí es 200.
+        if (writeResult?.Outcome == ExchangeRateWriteOutcome.InvalidRate)
+        {
+            return this.ApiBadRequest(invalidRateMessage);
         }
 
         var tz = await _timeZoneProvider.GetTimeZoneInfoAsync();
@@ -252,7 +273,7 @@ public class ExchangeRateController : ControllerBase
 
             if (writeResult.Outcome == ExchangeRateWriteOutcome.InvalidRate)
             {
-                return this.ApiBadRequest("La tasa extraída del BCV se encuentra fuera del rango válido (0, 1.000.000].");
+                return this.ApiBadRequest("La tasa extraída del BCV se encuentra fuera del rango válido (0, 1.000.000).");
             }
 
             // La respuesta refleja la tasa ACTIVA de hoy, no una Fecha Valor futura.

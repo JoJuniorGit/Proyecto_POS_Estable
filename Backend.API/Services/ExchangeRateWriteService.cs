@@ -41,6 +41,13 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
     /// <summary>Lote 12 (S5): guardia relativa contra saltos automáticos de tasa.</summary>
     public const decimal MaxAutomaticRelativeJump = 0.25m;
 
+    /// <summary>Cota exclusiva de una tasa BCV válida ya redondeada: rango válido (0, 1_000_000).</summary>
+    public const decimal MaxExclusiveRate = 1_000_000m;
+
+    /// <summary>Única fuente de verdad del rango válido para una tasa redondeada (servicio y controllers manuales).</summary>
+    public static bool IsValidRoundedRate(decimal roundedRate)
+        => roundedRate > 0m && roundedRate < MaxExclusiveRate;
+
     private readonly InventoryDbContext _context;
     private readonly Core.Interfaces.IInventoryService _inventoryService;
     private readonly ISalesService? _salesService;
@@ -103,7 +110,7 @@ public class ExchangeRateWriteService : IExchangeRateWriteService
             return new ExchangeRateWriteResult(ExchangeRateWriteOutcome.Unchanged, effectiveDate, roundedRate);
         }
 
-        if (roundedRate <= 0m || roundedRate >= 1_000_000m)
+        if (!IsValidRoundedRate(roundedRate))
         {
             _logger?.LogWarning(
                 "[BCV Rate] Tasa {Rate} rechazada por fuera del rango válido (0, 1000000). Fecha efectiva {Date}.",

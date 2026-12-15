@@ -69,15 +69,22 @@ public class SettingsExchangeRateController : ControllerBase
         {
             return this.ApiBadRequest(nonBcvError);
         }
-        if (request.Value <= 0 || request.Value > 1_000_000m)
-            return this.ApiBadRequest("La tasa de cambio debe ser mayor a cero y menor o igual a 1.000.000.");
+        const string invalidRateMessage = "La tasa de cambio debe ser mayor a cero y menor a 1.000.000.";
+        if (request.Value <= 0m || request.Value >= ExchangeRateWriteService.MaxExclusiveRate)
+            return this.ApiBadRequest(invalidRateMessage);
 
         var roundedRate = Core.Helpers.PricingCalculator.RoundExchangeRateCeiling(request.Value);
+        // Validar el valor redondeado: el ceiling puede empujar 999_999.999 hasta la cota exclusiva 1_000_000.
+        if (!ExchangeRateWriteService.IsValidRoundedRate(roundedRate))
+            return this.ApiBadRequest(invalidRateMessage);
+
+        var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
 
         // Audit Round 2 (#2): same advisory lock as sync-bcv/BcvExchangeRateJob so a manual
         // upsert cannot race an automatic insert for today's date (PK violation). On
         // non-Postgres providers TryAcquireAsync is a safe no-op. Direct constructions
         // without DI (unit tests) pass no context and keep the previous unlocked behavior.
+        ExchangeRateWriteResult? writeResult = null;
         if (inventoryDbContext != null)
         {
             bool lockAcquired = await BcvSyncAdvisoryLock.TryAcquireAsync(inventoryDbContext, cancellationToken);
@@ -94,20 +101,33 @@ public class SettingsExchangeRateController : ControllerBase
             {
                 if (_writeService != null)
                 {
-                    await _writeService.UpsertTodayRateAsync(roundedRate, cancellationToken);
+                    writeResult = await _writeService.UpsertRateAsync(
+                        roundedRate,
+                        today,
+                        isManualOverride: true,
+                        allowSpike: true,
+                        cancellationToken);
                 }
-
-                return Ok(new SettingValueResponseDto { Value = roundedRate, LastUpdated = DateTime.UtcNow });
             }
             finally
             {
                 await BcvSyncAdvisoryLock.ReleaseAsync(inventoryDbContext, lockAcquired);
             }
         }
-
-        if (_writeService != null)
+        else if (_writeService != null)
         {
-            await _writeService.UpsertTodayRateAsync(roundedRate, cancellationToken);
+            writeResult = await _writeService.UpsertRateAsync(
+                roundedRate,
+                today,
+                isManualOverride: true,
+                allowSpike: true,
+                cancellationToken);
+        }
+
+        // InvalidRate es un rechazo explícito (400), nunca un 200 silencioso; Unchanged (re-guardado idempotente) sí es 200.
+        if (writeResult?.Outcome == ExchangeRateWriteOutcome.InvalidRate)
+        {
+            return this.ApiBadRequest(invalidRateMessage);
         }
 
         return Ok(new SettingValueResponseDto { Value = roundedRate, LastUpdated = DateTime.UtcNow });

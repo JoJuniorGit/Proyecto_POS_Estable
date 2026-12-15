@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import ExchangeRatePage, {
+  EXCHANGE_RATE_LIMIT_MESSAGE,
   ExchangeRateHistory,
   MAX_RATE_DECIMALS,
   buildHistoryRows,
@@ -135,6 +136,29 @@ describe('Bloque 8 — 21 tasa de cambio: lógica de borrador y formato', () => 
     assert.deepStrictEqual(evaluateExchangeRateDraft('50,0001', 50), { valid: true, dirty: true, value: 50.0001 });
     assert.deepStrictEqual(evaluateExchangeRateDraft('50,00001', 50), { valid: false, dirty: false, value: 0 });
     assert.deepStrictEqual(evaluateExchangeRateDraft('36.500', 36), { valid: true, dirty: true, value: 36.5 });
+  });
+
+  it('4b. rechaza la tasa cuya techo a 2 decimales es >= 1.000.000 y acepta 999999.99', () => {
+    const atLimit = evaluateExchangeRateDraft('1000000', 50);
+    assert.equal(atLimit.valid, false);
+    assert.equal(atLimit.dirty, false);
+    assert.equal(atLimit.error, EXCHANGE_RATE_LIMIT_MESSAGE);
+    assert.match(atLimit.error, /1\.000\.000/);
+
+    const ceilingToLimit = evaluateExchangeRateDraft('999999.999', 50);
+    assert.equal(ceilingToLimit.valid, false);
+    assert.equal(ceilingToLimit.dirty, false);
+    assert.equal(ceilingToLimit.error, EXCHANGE_RATE_LIMIT_MESSAGE);
+
+    assert.deepStrictEqual(
+      evaluateExchangeRateDraft('999999.99', 50),
+      { valid: true, dirty: true, value: 999999.99 },
+    );
+  });
+
+  it('4c. el guardado manual envía solo { value } y omite el campo date sin uso', () => {
+    assert.doesNotMatch(PAGE_SOURCE, /date:\s*today/);
+    assert.match(PAGE_SOURCE, /api\.post\('\/api\/exchange-rate', \{ value: draft\.value \}\)/);
   });
 
   it('5. conserva hasta 4 decimales sin truncar a 2', () => {

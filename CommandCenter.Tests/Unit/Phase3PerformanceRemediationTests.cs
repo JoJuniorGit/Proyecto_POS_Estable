@@ -161,9 +161,14 @@ public class Phase3PerformanceRemediationTests
 
         decimal? persistedRate = null;
         var writeService = new Mock<Backend.API.Services.IExchangeRateWriteService>();
-        writeService.Setup(w => w.UpsertTodayRateAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
-            .Callback<decimal, CancellationToken>((r, _) => persistedRate = r)
-            .ReturnsAsync(true);
+        // El controller mapea ExchangeRateWriteOutcome explícitamente (InvalidRate -> 400), por eso
+        // el mock ahora captura la tasa vía UpsertRateAsync; la garantía del test no cambia.
+        writeService.Setup(w => w.UpsertRateAsync(It.IsAny<decimal>(), It.IsAny<DateOnly>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback<decimal, DateOnly, bool, bool, CancellationToken>((r, _, _, _, _) => persistedRate = r)
+            .ReturnsAsync(new Backend.API.Services.ExchangeRateWriteResult(
+                Backend.API.Services.ExchangeRateWriteOutcome.Updated,
+                default(DateOnly),
+                804.64m));
 
         var request = new UpsertExchangeRateRequest { Value = 804.63001m };
 
