@@ -10,7 +10,7 @@ AppDomain.CurrentDomain.UnhandledException += (s, e) =>
 {
     if (e.ExceptionObject is Exception ex)
     {
-        AppLogger.LogCrash(ex, "AppDomain.UnhandledException");
+        AppLogger.LogFatalCrash("AppDomain.UnhandledException", ex);
     }
 };
 
@@ -219,7 +219,7 @@ try
 }
 catch (Exception fatalEx)
 {
-    AppLogger.LogCrash(fatalEx, "Backend.API.Program.FatalStartup");
+    AppLogger.LogFatalCrash("Backend.API.Program.FatalStartup", fatalEx);
     throw;
 }
 

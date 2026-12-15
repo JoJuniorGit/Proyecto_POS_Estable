@@ -129,20 +129,24 @@ public static class AppLogger
 
     public static void LogCrash(Exception ex, string context = "General")
     {
-#if DEBUG
-        var msg = $"Context: {context}\nException: {ex.GetType().FullName}\nMessage: {ex.Message}\nStackTrace:\n{ex.StackTrace}";
-        if (ex.InnerException != null)
+        WriteLog(CrashLogPath, "CRASH", FormatCrashMessage(ex, context), critical: true);
+    }
+
+    /// <summary>
+    /// #14: registro exclusivo para excepciones fatales del proceso (UnhandledException / arranque
+    /// abortado). Si el canal asíncrono está saturado, hace fallback directo best-effort a crash.log.
+    /// </summary>
+    public static void LogFatalCrash(string context, Exception ex)
+    {
+        try
         {
-            msg += $"\nInner Exception: {ex.InnerException.GetType().FullName}: {ex.InnerException.Message}\n{ex.InnerException.StackTrace}";
+            var formatted = FormatLogEntry("CRASH", FormatCrashMessage(ex, context));
+            AsyncLogSink.EnqueueFatal(CrashLogPath, formatted);
         }
-#else
-        var msg = $"Context: {context}\nException: {ex.GetType().FullName}\nMessage: {ex.Message}";
-        if (ex.InnerException != null)
+        catch
         {
-            msg += $"\nInner Exception: {ex.InnerException.GetType().FullName}: {ex.InnerException.Message}";
+            // El registro fatal es best-effort y jamás debe ocultar la excepción original.
         }
-#endif
-        WriteLog(CrashLogPath, "CRASH", msg, critical: true);
     }
 
     public static void LogCrash(string message, string context = "General")
@@ -176,10 +180,38 @@ public static class AppLogger
         WriteLog(CrashLogPath, "CRASH", msg, critical: true);
     }
 
-    private static void WriteLog(string filePath, string level, string message, bool critical = false)
+    private static string FormatCrashMessage(Exception? ex, string context)
+    {
+        if (ex is null)
+        {
+            return $"Context: {context}\nException: <null>";
+        }
+
+#if DEBUG
+        var msg = $"Context: {context}\nException: {ex.GetType().FullName}\nMessage: {ex.Message}\nStackTrace:\n{ex.StackTrace}";
+        if (ex.InnerException != null)
+        {
+            msg += $"\nInner Exception: {ex.InnerException.GetType().FullName}: {ex.InnerException.Message}\n{ex.InnerException.StackTrace}";
+        }
+#else
+        var msg = $"Context: {context}\nException: {ex.GetType().FullName}\nMessage: {ex.Message}";
+        if (ex.InnerException != null)
+        {
+            msg += $"\nInner Exception: {ex.InnerException.GetType().FullName}: {ex.InnerException.Message}";
+        }
+#endif
+        return msg;
+    }
+
+    private static string FormatLogEntry(string level, string message)
     {
         var timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
-        var formatted = $"[{timestamp}] [{level}] {message}\n----------------------------------------\n";
+        return $"[{timestamp}] [{level}] {message}\n----------------------------------------\n";
+    }
+
+    private static void WriteLog(string filePath, string level, string message, bool critical = false)
+    {
+        var formatted = FormatLogEntry(level, message);
         if (critical)
         {
             AsyncLogSink.EnqueueCritical(filePath, formatted);

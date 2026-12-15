@@ -573,7 +573,7 @@ public partial class App : Application
         }
         catch (Exception fatalEx)
         {
-            Core.Logging.AppLogger.LogCrash(fatalEx, "WpfDesktop.OnStartupFatal");
+            Core.Logging.AppLogger.LogFatalCrash("WpfDesktop.OnStartupFatal", fatalEx);
             throw;
         }
     }

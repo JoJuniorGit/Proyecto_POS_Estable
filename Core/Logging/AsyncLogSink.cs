@@ -23,6 +23,7 @@ internal static class AsyncLogSink
     private const int ChannelCapacity = 4096;
     private const int FlushTimeoutMs = 5000;
     private const int ProcessExitFlushTimeoutMs = 2000;
+    private const int FatalFallbackLockTimeoutMs = 200;
     private const long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
     private const int MaxArchiveFiles = 5;
     private const int FlushEveryEntries = 256;
@@ -38,6 +39,7 @@ internal static class AsyncLogSink
     private static readonly ChannelReader<LogEntry> _reader = _channel.Reader;
     private static readonly ChannelWriter<LogEntry> _writer = _channel.Writer;
     private static readonly Dictionary<string, StreamWriter> _writers = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object _fatalFallbackLock = new();
 
     private static long _dropped;
     private static long _writeFailures;
@@ -93,6 +95,59 @@ internal static class AsyncLogSink
 
         Interlocked.Increment(ref droppedCounter);
         return false;
+    }
+
+    /// <summary>
+    /// #14: variante exclusiva para cierres fatales del proceso. Intenta encolar de forma no
+    /// bloqueante vía <see cref="ChannelWriter{T}.TryWrite"/> y, solo si el canal está saturado,
+    /// escribe directamente a disco bajo un bloqueo corto best-effort (sin lanzar excepciones).
+    /// </summary>
+    public static bool EnqueueFatal(string filePath, string line)
+        => TryEnqueueFatal(_writer, new LogEntry(filePath, line, null), _fatalFallbackLock);
+
+    internal static bool TryEnqueueFatal(
+        ChannelWriter<LogEntry> writer,
+        LogEntry entry,
+        object fallbackLock,
+        int timeoutMs = FatalFallbackLockTimeoutMs)
+    {
+        if (writer.TryWrite(entry))
+        {
+            return true;
+        }
+
+        bool lockTaken = false;
+        try
+        {
+            Monitor.TryEnter(fallbackLock, TimeSpan.FromMilliseconds(timeoutMs), ref lockTaken);
+            if (!lockTaken)
+            {
+                return false;
+            }
+
+            EnsureDirectory(entry.FilePath);
+            using var stream = new FileStream(
+                entry.FilePath,
+                FileMode.Append,
+                FileAccess.Write,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var streamWriter = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            streamWriter.Write(entry.Line);
+            streamWriter.Flush();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ReportFailure($"FatalFallback:{entry.FilePath}", ex);
+            return false;
+        }
+        finally
+        {
+            if (lockTaken)
+            {
+                Monitor.Exit(fallbackLock);
+            }
+        }
     }
 
     public static async Task FlushAsync()
