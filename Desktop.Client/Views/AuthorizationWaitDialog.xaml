@@ -429,13 +429,13 @@
                             Visibility="{Binding ShowLocalFormPanel, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="{x:Static vm:AuthorizationWaitViewModel.LocalAuthorizationMessage}"
                                FontSize="13.5" FontWeight="Bold" Foreground="#0F172A" Margin="0,0,0,10"/>
-                    <TextBox Text="{Binding LocalUsername, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox Text="{Binding LocalUsername, UpdateSourceTrigger=PropertyChanged}" MaxLength="50"
                              materialDesign:HintAssist.Hint="{x:Static vm:AuthorizationWaitViewModel.UsernameLabel}"
                              materialDesign:HintAssist.IsFloating="True"
                              Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                              FocusVisualStyle="{x:Null}"
                              Margin="0,0,0,10" TabIndex="1"/>
-                    <PasswordBox x:Name="LocalPasswordBox"
+                    <PasswordBox x:Name="LocalPasswordBox" MaxLength="128"
                                  materialDesign:HintAssist.Hint="{x:Static vm:AuthorizationWaitViewModel.PasswordLabel}"
                                  Style="{DynamicResource MaterialDesignOutlinedPasswordBox}"
                                  FocusVisualStyle="{x:Null}"

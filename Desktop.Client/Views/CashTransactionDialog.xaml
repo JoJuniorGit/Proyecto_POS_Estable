@@ -242,7 +242,7 @@
                             </Border>
 
                             <Grid Grid.Column="1">
-                                <TextBox x:Name="AmountBox"
+                                <TextBox x:Name="AmountBox" MaxLength="15"
                                          AutomationProperties.AutomationId="CashTransaction_AmountInput"
                                          b:IntegerTextBoxBehavior.IsIntegerOnly="True"
                                          Style="{StaticResource EmbeddedTextBoxStyle}"

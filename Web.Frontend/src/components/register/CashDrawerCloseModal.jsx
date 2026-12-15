@@ -245,6 +245,7 @@ export default function CashDrawerCloseModal({
                     className="regmod-currency-input"
                     type="text"
                     inputMode="decimal"
+                    maxLength={18}
                     placeholder="0,00"
                     value={localText}
                     onChange={(e) => {
@@ -271,6 +272,7 @@ export default function CashDrawerCloseModal({
                       className="regmod-currency-input"
                       type="text"
                       inputMode="decimal"
+                      maxLength={15}
                       placeholder="0,00"
                       value={usdText}
                       onChange={(e) => {

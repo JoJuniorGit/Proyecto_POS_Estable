@@ -6,6 +6,7 @@ import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { normalizeRole } from '../navigation/roleViews';
 import { displayCurrencyCode, MONETARY_MODE_DUAL, normalizeMonetaryProfile } from '../utils/monetaryProfile';
 import { formatNumberEs, parseAmount } from '../utils/formatters';
+import { sanitizeDecimalInput, RATE_MAX_LENGTH } from '../utils/inputSanitizers';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { RefreshCw, Save, Loader2, History, DollarSign, AlertTriangle, Lock } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
@@ -500,9 +501,14 @@ function ExchangeRatePageContent() {
                   id="xr-new-rate"
                   type="text"
                   inputMode="decimal"
+                  maxLength={RATE_MAX_LENGTH}
                   className="xr-rate-input"
                   value={newRateText}
-                  onChange={(e) => setNewRateText(e.target.value)}
+                  onChange={(e) => setNewRateText(sanitizeDecimalInput(e.target.value, { maxDecimals: MAX_RATE_DECIMALS, maxLength: RATE_MAX_LENGTH }))}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    setNewRateText(sanitizeDecimalInput(e.clipboardData?.getData('text') ?? '', { maxDecimals: MAX_RATE_DECIMALS, maxLength: RATE_MAX_LENGTH }));
+                  }}
                   aria-describedby="xr-rate-helper"
                   required
                 />

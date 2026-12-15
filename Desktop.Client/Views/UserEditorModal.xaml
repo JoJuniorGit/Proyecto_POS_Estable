@@ -76,7 +76,7 @@
                     <TextBlock Text="Usuario *" Style="{StaticResource ModalFieldLabelStyle}"/>
                     <Border Style="{StaticResource ModalFieldFrameStyle}" Margin="0,0,0,14">
                         <Grid>
-                            <TextBox x:Name="UsernameTextBox"
+                            <TextBox x:Name="UsernameTextBox" MaxLength="50"
                                      Text="{Binding Cedula, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource ModalTextBoxStyle}"
                                      Padding="14,0"
@@ -100,7 +100,7 @@
                     <TextBlock Text="Nombre y Apellido *" Style="{StaticResource ModalFieldLabelStyle}"/>
                     <Border Style="{StaticResource ModalFieldFrameStyle}" Margin="0,0,0,14">
                         <Grid>
-                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="150"
                                      Style="{StaticResource ModalTextBoxStyle}"
                                      Padding="14,0"
                                      AutomationProperties.AutomationId="UserModal_Name"/>
@@ -128,13 +128,13 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
-                            <PasswordBox x:Name="UserPasswordBox" Grid.Column="0"
+                            <PasswordBox x:Name="UserPasswordBox" MaxLength="128" Grid.Column="0"
                                          Style="{StaticResource ModalPasswordBoxStyle}"
                                          Padding="14,0,38,0"
                                          Visibility="{Binding IsPasswordVisible, Converter={StaticResource InverseBoolToVis}, FallbackValue=Visible}"
                                          PasswordChanged="UserPasswordBox_PasswordChanged"/>
 
-                            <TextBox x:Name="UserPasswordTextBox" Grid.Column="0"
+                            <TextBox x:Name="UserPasswordTextBox" MaxLength="128" Grid.Column="0"
                                      Text="{Binding Password, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource ModalTextBoxStyle}"
                                      Padding="14,0,38,0"

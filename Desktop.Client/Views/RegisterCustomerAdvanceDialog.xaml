@@ -422,7 +422,7 @@
                                                                  Width="17" Height="17" Foreground="#334155"
                                                                  VerticalAlignment="Center" Margin="12,0,8,0"/>
                                         <Grid Grid.Column="1">
-                                            <TextBox x:Name="CustomerSearchBox"
+                                            <TextBox x:Name="CustomerSearchBox" MaxLength="120"
                                                      Text="{Binding CustomerSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                      Style="{StaticResource AdvCleanTextBoxStyle}"
                                                      AutomationProperties.AutomationId="RegisterAdvance_CustomerSearch">
@@ -745,7 +745,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid Grid.Column="0">
-                                        <TextBox x:Name="ReferenceInputBox"
+                                        <TextBox x:Name="ReferenceInputBox" MaxLength="100"
                                                  Text="{Binding PaymentReference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  AutomationProperties.AutomationId="RegisterAdvance_ReferenceInput"
                                                  Style="{StaticResource AdvCleanTextBoxStyle}"/>
@@ -803,7 +803,7 @@
                             <!-- Fila 3: Observación -->
                             <Border Height="40" Style="{StaticResource AdvInputBorderStyle}">
                                 <Grid Margin="12,0">
-                                    <TextBox x:Name="NotesInputBox"
+                                    <TextBox x:Name="NotesInputBox" MaxLength="500"
                                              Text="{Binding Notes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                              AutomationProperties.AutomationId="RegisterAdvance_NotesInput"
                                              Style="{StaticResource AdvCleanTextBoxStyle}"/>

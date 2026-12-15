@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         Title="Ajustar cantidad de stock"
         Width="540"
@@ -396,7 +397,7 @@
                             </Border>
 
                             <Grid Grid.Column="1">
-                                <TextBox x:Name="QuantityInput" Style="{StaticResource EmbeddedTextBoxStyle}"
+                                <TextBox x:Name="QuantityInput" Style="{StaticResource EmbeddedTextBoxStyle}" behaviors:QuantityInputBehavior.IsEnabled="True" behaviors:QuantityInputBehavior.AllowDecimals="{Binding IsFractional, RelativeSource={RelativeSource AncestorType=Window}}" behaviors:QuantityInputBehavior.MaxDecimalPlaces="3"
                                          FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"
                                          Typography.NumeralAlignment="Tabular" MaxLength="16"
                                          BorderThickness="0" Padding="10,0" TabIndex="1"/>

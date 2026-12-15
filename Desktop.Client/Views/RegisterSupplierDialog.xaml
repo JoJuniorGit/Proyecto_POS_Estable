@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         Title="Registrar proveedor"
         Width="520"
@@ -183,7 +184,7 @@
                     </Grid>
                     <Border Style="{StaticResource SupplierFieldFrameStyle}" Margin="0,5,0,0">
                         <Grid>
-                            <TextBox x:Name="RifTextBox"
+                            <TextBox x:Name="RifTextBox" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="CedulaRif" MaxLength="20"
                                      Text="{Binding RifOrNit, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource SupplierTextBoxStyle}"
                                      TabIndex="1"/>
@@ -199,7 +200,7 @@
                         <TextBlock Text="Nombre / Razón social *" Style="{StaticResource SupplierFieldLabelStyle}"/>
                         <Border Style="{StaticResource SupplierFieldFrameStyle}" Margin="0,5,0,0">
                             <Grid>
-                                <TextBox Text="{Binding CommercialName, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox Text="{Binding CommercialName, UpdateSourceTrigger=PropertyChanged}" MaxLength="200"
                                          Style="{StaticResource SupplierTextBoxStyle}"
                                          TabIndex="2"/>
                                 <TextBlock Text="Ej. Distribuidora La Económica"

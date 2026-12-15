@@ -7,6 +7,7 @@
              xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
              xmlns:converters="clr-namespace:Desktop.Client.Converters"
              xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
+             xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
              mc:Ignorable="d"
              d:DesignHeight="720" d:DesignWidth="1100"
              TextElement.Foreground="{DynamicResource MaterialDesignBody}"
@@ -96,7 +97,7 @@
                 <StackPanel Grid.Column="2" MinWidth="190" Margin="0,0,10,0"
                             Visibility="{Binding ShowRateInput, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="Tasa aplicada (Bs.S)" Style="{StaticResource EnterpriseFieldLabelStyle}"/>
-                    <TextBox Text="{Binding AppliedRateText, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox Text="{Binding AppliedRateText, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="4" MaxLength="12"
                              Style="{StaticResource EnterpriseInputTextBoxStyle}"
                              IsEnabled="{Binding IsRateInputEnabled}"
                              AutomationProperties.Name="Tasa de cambio aplicada" />
@@ -408,7 +409,7 @@
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
-                                    <TextBox Text="{Binding EditName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Text="{Binding EditName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="200"
                                              Background="Transparent"
                                              BorderThickness="0"
                                              Padding="6,4"
@@ -521,7 +522,7 @@
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
-                                    <TextBox Text="{Binding EditQuantityText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Text="{Binding EditQuantityText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="3" MaxLength="12"
                                              Background="Transparent"
                                              BorderThickness="0"
                                              Padding="6,4"
@@ -595,7 +596,7 @@
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
-                                    <TextBox Text="{Binding EditUnitCostDocumentText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Text="{Binding EditUnitCostDocumentText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="18"
                                              Background="Transparent"
                                              BorderThickness="0"
                                              Padding="6,4"
@@ -640,7 +641,7 @@
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
-                                <TextBox Text="{Binding ConversionFactorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox Text="{Binding ConversionFactorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="4" MaxLength="12"
                                          Background="Transparent"
                                          BorderThickness="0"
                                          Padding="6,4"

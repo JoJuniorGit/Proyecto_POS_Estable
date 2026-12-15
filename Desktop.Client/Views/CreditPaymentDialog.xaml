@@ -488,7 +488,7 @@
                                             <TextBlock Text="BOLSILLO USD" FontSize="9.5" FontWeight="Bold" Foreground="#047857"/>
                                             <TextBlock Text="{Binding AvailableCreditUsdLabel}" FontSize="13.5" FontWeight="Bold" Foreground="#065F46"/>
                                         </StackPanel>
-                                        <TextBox Grid.Column="1" Text="{Binding CreditUsdInputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        <TextBox Grid.Column="1" Text="{Binding CreditUsdInputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"
                                                  materialDesign:HintAssist.Hint="Máx" FontSize="12" HorizontalContentAlignment="Right"
                                                  BorderBrush="#CBD5E1" BorderThickness="1" Padding="4,3" Margin="4,0" VerticalAlignment="Center"/>
                                         <Button Grid.Column="2" Content="+ Saldo $" Command="{Binding AddCreditUsdLineCommand}"
@@ -510,7 +510,7 @@
                                             <TextBlock Text="BOLSILLO Bs.S" FontSize="9.5" FontWeight="Bold" Foreground="#047857"/>
                                             <TextBlock Text="{Binding AvailableCreditLocalLabel}" FontSize="13.5" FontWeight="Bold" Foreground="#065F46"/>
                                         </StackPanel>
-                                        <TextBox Grid.Column="1" Text="{Binding CreditLocalInputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                        <TextBox Grid.Column="1" Text="{Binding CreditLocalInputText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="18"
                                                  materialDesign:HintAssist.Hint="Máx" FontSize="12" HorizontalContentAlignment="Right"
                                                  BorderBrush="#CBD5E1" BorderThickness="1" Padding="4,3" Margin="4,0" VerticalAlignment="Center"/>
                                         <Button Grid.Column="2" Content="+ Saldo Bs.S" Command="{Binding AddCreditLocalLineCommand}"
@@ -630,7 +630,7 @@
                             <Border Style="{StaticResource CxcDialogInputBorderStyle}" Height="38"
                                     Margin="0,10,0,0">
                                 <Grid>
-                                    <TextBox Text="{Binding Reference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Text="{Binding Reference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
                                              AutomationProperties.AutomationId="CreditPayment_ReferenceInput"
                                              BorderThickness="0" Background="Transparent"
                                              FontSize="12" Foreground="#0F172A"

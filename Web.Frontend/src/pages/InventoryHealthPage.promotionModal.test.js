@@ -71,9 +71,9 @@ describe('PromotionModal — 30 inventory-promotion (S1)', () => {
 
     assert.match(html, /<span class="ih-percentage-suffix" aria-hidden="true">%<\/span>/);
     const input = inputOpeningTag(html);
-    assert.match(input, /type="number"/);
-    assert.match(input, /min="1"/);
-    assert.match(input, /max="100"/);
+    assert.match(input, /type="text"/);
+    assert.match(input, /inputMode="numeric"/);
+    assert.match(input, /maxlength="6"/i);
     assert.match(input, /value="25"/);
   });
 
@@ -99,7 +99,8 @@ describe('PromotionModal — 30 inventory-promotion (S1)', () => {
   });
 
   it('6. wires the percentage input and CTA to the parent callbacks without focusing the close button', () => {
-    assert.match(source, /onChange=\{\(event\) => onPercentageChange\(event\.target\.value\)\}/);
+    assert.match(source, /onChange=\{\(event\) => onPercentageChange\(sanitizeIntegerInput\(event\.target\.value, \{ maxLength: 6 \}\)\)\}/);
+    assert.match(source, /onPaste=\{\(event\) => \{/);
     assert.match(source, /onClick=\{onApply\}/);
     assert.match(source, /percentageInputRef\.current\?\.focus\(\)/);
     assert.doesNotMatch(source, /autoFocus/);

@@ -85,6 +85,7 @@ public partial class CartItemViewModel : ObservableObject
         ? $"{_saleItem.ProductName} ({_saleItem.UnitOfMeasure})"
         : _saleItem.ProductName;
     public bool IsWholesaleApplied => _saleItem.IsWholesaleApplied;
+    public bool IsFractional => _saleItem.IsFractional;
     public decimal UnitPrice => _saleItem.UnitPrice;
 
     /// <summary>

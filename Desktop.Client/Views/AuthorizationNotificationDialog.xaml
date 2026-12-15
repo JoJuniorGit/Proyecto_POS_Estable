@@ -574,7 +574,7 @@
                 <TextBlock Text="Motivo / observación (opcional)"
                            FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"
                            Margin="0,0,0,6"/>
-                <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}"
+                <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}" MaxLength="300"
                          Style="{StaticResource CompactReasonTextBoxStyle}"
                          IsEnabled="{Binding IsNotSubmitting}"
                          TabIndex="1"/>

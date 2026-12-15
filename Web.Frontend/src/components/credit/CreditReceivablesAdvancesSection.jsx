@@ -319,6 +319,7 @@ export default function CreditReceivablesAdvancesSection({
             <Search size={16} className="ent-search-icon" />
             <input
               type="text"
+              maxLength={120}
               placeholder="Buscar cliente, cédula o teléfono..."
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
@@ -623,6 +624,7 @@ export default function CreditReceivablesAdvancesSection({
           <textarea
             className="form-input"
             rows={2}
+            maxLength={500}
             value={voidReason}
             onChange={(e) => setVoidReason(e.target.value)}
             disabled={isVoiding}

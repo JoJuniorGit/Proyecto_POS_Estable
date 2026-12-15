@@ -7,6 +7,7 @@ import {
   canManageCreditProfileForm,
 } from './creditLogic';
 import { parseAmount, formatNumberEs } from '../../utils/formatters';
+import { sanitizeDecimalInput, sanitizeIntegerInput } from '../../utils/inputSanitizers';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
@@ -152,6 +153,12 @@ export default function CreditProfilePanel({ customer, canEdit = false }) {
         )}
       </div>
 
+      {customer?.address && (
+        <p className="credit-profile-readonly-note">
+          Dirección: {customer.address}
+        </p>
+      )}
+
       {isDefaultCustomer ? (
         <p className="credit-profile-readonly-note">
           No se puede configurar crédito para el cliente Consumidor Final.
@@ -245,9 +252,14 @@ export default function CreditProfilePanel({ customer, canEdit = false }) {
                     id={`${uid}-limit`}
                     type="text"
                     inputMode="decimal"
+                    maxLength={15}
                     className="form-control"
                     value={form.creditLimitUSD}
-                    onChange={(e) => setForm((prev) => ({ ...prev, creditLimitUSD: e.target.value }))}
+                    onChange={(e) => setForm((prev) => ({ ...prev, creditLimitUSD: sanitizeDecimalInput(e.target.value) }))}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      setForm((prev) => ({ ...prev, creditLimitUSD: sanitizeDecimalInput(e.clipboardData?.getData('text') ?? '') }));
+                    }}
                     disabled={isSaving}
                   />
                 </div>
@@ -255,12 +267,16 @@ export default function CreditProfilePanel({ customer, canEdit = false }) {
                   <label htmlFor={`${uid}-term`}>Plazo de pago (días)</label>
                   <input
                     id={`${uid}-term`}
-                    type="number"
-                    min={1}
-                    max={365}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={3}
                     className="form-control"
                     value={form.paymentTermDays}
-                    onChange={(e) => setForm((prev) => ({ ...prev, paymentTermDays: e.target.value }))}
+                    onChange={(e) => setForm((prev) => ({ ...prev, paymentTermDays: sanitizeIntegerInput(e.target.value, { maxLength: 3 }) }))}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      setForm((prev) => ({ ...prev, paymentTermDays: sanitizeIntegerInput(e.clipboardData?.getData('text') ?? '', { maxLength: 3 }) }));
+                    }}
                     disabled={isSaving}
                   />
                 </div>
@@ -268,11 +284,16 @@ export default function CreditProfilePanel({ customer, canEdit = false }) {
                   <label htmlFor={`${uid}-grace`}>Días de gracia</label>
                   <input
                     id={`${uid}-grace`}
-                    type="number"
-                    min={0}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={3}
                     className="form-control"
                     value={form.creditGraceDays}
-                    onChange={(e) => setForm((prev) => ({ ...prev, creditGraceDays: e.target.value }))}
+                    onChange={(e) => setForm((prev) => ({ ...prev, creditGraceDays: sanitizeIntegerInput(e.target.value, { maxLength: 3 }) }))}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      setForm((prev) => ({ ...prev, creditGraceDays: sanitizeIntegerInput(e.clipboardData?.getData('text') ?? '', { maxLength: 3 }) }));
+                    }}
                     disabled={isSaving}
                   />
                 </div>

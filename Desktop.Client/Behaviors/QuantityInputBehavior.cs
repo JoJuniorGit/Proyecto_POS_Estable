@@ -137,7 +137,8 @@ public static class QuantityInputBehavior
             textBox.SelectionLength,
             inserted);
 
-        if (!QuantityInputParser.IsValidTypingText(prospective, allowDecimals, maxDecimalPlaces))
+        if (!QuantityInputParser.IsValidTypingText(prospective, allowDecimals, maxDecimalPlaces)
+            || (textBox.MaxLength > 0 && prospective.Length > textBox.MaxLength))
         {
             e.Handled = true;
         }
@@ -219,7 +220,8 @@ public static class QuantityInputBehavior
             textBox.SelectionLength,
             pasted);
 
-        if (!QuantityInputParser.IsValidPaste(prospective, allowDecimals, maxDecimalPlaces))
+        if (!QuantityInputParser.IsValidPaste(prospective, allowDecimals, maxDecimalPlaces)
+            || (textBox.MaxLength > 0 && prospective.Length > textBox.MaxLength))
         {
             e.CancelCommand();
             e.Handled = true;

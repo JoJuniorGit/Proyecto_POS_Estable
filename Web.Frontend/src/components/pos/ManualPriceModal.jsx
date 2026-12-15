@@ -18,6 +18,7 @@ import {
   validateManualPriceQuantity,
 } from './manualPriceLogic';
 import { resolveUnitOfMeasureLabel } from '../../utils/unitOfMeasure';
+import { sanitizeDecimalInput, sanitizeQuantityInput, QUANTITY_FRACTIONAL_MAX_LENGTH, QUANTITY_INTEGER_MAX_LENGTH } from '../../utils/inputSanitizers';
 import './ManualPriceModal.css';
 
 function formatAmount(value) {
@@ -190,8 +191,8 @@ export default function ManualPriceModal({
 
   const variation = formatVariationBadge(comparison, primarySymbol);
 
-  const handleUsdChange = (e) => {
-    const next = syncManualPriceOnUsdChange(e.target.value, {
+  const handleUsdTextChange = (text) => {
+    const next = syncManualPriceOnUsdChange(sanitizeDecimalInput(text, { maxDecimals: 4, maxLength: 17 }), {
       exchangeRate: effectiveRate,
       isSingleMode,
     });
@@ -201,8 +202,10 @@ export default function ManualPriceModal({
     if (error) setError('');
   };
 
-  const handleLocalChange = (e) => {
-    const next = syncManualPriceOnLocalChange(e.target.value, {
+  const handleUsdChange = (e) => handleUsdTextChange(e.target.value);
+
+  const handleLocalTextChange = (text) => {
+    const next = syncManualPriceOnLocalChange(sanitizeDecimalInput(text, { allowLocalThousands: true }), {
       exchangeRate: effectiveRate,
     });
     setLocalText(next.localText);
@@ -211,12 +214,16 @@ export default function ManualPriceModal({
     if (error) setError('');
   };
 
-  const handleQuantityChange = (e) => {
-    const next = sanitizeQuantityText(e.target.value, isFractionalProduct);
+  const handleLocalChange = (e) => handleLocalTextChange(e.target.value);
+
+  const handleQuantityTextChange = (text) => {
+    const next = sanitizeQuantityText(sanitizeQuantityInput(text, { allowDecimal: isFractionalProduct }), isFractionalProduct);
     if (next === null) return;
     setQuantityText(next);
     if (error) setError('');
   };
+
+  const handleQuantityChange = (e) => handleQuantityTextChange(e.target.value);
 
   const handleSelectProduct = (product) => {
     setSelectedProduct(product);
@@ -338,6 +345,7 @@ export default function ManualPriceModal({
                   id="mp-product-search"
                   className="mp-input"
                   type="text"
+                  maxLength={120}
                   placeholder="Buscar producto por nombre o SKU..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -378,9 +386,14 @@ export default function ManualPriceModal({
                 className="mp-input"
                 type="text"
                 inputMode={isFractionalProduct ? 'decimal' : 'numeric'}
+                maxLength={isFractionalProduct ? QUANTITY_FRACTIONAL_MAX_LENGTH : QUANTITY_INTEGER_MAX_LENGTH}
                 autoComplete="off"
                 value={quantityText}
                 onChange={handleQuantityChange}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  handleQuantityTextChange(e.clipboardData?.getData('text') ?? '');
+                }}
                 onKeyDown={(e) => {
                   if (!isFractionalProduct && (e.key === '.' || e.key === ',' || e.key === 'Decimal')) {
                     e.preventDefault();
@@ -404,9 +417,14 @@ export default function ManualPriceModal({
                     className="mp-currency-input"
                     type="text"
                     inputMode="decimal"
+                    maxLength={17}
                     placeholder="0,00"
                     value={usdText}
                     onChange={handleUsdChange}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      handleUsdTextChange(e.clipboardData?.getData('text') ?? '');
+                    }}
                     disabled={isSubmitting}
                     data-testid="manual-price-usd-input"
                   />
@@ -425,9 +443,14 @@ export default function ManualPriceModal({
                       className="mp-currency-input"
                       type="text"
                       inputMode="decimal"
+                      maxLength={18}
                       placeholder="0,00"
                       value={localText}
                       onChange={handleLocalChange}
+                      onPaste={(e) => {
+                        e.preventDefault();
+                        handleLocalTextChange(e.clipboardData?.getData('text') ?? '');
+                      }}
                       disabled={isSubmitting}
                       data-testid="manual-price-local-input"
                     />

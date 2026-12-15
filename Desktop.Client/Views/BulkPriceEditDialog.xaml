@@ -6,6 +6,7 @@
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
         xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         TextElement.Foreground="{DynamicResource MaterialDesignBody}"
         TextElement.FontWeight="Regular"
@@ -388,7 +389,7 @@
                                                       AutomationProperties.AutomationId="BulkPriceEdit_ModeCombo"/>
 
                                             <Grid Grid.Column="3" VerticalAlignment="Center">
-                                                <TextBox Text="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                <TextBox Text="{Binding ValueText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="2" MaxLength="15"
                                                          IsEnabled="{Binding IsEnabled}"
                                                          Style="{StaticResource BulkPriceInputStyle}"
                                                          Padding="10,0,40,0"
@@ -501,7 +502,7 @@
                                            Foreground="#475569"
                                            VerticalAlignment="Center"
                                            Margin="0,0,6,0"/>
-                                <TextBox Text="{Binding RetailMarginFloorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox Text="{Binding RetailMarginFloorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="2" MaxLength="6"
                                          IsEnabled="{Binding EnforceMinimumMarginFloor}"
                                          Style="{StaticResource BulkPriceInputStyle}"
                                          Width="64"
@@ -542,7 +543,7 @@
                                            Foreground="#475569"
                                            VerticalAlignment="Center"
                                            Margin="0,0,6,0"/>
-                                <TextBox Text="{Binding WholesaleMarginFloorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox Text="{Binding WholesaleMarginFloorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="2" MaxLength="6"
                                          IsEnabled="{Binding EnforceMinimumMarginFloor}"
                                          Style="{StaticResource BulkPriceInputStyle}"
                                          Width="64"

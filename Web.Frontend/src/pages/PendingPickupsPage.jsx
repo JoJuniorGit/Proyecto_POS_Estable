@@ -754,6 +754,7 @@ function PendingPickupsPageContent() {
         <Search size={16} className="ent-search-icon" aria-hidden="true" />
         <input
           type="text"
+          maxLength={120}
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
           placeholder="Buscar por N° factura, cliente, cédula/RIF o producto..."

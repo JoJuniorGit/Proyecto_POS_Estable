@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Database, Download, Loader2, Play, ShieldCheck } from 'lucide-react';
+import { sanitizeIntegerInput } from '../../utils/inputSanitizers';
 import {
   backupsApi,
   buildBackupAlertSummary,
@@ -306,11 +307,19 @@ export default function BackupsSection({ isAdmin }) {
           <label htmlFor="backup-ret">Retención (d)</label>
           <input
             id="backup-ret"
-            type="number"
-            min={7}
-            max={3650}
+            type="text"
+            inputMode="numeric"
+            maxLength={4}
             value={form.retentionDays}
-            onChange={(e) => setForm((f) => ({ ...f, retentionDays: Number(e.target.value) }))}
+            onChange={(e) => {
+              const cleaned = sanitizeIntegerInput(e.target.value, { maxLength: 4 });
+              setForm((f) => ({ ...f, retentionDays: cleaned === '' ? '' : Number(cleaned) }));
+            }}
+            onPaste={(e) => {
+              e.preventDefault();
+              const cleaned = sanitizeIntegerInput(e.clipboardData?.getData('text') ?? '', { maxLength: 4 });
+              setForm((f) => ({ ...f, retentionDays: cleaned === '' ? '' : Number(cleaned) }));
+            }}
             required
           />
         </div>

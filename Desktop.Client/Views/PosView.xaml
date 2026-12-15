@@ -485,7 +485,11 @@
                                 </DataGridTemplateColumn.CellTemplate>
                                 <DataGridTemplateColumn.CellEditingTemplate>
                                     <DataTemplate>
-                                        <TextBox Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}" 
+                                        <TextBox Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}"
+                                                 behaviors:QuantityInputBehavior.IsEnabled="True"
+                                                 behaviors:QuantityInputBehavior.AllowDecimals="{Binding IsFractional}"
+                                                 behaviors:QuantityInputBehavior.MaxDecimalPlaces="3"
+                                                 MaxLength="12"
                                                  HorizontalContentAlignment="Center"
                                                  VerticalContentAlignment="Center"
                                                  FontWeight="Bold"

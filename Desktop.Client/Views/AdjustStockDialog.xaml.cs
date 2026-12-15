@@ -26,6 +26,9 @@ public partial class AdjustStockDialog : Window
     private readonly string _unitLabel;
     private readonly bool _isFractional;
 
+    /// <summary>Bound by QuantityInputBehavior.AllowDecimals in XAML (window is the source).</summary>
+    public bool IsFractional => _isFractional;
+
     public decimal QuantityChange { get; private set; }
     public string Reason { get; private set; } = string.Empty;
 
@@ -57,8 +60,7 @@ public partial class AdjustStockDialog : Window
 
         // Los campos ya existen: cablear acá evita handlers disparados durante InitializeComponent.
         QuantityInput.TextChanged += QuantityInput_TextChanged;
-        QuantityInput.PreviewTextInput += QuantityInput_PreviewTextInput;
-        DataObject.AddPastingHandler(QuantityInput, QuantityInput_Pasting);
+        // Typing/paste filtering lives in QuantityInputBehavior (XAML), bound to IsFractional above.
         RadioIncrease.Checked += AdjustmentMode_Checked;
         RadioDecrease.Checked += AdjustmentMode_Checked;
         ReasonInput.TextChanged += ReasonInput_TextChanged;
@@ -192,44 +194,6 @@ public partial class AdjustStockDialog : Window
     private void QuantityInput_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
     {
         UpdateLiveProjection();
-    }
-
-    private void QuantityInput_PreviewTextInput(object sender, TextCompositionEventArgs e)
-    {
-        // Se compone el texto resultante (con selección/caret) y se bloquea la tecla si quedaría inválido.
-        if (!IsQuantityTextAllowed(ComposeQuantityCandidateText(e.Text), _isFractional))
-        {
-            e.Handled = true;
-        }
-    }
-
-    private void QuantityInput_Pasting(object sender, DataObjectPastingEventArgs e)
-    {
-        var pastedText = GetPastedText(e.SourceDataObject);
-        if (pastedText is null || !IsQuantityTextAllowed(ComposeQuantityCandidateText(pastedText), _isFractional))
-        {
-            e.CancelCommand();
-        }
-    }
-
-    private static string? GetPastedText(IDataObject dataObject)
-    {
-        if (dataObject.GetDataPresent(DataFormats.UnicodeText))
-        {
-            return dataObject.GetData(DataFormats.UnicodeText) as string;
-        }
-
-        return dataObject.GetDataPresent(DataFormats.Text)
-            ? dataObject.GetData(DataFormats.Text) as string
-            : null;
-    }
-
-    private string ComposeQuantityCandidateText(string insertedText)
-    {
-        var currentText = QuantityInput.Text ?? string.Empty;
-        int start = Math.Clamp(QuantityInput.SelectionStart, 0, currentText.Length);
-        int length = Math.Clamp(QuantityInput.SelectionLength, 0, currentText.Length - start);
-        return currentText.Remove(start, length).Insert(start, insertedText);
     }
 
     private void AdjustmentMode_Checked(object sender, RoutedEventArgs e)

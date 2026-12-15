@@ -178,7 +178,7 @@
                             </Border>
 
                             <Grid Grid.Column="1">
-                                <TextBox x:Name="AmountBox"
+                                <TextBox x:Name="AmountBox" MaxLength="10"
                                          b:IntegerTextBoxBehavior.IsIntegerOnly="True"
                                          Style="{StaticResource EmbeddedTextBoxStyle}"
                                          FontSize="16" FontWeight="SemiBold" Foreground="#0F172A"

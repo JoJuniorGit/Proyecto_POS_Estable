@@ -291,7 +291,8 @@ describe('8.211-T4b2b2a — cash input precision parity', () => {
 
     for (const Component of [CashInModal, CashOutModal, CashAdvanceModal]) {
       const html = renderCashModal(Component);
-      assert.match(html, /step="1"/);
+      assert.match(html, /type="text"/);
+      assert.match(html, /maxLength="12"/);
       assert.match(html, /inputMode="numeric"/);
       assert.match(html, /solo (números )?enteros/i);
     }
@@ -302,7 +303,8 @@ describe('8.211-T4b2b2a — cash input precision parity', () => {
 
     for (const Component of [CashInModal, CashOutModal, CashAdvanceModal]) {
       const html = renderCashModal(Component);
-      assert.match(html, /step="0\.01"/);
+      assert.match(html, /type="text"/);
+      assert.match(html, /maxLength="15"/);
       assert.match(html, /inputMode="decimal"/);
       assert.match(html, /COP/);
     }

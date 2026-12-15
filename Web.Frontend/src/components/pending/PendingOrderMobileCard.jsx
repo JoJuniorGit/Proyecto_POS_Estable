@@ -60,6 +60,11 @@ export default function PendingOrderMobileCard({ sale, lockInfo, exchangeRate, o
         <div className="text-xs text-muted mt-1 ml-4">
           RIF/Cédula: {customerCedula}
         </div>
+        {sale.customer?.address && (
+          <div className="text-xs text-muted mt-1 ml-4">
+            Dirección: {sale.customer.address}
+          </div>
+        )}
       </div>
 
       <div className="pending-mobile-card-summary ppo-mobile-summary">

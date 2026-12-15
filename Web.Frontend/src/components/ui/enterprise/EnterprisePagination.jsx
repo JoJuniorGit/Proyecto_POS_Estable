@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowRight } from 'lucide-react';
+import { sanitizeIntegerInput } from '../../../utils/inputSanitizers';
 
 /**
  * Integrated pagination footer equivalent to the enterprise WPF footer:
@@ -143,13 +144,17 @@ export default function EnterprisePagination({
         <label htmlFor="ent-goto-page">Ir a:</label>
         <input
           id="ent-goto-page"
-          type="number"
-          min="1"
-          max={Math.max(1, safeTotalPages)}
+          type="text"
+          inputMode="numeric"
+          maxLength={6}
           value={goToPage}
           onFocus={(event) => event.target.select()}
           onClick={(event) => event.target.select()}
-          onChange={(event) => setGoToPage(event.target.value)}
+          onChange={(event) => setGoToPage(sanitizeIntegerInput(event.target.value, { maxLength: 6 }))}
+          onPaste={(event) => {
+            event.preventDefault();
+            setGoToPage(sanitizeIntegerInput(event.clipboardData?.getData('text') ?? '', { maxLength: 6 }));
+          }}
           disabled={safeTotalPages <= 0 || loading}
           className="ent-pager-goto-input"
           aria-label="Número de página"

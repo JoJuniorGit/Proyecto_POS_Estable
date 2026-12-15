@@ -63,7 +63,7 @@ describe('CashOutModal — moneda local y precisión [8.211-T4b2b2a]', () => {
     assert.match(html, /Retiro de efectivo de caja/);
     assert.match(html, /Cash Out/);
     assert.match(html, /Monto a retirar \*/);
-    assert.match(html, /step="1"/);
+    assert.match(html, /maxLength="12"/);
     assert.match(html, /inputMode="numeric"/);
     assert.match(html, /Solo números enteros sin decimales \(ej\. 10, 50, 100\)/);
     assert.match(html, /0 \/ 40/);
@@ -87,7 +87,7 @@ describe('CashOutModal — moneda local y precisión [8.211-T4b2b2a]', () => {
     const html = render();
 
     assert.match(html, /Monto a retirar \*/);
-    assert.match(html, /step="0\.01"/);
+    assert.match(html, /maxLength="15"/);
     assert.match(html, /inputMode="decimal"/);
     assert.doesNotMatch(html, /Bs\.S/);
     assert.doesNotMatch(html, /USD/);

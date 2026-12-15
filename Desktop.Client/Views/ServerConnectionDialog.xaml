@@ -547,7 +547,7 @@
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
-                                <TextBox Text="{Binding ServerAddress, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox Text="{Binding ServerAddress, UpdateSourceTrigger=PropertyChanged}" MaxLength="255"
                                          BorderThickness="0"
                                          Background="Transparent"
                                          FontSize="13.5"

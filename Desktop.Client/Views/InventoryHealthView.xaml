@@ -732,7 +732,7 @@
                 <StackPanel Grid.Column="3" Margin="0,0,10,0">
                     <TextBlock Text="Producto o SKU" Style="{StaticResource HealthLabelStyle}"/>
                     <Grid Height="36">
-                        <TextBox Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        <TextBox Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                  AutomationProperties.AutomationId="InventoryHealth_Search"
                                  Style="{StaticResource HealthSearchTextBoxStyle}"/>
                         <TextBlock Text="Buscar por nombre o SKU..."

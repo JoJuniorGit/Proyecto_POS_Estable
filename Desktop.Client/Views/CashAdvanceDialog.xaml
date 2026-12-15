@@ -207,7 +207,7 @@
                             </Border>
 
                             <Grid Grid.Column="1">
-                                <TextBox x:Name="AmountBox"
+                                <TextBox x:Name="AmountBox" MaxLength="18"
                                          Style="{StaticResource AmountTextBoxStyle}"
                                          TabIndex="1"
                                          PreviewTextInput="NumberValidationTextBox"

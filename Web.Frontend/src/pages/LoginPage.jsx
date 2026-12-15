@@ -151,6 +151,7 @@ export default function LoginPage() {
                   placeholder="Nueva Contraseña"
                   aria-label="Nueva contraseña"
                   aria-describedby="login-password-rules"
+                  maxLength={128}
                   value={newPassword}
                   onChange={updateField(setNewPassword)}
                   disabled={loading}
@@ -184,6 +185,7 @@ export default function LoginPage() {
                   className="login-input with-icon"
                   placeholder="Confirmar Contraseña"
                   aria-label="Confirmar contraseña"
+                  maxLength={128}
                   value={confirmPassword}
                   onChange={updateField(setConfirmPassword)}
                   disabled={loading}
@@ -250,6 +252,7 @@ export default function LoginPage() {
                 className="login-input with-icon"
                 placeholder="Usuario (ej: admin o cajero)"
                 aria-label="Usuario"
+                maxLength={50}
                 value={cedula}
                 onChange={updateField(setCedula)}
                 disabled={loading}
@@ -271,6 +274,7 @@ export default function LoginPage() {
                 className="login-input with-icon"
                 placeholder="Contraseña"
                 aria-label="Contraseña"
+                maxLength={128}
                 value={password}
                 onChange={updateField(setPassword)}
                 disabled={loading}

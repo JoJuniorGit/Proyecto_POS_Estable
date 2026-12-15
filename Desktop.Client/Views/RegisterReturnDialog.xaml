@@ -903,7 +903,7 @@
                         </StackPanel>
                         <Border Style="{StaticResource FieldFrameStyle}">
                             <Grid>
-                                <TextBox Text="{Binding Notes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox Text="{Binding Notes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="500"
                                          Style="{StaticResource CleanTextBoxStyle}"
                                          AutomationProperties.AutomationId="RegisterReturn_NotesInput"/>
                                 <TextBlock Text="{Binding NotesHint}" FontSize="12.5" Foreground="#94A3B8"
@@ -1036,7 +1036,7 @@
                                     Visibility="{Binding ShowRefundReferenceInput, Converter={StaticResource BoolToVis}}">
                             <TextBlock Text="Número de referencia *" Style="{StaticResource FieldLabelStyle}"/>
                             <Border Style="{StaticResource FieldFrameStyle}" Width="280" HorizontalAlignment="Left">
-                                <TextBox Text="{Binding RefundReferenceNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox Text="{Binding RefundReferenceNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
                                          Style="{StaticResource CleanTextBoxStyle}"
                                          AutomationProperties.AutomationId="RefundReferenceNumberTextBox"/>
                             </Border>

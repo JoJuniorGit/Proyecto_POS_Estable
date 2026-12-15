@@ -23,6 +23,7 @@ import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 import { formatNumberEs } from '../../utils/formatters';
+import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import { roundBs, roundUsd, roundUsd4 } from '../../utils/money';
 import { AlertCircle, Banknote, CheckCircle2, Eye, Info, Loader2, Plus, Trash2, Wallet, X } from 'lucide-react';
 import './credit-advances.css';
@@ -606,11 +607,16 @@ export default function CreditPaymentModal({
                         <input
                           type="text"
                           inputMode="decimal"
+                          maxLength={15}
                           className="adv-mini-input"
                           placeholder={availablePocketUsd > 0 ? 'Máx' : '0,00'}
                           aria-label={`Monto a aplicar del bolsillo ${primaryPocketCode}`}
                           value={creditUsdText}
-                          onChange={(e) => setCreditUsdText(e.target.value)}
+                          onChange={(e) => setCreditUsdText(sanitizeDecimalInput(e.target.value))}
+                          onPaste={(e) => {
+                            e.preventDefault();
+                            setCreditUsdText(sanitizeDecimalInput(e.clipboardData?.getData('text') ?? ''));
+                          }}
                           disabled={isProcessing || availablePocketUsd <= 0}
                         />
                         <button
@@ -634,11 +640,16 @@ export default function CreditPaymentModal({
                         <input
                           type="text"
                           inputMode="decimal"
+                          maxLength={18}
                           className="adv-mini-input"
                           placeholder={availablePocketLocal > 0 ? 'Máx' : '0,00'}
                           aria-label={`Monto a aplicar del bolsillo ${localPocketCode}`}
                           value={creditLocalText}
-                          onChange={(e) => setCreditLocalText(e.target.value)}
+                          onChange={(e) => setCreditLocalText(sanitizeDecimalInput(e.target.value, { allowLocalThousands: true }))}
+                          onPaste={(e) => {
+                            e.preventDefault();
+                            setCreditLocalText(sanitizeDecimalInput(e.clipboardData?.getData('text') ?? '', { allowLocalThousands: true }));
+                          }}
                           disabled={isProcessing || availablePocketLocal <= 0}
                         />
                         <button
@@ -735,11 +746,22 @@ export default function CreditPaymentModal({
                       id={`${uid}-amount`}
                       type="text"
                       inputMode="decimal"
+                      maxLength={isUsdInput ? 15 : 18}
                       className="cxc-pay-amount-input"
                       placeholder="0,00"
                       value={amountText}
                       onChange={(e) => {
-                        setAmountText(e.target.value);
+                        setAmountText(isUsdInput
+                          ? sanitizeDecimalInput(e.target.value)
+                          : sanitizeDecimalInput(e.target.value, { allowLocalThousands: true }));
+                        setSubmitError(null);
+                      }}
+                      onPaste={(e) => {
+                        e.preventDefault();
+                        const pasted = e.clipboardData?.getData('text') ?? '';
+                        setAmountText(isUsdInput
+                          ? sanitizeDecimalInput(pasted)
+                          : sanitizeDecimalInput(pasted, { allowLocalThousands: true }));
                         setSubmitError(null);
                       }}
                       onFocus={(e) => e.target.select()}
@@ -757,6 +779,7 @@ export default function CreditPaymentModal({
                 <input
                   id={`${uid}-reference`}
                   type="text"
+                  maxLength={100}
                   className="cxc-pay-input"
                   placeholder={referenceRequired ? 'Ingrese el N° de referencia requerido' : 'Ej: transferencia, recibo o nota'}
                   value={reference}

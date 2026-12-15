@@ -10,6 +10,7 @@
              xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
              xmlns:converters="clr-namespace:Desktop.Client.Converters"
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
+             xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
              mc:Ignorable="d" 
              d:DesignHeight="700" d:DesignWidth="900">
 
@@ -824,7 +825,7 @@
                                                              Foreground="#475569" VerticalAlignment="Center" Margin="10,0,4,0"/>
                                     <Grid Grid.Column="1">
                                         <TextBox AutomationProperties.AutomationId="CashDrawer_PettyCashSearchInput"
-                                                 Text="{Binding PettyCashSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Text="{Binding PettyCashSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                                  Style="{StaticResource EnterpriseSearchTextBoxStyle}"
                                                  FontSize="12" Foreground="#0F172A" Padding="2,0,4,0"
                                                  FocusVisualStyle="{x:Null}" VerticalAlignment="Center"/>
@@ -1257,7 +1258,7 @@
                                                              Foreground="#94A3B8" VerticalAlignment="Center" Margin="10,0,2,0"/>
                                     <TextBox Grid.Column="1"
                                              AutomationProperties.AutomationId="CashDrawer_MovementSearchInput"
-                                             Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             Text="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                              materialDesign:HintAssist.Hint="Buscar factura o detalle..."
                                              materialDesign:TextFieldAssist.HasClearButton="True"
                                              BorderThickness="0" Background="Transparent"
@@ -1532,7 +1533,7 @@
 
                                     <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="13"
                                                Margin="0,0,6,0" Foreground="#334155"/>
-                                    <TextBox Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Integer" MaxLength="6"
                                              AutomationProperties.AutomationId="CashDrawer_TargetPage"
                                              Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
                                              Width="50" Height="30" Margin="0,0,6,0">
@@ -1591,7 +1592,7 @@
                                         <TextBlock Text="{Binding CurrencySymbol}" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}"/>
                                     </StackPanel>
                                     <TextBox Grid.Column="1"
-                                             Text="{Binding AmountText, UpdateSourceTrigger=PropertyChanged}"
+                                             Text="{Binding AmountText, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"
                                              Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                                              materialDesign:HintAssist.Hint="Fondo *"
                                              Margin="8,0,0,0"/>
@@ -1600,13 +1601,13 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <TextBox materialDesign:HintAssist.Hint="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='Fondo inicial {0} *'}"
-                             Text="{Binding OpeningBalanceLocalText, UpdateSourceTrigger=PropertyChanged}"
+                             Text="{Binding OpeningBalanceLocalText, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="18"
                              Visibility="{Binding ShowLegacyOpeningInputs, Converter={StaticResource BooleanToVisibilityConverter}}"
                              Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                              AutomationProperties.AutomationId="CashDrawer_OpeningBalanceLocal"
                              Margin="0,0,0,14"/>
                     <TextBox materialDesign:HintAssist.Hint="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencyCode, StringFormat='Fondo inicial {0}'}"
-                             Text="{Binding OpeningBalanceUsdText, UpdateSourceTrigger=PropertyChanged}"
+                             Text="{Binding OpeningBalanceUsdText, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"
                              Visibility="{Binding ShowLegacyOpeningInputs, Converter={StaticResource BooleanToVisibilityConverter}}"
                              Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                              AutomationProperties.AutomationId="CashDrawer_OpeningBalanceUsd"

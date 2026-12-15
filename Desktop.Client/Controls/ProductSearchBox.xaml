@@ -109,7 +109,7 @@
                                          Margin="12,0,4,0"/>
 
                 <Grid Grid.Column="1">
-                    <TextBox x:Name="InputBox"
+                    <TextBox x:Name="InputBox" MaxLength="120"
                              Text="{Binding Text, ElementName=Root, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.AutomationId="{Binding AutomationId, ElementName=Root}"
                              Tag="{Binding InputTag, ElementName=Root}"

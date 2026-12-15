@@ -777,7 +777,7 @@
                                                        VerticalAlignment="Center"
                                                        Margin="10,0,0,0"
                                                        IsHitTestVisible="False"/>
-                                            <TextBox Text="{Binding ActualClosingBalanceUsdText, UpdateSourceTrigger=PropertyChanged}"
+                                            <TextBox Text="{Binding ActualClosingBalanceUsdText, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"
                                                      AutomationProperties.AutomationId="DailyClosure_UsdCountText"
                                                      TextAlignment="Right"
                                                      BorderThickness="0"

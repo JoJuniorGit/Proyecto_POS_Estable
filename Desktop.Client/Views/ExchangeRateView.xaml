@@ -277,7 +277,7 @@
                                          Grid.Column="1"
                                          AutomationProperties.AutomationId="ExchangeRate_RateInput"
                                          Text="{Binding NewRateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         behaviors:DecimalCentsBehavior.IsEnabled="True"
+                                         behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="4" MaxLength="12"
                                          IsEnabled="{Binding UserSession.CanMutateExchangeRate}"
                                          BorderThickness="0" Background="Transparent"
                                          FontSize="20" FontWeight="Bold"
@@ -529,7 +529,7 @@
 
                             <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="13"
                                        Margin="0,0,6,0" Foreground="#334155"/>
-                            <TextBox Text="{Binding HistoryTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox Text="{Binding HistoryTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Integer" MaxLength="6"
                                      AutomationProperties.AutomationId="ExchangeRate_TargetPage"
                                      Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
                                      Margin="0,0,6,0">

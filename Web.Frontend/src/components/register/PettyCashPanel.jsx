@@ -207,6 +207,7 @@ export default function PettyCashPanel({
           <Search size={15} className="pc-search-icon" />
           <input
             type="search"
+            maxLength={120}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Buscar vale, concepto o beneficiario..."

@@ -58,6 +58,9 @@ export default function PendingOrderDesktopRow({
               {customerName}
             </span>
             <span className="ent-cell-meta">{sale.customerCedula || sale.customer?.cedulaOrRif || 'V-00000000'}</span>
+            {sale.customer?.address && (
+              <span className="ent-cell-meta" title={sale.customer.address}>{sale.customer.address}</span>
+            )}
           </div>
         </div>
       </td>

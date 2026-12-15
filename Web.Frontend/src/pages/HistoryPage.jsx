@@ -548,6 +548,7 @@ const handlePageChange = (newPage) => {
               <input
                 id="hist-cashier"
                 type="text"
+                maxLength={120}
                 className="ent-input history-cashier-input"
                 placeholder="Buscar por nombre de usuario..."
                 value={draftCashierFilter}

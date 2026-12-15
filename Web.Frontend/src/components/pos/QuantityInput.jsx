@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { roundQty } from '../../utils/money';
+import { sanitizeQuantityInput, QUANTITY_FRACTIONAL_MAX_LENGTH, QUANTITY_INTEGER_MAX_LENGTH } from '../../utils/inputSanitizers';
 
 export function shouldSyncQuantityFromProps(isFocused, currentQty) {
   return !isFocused
@@ -96,12 +97,24 @@ export default function QuantityInput({ item, value, isFractional: isFractionalP
     if (onUpdateQty) onUpdateQty(itemId, newQty);
   };
 
-  const handleChange = (e) => {
-    const draft = applyQuantityDraft(e.target.value, isFractional);
+  const applyDraftText = (text) => {
+    const draft = applyQuantityDraft(text, isFractional);
     if (!draft) return;
 
     setLocalVal(draft.localVal);
     if (draft.notifyDraft && onChange) onChange(draft.draftQty);
+  };
+
+  const handleChange = (e) => {
+    applyDraftText(e.target.value);
+  };
+
+  // Paste is sanitized through the same pure rules as typing: letters/e/+/- and malformed
+  // decimals never reach the draft; oversized pastes are capped after stripping.
+  const handlePaste = (e) => {
+    e.preventDefault();
+    const pasted = e.clipboardData?.getData('text') ?? '';
+    applyDraftText(sanitizeQuantityInput(pasted, { allowDecimal: isFractional }));
   };
 
   const handleBlur = () => {
@@ -125,9 +138,11 @@ export default function QuantityInput({ item, value, isFractional: isFractionalP
     <input
       type="text"
       inputMode={isFractional ? "decimal" : "numeric"}
+      maxLength={isFractional ? QUANTITY_FRACTIONAL_MAX_LENGTH : QUANTITY_INTEGER_MAX_LENGTH}
       className={className || "qty-val-input"}
       value={localVal}
       onChange={handleChange}
+      onPaste={handlePaste}
       onFocus={() => { isFocusedRef.current = true; }}
       onBlur={() => {
         isFocusedRef.current = false;

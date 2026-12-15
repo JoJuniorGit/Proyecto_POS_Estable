@@ -6,6 +6,7 @@
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=vm:PettyCashExpenseDialogViewModel}"
         TextElement.Foreground="#0F172A"
@@ -270,7 +271,7 @@
                                     </Border>
 
                                     <Grid Grid.Column="1">
-                                        <TextBox x:Name="AmountInput"
+                                        <TextBox x:Name="AmountInput" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="18"
                                                  AutomationProperties.AutomationId="PettyCashExpense_AmountInput"
                                                  Text="{Binding AmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  Style="{StaticResource EmbeddedTextBoxStyle}"

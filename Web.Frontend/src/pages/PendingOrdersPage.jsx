@@ -480,6 +480,7 @@ function PendingOrdersPageContent() {
         <Search size={16} className="ent-search-icon" aria-hidden="true" />
         <input
           type="text"
+          maxLength={120}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Buscar por cliente, cédula/RIF o N° de pedido..."

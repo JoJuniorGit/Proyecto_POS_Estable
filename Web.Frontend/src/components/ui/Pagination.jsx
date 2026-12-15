@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowRight } from 'lucide-react';
+import { sanitizeIntegerInput } from '../../utils/inputSanitizers';
 
 export default function Pagination({
   currentPage = 1,
@@ -147,13 +148,17 @@ export default function Pagination({
         <form onSubmit={handleGoSubmit} className="pagination-goto-form">
           <span className="pagination-goto-label">Ir a:</span>
           <input
-            type="number"
-            min="1"
-            max={Math.max(1, totalPages)}
+            type="text"
+            inputMode="numeric"
+            maxLength={6}
             value={goToPage}
             onFocus={(e) => e.target.select()}
             onClick={(e) => e.target.select()}
-            onChange={(e) => setGoToPage(e.target.value)}
+            onChange={(e) => setGoToPage(sanitizeIntegerInput(e.target.value, { maxLength: 6 }))}
+            onPaste={(e) => {
+              e.preventDefault();
+              setGoToPage(sanitizeIntegerInput(e.clipboardData?.getData('text') ?? '', { maxLength: 6 }));
+            }}
             disabled={totalPages <= 0 || loading}
             className="form-control form-control-sm pagination-goto-input"
           />

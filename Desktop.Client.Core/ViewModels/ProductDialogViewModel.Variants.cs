@@ -5,8 +5,10 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Desktop.Client.Validation;
 
 namespace Desktop.Client.ViewModels;
 
@@ -66,6 +68,54 @@ public partial class ProductDialogViewModel
     [ObservableProperty]
     [Range(0.0001, 1000000.0, ErrorMessage = "El factor de conversión debe ser mayor a 0")]
     private decimal _conversionFactor = 1.0000m;
+
+    private string _conversionFactorText = "1";
+    private bool _isSyncingConversionFactorText;
+
+    /// <summary>
+    /// Free-decimal text for the conversion factor (up to 4 dp); the ATM editor only kept
+    /// 2 dp, which made factors below 0.01 impossible to enter. Parses with the shared
+    /// quantity rules so both '.' and ',' separators work.
+    /// </summary>
+    public string ConversionFactorText
+    {
+        get => _conversionFactorText;
+        set
+        {
+            if (!SetProperty(ref _conversionFactorText, value ?? string.Empty))
+            {
+                return;
+            }
+
+            if (QuantityInputParser.TryParse(value, allowDecimals: true, 4, out var parsed, out _))
+            {
+                _isSyncingConversionFactorText = true;
+                try
+                {
+                    ConversionFactor = parsed;
+                }
+                finally
+                {
+                    _isSyncingConversionFactorText = false;
+                }
+            }
+        }
+    }
+
+    partial void OnConversionFactorChanged(decimal value)
+    {
+        if (_isSyncingConversionFactorText)
+        {
+            return;
+        }
+
+        var formatted = value.ToString("0.####", CultureInfo.CurrentCulture);
+        if (!string.Equals(_conversionFactorText, formatted, StringComparison.Ordinal))
+        {
+            _conversionFactorText = formatted;
+            OnPropertyChanged(nameof(ConversionFactorText));
+        }
+    }
 
     public bool IsVariant => SelectedParentProduct != null && SelectedParentProduct.Id > 0;
     public bool CanEditStockShared => IsCreateMode && IsGroupHeader && !IsCashAdvance;

@@ -460,7 +460,7 @@
                                                                  Typography.NumeralAlignment="Tabular"
                                                                  behaviors:QuantityInputBehavior.IsEnabled="True"
                                                                  behaviors:QuantityInputBehavior.AllowDecimals="{Binding IsFractional}"
-                                                                 behaviors:QuantityInputBehavior.MaxDecimalPlaces="3"/>
+                                                                 behaviors:QuantityInputBehavior.MaxDecimalPlaces="3" MaxLength="12"/>
                                                         <Button Content="+" Command="{Binding IncreaseQuantityCommand}"
                                                                 Style="{StaticResource EditStepperButtonStyle}"
                                                                 ToolTip="Aumentar cantidad"/>

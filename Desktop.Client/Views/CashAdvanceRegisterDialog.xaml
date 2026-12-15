@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         TextElement.Foreground="#0F172A"
         TextElement.FontSize="13"
@@ -363,7 +364,7 @@
                         </Border>
 
                         <Grid Grid.Column="1">
-                            <TextBox x:Name="RequestedAmountInput"
+                            <TextBox x:Name="RequestedAmountInput" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="18"
                                      Text="{Binding RequestedAmountBsS, UpdateSourceTrigger=PropertyChanged, TargetNullValue=''}"
                                      Style="{StaticResource CashAdvanceAmountTextBoxStyle}"
                                      Typography.NumeralAlignment="Tabular"

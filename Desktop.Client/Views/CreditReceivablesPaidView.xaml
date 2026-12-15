@@ -1,6 +1,7 @@
 <UserControl x:Class="Desktop.Client.Views.CreditReceivablesPaidView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
@@ -128,7 +129,7 @@
                                 <Grid Grid.Column="1">
                                     <TextBox
                                              AutomationProperties.AutomationId="CreditReceivablesPaid_Search"
-                                             Text="{Binding PaidSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             Text="{Binding PaidSearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                              BorderThickness="0" Background="Transparent"
                                              VerticalContentAlignment="Center" FontSize="13" Foreground="#0F172A"
                                              Padding="6,0,4,0"/>
@@ -595,7 +596,7 @@
                         <Rectangle Width="1" Height="22" Fill="#CBD5E1" Margin="0,0,14,0"/>
                         <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="12"
                                    Margin="0,0,6,0" Foreground="#475569"/>
-                        <TextBox Text="{Binding PaidTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        <TextBox Text="{Binding PaidTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Integer" MaxLength="6"
                                  AutomationProperties.AutomationId="CreditReceivablesPaid_TargetPage"
                                  Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
                                  Margin="0,0,6,0">

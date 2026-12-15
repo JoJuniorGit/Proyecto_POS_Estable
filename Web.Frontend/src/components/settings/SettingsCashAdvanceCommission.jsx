@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Banknote } from 'lucide-react';
+import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import {
   getCashAdvanceCommission,
   parseCommissionPct,
@@ -86,14 +87,17 @@ export default function SettingsCashAdvanceCommission({ isAdmin, setMessage }) {
           </label>
           <input
             id="settings-transfer-commission"
-            type="number"
-            min="0.01"
-            max="100"
-            step="0.01"
+            type="text"
+            inputMode="decimal"
+            maxLength={6}
             className="form-input"
             value={form.transferCommissionPct}
             disabled={!isAdmin || saving}
-            onChange={(event) => setForm((f) => ({ ...f, transferCommissionPct: event.target.value }))}
+            onChange={(event) => setForm((f) => ({ ...f, transferCommissionPct: sanitizeDecimalInput(event.target.value, { maxDecimals: 2, maxLength: 6 }) }))}
+            onPaste={(event) => {
+              event.preventDefault();
+              setForm((f) => ({ ...f, transferCommissionPct: sanitizeDecimalInput(event.clipboardData?.getData('text') ?? '', { maxDecimals: 2, maxLength: 6 }) }));
+            }}
             aria-invalid={error ? 'true' : undefined}
             aria-describedby={error ? 'cash-commission-error' : undefined}
           />
@@ -105,14 +109,17 @@ export default function SettingsCashAdvanceCommission({ isAdmin, setMessage }) {
           </label>
           <input
             id="settings-cash-commission"
-            type="number"
-            min="0.01"
-            max="100"
-            step="0.01"
+            type="text"
+            inputMode="decimal"
+            maxLength={6}
             className="form-input"
             value={form.cashCommissionPct}
             disabled={!isAdmin || saving}
-            onChange={(event) => setForm((f) => ({ ...f, cashCommissionPct: event.target.value }))}
+            onChange={(event) => setForm((f) => ({ ...f, cashCommissionPct: sanitizeDecimalInput(event.target.value, { maxDecimals: 2, maxLength: 6 }) }))}
+            onPaste={(event) => {
+              event.preventDefault();
+              setForm((f) => ({ ...f, cashCommissionPct: sanitizeDecimalInput(event.clipboardData?.getData('text') ?? '', { maxDecimals: 2, maxLength: 6 }) }));
+            }}
             aria-invalid={error ? 'true' : undefined}
             aria-describedby={error ? 'cash-commission-error' : undefined}
           />

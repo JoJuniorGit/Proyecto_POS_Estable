@@ -2,6 +2,7 @@ import { useRef, useState, useEffect, useCallback, useMemo, useImperativeHandle,
 
 import { bsToUsd, roundBs, roundUsd, roundUsd4 } from '../../utils/money.js';
 import { formatNumberEs } from '../../utils/formatters';
+import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import { createIdempotentAttemptHolder, makeUid } from '../../utils/idempotency.js';
 import { isUncertainRequestError } from '../../services/api';
 import { resolveUserFacingError } from '../../utils/userFacingError';
@@ -1625,11 +1626,16 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
                       <input
                         type="text"
                         inputMode="decimal"
+                        maxLength={15}
                         className="chk-pocket-input"
                         placeholder="Máx"
                         aria-label={`Monto a aplicar del bolsillo ${primaryCreditCode}`}
                         value={creditUsdText}
-                        onChange={(e) => setCreditUsdText(e.target.value)}
+                        onChange={(e) => setCreditUsdText(sanitizeDecimalInput(e.target.value))}
+                        onPaste={(e) => {
+                          e.preventDefault();
+                          setCreditUsdText(sanitizeDecimalInput(e.clipboardData?.getData('text') ?? ''));
+                        }}
                         disabled={isProcessing}
                       />
                       <button
@@ -1654,11 +1660,16 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
                       <input
                         type="text"
                         inputMode="decimal"
+                        maxLength={18}
                         className="chk-pocket-input"
                         placeholder="Máx"
                         aria-label={`Monto a aplicar del bolsillo ${localCreditLabel}`}
                         value={creditLocalText}
-                        onChange={(e) => setCreditLocalText(e.target.value)}
+                        onChange={(e) => setCreditLocalText(sanitizeDecimalInput(e.target.value, { allowLocalThousands: true }))}
+                        onPaste={(e) => {
+                          e.preventDefault();
+                          setCreditLocalText(sanitizeDecimalInput(e.clipboardData?.getData('text') ?? '', { allowLocalThousands: true }));
+                        }}
                         disabled={isProcessing}
                       />
                       <button

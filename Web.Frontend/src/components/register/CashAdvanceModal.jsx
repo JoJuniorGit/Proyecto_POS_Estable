@@ -14,6 +14,7 @@ import {
 } from '../../services/cashDrawerApi';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { resolveLocalCurrencyProfile } from './registerFormLogic';
+import { sanitizeDecimalInput, sanitizeIntegerInput } from '../../utils/inputSanitizers';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
 import { bsToUsd, roundBs, roundUsd } from '../../utils/money';
 import { getCurrencyFormat } from '../../utils/formatters';
@@ -559,14 +560,22 @@ export default function CashAdvanceModal({
               <span className="regmod-currency-prefix" aria-hidden="true">{dispensedSymbol}</span>
               <input
                 id="cash-advance-amount"
-                type="number"
-                step={dispensedRequiresInteger ? '1' : '0.01'}
+                type="text"
                 inputMode={dispensedRequiresInteger ? 'numeric' : 'decimal'}
-                min={dispensedRequiresInteger ? '1' : '0.01'}
+                maxLength={dispensedRequiresInteger ? 12 : 15}
                 className="regmod-currency-input"
                 placeholder="0"
                 value={amountBsS}
-                onChange={(e) => setAmountBsS(e.target.value)}
+                onChange={(e) => setAmountBsS(dispensedRequiresInteger
+                  ? sanitizeIntegerInput(e.target.value)
+                  : sanitizeDecimalInput(e.target.value))}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  const pasted = e.clipboardData?.getData('text') ?? '';
+                  setAmountBsS(dispensedRequiresInteger
+                    ? sanitizeIntegerInput(pasted)
+                    : sanitizeDecimalInput(pasted));
+                }}
                 onKeyDown={handleKeyDown}
                 required
                 aria-describedby="cash-advance-amount-help"

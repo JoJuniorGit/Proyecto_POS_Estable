@@ -191,6 +191,7 @@
                                  behaviors:QuantityInputBehavior.IsEnabled="True"
                                  behaviors:QuantityInputBehavior.AllowDecimals="{Binding IsFractional}"
                                  behaviors:QuantityInputBehavior.MaxDecimalPlaces="3"
+                                 MaxLength="12"
                                  BorderThickness="0" Background="Transparent" Padding="12,0"
                                  FontSize="14.5" FontWeight="SemiBold" Foreground="#0F172A"
                                  VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}"
@@ -234,7 +235,7 @@
                                                Foreground="#475569" VerticalAlignment="Center"/>
                                 </Border>
                                 <TextBox x:Name="UsdInput" Grid.Column="1"
-                                         Text="{Binding PriceUsdText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         Text="{Binding PriceUsdText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"
                                          BorderThickness="0" Background="Transparent" Padding="12,0"
                                          FontSize="16" FontWeight="SemiBold" Foreground="#0F172A"
                                          VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}"
@@ -277,7 +278,7 @@
                                                Foreground="#475569" VerticalAlignment="Center"/>
                                 </Border>
                                 <TextBox x:Name="BsInput" Grid.Column="1"
-                                         Text="{Binding PriceLocalText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         Text="{Binding PriceLocalText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="18"
                                          BorderThickness="0" Background="Transparent" Padding="12,0"
                                          FontSize="16" FontWeight="SemiBold" Foreground="#0F172A"
                                          VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}"

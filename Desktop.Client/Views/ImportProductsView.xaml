@@ -738,7 +738,7 @@
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
-                                    <TextBox Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                              Background="Transparent" BorderThickness="0" Padding="0"
                                              FontSize="11.5" Foreground="#0F172A"
                                              VerticalContentAlignment="Center"

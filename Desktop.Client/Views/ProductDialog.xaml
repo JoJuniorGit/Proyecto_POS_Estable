@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
         xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
         mc:Ignorable="d"
@@ -561,7 +562,7 @@
                             <Border Style="{StaticResource ProductFieldFrame}">
                                 <Grid>
                                     <TextBox x:Name="NameTextBox" Style="{StaticResource ProductTextBox}" TabIndex="1"
-                                             Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
+                                             Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="200"/>
                                     <TextBlock Text="Ej. 7Up 1,5L" Style="{StaticResource ProductWatermark}"
                                                Visibility="{Binding Name, Converter={StaticResource EmptyToVis}}"/>
                                 </Grid>
@@ -583,7 +584,7 @@
                                         <Grid>
                                             <TextBox Style="{StaticResource ProductTextBox}" TabIndex="2"
                                                      PreviewTextInput="NumberValidationTextBox"
-                                                     Text="{Binding Sku, UpdateSourceTrigger=PropertyChanged}"/>
+                                                     Text="{Binding Sku, UpdateSourceTrigger=PropertyChanged}" MaxLength="50"/>
                                             <TextBlock Text="Ej. 7591031003588" Style="{StaticResource ProductWatermark}"
                                                        Visibility="{Binding Sku, Converter={StaticResource EmptyToVis}}"/>
                                         </Grid>
@@ -680,7 +681,7 @@
                                     <TextBox Style="{StaticResource ProductTextBox}" TabIndex="4"
                                              Padding="10,7" VerticalContentAlignment="Top"
                                              AcceptsReturn="True" TextWrapping="Wrap"
-                                             Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}"/>
+                                             Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}" MaxLength="1000"/>
                                     <TextBlock Text="Detalles opcionales del producto" FontSize="13" Foreground="#94A3B8"
                                                Margin="11,6,0,0" VerticalAlignment="Top" IsHitTestVisible="False"
                                                Visibility="{Binding Description, Converter={StaticResource EmptyToVis}}"/>
@@ -1070,7 +1071,7 @@
                                                 </Border>
                                                 <TextBox Grid.Column="1" Style="{StaticResource ProductTextBox}" TabIndex="5"
                                                          helpers:AtmBehavior.Mode="Currency"
-                                                         helpers:AtmBehavior.Value="{Binding CostPriceUSD, Mode=TwoWay}"
+                                                         helpers:AtmBehavior.Value="{Binding CostPriceUSD, Mode=TwoWay}" MaxLength="15"
                                                          helpers:AtmBehavior.RecalculateTrigger="Cost"/>
                                             </Grid>
                                         </Border>
@@ -1141,7 +1142,7 @@
                                                 </Grid.ColumnDefinitions>
                                                 <TextBox Grid.Column="0" Style="{StaticResource ProductTextBox}" TabIndex="6"
                                                          helpers:AtmBehavior.Mode="Percentage"
-                                                         helpers:AtmBehavior.Value="{Binding ProfitMarginRetail, Mode=TwoWay}"
+                                                         helpers:AtmBehavior.Value="{Binding ProfitMarginRetail, Mode=TwoWay}" MaxLength="6"
                                                          helpers:AtmBehavior.RecalculateTrigger="MarginRetail"/>
                                                 <Border Grid.Column="1" Style="{StaticResource ProductSuffixBlock}">
                                                     <TextBlock Text="%" Style="{StaticResource ProductAffixText}"/>
@@ -1170,7 +1171,7 @@
                                                 <TextBox Grid.Column="1" Style="{StaticResource ProductTextBox}" TabIndex="7"
                                                          FontWeight="Bold"
                                                          helpers:AtmBehavior.Mode="Currency"
-                                                         helpers:AtmBehavior.Value="{Binding PriceRetailUSD, Mode=TwoWay}"
+                                                         helpers:AtmBehavior.Value="{Binding PriceRetailUSD, Mode=TwoWay}" MaxLength="15"
                                                          helpers:AtmBehavior.RecalculateTrigger="PriceRetail"/>
                                             </Grid>
                                         </Border>
@@ -1260,7 +1261,7 @@
                                                     </Grid.ColumnDefinitions>
                                                     <TextBox Grid.Column="0" Style="{StaticResource ProductTextBox}" TabIndex="8"
                                                              helpers:AtmBehavior.Mode="Percentage"
-                                                             helpers:AtmBehavior.Value="{Binding ProfitMarginWholesale, Mode=TwoWay}"
+                                                             helpers:AtmBehavior.Value="{Binding ProfitMarginWholesale, Mode=TwoWay}" MaxLength="6"
                                                              helpers:AtmBehavior.RecalculateTrigger="MarginWholesale"/>
                                                     <Border Grid.Column="1" Style="{StaticResource ProductSuffixBlock}">
                                                         <TextBlock Text="%" Style="{StaticResource ProductAffixText}"/>
@@ -1288,7 +1289,7 @@
                                                     </Border>
                                                     <TextBox Grid.Column="1" Style="{StaticResource ProductTextBox}" TabIndex="9"
                                                              helpers:AtmBehavior.Mode="Currency"
-                                                             helpers:AtmBehavior.Value="{Binding PriceWholesaleUSD, Mode=TwoWay}"
+                                                             helpers:AtmBehavior.Value="{Binding PriceWholesaleUSD, Mode=TwoWay}" MaxLength="15"
                                                              helpers:AtmBehavior.RecalculateTrigger="PriceWholesale"/>
                                                 </Grid>
                                             </Border>
@@ -1300,7 +1301,7 @@
                                                     IsEnabled="{Binding CanEditWholesale}">
                                                 <TextBox Style="{StaticResource ProductTextBox}" TabIndex="10"
                                                          helpers:AtmBehavior.Mode="Quantity"
-                                                         helpers:AtmBehavior.Value="{Binding MinWholesaleQuantity, Mode=TwoWay}"
+                                                         helpers:AtmBehavior.Value="{Binding MinWholesaleQuantity, Mode=TwoWay}" MaxLength="6"
                                                          ToolTip="Cantidad mínima para aplicar el precio al mayor"/>
                                             </Border>
                                         </StackPanel>
@@ -1516,8 +1517,11 @@
                             </StackPanel>
                             <Border Style="{StaticResource ProductFieldFrame}">
                                 <TextBox Style="{StaticResource ProductTextBox}" TabIndex="17"
-                                         helpers:AtmBehavior.Mode="Quantity"
-                                         helpers:AtmBehavior.Value="{Binding ConversionFactor, Mode=TwoWay}"/>
+                                         Text="{Binding ConversionFactorText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         behaviors:NumericInputBehavior.IsEnabled="True"
+                                         behaviors:NumericInputBehavior.Kind="Decimal"
+                                         behaviors:NumericInputBehavior.MaxDecimals="4"
+                                         MaxLength="12"/>
                             </Border>
                             <TextBlock Text="Cantidad que descuenta del padre al vender 1 unidad de esta variante (ej. 30)."
                                        FontSize="11" Foreground="#64748B" Margin="2,5,0,0" TextWrapping="Wrap"/>

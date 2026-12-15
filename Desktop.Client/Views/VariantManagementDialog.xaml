@@ -7,6 +7,7 @@
         xmlns:helpers="clr-namespace:Desktop.Client.Helpers"
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
         xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         Title="Gestionar variantes"
         Height="640" Width="1040"
@@ -695,7 +696,7 @@
                                 </Grid.ColumnDefinitions>
 
                                 <Grid Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
-                                    <TextBox x:Name="SearchCandidatesBox"
+                                    <TextBox x:Name="SearchCandidatesBox" MaxLength="120"
                                              Style="{StaticResource FlatSearchTextBox}"
                                              Text="{Binding SearchCatalogText, UpdateSourceTrigger=PropertyChanged}"/>
                                     <TextBlock Text="Buscar producto existente por nombre o SKU..."
@@ -895,7 +896,7 @@
                                                 <TextBox Grid.Row="0" Grid.Column="0"
                                                          Height="32"
                                                          Style="{StaticResource VariantNameTextBox}"
-                                                         Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
+                                                         Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="200"/>
                                                 <Ellipse Grid.Row="0" Grid.Column="1"
                                                          Width="6" Height="6"
                                                          Fill="#D97706"
@@ -941,7 +942,7 @@
                                         <DataTemplate>
                                             <Grid Margin="4,0" VerticalAlignment="Center">
                                                 <TextBox Style="{StaticResource VariantFactorTextBox}"
-                                                         Text="{Binding ConversionFactor, UpdateSourceTrigger=LostFocus, StringFormat={}{0:N4}}"
+                                                         Text="{Binding ConversionFactor, UpdateSourceTrigger=LostFocus, StringFormat={}{0:N4}}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="4" MaxLength="12"
                                                          Visibility="{Binding CanEditConversionFactor, Converter={StaticResource BoolToVisConverter}}"/>
                                                 <TextBlock Text="{Binding ConversionFactor, StringFormat={}{0:N4}}"
                                                            HorizontalAlignment="Right"
@@ -973,7 +974,7 @@
                                                     </Style>
                                                 </Grid.Style>
                                                 <TextBox Style="{StaticResource VariantEditableNumberTextBox}"
-                                                         Text="{Binding CostPriceUSD, UpdateSourceTrigger=LostFocus, StringFormat={}{0:N2}}"/>
+                                                         Text="{Binding CostPriceUSD, UpdateSourceTrigger=LostFocus, StringFormat={}{0:N2}}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"/>
                                             </Grid>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
@@ -996,7 +997,7 @@
                                                     </Style>
                                                 </Grid.Style>
                                                 <TextBox Style="{StaticResource VariantEditableNumberTextBox}"
-                                                         Text="{Binding ProfitMarginRetail, UpdateSourceTrigger=LostFocus, StringFormat={}{0:N2}}"/>
+                                                         Text="{Binding ProfitMarginRetail, UpdateSourceTrigger=LostFocus, StringFormat={}{0:N2}}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="2" MaxLength="6"/>
                                             </Grid>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
@@ -1050,7 +1051,7 @@
                                                             Visibility="{Binding CanEditPrices, Converter={StaticResource BoolToVisConverter}}">
                                                     <TextBox Height="30"
                                                              Style="{StaticResource VariantEditableNumberTextBox}"
-                                                             Text="{Binding PriceRetailUSD, UpdateSourceTrigger=LostFocus, StringFormat={}{0:N2}}"/>
+                                                             Text="{Binding PriceRetailUSD, UpdateSourceTrigger=LostFocus, StringFormat={}{0:N2}}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"/>
                                                     <TextBlock Text="{Binding PriceRetailBsS, Converter={StaticResource LocalAmountConverter}}"
                                                                Margin="0,2,0,0"
                                                                FontSize="11"

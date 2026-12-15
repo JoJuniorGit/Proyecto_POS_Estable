@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:core="clr-namespace:Desktop.Client.Services;assembly=Desktop.Client.Core"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         Title="Cierre de caja"
         Width="540"
@@ -292,7 +293,7 @@
                         </Border>
 
                         <Grid Grid.Column="1">
-                            <TextBox x:Name="LocalAmountBox"
+                            <TextBox x:Name="LocalAmountBox" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="18"
                                      AutomationProperties.AutomationId="CashDrawerClose_LocalInput"
                                      Style="{StaticResource EmbeddedTextBoxStyle}"
                                      FontSize="15" FontWeight="SemiBold" Foreground="#0F172A"
@@ -358,7 +359,7 @@
                             </Border>
 
                             <Grid Grid.Column="1">
-                                <TextBox x:Name="UsdAmountBox"
+                                <TextBox x:Name="UsdAmountBox" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"
                                          AutomationProperties.AutomationId="CashDrawerClose_UsdInput"
                                          Style="{StaticResource EmbeddedTextBoxStyle}"
                                          FontSize="15" FontWeight="SemiBold" Foreground="#0F172A"

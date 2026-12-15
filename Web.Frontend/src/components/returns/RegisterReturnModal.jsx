@@ -763,6 +763,7 @@ export default function RegisterReturnModal({
                                 id={`${fieldId}-${mainField}-${item.originalOrderItemId}`}
                                 type="text"
                                 inputMode={allowsDecimals ? 'decimal' : 'numeric'}
+                                maxLength={allowsDecimals ? 12 : 9}
                                 step={allowsDecimals ? 'any' : '1'}
                                 className={`rr-qty-input${lineError ? ' is-invalid' : ''}`}
                                 value={toQtyInputValue(entry[mainField], allowsDecimals)}
@@ -805,6 +806,7 @@ export default function RegisterReturnModal({
                                   id={`${fieldId}-merma-${item.originalOrderItemId}`}
                                   type="text"
                                   inputMode={allowsDecimals ? 'decimal' : 'numeric'}
+                                  maxLength={allowsDecimals ? 12 : 9}
                                   step={allowsDecimals ? 'any' : '1'}
                                   className={`rr-qty-input${lineError ? ' is-invalid' : ''}`}
                                   value={toQtyInputValue(entry.merma, allowsDecimals)}
@@ -1007,6 +1009,7 @@ export default function RegisterReturnModal({
                 id={`${fieldId}-notes`}
                 className="rr-input rr-textarea"
                 rows={2}
+                maxLength={500}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 disabled={submitting}

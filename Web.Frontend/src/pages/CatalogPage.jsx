@@ -354,6 +354,7 @@ function CatalogPageContent() {
             <input
               id="catalog-search-input"
               type="text"
+              maxLength={120}
               value={search}
               onChange={handleSearchChange}
               placeholder="Buscar por nombre o SKU..."

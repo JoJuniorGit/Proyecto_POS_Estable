@@ -51,7 +51,7 @@ export default function AtmAmountInput({
 
   const handleChange = (e) => {
     const rawText = e.target.value;
-    
+
     // Filtrar caracteres no numéricos excepto separadores permitidos (dígitos, punto y coma)
     // Permite que el usuario escriba libremente "172.786,94" o "172,786.94" o "150.5"
     const cleaned = rawText.replace(/[^\d.,]/g, '');
@@ -61,6 +61,18 @@ export default function AtmAmountInput({
       // 8.9-M18: normalización canónica a centésimas (idéntica a PaymentForm).
       const numeric = amountToCents(cleaned, { mode: resolvedParseMode }) / 100;
       onChange(numeric, cleaned);
+    }
+  };
+
+  // Paste goes through the same stripping as typing so letters/e/+/- never survive;
+  // the result is capped at the money ceiling (18 chars with local thousands).
+  const handlePaste = (e) => {
+    e.preventDefault();
+    const pasted = (e.clipboardData?.getData('text') ?? '').replace(/[^\d.,]/g, '').slice(0, 18);
+    setDisplayValue(pasted);
+    if (onChange) {
+      const numeric = amountToCents(pasted, { mode: resolvedParseMode }) / 100;
+      onChange(numeric, pasted);
     }
   };
 
@@ -114,9 +126,11 @@ export default function AtmAmountInput({
         ref={inputRef}
         type="text"
         inputMode={allowDecimals ? 'decimal' : 'numeric'}
+        maxLength={18}
         className={`atm-amount-input ${className} atm-field`}
         value={displayValue}
         onChange={handleChange}
+        onPaste={handlePaste}
         onFocus={handleFocus}
         onBlur={handleBlur}
         placeholder={activePlaceholder}

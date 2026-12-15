@@ -309,9 +309,8 @@
                                            Style="{StaticResource EditCategoryCounterStyle}"/>
                             </Grid>
                             <Grid Margin="0,5,0,0">
-                                <TextBox x:Name="NameTextBox"
+                                <TextBox x:Name="NameTextBox" MaxLength="60"
                                          Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
-                                         MaxLength="60"
                                          TabIndex="1"
                                          Style="{StaticResource EditCategoryInputStyle}"/>
                                 <TextBlock Text="Ej. Bebidas, Lácteos, Charcutería..."

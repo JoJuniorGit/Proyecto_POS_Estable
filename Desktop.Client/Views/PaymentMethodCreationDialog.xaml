@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         TextElement.Foreground="{DynamicResource MaterialDesignBody}"
         Background="{DynamicResource MaterialDesignPaper}"
@@ -32,7 +33,7 @@
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-                <TextBox x:Name="NameTextBox"
+                <TextBox x:Name="NameTextBox" MaxLength="150"
                          materialDesign:HintAssist.Hint="Nombre del método"
                          Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                          Margin="0,0,0,12"/>
@@ -72,15 +73,15 @@
                     <ComboBoxItem Content="Porcentaje + fijo" Tag="2"/>
                 </ComboBox>
 
-                <TextBox x:Name="PercentageTextBox" TextAlignment="Right"
+                <TextBox x:Name="PercentageTextBox" TextAlignment="Right" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="2" MaxLength="6"
                          materialDesign:HintAssist.Hint="Porcentaje (%)"
                          Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                          Margin="0,0,0,12"/>
-                <TextBox x:Name="FixedAmountTextBox" TextAlignment="Right"
+                <TextBox x:Name="FixedAmountTextBox" TextAlignment="Right" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"
                          materialDesign:HintAssist.Hint="Monto fijo por transacción"
                          Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                          Margin="0,0,0,12"/>
-                <TextBox x:Name="CurrencyTextBox"
+                <TextBox x:Name="CurrencyTextBox" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="CurrencyCode"
                          materialDesign:HintAssist.Hint="Moneda de la comisión (USD / moneda local)"
                          Style="{DynamicResource MaterialDesignOutlinedTextBox}"
                          Text="USD"

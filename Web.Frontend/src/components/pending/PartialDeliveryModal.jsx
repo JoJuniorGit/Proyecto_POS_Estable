@@ -3,6 +3,7 @@ import { CheckCircle, ChevronDown, Info, Loader2, PackageCheck, X } from 'lucide
 import { buildDeliveryPayload, clampQuantity, isConfirmEnabled } from '../../utils/deliveryProgress';
 import { formatQuantity } from '../../utils/formatters';
 import { createCheckoutKeyHolder } from '../../utils/idempotency.js';
+import { sanitizeQuantityInput, QUANTITY_FRACTIONAL_MAX_LENGTH, QUANTITY_INTEGER_MAX_LENGTH } from '../../utils/inputSanitizers';
 import { roundQty } from '../../utils/money';
 import Modal from '../ui/Modal';
 import './PartialDeliveryModal.css';
@@ -372,9 +373,9 @@ export default function PartialDeliveryModal({ pickup, onClose, onConfirm, onRej
                               id={inputId}
                               className="input-field ppd-quantity-input"
                               data-autofocus={index === 0 ? 'true' : undefined}
-                              type="number"
-                              min="0"
-                              max={row.pendingQuantity}
+                              type="text"
+                              inputMode={row.allowsDecimals ? 'decimal' : 'numeric'}
+                              maxLength={row.allowsDecimals ? QUANTITY_FRACTIONAL_MAX_LENGTH : QUANTITY_INTEGER_MAX_LENGTH}
                               step={row.allowsDecimals ? 'any' : '1'}
                               value={row.quantity}
                               aria-invalid={row.isInvalid}
@@ -382,7 +383,11 @@ export default function PartialDeliveryModal({ pickup, onClose, onConfirm, onRej
                               disabled={isSubmitting || row.pendingQuantity <= 0}
                               onFocus={(event) => event.target.select()}
                               onKeyDown={(event) => handleQuantityKeyDown(event, row.allowsDecimals)}
-                              onChange={(event) => handleQuantityChange(row.saleItemId, event.target.value)}
+                              onChange={(event) => handleQuantityChange(row.saleItemId, sanitizeQuantityInput(event.target.value, { allowDecimal: row.allowsDecimals }))}
+                              onPaste={(event) => {
+                                event.preventDefault();
+                                handleQuantityChange(row.saleItemId, sanitizeQuantityInput(event.clipboardData?.getData('text') ?? '', { allowDecimal: row.allowsDecimals }));
+                              }}
                             />
                             <button
                               type="button"

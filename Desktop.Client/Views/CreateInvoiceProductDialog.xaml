@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:converters="clr-namespace:Desktop.Client.Converters"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
         mc:Ignorable="d"
         Title="Resolver producto de la factura"
         Width="720"
@@ -282,7 +283,7 @@
                         <StackPanel Margin="0,0,0,12">
                             <TextBlock Text="Buscar por nombre, SKU o código de barras local"
                                        Style="{StaticResource DialogFieldLabelStyle}"/>
-                            <TextBox x:Name="SearchCatalogTextBox"
+                            <TextBox x:Name="SearchCatalogTextBox" MaxLength="120"
                                      Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource DialogTextBoxStyle}"
                                      FocusVisualStyle="{x:Null}"
@@ -379,7 +380,7 @@
 
                                         <StackPanel Grid.Column="0">
                                             <TextBlock Text="% Detal masivo" Style="{StaticResource SmallFieldLabelStyle}"/>
-                                            <TextBox Text="{Binding BulkMarginRetailText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            <TextBox Text="{Binding BulkMarginRetailText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="2" MaxLength="6"
                                                      Style="{StaticResource DialogTextBoxStyle}"
                                                      Height="34"
                                                      FontSize="12.5"
@@ -389,7 +390,7 @@
 
                                         <StackPanel Grid.Column="2">
                                             <TextBlock Text="% Mayor masivo" Style="{StaticResource SmallFieldLabelStyle}"/>
-                                            <TextBox Text="{Binding BulkMarginWholesaleText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                            <TextBox Text="{Binding BulkMarginWholesaleText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="2" MaxLength="6"
                                                      Style="{StaticResource DialogTextBoxStyle}"
                                                      Height="34"
                                                      FontSize="12.5"
@@ -475,7 +476,7 @@
 
                                                     <StackPanel Grid.Column="0">
                                                         <TextBlock Text="% Margen Detal" Style="{StaticResource SmallFieldLabelStyle}"/>
-                                                        <TextBox Text="{Binding MarginRetailText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                        <TextBox Text="{Binding MarginRetailText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="2" MaxLength="6"
                                                                  Style="{StaticResource DialogTextBoxStyle}"
                                                                  Height="34"
                                                                  FontSize="12.5"
@@ -503,7 +504,7 @@
 
                                                     <StackPanel Grid.Column="4">
                                                         <TextBlock Text="% Margen Mayor" Style="{StaticResource SmallFieldLabelStyle}"/>
-                                                        <TextBox Text="{Binding MarginWholesaleText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                        <TextBox Text="{Binding MarginWholesaleText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Decimal" behaviors:NumericInputBehavior.MaxDecimals="2" MaxLength="6"
                                                                  Height="34"
                                                                  FontSize="12.5"
                                                                  Padding="10,0"
@@ -562,7 +563,7 @@
                             <TextBlock Style="{StaticResource DialogFieldLabelStyle}">
                                 <Run Text="Código de barras EAN/UPC "/><Run Text="*" Foreground="#DC2626"/>
                             </TextBlock>
-                            <TextBox x:Name="BarcodeTextBox"
+                            <TextBox x:Name="BarcodeTextBox" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Integer" MaxLength="14"
                                      Text="{Binding Barcode, UpdateSourceTrigger=PropertyChanged}"
                                      Style="{StaticResource DialogTextBoxStyle}"
                                      FocusVisualStyle="{x:Null}"
@@ -577,7 +578,7 @@
                             <TextBlock Style="{StaticResource DialogFieldLabelStyle}">
                                 <Run Text="Nombre del producto "/><Run Text="*" Foreground="#DC2626"/>
                             </TextBlock>
-                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
                                      Style="{StaticResource DialogTextBoxStyle}"
                                      FocusVisualStyle="{x:Null}"
                                      TabIndex="2"

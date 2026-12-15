@@ -768,10 +768,15 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
                         id="pmf-percentage"
                         type="text"
                         inputMode="decimal"
+                        maxLength={6}
                         className="pmf-value-input"
                         placeholder="0,00"
                         value={form.percentage}
                         onChange={updateDecimalField('percentage')}
+                        onPaste={(event) => {
+                          event.preventDefault();
+                          updateDecimalField('percentage')({ target: { value: event.clipboardData?.getData('text') ?? '' } });
+                        }}
                         aria-label="Porcentaje de comisión"
                         aria-invalid={Boolean(formErrors.percentage)}
                       />
@@ -784,10 +789,15 @@ function PaymentMethodFeeRulesCard({ methods = [], setMessage }) {
                         id="pmf-fixed"
                         type="text"
                         inputMode="decimal"
+                        maxLength={15}
                         className="pmf-value-input"
                         placeholder="0,00"
                         value={form.fixedAmount}
                         onChange={updateDecimalField('fixedAmount')}
+                        onPaste={(event) => {
+                          event.preventDefault();
+                          updateDecimalField('fixedAmount')({ target: { value: event.clipboardData?.getData('text') ?? '' } });
+                        }}
                         aria-label="Monto fijo de comisión"
                         aria-invalid={Boolean(formErrors.fixedAmount)}
                       />

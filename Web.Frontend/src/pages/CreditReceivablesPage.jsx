@@ -1015,6 +1015,7 @@ function CreditReceivablesPageContent() {
                 <input
                   id="credit-search-input"
                   type="text"
+                  maxLength={120}
                   placeholder="Buscar por cliente, cédula/RIF o factura..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}

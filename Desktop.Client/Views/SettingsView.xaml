@@ -414,7 +414,7 @@
                                                          Text="{Binding TransferCommissionText, UpdateSourceTrigger=PropertyChanged}"
                                                          Style="{StaticResource SettingsCommissionTextBoxStyle}"
                                                          behaviors:PercentageInputBehavior.IsEnabled="True"
-                                                         AutomationProperties.AutomationId="Settings_TransferCommissionInput"/>
+                                                         MaxLength="6" AutomationProperties.AutomationId="Settings_TransferCommissionInput"/>
                                                 <Border Grid.Column="1" Width="38" Background="#F8FAFC"
                                                         BorderBrush="#CBD5E1" BorderThickness="1,0,0,0"
                                                         CornerRadius="0,8,8,0">
@@ -438,7 +438,7 @@
                                                          Text="{Binding CashCommissionText, UpdateSourceTrigger=PropertyChanged}"
                                                          Style="{StaticResource SettingsCommissionTextBoxStyle}"
                                                          behaviors:PercentageInputBehavior.IsEnabled="True"
-                                                         AutomationProperties.AutomationId="Settings_CashCommissionInput"/>
+                                                         MaxLength="6" AutomationProperties.AutomationId="Settings_CashCommissionInput"/>
                                                 <Border Grid.Column="1" Width="38" Background="#F8FAFC"
                                                         BorderBrush="#CBD5E1" BorderThickness="1,0,0,0"
                                                         CornerRadius="0,8,8,0">
@@ -879,7 +879,7 @@
                                                                     <ColumnDefinition Width="44"/>
                                                                 </Grid.ColumnDefinitions>
                                                                 <TextBox Grid.Column="0"
-                                                                         Text="{Binding FeePercentageText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Text="{Binding FeePercentageText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="6"
                                                                          Style="{StaticResource SettingsCommissionTextBoxStyle}"
                                                                          behaviors:StrictDecimalInputBehavior.IsEnabled="True"
                                                                          InputMethod.IsInputMethodEnabled="False"
@@ -915,7 +915,7 @@
                                                                     <ColumnDefinition Width="44"/>
                                                                 </Grid.ColumnDefinitions>
                                                                 <TextBox Grid.Column="0"
-                                                                         Text="{Binding FeeFixedAmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                         Text="{Binding FeeFixedAmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="15"
                                                                          Style="{StaticResource SettingsCommissionTextBoxStyle}"
                                                                          behaviors:StrictDecimalInputBehavior.IsEnabled="True"
                                                                          InputMethod.IsInputMethodEnabled="False"
@@ -1284,7 +1284,7 @@
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <TextBox Grid.Column="0"
-                                                 Text="{Binding AdvanceExpirationDaysText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Text="{Binding AdvanceExpirationDaysText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Integer" MaxLength="4"
                                                  IsEnabled="{Binding UserSession.IsAdmin}"
                                                  AutomationProperties.AutomationId="Settings_AdvanceExpirationDaysInput"
                                                  
@@ -1317,7 +1317,7 @@
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
                                         <TextBox Grid.Column="0"
-                                                 Text="{Binding ReturnWindowDaysText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Text="{Binding ReturnWindowDaysText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Integer" MaxLength="4"
                                                  IsEnabled="{Binding UserSession.IsAdmin}"
                                                  AutomationProperties.AutomationId="Settings_ReturnWindowDaysInput"
                                                  
@@ -1915,7 +1915,7 @@
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Hora programada" Style="{StaticResource SettingsAdvancedFieldLabelStyle}"
                                                            Margin="0,0,0,4"/>
-                                                <TextBox Text="{Binding BackupPreferredLocalTime, UpdateSourceTrigger=PropertyChanged}"
+                                                <TextBox Text="{Binding BackupPreferredLocalTime, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="TimeHHmm" MaxLength="5"
                                                          Style="{StaticResource SettingsPlainTextBoxStyle}"
                                                          ToolTip="Ejemplo: 23:30"/>
                                             </StackPanel>
@@ -1941,7 +1941,7 @@
                                                 <TextBlock Text="Conservar por" Style="{StaticResource SettingsAdvancedFieldLabelStyle}"
                                                            Margin="0,0,0,4"/>
                                                 <Grid>
-                                                    <TextBox Text="{Binding BackupRetentionDays, UpdateSourceTrigger=PropertyChanged}"
+                                                    <TextBox Text="{Binding BackupRetentionDays, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Integer" MaxLength="4"
                                                              Style="{StaticResource SettingsPlainTextBoxStyle}"
                                                              ToolTip="Días de historial que se conservan"/>
                                                     <TextBlock Text="días" FontSize="10.5" Foreground="#94A3B8"
@@ -1962,7 +1962,7 @@
                                         <StackPanel>
                                             <TextBlock Text="Ubicación de guardado" Style="{StaticResource SettingsFormLabelStyle}"
                                                        Margin="0,0,0,4"/>
-                                            <TextBox Text="{Binding BackupDirectory, UpdateSourceTrigger=PropertyChanged}"
+                                            <TextBox Text="{Binding BackupDirectory, UpdateSourceTrigger=PropertyChanged}" MaxLength="1024"
                                                      Style="{StaticResource SettingsPlainTextBoxStyle}"/>
                                             <TextBlock Text="Solo modificar bajo soporte técnico." FontSize="10.5"
                                                        Foreground="#94A3B8" Margin="2,4,0,0"/>
@@ -2246,7 +2246,7 @@
 
                                                     <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="13"
                                                                Margin="0,0,6,0" Foreground="#334155"/>
-                                                    <TextBox Text="{Binding BackupHistoryTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                    <TextBox Text="{Binding BackupHistoryTargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Integer" MaxLength="6"
                                                              AutomationProperties.AutomationId="Settings_BackupHistoryTargetPage"
                                                              Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
                                                              Width="50" Height="30" Margin="0,0,6,0">

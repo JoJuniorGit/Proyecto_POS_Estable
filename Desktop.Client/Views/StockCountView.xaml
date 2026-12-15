@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
+             xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance vm:StockCountViewModel}"
              Background="#F8FAFC"
@@ -293,7 +294,7 @@
                                                          VerticalAlignment="Center" Margin="12,0,4,0"/>
                                 <Grid Grid.Column="1">
                                     <TextBox AutomationProperties.AutomationId="StockCount_SessionSearch"
-                                             Text="{Binding SessionSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             Text="{Binding SessionSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                              Style="{StaticResource EnterpriseSearchTextBoxStyle}"/>
                                     <TextBlock Text="Buscar por nombre..."
                                                IsHitTestVisible="False"
@@ -538,7 +539,16 @@
                                                     ElementStyle="{StaticResource ScGridCellStyle}"/>
                                 <DataGridTextColumn Header="CONTADO" Binding="{Binding CountedQuantityText}" Width="100"
                                                     HeaderStyle="{StaticResource ScHeaderRightStyle}"
-                                                    ElementStyle="{StaticResource ScGridCellRightStyle}"/>
+                                                    ElementStyle="{StaticResource ScGridCellRightStyle}">
+                                    <DataGridTextColumn.EditingElementStyle>
+                                        <Style TargetType="TextBox">
+                                            <Setter Property="behaviors:QuantityInputBehavior.IsEnabled" Value="True"/>
+                                            <Setter Property="behaviors:QuantityInputBehavior.AllowDecimals" Value="True"/>
+                                            <Setter Property="behaviors:QuantityInputBehavior.MaxDecimalPlaces" Value="3"/>
+                                            <Setter Property="MaxLength" Value="12"/>
+                                        </Style>
+                                    </DataGridTextColumn.EditingElementStyle>
+                                </DataGridTextColumn>
                                 <DataGridTextColumn Header="ACTUALIZADO" Binding="{Binding UpdatedAtText}" Width="145"
                                                     HeaderStyle="{StaticResource ScHeaderStyle}"
                                                     ElementStyle="{StaticResource ScGridCellStyle}"/>

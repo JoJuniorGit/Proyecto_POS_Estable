@@ -5,6 +5,7 @@ import { PAYMENT_METHOD_FEE_TYPE } from '../services/profitabilityApi';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { MONETARY_MODE_SINGLE } from '../utils/monetaryProfile';
 import { parseAmount } from '../utils/formatters';
+import { sanitizeDecimalInput, PERCENTAGE_MAX_LENGTH } from '../utils/inputSanitizers';
 import ConfirmModal from '../components/ui/ConfirmModal';
 
 const FEE_TYPE_PERCENTAGE = PAYMENT_METHOD_FEE_TYPE.Percentage;
@@ -664,14 +665,17 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
               <label className="form-label" htmlFor="pm-new-percentage">Porcentaje (%)</label>
               <input
                 id="pm-new-percentage"
-                type="number"
+                type="text"
+                inputMode="decimal"
+                maxLength={PERCENTAGE_MAX_LENGTH}
                 className="ent-input set-control"
-                min="0"
-                max="100"
-                step="0.01"
                 placeholder="0,75"
                 value={newMethodPercentage}
-                onChange={(e) => setNewMethodPercentage(e.target.value)}
+                onChange={(e) => setNewMethodPercentage(sanitizeDecimalInput(e.target.value, { maxDecimals: 2, maxLength: PERCENTAGE_MAX_LENGTH }))}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setNewMethodPercentage(sanitizeDecimalInput(e.clipboardData?.getData('text') ?? '', { maxDecimals: 2, maxLength: PERCENTAGE_MAX_LENGTH }));
+                }}
                 disabled={newMethodIsCash || newMethodFeeType === FEE_TYPE_FIXED}
               />
             </div>
@@ -679,13 +683,17 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
               <label className="form-label" htmlFor="pm-new-fixed">Fijo por transacción</label>
               <input
                 id="pm-new-fixed"
-                type="number"
+                type="text"
+                inputMode="decimal"
+                maxLength={15}
                 className="ent-input set-control"
-                min="0"
-                step="0.01"
                 placeholder="0,00"
                 value={newMethodFixedAmount}
-                onChange={(e) => setNewMethodFixedAmount(e.target.value)}
+                onChange={(e) => setNewMethodFixedAmount(sanitizeDecimalInput(e.target.value, { maxDecimals: 2 }))}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  setNewMethodFixedAmount(sanitizeDecimalInput(e.clipboardData?.getData('text') ?? '', { maxDecimals: 2 }));
+                }}
                 disabled={newMethodIsCash || newMethodFeeType === FEE_TYPE_PERCENTAGE}
               />
             </div>

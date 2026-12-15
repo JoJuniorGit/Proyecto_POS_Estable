@@ -178,6 +178,7 @@ export default function ProductPickerModal({
               <Search size={16} aria-hidden="true" />
               <input
                 type="search"
+                maxLength={120}
                 className="form-input"
                 value={search}
                 onChange={handleSearchChange}

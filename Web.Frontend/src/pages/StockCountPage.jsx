@@ -38,6 +38,7 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import ProductPickerModal from '../components/stockcount/ProductPickerModal';
 import { formatDate, formatQuantity, formatTime, formatUSD } from '../utils/formatters';
+import { sanitizeQuantityInput, QUANTITY_FRACTIONAL_MAX_LENGTH } from '../utils/inputSanitizers';
 import { resolveUserFacingError } from '../utils/userFacingError';
 import './StockCountPage.css';
 
@@ -796,6 +797,7 @@ function StockCountPageContent() {
               <Search size={16} className="ent-search-icon" aria-hidden="true" />
               <input
                 type="text"
+                maxLength={120}
                 value={sessionSearch}
                 onChange={(e) => setSessionSearch(e.target.value)}
                 placeholder="Buscar por nombre..."
@@ -1396,16 +1398,25 @@ function CountedQuantityInput({ item, disabled, onCommit }) {
     }
   };
 
+  // The blind StockCountItemDto carries no isFractional flag, so the field accepts the
+  // fractional shape (<= 3dp) and the backend SetCountedQuantity integer check remains
+  // the authority for non-fractional products; letters/e/+/- never survive here.
+  const allowsDecimals = item.isFractional === true || !Number.isInteger(Number(item.countedQuantity));
+
   return (
     <input
-      type="number"
+      type="text"
+      inputMode={allowsDecimals ? 'decimal' : 'numeric'}
+      maxLength={QUANTITY_FRACTIONAL_MAX_LENGTH}
       className="sc-qty-input ent-input"
-      min="0"
-      step="1"
       value={draft}
       disabled={disabled}
       aria-label={`Cantidad contada de ${item.productName}`}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => setDraft(sanitizeQuantityInput(e.target.value, { allowDecimal: true }))}
+      onPaste={(e) => {
+        e.preventDefault();
+        setDraft(sanitizeQuantityInput(e.clipboardData?.getData('text') ?? '', { allowDecimal: true }));
+      }}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {

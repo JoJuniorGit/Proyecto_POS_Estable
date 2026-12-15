@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { amountToCents } from '../../utils/formatters';
+import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import { bsToUsd, resolveSuggestedPaymentAmount, roundBs, roundUsd } from '../../utils/money';
 import { makeUid } from '../../utils/idempotency.js';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
@@ -267,13 +268,24 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
               ref={inputRef}
               type="text"
               inputMode="decimal"
+              maxLength={isUsdMethod ? 15 : 18}
               data-autofocus=""
               className="pf-input"
               placeholder={isCashSelected && requiresIntegerInput ? '10 o 10.00' : '0.00'}
               value={amountText}
               onChange={(e) => {
                 isManuallyEditedRef.current = true;
-                setAmountText(e.target.value);
+                setAmountText(isUsdMethod
+                  ? sanitizeDecimalInput(e.target.value)
+                  : sanitizeDecimalInput(e.target.value, { allowLocalThousands: true }));
+              }}
+              onPaste={(e) => {
+                e.preventDefault();
+                isManuallyEditedRef.current = true;
+                const pasted = e.clipboardData?.getData('text') ?? '';
+                setAmountText(isUsdMethod
+                  ? sanitizeDecimalInput(pasted)
+                  : sanitizeDecimalInput(pasted, { allowLocalThousands: true }));
               }}
               onFocus={(e) => e.target.select()}
             />
@@ -309,6 +321,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
             id="pf-reference"
             ref={refInputRef}
             type="text"
+            maxLength={100}
             className={`form-input ${referenceError ? 'is-invalid' : ''}`}
             placeholder="N° de transacción / referencia"
             value={reference}

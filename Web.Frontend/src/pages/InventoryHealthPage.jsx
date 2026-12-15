@@ -21,6 +21,7 @@ import {
   getInventoryHealthReport,
 } from '../services/inventoryHealthApi';
 import { formatNumberEs } from '../utils/formatters';
+import { sanitizeIntegerInput } from '../utils/inputSanitizers';
 import { resolveUserFacingError } from '../utils/userFacingError';
 import './InventoryHealthPage.css';
 
@@ -277,6 +278,7 @@ export function InventoryHealthDashboard({
               <span className="ent-field-label">Producto o SKU</span>
               <input
                 className="ent-input"
+                maxLength={120}
                 value={filters.searchText}
                 placeholder="Buscar..."
                 onChange={(event) => onFilterChange({ searchText: event.target.value, page: 1 })}
@@ -587,13 +589,15 @@ export function PromotionModal({ selection, percentage, onPercentageChange, onCl
                 ref={percentageInputRef}
                 id="ih-promotion-percentage"
                 className="ih-percentage-input"
-                type="number"
-                min="1"
-                max="100"
-                step="1"
+                type="text"
                 inputMode="numeric"
+                maxLength={6}
                 value={percentage}
-                onChange={(event) => onPercentageChange(event.target.value)}
+                onChange={(event) => onPercentageChange(sanitizeIntegerInput(event.target.value, { maxLength: 6 }))}
+                onPaste={(event) => {
+                  event.preventDefault();
+                  onPercentageChange(sanitizeIntegerInput(event.clipboardData?.getData('text') ?? '', { maxLength: 6 }));
+                }}
                 disabled={applying}
               />
               <span className="ih-percentage-suffix" aria-hidden="true">%</span>

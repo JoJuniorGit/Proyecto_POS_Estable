@@ -1,6 +1,7 @@
 <UserControl x:Class="Desktop.Client.Views.PendingPickupsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
@@ -241,7 +242,7 @@
                                                              Margin="10,0,4,0"/>
                                     <Grid Grid.Column="1">
                                         <TextBox AutomationProperties.AutomationId="PendingPickups_SearchInput"
-                                                 Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Text="{Binding SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                                  Style="{StaticResource EnterpriseSearchTextBoxStyle}"
                                                  FontSize="13.5" Padding="6,0,4,0"/>
                                         <TextBlock Text="Buscar por N° factura, cliente, cédula/RIF o producto..."
@@ -690,7 +691,7 @@
 
                                 <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="13"
                                            Margin="0,0,6,0" Foreground="#334155"/>
-                                <TextBox Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Integer" MaxLength="6"
                                          AutomationProperties.AutomationId="PendingPickups_TargetPage"
                                          Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
                                          Width="50" Height="30" Margin="0,0,6,0">

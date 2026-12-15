@@ -25,7 +25,7 @@
             </Border.Style>
             
             <Grid>
-                <TextBox x:Name="InputBox"
+                <TextBox x:Name="InputBox" MaxLength="120"
                          VerticalContentAlignment="Center"
                          Padding="10,0"
                          FontSize="16"

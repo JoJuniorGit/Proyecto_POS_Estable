@@ -11,6 +11,7 @@ import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency';
 import { formatNumberEs } from '../../utils/formatters';
+import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import { roundUsd } from '../../utils/money';
 import { hasGenericCustomerMarker } from '../../utils/customer';
 import { parseCreditAmount, resolveCreditPocketProfile } from './creditLogic';
@@ -349,6 +350,7 @@ export default function RegisterAdvanceModal({
                   id="register-advance-search"
                   ref={searchInputRef}
                   type="text"
+                  maxLength={120}
                   placeholder="Buscar por nombre o cédula/RIF..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -441,10 +443,20 @@ export default function RegisterAdvanceModal({
                 ref={amountInputRef}
                 type="text"
                 inputMode="decimal"
+                maxLength={methodIso === 'USD' ? 15 : 18}
                 className="regmod-currency-input"
                 placeholder="0,00"
                 value={amountText}
-                onChange={(e) => setAmountText(e.target.value)}
+                onChange={(e) => setAmountText(methodIso === 'USD'
+                  ? sanitizeDecimalInput(e.target.value)
+                  : sanitizeDecimalInput(e.target.value, { allowLocalThousands: true }))}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  const pasted = e.clipboardData?.getData('text') ?? '';
+                  setAmountText(methodIso === 'USD'
+                    ? sanitizeDecimalInput(pasted)
+                    : sanitizeDecimalInput(pasted, { allowLocalThousands: true }));
+                }}
                 disabled={isSubmitting}
                 data-autofocus={selectedCustomer ? '' : undefined}
               />
@@ -457,6 +469,7 @@ export default function RegisterAdvanceModal({
             <input
               id="register-advance-reference"
               type="text"
+              maxLength={100}
               className="adv-input"
               placeholder="N° comprobante o transferencia"
               value={paymentReference}
@@ -471,6 +484,7 @@ export default function RegisterAdvanceModal({
             <input
               id="register-advance-notes"
               type="text"
+              maxLength={500}
               className="adv-input"
               placeholder="Ej: abono adelantado pedido"
               value={notes}

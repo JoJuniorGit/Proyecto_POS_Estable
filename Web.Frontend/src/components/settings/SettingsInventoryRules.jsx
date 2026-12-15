@@ -202,6 +202,10 @@ export default function SettingsInventoryRules({ isAdmin, setMessage }) {
                 className="set-inv-days-input"
                 value={advanceDays}
                 onChange={(event) => setAdvanceDaysState(sanitizeDaysInput(event.target.value))}
+                onPaste={(event) => {
+                  event.preventDefault();
+                  setAdvanceDaysState(sanitizeDaysInput(event.clipboardData?.getData('text') ?? ''));
+                }}
                 disabled={!isAdmin || savingAdvance}
                 aria-invalid={advanceError ? 'true' : undefined}
                 aria-describedby={advanceError ? 'advance-expiration-error' : undefined}
@@ -250,6 +254,10 @@ export default function SettingsInventoryRules({ isAdmin, setMessage }) {
                 className="set-inv-days-input"
                 value={returnDays}
                 onChange={(event) => setReturnDaysState(sanitizeDaysInput(event.target.value))}
+                onPaste={(event) => {
+                  event.preventDefault();
+                  setReturnDaysState(sanitizeDaysInput(event.clipboardData?.getData('text') ?? ''));
+                }}
                 disabled={!isAdmin || savingReturn}
                 aria-invalid={returnError ? 'true' : undefined}
                 aria-describedby={returnError ? 'return-window-error' : undefined}

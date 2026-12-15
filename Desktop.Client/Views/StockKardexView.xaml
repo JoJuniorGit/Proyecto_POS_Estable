@@ -523,7 +523,7 @@
 
                                 <TextBox Grid.Column="1"
                                          AutomationProperties.AutomationId="StockKardex_SearchInput"
-                                         Text="{Binding ProductSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         Text="{Binding ProductSearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                          Style="{StaticResource SettingsTextBoxStyle}"
                                          Height="34" Padding="0" VerticalContentAlignment="Center"
                                          ToolTip="Buscar por nombre o código de producto"/>

@@ -520,7 +520,7 @@
                                                                          Typography.NumeralAlignment="Tabular"
                                                                          behaviors:QuantityInputBehavior.IsEnabled="True"
                                                                          behaviors:QuantityInputBehavior.AllowDecimals="{Binding AllowsDecimals}"
-                                                                         behaviors:QuantityInputBehavior.MaxDecimalPlaces="{Binding MaxDecimalPlaces}"/>
+                                                                         behaviors:QuantityInputBehavior.MaxDecimalPlaces="{Binding MaxDecimalPlaces}" MaxLength="12"/>
                                                             </Border>
 
                                                             <Button Grid.Column="1"

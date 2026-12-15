@@ -190,6 +190,7 @@ const SearchBar = forwardRef(function SearchBar({ onSelectProduct, ariaLabel }, 
         <input
           ref={inputRef}
           type="text"
+          maxLength={120}
           className="search-input pos-search-input"
           data-scanner-trap="true"
           role="combobox"

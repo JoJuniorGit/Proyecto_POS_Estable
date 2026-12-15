@@ -472,12 +472,14 @@
                                      AutomationProperties.Name="Contraseña"
                                      Style="{StaticResource LoginInputPasswordBoxStyle}"
                                      Visibility="{Binding IsPasswordVisible, Converter={StaticResource InverseBoolToVis}, FallbackValue=Visible}"
+                                     MaxLength="128"
                                      PasswordChanged="PasswordInput_PasswordChanged"/>
 
                         <TextBox x:Name="PasswordTextInput"
                                  AutomationProperties.AutomationId="Login_PasswordText"
                                  AutomationProperties.Name="Contraseña"
                                  Text="{Binding Password, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="128"
                                  Style="{StaticResource LoginInputTextBoxStyle}"
                                  Padding="12,0,44,0"
                                  Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}"/>

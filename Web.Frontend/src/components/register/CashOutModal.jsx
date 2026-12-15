@@ -7,6 +7,7 @@ import { createCheckoutKeyHolder } from '../../utils/idempotency';
 import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
 import { isCashTransactionDraftValid, resolveLocalCurrencyProfile } from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
+import { sanitizeDecimalInput, sanitizeIntegerInput } from '../../utils/inputSanitizers';
 import './RegisterModals.css';
 import './CashFlowModals.css';
 
@@ -157,14 +158,22 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
             <span className="cf-amount-prefix" aria-hidden="true">{localCurrencySymbol}</span>
             <input
               id="cash-out-amount"
-              type="number"
-              step={requiresIntegerCash ? '1' : '0.01'}
+              type="text"
               inputMode={requiresIntegerCash ? 'numeric' : 'decimal'}
-              min={requiresIntegerCash ? '1' : '0.01'}
+              maxLength={requiresIntegerCash ? 12 : 15}
               className="cf-amount-input"
               placeholder="0"
               value={amountBsS}
-              onChange={(e) => setAmountBsS(e.target.value)}
+              onChange={(e) => setAmountBsS(requiresIntegerCash
+                ? sanitizeIntegerInput(e.target.value)
+                : sanitizeDecimalInput(e.target.value))}
+              onPaste={(e) => {
+                e.preventDefault();
+                const pasted = e.clipboardData?.getData('text') ?? '';
+                setAmountBsS(requiresIntegerCash
+                  ? sanitizeIntegerInput(pasted)
+                  : sanitizeDecimalInput(pasted));
+              }}
               onKeyDown={handleKeyDown}
               required
               data-autofocus=""

@@ -282,6 +282,7 @@ export default function AuthorizationWaitModal({
                 type="text"
                 className="awm-input"
                 placeholder={AUTHORIZATION_STRINGS.username}
+                maxLength={50}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 disabled={isSubmitting}
@@ -297,6 +298,7 @@ export default function AuthorizationWaitModal({
                 type="password"
                 className="awm-input"
                 placeholder={AUTHORIZATION_STRINGS.password}
+                maxLength={128}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={isSubmitting}

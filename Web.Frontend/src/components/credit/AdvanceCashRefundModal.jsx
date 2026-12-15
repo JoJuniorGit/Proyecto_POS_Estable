@@ -11,6 +11,7 @@ import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency';
 import { formatNumberEs } from '../../utils/formatters';
+import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import { roundUsd } from '../../utils/money';
 import { parseCreditAmount, resolveCreditPocketProfile } from './creditLogic';
 import { AlertCircle, Banknote, Loader2, ShieldAlert } from 'lucide-react';
@@ -353,10 +354,20 @@ export default function AdvanceCashRefundModal({
                 id="advance-refund-amount"
                 type="text"
                 inputMode="decimal"
+                maxLength={isUsdSelected ? 15 : 18}
                 className="regmod-currency-input"
                 placeholder="0,00"
                 value={amountText}
-                onChange={(e) => setAmountText(e.target.value)}
+                onChange={(e) => setAmountText(isUsdSelected
+                  ? sanitizeDecimalInput(e.target.value)
+                  : sanitizeDecimalInput(e.target.value, { allowLocalThousands: true }))}
+                onPaste={(e) => {
+                  e.preventDefault();
+                  const pasted = e.clipboardData?.getData('text') ?? '';
+                  setAmountText(isUsdSelected
+                    ? sanitizeDecimalInput(pasted)
+                    : sanitizeDecimalInput(pasted, { allowLocalThousands: true }));
+                }}
                 disabled={isSubmitting}
                 data-autofocus=""
               />
@@ -383,6 +394,7 @@ export default function AdvanceCashRefundModal({
             id="advance-refund-reason"
             className="adv-textarea"
             rows={2}
+            maxLength={500}
             placeholder="Detalle el motivo de la devolución en efectivo..."
             value={reason}
             onChange={(e) => setReason(e.target.value)}

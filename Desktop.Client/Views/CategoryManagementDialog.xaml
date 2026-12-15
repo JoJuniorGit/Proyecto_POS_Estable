@@ -440,8 +440,7 @@
                                                              Margin="9,0,6,0"
                                                              VerticalAlignment="Center"/>
                                     <Grid Grid.Column="1">
-                                        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                                 MaxLength="120"
+                                        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" MaxLength="120"
                                                  Style="{StaticResource CategorySearchTextBox}"
                                                  AutomationProperties.AutomationId="CategoryManagement_Search"/>
                                         <TextBlock Text="Filtrar categoría..."
