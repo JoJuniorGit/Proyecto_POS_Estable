@@ -145,8 +145,9 @@ jobs:
     # 8.143: el runner usa Node 24 (npm 12); el lockfile se regeneró con npm 12.1.0 porque
     # las versiones previas (10/11) rechazaban las dependencias opcionales @emnapi/* con EUSAGE.
     runs-on: ubuntu-latest
-    # Tope 20 min: sobrado para npm ci + lint + lotes JS (watchdogs 15s/90s) + audit + build + sync check.
-    timeout-minutes: 20
+    # Tope 30 min: cubre npm ci + lint + lotes JS (watchdogs 15s/90s) + audit + build + sync check
+    # + instalacion de Chromium y suite Playwright E2E (4 specs mockApi; 2 specs de captura omitidas).
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Code
@@ -189,6 +190,16 @@ jobs:
           find Backend.API/wwwroot/assets -type f | grep -q . || { echo '::error::Backend.API/wwwroot/assets vacio tras npm run build.'; exit 1; }
           echo "Frontend bundle OK: index.html + assets generados en Backend.API/wwwroot."
         working-directory: .
+
+      # Wave 2 #15: browser specs autocontenidos con red mockApi (modal-gallery/views.capture se
+      # omiten por defecto via CAPTURE_WEB_MODALS/CAPTURE_WEB_VIEWS sin definir en CI).
+      - name: Install Playwright Chromium Browser
+        run: npx playwright install --with-deps chromium
+        working-directory: Web.Frontend
+
+      - name: Run Frontend E2E Tests (Playwright)
+        run: npm run test:e2e
+        working-directory: Web.Frontend
 
       - name: Upload Frontend Results
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
