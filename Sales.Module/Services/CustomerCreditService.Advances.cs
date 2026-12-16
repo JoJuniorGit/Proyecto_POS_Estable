@@ -437,7 +437,23 @@ public partial class CustomerCreditService
                     var pettyCurrency = isUsd && ctx.IsDual
                         ? PettyCashCurrency.Usd
                         : PettyCashCurrency.BsS;
-                    decimal physicalBalance = await _cashDrawerService.GetPhysicalBalanceAsync(openSession.Id, pettyCurrency, cancellationToken);
+                    // S2 (#9): validate the chosen physical method's own balance. The currency
+                    // aggregate is only the legacy fallback for sessions without per-method rows.
+                    int? cashMethodId = lot.PaymentMethodId;
+                    var methodBalances = cashMethodId.HasValue
+                        ? await _cashDrawerService.GetPhysicalMethodBalancesAsync(openSession.Id, cancellationToken)
+                        : Array.Empty<PhysicalMethodBalanceDto>();
+                    decimal physicalBalance;
+                    if (cashMethodId.HasValue && methodBalances is { Count: > 0 })
+                    {
+                        physicalBalance = methodBalances
+                            .FirstOrDefault(balance => balance.PaymentMethodId == cashMethodId.Value)?.CurrentBalance ?? 0m;
+                    }
+                    else
+                    {
+                        physicalBalance = await _cashDrawerService.GetPhysicalBalanceAsync(openSession.Id, pettyCurrency, cancellationToken);
+                    }
+
                     if (physicalBalance < voidAmount)
                     {
                         throw new InvalidOperationException(

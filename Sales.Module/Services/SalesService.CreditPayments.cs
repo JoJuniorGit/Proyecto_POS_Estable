@@ -568,8 +568,16 @@ public partial class SalesService
                     var monetaryProfile = await ResolveMonetaryProfileSnapshotAsync(cancellationToken);
                     string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);
 
+                    // S2 (#9): validate each chosen physical method's own balance. The currency
+                    // aggregate is only the legacy fallback for sessions without per-method
+                    // rows or for payments that carry no method id.
+                    var methodBalances = await _cashDrawerService.GetPhysicalMethodBalancesAsync(openSession.Id, cancellationToken);
+                    var methodRequirements = new Dictionary<(int MethodId, bool IsUsdBucket), decimal>();
+
                     decimal requiredUsd = 0m;
                     decimal requiredLocal = 0m;
+                    decimal methodlessRequiredUsd = 0m;
+                    decimal methodlessRequiredLocal = 0m;
                     foreach (var cashPay in cashPaymentsToReverse)
                     {
                         var originalTx = cashPay.CashTransaction!;
@@ -578,6 +586,7 @@ public partial class SalesService
                             cashPay.PaymentMethod?.Name);
                         bool isSeparateUsdBucket = MonetaryRateResolver.IsSameCurrency(txCurrency, PaymentMethodCurrencyResolver.Usd)
                             && !MonetaryRateResolver.IsSameCurrency(localDrawerCurrency, PaymentMethodCurrencyResolver.Usd);
+                        decimal requiredAmount = isSeparateUsdBucket ? originalTx.AmountUsd : originalTx.AmountLocal;
                         if (isSeparateUsdBucket)
                         {
                             requiredUsd += originalTx.AmountUsd;
@@ -586,6 +595,38 @@ public partial class SalesService
                         {
                             requiredLocal += originalTx.AmountLocal;
                         }
+
+                        if (cashPay.PaymentMethodId is int methodId)
+                        {
+                            var key = (methodId, isSeparateUsdBucket);
+                            methodRequirements[key] = methodRequirements.GetValueOrDefault(key) + requiredAmount;
+                        }
+                        else if (isSeparateUsdBucket)
+                        {
+                            methodlessRequiredUsd += originalTx.AmountUsd;
+                        }
+                        else
+                        {
+                            methodlessRequiredLocal += originalTx.AmountLocal;
+                        }
+                    }
+
+                    if (methodBalances is { Count: > 0 })
+                    {
+                        foreach (var requirement in methodRequirements)
+                        {
+                            decimal methodBalance = methodBalances
+                                .FirstOrDefault(balance => balance.PaymentMethodId == requirement.Key.MethodId)?.CurrentBalance ?? 0m;
+                            if (methodBalance < requirement.Value)
+                            {
+                                throw new InvalidOperationException(requirement.Key.IsUsdBucket
+                                    ? $"Saldo físico insuficiente en caja (USD) para anular el abono CxC #{paymentId}."
+                                    : $"Saldo físico insuficiente en caja ({localDrawerCurrency}) para anular el abono CxC #{paymentId}.");
+                            }
+                        }
+
+                        requiredUsd = methodlessRequiredUsd;
+                        requiredLocal = methodlessRequiredLocal;
                     }
 
                     if (requiredUsd > 0m)

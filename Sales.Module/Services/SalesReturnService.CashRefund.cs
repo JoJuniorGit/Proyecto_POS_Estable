@@ -401,10 +401,23 @@ public partial class SalesReturnService
                 ? plan.RefundUsd
                 : plan.RefundBsS;
 
-            decimal availableInDrawer = await _cashDrawerService.GetPhysicalBalanceAsync(
-                activeSession.Id,
-                refundCurrency,
-                cancellationToken);
+            // S2 (#9): validate the chosen physical method's own balance. The currency
+            // aggregate is only the legacy fallback for sessions without per-method rows.
+            var methodBalances = await _cashDrawerService.GetPhysicalMethodBalancesAsync(activeSession.Id, cancellationToken);
+            decimal availableInDrawer;
+            if (methodBalances is { Count: > 0 })
+            {
+                availableInDrawer = methodBalances
+                    .FirstOrDefault(balance => balance.PaymentMethodId == resolvedSelection.MethodId)?.CurrentBalance ?? 0m;
+            }
+            else
+            {
+                availableInDrawer = await _cashDrawerService.GetPhysicalBalanceAsync(
+                    activeSession.Id,
+                    refundCurrency,
+                    cancellationToken);
+            }
+
             if (availableInDrawer < refundRequiredAmount)
             {
                 throw new InvalidOperationException(
