@@ -44,7 +44,13 @@ $setupContent = Get-Content -Path $setupPath -Raw -Encoding utf8
 $requiredSnippets = @(
     "Source: ""Configure-PosService.ps1""; DestDir: ""{app}\tools""",
     "procedure ConfigureServiceWithPowerShell;",
-    "ConfigureServiceWithPowerShell;"
+    "ConfigureServiceWithPowerShell;",
+    "OutputBaseFilename=POS_System_Setup_v{#MyAppVersion}",
+    'Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sistema POS - Backend API (TCP 5001)"""; Flags: runhidden; RunOnceId: "DeleteFirewallRuleBackendApiHttps"',
+    "[UninstallDelete]",
+    'Type: files; Name: "{app}\BackendAPI\secrets.json"',
+    'Type: filesandordirs; Name: "{app}\BackendAPI\certs"',
+    'Type: filesandordirs; Name: "{app}\BackendAPI\logs"'
 )
 
 foreach ($snippet in $requiredSnippets) {
@@ -52,7 +58,7 @@ foreach ($snippet in $requiredSnippets) {
         throw "El archivo setup.iss no contiene el fragmento requerido: '$snippet'"
     }
 }
-Write-Host "OK: setup.iss incluye Configure-PosService.ps1 y el llamado a ConfigureServiceWithPowerShell." -ForegroundColor Green
+Write-Host "OK: setup.iss incluye Configure-PosService.ps1, el llamado a ConfigureServiceWithPowerShell, el nombre de instalador versionado, la limpieza de firewall TCP 5001 y los [UninstallDelete] de artefactos runtime." -ForegroundColor Green
 
 
 if (-not $Live) {

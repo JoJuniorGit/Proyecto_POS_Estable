@@ -474,9 +474,78 @@ try {
             -PackagePath $updateZipPath `
             -PrivateKeyPath $resolvedSigningKey `
             -Version $effectiveVersion
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$updateZipPath.sig.json" -PathType Leaf)) {
+        $manifestPath = "$updateZipPath.sig.json"
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
             throw "build-release abortado: fallo la firma ECDsa P-256 de '$updateZipPath'."
         }
+
+        # #11: verificar el manifiesto contra la clave publica embebida en UpdaterService para impedir
+        # distribuir un paquete firmado con una clave privada rotada/incorrecta (mismo payload canonico
+        # y misma verificacion ECDsa P-256 + SHA-256 que UpdateSignatureVerifier.cs).
+        # System.Text.Json preserva los strings ISO exactos (ConvertFrom-Json convierte issuedAtUtc a DateTime
+        # y alteraria el payload canonico); mismo parseo fail-closed que UpdateSignatureVerifier.cs.
+        $manifest = @{}
+        try {
+            $manifestDoc = [System.Text.Json.JsonDocument]::Parse([System.IO.File]::ReadAllText($manifestPath))
+        } catch {
+            throw "build-release abortado: no se pudo leer o interpretar el manifiesto firmado '$manifestPath': $($_.Exception.Message)"
+        }
+        try {
+            $manifestRoot = $manifestDoc.RootElement
+            if ($manifestRoot.ValueKind -ne [System.Text.Json.JsonValueKind]::Object) {
+                throw "build-release abortado: el manifiesto firmado '$manifestPath' no es un objeto JSON."
+            }
+            foreach ($field in @('version', 'fileName', 'sha256', 'issuedAtUtc', 'signatureBase64')) {
+                $manifestValue = [System.Text.Json.JsonElement]::new()
+                if ($manifestRoot.TryGetProperty($field, [ref]$manifestValue) -and $manifestValue.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                    $manifest[$field] = $manifestValue.GetString()
+                }
+                if ([string]::IsNullOrWhiteSpace([string]$manifest[$field])) {
+                    throw "build-release abortado: el manifiesto '$manifestPath' no contiene el campo obligatorio '$field'."
+                }
+            }
+        } finally {
+            $manifestDoc.Dispose()
+        }
+        $packageFileName = [System.IO.Path]::GetFileName($updateZipPath)
+        if ($manifest.fileName -cne $packageFileName) {
+            throw "build-release abortado: el fileName del manifiesto ('$($manifest.fileName)') no coincide con el paquete ('$packageFileName')."
+        }
+        if ($manifest.version -cne $effectiveVersion) {
+            throw "build-release abortado: la version del manifiesto ('$($manifest.version)') no coincide con la version efectiva ('$effectiveVersion')."
+        }
+        if ($manifest.sha256 -notmatch '^[0-9A-Fa-f]{64}$' -or $manifest.sha256 -ine $updateZipSha256) {
+            throw "build-release abortado: el sha256 del manifiesto ('$($manifest.sha256)') no coincide con el SHA-256 real del paquete ('$updateZipSha256')."
+        }
+        if ($manifest.version -match '[\r\n]' -or $manifest.fileName -match '[\r\n]' -or $manifest.sha256 -match '[\r\n]' -or $manifest.issuedAtUtc -match '[\r\n]') {
+            throw "build-release abortado: el manifiesto '$manifestPath' contiene saltos de linea en un campo canonico."
+        }
+
+        $updaterPublicKeyPath = Join-Path $rootDir "UpdaterService\Keys\updater-public.pem"
+        if (-not (Test-Path -LiteralPath $updaterPublicKeyPath -PathType Leaf)) {
+            throw "build-release abortado: no se encontro la clave publica embebida '$updaterPublicKeyPath' para verificar el manifiesto firmado."
+        }
+        $updaterPublicKeyPem = [System.IO.File]::ReadAllText($updaterPublicKeyPath)
+        if ($updaterPublicKeyPem.IndexOf('PLACEHOLDER_REPLACE_WITH_RELEASE_PUBLIC_KEY', [System.StringComparison]::Ordinal) -ge 0) {
+            throw "build-release abortado: '$updaterPublicKeyPath' sigue siendo el placeholder; no se puede verificar el manifiesto firmado '$manifestPath'."
+        }
+        $canonicalPayload = @('v1', $manifest.version, $manifest.fileName, $manifest.sha256, $manifest.issuedAtUtc) -join "`n"
+        $ecdsa = [System.Security.Cryptography.ECDsa]::Create()
+        try {
+            $ecdsa.ImportFromPem($updaterPublicKeyPem)
+            $signatureValid = $ecdsa.VerifyData(
+                [System.Text.Encoding]::UTF8.GetBytes($canonicalPayload),
+                [System.Convert]::FromBase64String($manifest.signatureBase64),
+                [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+        } catch {
+            throw "build-release abortado: fallo la verificacion ECDsa de '$manifestPath' contra '$updaterPublicKeyPath': $($_.Exception.Message)"
+        } finally {
+            $ecdsa.Dispose()
+        }
+        if (-not $signatureValid) {
+            throw "build-release abortado: la firma ECDsa P-256 del manifiesto '$manifestPath' no es valida contra '$updaterPublicKeyPath' (clave privada rotada o incorrecta)."
+        }
+        Write-Host "Firma del manifiesto verificada OK contra UpdaterService/Keys/updater-public.pem." -ForegroundColor Green
     } elseif ($RequireSignedUpdate) {
         throw "build-release abortado: -RequireSignedUpdate exige -UpdaterSigningKeyPath (-SigningKeyPath) o UPDATER_SIGNING_PRIVATE_KEY."
     } elseif ($AllowUnsignedUpdate) {

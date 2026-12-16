@@ -14,7 +14,7 @@ AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 OutputDir=..\dist_installer
-OutputBaseFilename=POS_System_Setup_v1.0.0
+OutputBaseFilename=POS_System_Setup_v{#MyAppVersion}
 #ifdef FastBuild
 Compression=zip/1
 #else
@@ -107,6 +107,7 @@ Filename: "{app}\DesktopClient\{#MyAppExeName}"; Description: "{cm:LaunchProgram
 Filename: "schtasks.exe"; Parameters: "/delete /tn ""Sistema POS - Monitor de Salud"" /f"; Flags: runhidden; RunOnceId: "DeleteHealthMonitorTask"
 Filename: "schtasks.exe"; Parameters: "/delete /tn ""Sistema POS - Backup PostgreSQL"" /f"; Flags: runhidden; RunOnceId: "DeleteBackupPostgresTask"
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sistema POS - Backend API (TCP 5000)"""; Flags: runhidden; RunOnceId: "DeleteFirewallRuleBackendApi"
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sistema POS - Backend API (TCP 5001)"""; Flags: runhidden; RunOnceId: "DeleteFirewallRuleBackendApiHttps"
 Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Sistema POS - Backend API (TCP 5000/5001)"""; Flags: runhidden; RunOnceId: "DeleteFirewallRuleBackendApiLegacy"
 ; Detención y eliminación silenciosa del servicio de Windows al desinstalar (NSSM)
 Filename: "{app}\BackendAPI\nssm.exe"; Parameters: "stop PosBackendService"; Flags: runhidden; Check: HasNssm; RunOnceId: "StopBackendServiceNssm"
@@ -115,6 +116,13 @@ Filename: "{app}\BackendAPI\nssm.exe"; Parameters: "remove PosBackendService con
 ; Detención y eliminación silenciosa del servicio de Windows al desinstalar (sc.exe)
 Filename: "sc.exe"; Parameters: "stop PosBackendService"; Flags: runhidden; Check: NotHasNssm; RunOnceId: "StopBackendServiceSc"
 Filename: "sc.exe"; Parameters: "delete PosBackendService"; Flags: runhidden; Check: NotHasNssm; RunOnceId: "DeleteBackendServiceSc"
+
+[UninstallDelete]
+; Wave 2 #12: limpieza de artefactos runtime propios del backend (secretos, certificado del puesto y logs).
+; No toca la base de datos PostgreSQL ni los respaldos en %ProgramData%\CommandCenterPOS\Backups.
+Type: files; Name: "{app}\BackendAPI\secrets.json"
+Type: filesandordirs; Name: "{app}\BackendAPI\certs"
+Type: filesandordirs; Name: "{app}\BackendAPI\logs"
 
 [Code]
 const
