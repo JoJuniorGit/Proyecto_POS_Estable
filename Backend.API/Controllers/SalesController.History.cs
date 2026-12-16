@@ -10,7 +10,7 @@ namespace Backend.API.Controllers;
 
 public partial class SalesController
 {
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [Authorize(Roles = "Admin,Manager,Cashier,Driver")]
     [HttpGet("history")]
     [ProducesResponseType(typeof(PagedResultDto<SaleHistoryDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResultDto<SaleHistoryDto>>> GetHistoryAsync(
@@ -47,7 +47,9 @@ public partial class SalesController
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<SaleHistoryDto>> GetHistoryDetailAsync(int id, CancellationToken cancellationToken = default)
     {
-        if (!await IsAuthorizedForSaleAsync(id, cancellationToken))
+        // S4 (#14 Option B): Driver has read-only access to the history detail view; write gates stay closed.
+        bool isDriverReadOnly = ResolveActorRole() == Core.Entities.UserRole.Driver;
+        if (!isDriverReadOnly && !await IsAuthorizedForSaleAsync(id, cancellationToken))
         {
             return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar esta venta.");
         }

@@ -172,7 +172,7 @@ public partial class SalesController
         }
     }
 
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [Authorize(Roles = "Admin,Manager,Cashier,Driver")]
     [HttpGet("pending-pickups")]
     public async Task<ActionResult<System.Collections.Generic.IEnumerable<PendingPickupDto>>> GetPendingPickupsAsync(
         [FromQuery] int limit = 200,
