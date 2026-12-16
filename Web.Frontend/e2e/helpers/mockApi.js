@@ -218,11 +218,16 @@ export async function setupMockApi(page) {
   );
 
   // 6. Retiros Pendientes (Pending Pickups)
-  await page.route('**/api/sales/pending-pickups*', (route) =>
-    route.fulfill({
+  await page.route('**/api/sales/pending-pickups*', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      headers: { 'x-total-count': '1' },
+      headers: {
+        'x-total-count': '1',
+        'x-not-picked-count': '1',
+        'x-partial-count': '0',
+      },
       body: JSON.stringify([
         {
           saleId: 301,
@@ -246,6 +251,41 @@ export async function setupMockApi(page) {
           ],
         },
       ]),
+    });
+  });
+
+  // Management claim lease contract: POST /pending-pickups/{saleId}/claim|heartbeat|release.
+  const pendingPickupClaimToken = '11111111-1111-4111-8111-111111111111';
+  const fulfillPendingPickupClaim = (route) => {
+    const saleIdMatch = new URL(route.request().url()).pathname.match(/\/pending-pickups\/(\d+)\//);
+    const claimedAt = new Date();
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        resourceType: 'PendingPickup',
+        resourceId: Number(saleIdMatch?.[1] || 301),
+        claimToken: pendingPickupClaimToken,
+        sessionId: 'e2e-claim-session',
+        claimedByUserId: 1,
+        claimedByUser: 'Administrador',
+        claimedByTerminal: 'Web',
+        claimAction: 'Management',
+        claimedAt: claimedAt.toISOString(),
+        expiresAt: new Date(claimedAt.getTime() + 60_000).toISOString(),
+        isOwnedByCurrentSession: true,
+        isActive: true,
+      }),
+    });
+  };
+
+  await page.route('**/api/sales/pending-pickups/*/claim*', fulfillPendingPickupClaim);
+  await page.route('**/api/sales/pending-pickups/*/heartbeat*', fulfillPendingPickupClaim);
+  await page.route('**/api/sales/pending-pickups/*/release*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ released: true, claim: null }),
     })
   );
 

@@ -53,7 +53,11 @@ async function mockPendingPickups(page, pickupForRequest) {
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      headers: { 'x-total-count': '1' },
+      headers: {
+        'x-total-count': '1',
+        'x-not-picked-count': '0',
+        'x-partial-count': '1',
+      },
       body: JSON.stringify([pickupForRequest(requestCount)]),
     });
   });
@@ -91,7 +95,7 @@ test.describe('Partial custody delivery', () => {
 
       postedBody = JSON.parse(route.request().postData() || '{}');
       return route.fulfill({
-        status: 201,
+        status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
           deliveryId: 900,
@@ -134,7 +138,7 @@ test.describe('Partial custody delivery', () => {
 
       postedBody = JSON.parse(route.request().postData() || '{}');
       return route.fulfill({
-        status: 201,
+        status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
           deliveryId: 901,
@@ -147,8 +151,10 @@ test.describe('Partial custody delivery', () => {
 
     await navigateToPendingPickups(page);
     await expect(page.getByRole('heading', { name: /Retiros Pendientes/ })).toBeVisible();
-    await expect(page.getByText('Entrega Parcial', { exact: true })).toBeVisible();
-    await expect(page.locator('.ppk-progress-label')).toHaveText('Retirado: 3/8 artículos');
+    await expect(page.getByRole('cell', { name: 'Parcial', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('progressbar', { name: 'Progreso de entrega: 3 de 8 unidades' })
+    ).toBeVisible();
 
     const detail = await openPickupDetail(page);
     await detail.getByRole('button', { name: 'Entrega Parcial' }).click();
@@ -164,16 +170,16 @@ test.describe('Partial custody delivery', () => {
     const confirmButton = modal.getByRole('button', { name: 'Confirmar retiro' });
     await expect(confirmButton).toBeDisabled();
     await quantities.nth(0).fill('1.23456');
-    await expect(quantities.nth(0)).toHaveValue('1.235');
+    await expect(quantities.nth(0)).toHaveValue('1.234');
     await quantities.nth(1).fill('0.3756');
-    await expect(quantities.nth(1)).toHaveValue('0.376');
+    await expect(quantities.nth(1)).toHaveValue('0.375');
     await expect(confirmButton).toBeEnabled();
 
     await confirmButton.click();
 
     expect(postedBody.items).toEqual([
-      { saleItemId: 701, quantity: 1.235 },
-      { saleItemId: 702, quantity: 0.376 },
+      { saleItemId: 701, quantity: 1.234 },
+      { saleItemId: 702, quantity: 0.375 },
     ]);
     await expect(modal).toBeHidden();
     await expect(page.getByRole('status').getByText(/Retiro registrado con éxito/)).toBeVisible();
@@ -250,8 +256,8 @@ test.describe('Partial custody delivery', () => {
     await modal.getByRole('button', { name: 'Entregar todo' }).click();
     await expect(quantities.nth(0)).toHaveValue('3');
     await expect(quantities.nth(1)).toHaveValue('2');
-    await expect(remaining.nth(0)).toHaveText('✓ Completo');
-    await expect(remaining.nth(1)).toHaveText('✓ Completo');
+    await expect(remaining.nth(0)).toHaveText('✓ Completa hoy');
+    await expect(remaining.nth(1)).toHaveText('✓ Completa hoy');
     await expect(summary).toHaveText('Entregando 5 de 5 unidades · Retiro total');
 
     await modal.getByRole('button', { name: 'Poner en 0' }).click();
@@ -262,7 +268,7 @@ test.describe('Partial custody delivery', () => {
 
     await modal.getByRole('button', { name: 'Máx' }).first().click();
     await expect(quantities.nth(0)).toHaveValue('3');
-    await expect(remaining.nth(0)).toHaveText('✓ Completo');
+    await expect(remaining.nth(0)).toHaveText('✓ Completa hoy');
     await expect(remaining.nth(1)).toHaveText('2 pend.');
     await expect(summary).toHaveText('Entregando 3 de 5 unidades · Retiro parcial');
 

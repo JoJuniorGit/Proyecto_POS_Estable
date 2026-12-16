@@ -237,7 +237,7 @@ test.describe('Profitability dashboard (Admin journey)', () => {
     await expect(coverage).toContainText('92,50 %');
     await expect(coverage).toContainText('Ingreso sin costo:');
     await expect(coverage).toContainText('4 líneas');
-    await expect(coverage).toContainText('Cobros sin fee:');
+    await expect(coverage).toContainText('Cobros sin comisión:');
     await expect(coverage).toContainText('2 pagos');
 
     // Gráfico SVG nativo con ambas series en el modo por defecto (Ambos).
@@ -277,7 +277,7 @@ test.describe('Profitability dashboard (Admin journey)', () => {
 
     // Controles de exportación.
     await expect(page.getByRole('button', { name: 'Exportar CSV' })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Exportar XLSX' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Exportar Excel' })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Exportar PDF' })).toBeEnabled();
 
     // Toggle: Ambos (default) -> Percibido -> Devengado -> Ambos.
