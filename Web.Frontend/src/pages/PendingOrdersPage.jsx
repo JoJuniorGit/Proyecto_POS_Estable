@@ -184,6 +184,43 @@ export function isConfirmedPendingAbonoRejection(err) {
   return Number.isFinite(status) && status >= 400 && status < 500;
 }
 
+/**
+ * S3 (#3): congela el intento de liquidación total (tasa, pagos, redondeo y custodia) por
+ * venta + Idempotency-Key. Un reintento con la misma clave reenvía el snapshot original aunque
+ * la tasa BCV haya cambiado; una edición explícita en CheckoutModal rota la clave.
+ * @param {{ saleId: number, idempotencyKey: string, payloadSnapshot: object } | undefined} attempt
+ * @param {{ saleId: number, idempotencyKey: string, paymentList: Array<object>, roundingAdjustment: number, isPendingPickup: boolean, exchangeRate: number }} intent
+ * @returns {{ saleId: number, idempotencyKey: string, payloadSnapshot: object }}
+ */
+export function resolvePendingLiquidationAttempt(attempt, {
+  saleId,
+  idempotencyKey,
+  paymentList,
+  roundingAdjustment = 0,
+  isPendingPickup = false,
+  exchangeRate,
+}) {
+  const attemptKey = idempotencyKey || generateIdempotencyKey('sale-complete');
+  if (
+    attempt
+    && attempt.saleId === saleId
+    && attempt.idempotencyKey === attemptKey
+    && attempt.payloadSnapshot
+  ) {
+    return attempt;
+  }
+  return {
+    saleId,
+    idempotencyKey: attemptKey,
+    payloadSnapshot: {
+      exchangeRate: Number(exchangeRate) || 0,
+      payments: (paymentList || []).map((payment) => ({ ...payment })),
+      roundingAdjustment: Number(roundingAdjustment) || 0,
+      isPendingPickup: Boolean(isPendingPickup),
+    },
+  };
+}
+
 function PendingOrdersPageContent() {
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -201,6 +238,7 @@ function PendingOrdersPageContent() {
   const currentUserId = user?.id;
 
   const abonoBatchKeysRef = useRef(new Map());
+  const fullLiquidationAttemptsRef = useRef(new Map());
   const detailActionLockRef = useRef(false);
   const cancelLockRef = useRef(false);
 
@@ -350,6 +388,7 @@ function PendingOrdersPageContent() {
   const handleCloseCheckout = async () => {
     if (selectedSaleForCheckout?.id != null) {
       abonoBatchKeysRef.current.delete(selectedSaleForCheckout.id);
+      fullLiquidationAttemptsRef.current.delete(selectedSaleForCheckout.id);
     }
     setSelectedSaleForCheckout(null);
     await releaseActiveLock();
@@ -363,6 +402,10 @@ function PendingOrdersPageContent() {
   };
 
   const handleCreditCheckoutSuccess = async () => {
+    if (selectedSaleForCheckout?.id != null) {
+      abonoBatchKeysRef.current.delete(selectedSaleForCheckout.id);
+      fullLiquidationAttemptsRef.current.delete(selectedSaleForCheckout.id);
+    }
     setSelectedSaleForCheckout(null);
     setDetailSaleId(null);
     await releaseActiveLock();
@@ -670,14 +713,44 @@ function PendingOrdersPageContent() {
           onClose={handleCloseCheckout}
           onSuccess={handleCreditCheckoutSuccess}
           overrideSale={selectedSaleForCheckout}
-          onCompleteSale={async (paymentList, roundingAdjustment, isPendingPickup, idempotencyKey, isFullLiquidation) => {
+          onCompleteSale={async (paymentList, roundingAdjustment, isPendingPickup, idempotencyKey, isFullLiquidation, frozenExchangeRate) => {
             try {
               const targetSaleId = selectedSaleForCheckout.id;
 
               // CLEAN-05-RES: la liquidación total la decide el preview del servidor
               // (`isFullyPaid`); la UI no recalcula una tolerancia local.
               if (isFullLiquidation) {
-                const invoiceNumber = await completeSale(targetSaleId, exchangeRate, paymentList, roundingAdjustment, null, isPendingPickup, idempotencyKey);
+                const attempt = resolvePendingLiquidationAttempt(
+                  fullLiquidationAttemptsRef.current.get(targetSaleId),
+                  {
+                    saleId: targetSaleId,
+                    idempotencyKey,
+                    paymentList,
+                    roundingAdjustment,
+                    isPendingPickup,
+                    exchangeRate: frozenExchangeRate ?? exchangeRate,
+                  }
+                );
+                fullLiquidationAttemptsRef.current.set(targetSaleId, attempt);
+                let invoiceNumber;
+                try {
+                  const frozenSnapshot = attempt.payloadSnapshot;
+                  invoiceNumber = await completeSale(
+                    targetSaleId,
+                    frozenSnapshot.exchangeRate,
+                    frozenSnapshot.payments,
+                    frozenSnapshot.roundingAdjustment,
+                    null,
+                    frozenSnapshot.isPendingPickup,
+                    attempt.idempotencyKey
+                  );
+                } catch (err) {
+                  if (isConfirmedPendingAbonoRejection(err)) {
+                    fullLiquidationAttemptsRef.current.delete(targetSaleId);
+                  }
+                  throw err;
+                }
+                fullLiquidationAttemptsRef.current.delete(targetSaleId);
                 setSelectedSaleForCheckout(null);
                 setDetailSaleId(null);
                 await releaseActiveLock();
@@ -685,7 +758,7 @@ function PendingOrdersPageContent() {
                 window.dispatchEvent(new CustomEvent('onHoldSalesUpdated'));
                 window.dispatchEvent(new CustomEvent('pendingPickupsUpdated'));
 
-                if (isPendingPickup) {
+                if (attempt.payloadSnapshot.isPendingPickup) {
                   setCompletedLiquidation({
                     invoiceNumber: invoiceNumber > 0 ? invoiceNumber : targetSaleId,
                     title: "¡Pedido Pagado y Enviado a Retiros Pendientes!",

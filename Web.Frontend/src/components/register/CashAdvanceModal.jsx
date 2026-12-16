@@ -119,6 +119,12 @@ function isConfirmedClientRejection(err) {
   return Number.isFinite(numeric) && numeric >= 400 && numeric < 500;
 }
 
+const frozenCashAdvanceAttempts = new WeakMap();
+
+function clearFrozenCashAdvanceAttempt(holder) {
+  if (holder) frozenCashAdvanceAttempts.delete(holder);
+}
+
 export function buildCashAdvanceSignature({
   sessionId,
   cashierId = null,
@@ -131,9 +137,9 @@ export function buildCashAdvanceSignature({
   receivedPaymentMethodId = null,
   receiverCurrencyCode = null,
   amount,
-  exchangeRate,
   notes = null,
 } = {}) {
+  // Intención sin tasa viva: un tick BCV no debe rotar la clave ni duplicar el adelanto.
   return JSON.stringify({
     kind: 'cash-advance',
     sessionId: Number(sessionId) || 0,
@@ -146,7 +152,6 @@ export function buildCashAdvanceSignature({
     paymentMethodId: Number(receivedPaymentMethodId ?? paymentMethodId) || 0,
     receiverCurrencyCode: normalizeCurrencyCode(receiverCurrencyCode) || null,
     amount: roundUsd(Number(amount) || 0),
-    exchangeRate: Number(exchangeRate) || 0,
     notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
   });
 }
@@ -172,17 +177,31 @@ export async function submitCashAdvanceAttempt({
       paymentMethodId: payload?.receivedPaymentMethodId ?? payload?.paymentMethodId,
       receiverCurrencyCode: signatureParams.receiverCurrencyCode,
       amount: payload?.dispensedAmount ?? payload?.requestedAmountLocal,
-      exchangeRate: payload?.exchangeRate,
       notes: signatureParams.notes ?? payload?.notes ?? null,
     });
     const idempotencyKey = holder.getKey(signature);
+    const frozen = frozenCashAdvanceAttempts.get(holder);
+    let payloadSnapshot;
+    if (
+      frozen
+      && frozen.signature === signature
+      && frozen.idempotencyKey === idempotencyKey
+      && frozen.payloadSnapshot
+    ) {
+      payloadSnapshot = frozen.payloadSnapshot;
+    } else {
+      payloadSnapshot = { ...payload };
+      frozenCashAdvanceAttempts.set(holder, { signature, idempotencyKey, payloadSnapshot });
+    }
     try {
-      const result = await submitFn(payload, { idempotencyKey });
+      const result = await submitFn(payloadSnapshot, { idempotencyKey });
       holder.reset();
+      clearFrozenCashAdvanceAttempt(holder);
       return result;
     } catch (err) {
       if (isConfirmedClientRejection(err)) {
         holder.reset();
+        clearFrozenCashAdvanceAttempt(holder);
       }
       throw err;
     }
@@ -262,6 +281,7 @@ export default function CashAdvanceModal({
   useEffect(() => {
     if (!isOpen) {
       attemptHolderRef.current.reset();
+      clearFrozenCashAdvanceAttempt(attemptHolderRef.current);
       return;
     }
     const methods = Array.isArray(physicalMethodBalances) ? physicalMethodBalances : [];
@@ -271,6 +291,7 @@ export default function CashAdvanceModal({
 
   const handleClose = () => {
     attemptHolderRef.current.reset();
+    clearFrozenCashAdvanceAttempt(attemptHolderRef.current);
     setAmountBsS('');
     setError('');
     setSuccessInfo(null);

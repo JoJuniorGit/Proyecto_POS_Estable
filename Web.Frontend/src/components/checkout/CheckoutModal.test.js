@@ -8,6 +8,8 @@ import React from 'react';
 import CheckoutModal, {
   CheckoutBalanceCard,
   buildCheckoutAttemptSignature,
+  isConfirmedCheckoutRejection,
+  resolveCheckoutAttempt,
   resolveCheckoutChangeDue,
   shouldSwitchCreditToCash,
 } from './CheckoutModal.jsx';
@@ -115,23 +117,32 @@ describe('CheckoutModal 13A.4/13A.5 wiring — fingerprint, reconciliation and s
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const source = fs.readFileSync(path.resolve(__dirname, 'CheckoutModal.jsx'), 'utf-8');
 
-  it('4. the attempt signature is stable for a retry and rotates when payments/pickup change', () => {
+  it('4. the attempt signature ignores a live rate tick and rotates when payments/rounding/pickup change', () => {
     const payments = [{ paymentMethodId: 1, amount: 10 }];
     const base = { kind: 'complete-sale', saleId: 31, exchangeRate: 50, roundingAdjustment: 0, payments };
 
     const first = buildCheckoutAttemptSignature(base);
     const retry = buildCheckoutAttemptSignature({ ...base });
+    const rateTick = buildCheckoutAttemptSignature({ ...base, exchangeRate: 57.25 });
     const editedPayments = buildCheckoutAttemptSignature({ ...base, payments: [{ paymentMethodId: 1, amount: 12 }] });
+    const editedRounding = buildCheckoutAttemptSignature({ ...base, roundingAdjustment: 0.25 });
     const pickup = buildCheckoutAttemptSignature({ ...base, isPendingPickup: true });
 
     assert.strictEqual(first, retry);
+    assert.strictEqual(first, rateTick);
     assert.notStrictEqual(first, editedPayments);
+    assert.notStrictEqual(first, editedRounding);
     assert.notStrictEqual(first, pickup);
 
     const holder = createIdempotentAttemptHolder();
     const key = holder.getKey(first);
     assert.strictEqual(holder.getKey(retry), key);
-    assert.notStrictEqual(holder.getKey(editedPayments), key);
+    assert.strictEqual(holder.getKey(rateTick), key);
+    const editedKey = holder.getKey(editedPayments);
+    assert.notStrictEqual(editedKey, key);
+    const roundingKey = holder.getKey(editedRounding);
+    assert.notStrictEqual(roundingKey, editedKey);
+    assert.notStrictEqual(holder.getKey(pickup), roundingKey);
   });
 
   it('5. the component uses the shared holder, resets on close/sale change and exposes the sync lock', () => {
@@ -150,6 +161,171 @@ describe('CheckoutModal 13A.4/13A.5 wiring — fingerprint, reconciliation and s
     assert.match(source, /getSale\(saleId\)/);
     assert.match(source, /isUncertainRequestError\(err\)/);
     assert.match(source, /idempotencyKey,/);
+  });
+});
+
+describe('CheckoutModal frozen checkout attempt snapshot [#3]', () => {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const source = fs.readFileSync(path.resolve(__dirname, 'CheckoutModal.jsx'), 'utf-8');
+  const payments = [
+    { paymentMethodId: 1, amount: 10, amountBsS: 0, amountLocal: 0, referenceNumber: 'REF-USD-1' },
+    { paymentMethodId: 3, amount: 0, amountBsS: 500, amountLocal: 500, referenceNumber: null },
+  ];
+
+  it('1. reuses the frozen idempotency key and payload snapshot after a live BCV rate tick', () => {
+    let seq = 0;
+    const holder = createIdempotentAttemptHolder(() => `checkout-key-${++seq}`);
+    const intent = { kind: 'complete-sale', saleId: 31, roundingAdjustment: 2.5, isPendingPickup: true, payments };
+    const signature = buildCheckoutAttemptSignature({ ...intent, exchangeRate: 50 });
+    const idempotencyKey = holder.getKey(signature);
+    const first = resolveCheckoutAttempt(null, {
+      signature,
+      idempotencyKey,
+      exchangeRate: 50,
+      payments,
+      roundingAdjustment: 2.5,
+      isPendingPickup: true,
+    });
+
+    assert.strictEqual(first.idempotencyKey, 'checkout-key-1');
+    assert.strictEqual(first.payloadSnapshot.exchangeRate, 50);
+    assert.strictEqual(first.payloadSnapshot.roundingAdjustment, 2.5);
+    assert.strictEqual(first.payloadSnapshot.isPendingPickup, true);
+    assert.deepStrictEqual(first.payloadSnapshot.payments, payments);
+
+    const tickedPayments = payments.map((payment) => ({ ...payment }));
+    const retrySignature = buildCheckoutAttemptSignature({ ...intent, payments: tickedPayments, exchangeRate: 58.75 });
+    assert.strictEqual(retrySignature, signature);
+    const retryKey = holder.getKey(retrySignature);
+    assert.strictEqual(retryKey, idempotencyKey);
+
+    const retry = resolveCheckoutAttempt(first, {
+      signature: retrySignature,
+      idempotencyKey: retryKey,
+      exchangeRate: 58.75,
+      payments: tickedPayments,
+      roundingAdjustment: 2.5,
+      isPendingPickup: true,
+    });
+    assert.strictEqual(retry, first);
+    assert.strictEqual(retry.idempotencyKey, idempotencyKey);
+    assert.strictEqual(retry.payloadSnapshot.exchangeRate, 50);
+    assert.deepStrictEqual(retry.payloadSnapshot.payments, payments);
+
+    tickedPayments[0].amount = 999;
+    assert.strictEqual(retry.payloadSnapshot.payments[0].amount, 10);
+  });
+
+  it('2. rotates key and snapshot on explicit payment, rounding or pickup edits and after close reset', () => {
+    let seq = 0;
+    const holder = createIdempotentAttemptHolder(() => `checkout-key-${++seq}`);
+    const baseIntent = { kind: 'complete-sale', saleId: 31, roundingAdjustment: 0, isPendingPickup: false, payments };
+    const baseSignature = buildCheckoutAttemptSignature({ ...baseIntent, exchangeRate: 50 });
+    const baseKey = holder.getKey(baseSignature);
+    const first = resolveCheckoutAttempt(null, {
+      signature: baseSignature,
+      idempotencyKey: baseKey,
+      exchangeRate: 50,
+      payments,
+      roundingAdjustment: 0,
+      isPendingPickup: false,
+    });
+
+    const editedPayments = [{ ...payments[0], amount: 25 }, payments[1]];
+    const paymentSignature = buildCheckoutAttemptSignature({ ...baseIntent, payments: editedPayments, exchangeRate: 60 });
+    const paymentKey = holder.getKey(paymentSignature);
+    const paymentAttempt = resolveCheckoutAttempt(first, {
+      signature: paymentSignature,
+      idempotencyKey: paymentKey,
+      exchangeRate: 60,
+      payments: editedPayments,
+      roundingAdjustment: 0,
+      isPendingPickup: false,
+    });
+    assert.notStrictEqual(paymentKey, baseKey);
+    assert.notStrictEqual(paymentAttempt.idempotencyKey, first.idempotencyKey);
+    assert.strictEqual(paymentAttempt.payloadSnapshot.exchangeRate, 60);
+    assert.strictEqual(paymentAttempt.payloadSnapshot.payments[0].amount, 25);
+
+    const roundingIntent = { ...baseIntent, payments: editedPayments, roundingAdjustment: 1.25 };
+    const roundingSignature = buildCheckoutAttemptSignature({ ...roundingIntent, exchangeRate: 60 });
+    const roundingKey = holder.getKey(roundingSignature);
+    const roundingAttempt = resolveCheckoutAttempt(paymentAttempt, {
+      signature: roundingSignature,
+      idempotencyKey: roundingKey,
+      exchangeRate: 60,
+      payments: editedPayments,
+      roundingAdjustment: 1.25,
+      isPendingPickup: false,
+    });
+    assert.notStrictEqual(roundingKey, paymentKey);
+    assert.strictEqual(roundingAttempt.payloadSnapshot.roundingAdjustment, 1.25);
+
+    const pickupIntent = { ...roundingIntent, isPendingPickup: true };
+    const pickupSignature = buildCheckoutAttemptSignature({ ...pickupIntent, exchangeRate: 60 });
+    const pickupKey = holder.getKey(pickupSignature);
+    const pickupAttempt = resolveCheckoutAttempt(roundingAttempt, {
+      signature: pickupSignature,
+      idempotencyKey: pickupKey,
+      exchangeRate: 60,
+      payments: editedPayments,
+      roundingAdjustment: 1.25,
+      isPendingPickup: true,
+    });
+    assert.notStrictEqual(pickupKey, roundingKey);
+    assert.strictEqual(pickupAttempt.payloadSnapshot.isPendingPickup, true);
+
+    // Cierre del modal (holder reset): el mismo intento estrena clave y snapshot con tasa viva.
+    holder.reset();
+    const freshKey = holder.getKey(pickupSignature);
+    assert.notStrictEqual(freshKey, pickupKey);
+    const afterClose = resolveCheckoutAttempt(pickupAttempt, {
+      signature: pickupSignature,
+      idempotencyKey: freshKey,
+      exchangeRate: 61.5,
+      payments: editedPayments,
+      roundingAdjustment: 1.25,
+      isPendingPickup: true,
+    });
+    assert.notStrictEqual(afterClose.idempotencyKey, pickupAttempt.idempotencyKey);
+    assert.strictEqual(afterClose.payloadSnapshot.exchangeRate, 61.5);
+  });
+
+  it('3. classifies confirmed 4xx rejections and freezes/resets the attempt for credit and cash paths', () => {
+    assert.strictEqual(isConfirmedCheckoutRejection({ status: 400 }), true);
+    assert.strictEqual(isConfirmedCheckoutRejection({ status: 409 }), true);
+    assert.strictEqual(isConfirmedCheckoutRejection({ status: 422 }), true);
+    assert.strictEqual(isConfirmedCheckoutRejection({ status: 0, isNetworkError: true }), false);
+    assert.strictEqual(isConfirmedCheckoutRejection({ status: 503 }), false);
+    assert.strictEqual(
+      isConfirmedCheckoutRejection(Object.assign(new Error('timeout'), { name: 'TimeoutError' })),
+      false
+    );
+
+    assert.match(source, /resolveCheckoutAttempt\(checkoutAttemptRef\.current,/);
+    assert.match(source, /checkoutAttemptRef\.current = checkoutAttempt;/);
+    assert.match(source, /checkoutAttemptRef\.current = null;/);
+    assert.match(source, /exchangeRate: frozenAttempt\.exchangeRate,\s*\n\s*payments: frozenAttempt\.payments,/);
+    assert.match(
+      source,
+      /completeSale\(\s*\n\s*activeSale\.id,\s*\n\s*frozenAttempt\.exchangeRate,\s*\n\s*frozenAttempt\.payments,/
+    );
+    assert.match(
+      source,
+      /onCompleteSale\(\s*\n\s*frozenAttempt\.payments,\s*\n\s*frozenAttempt\.roundingAdjustment,\s*\n\s*frozenAttempt\.isPendingPickup,\s*\n\s*idempotencyKey,\s*\n\s*isFullLiquidation,\s*\n\s*frozenAttempt\.exchangeRate\s*\n\s*\);/
+    );
+    assert.match(
+      source,
+      /if \(!isOpen\) \{\s*\n\s*checkoutKeyHolderRef\.current\.reset\(\);\s*\n\s*checkoutAttemptRef\.current = null;/
+    );
+    assert.match(
+      source,
+      /checkoutSaleIdRef\.current !== saleId\) \{\s*\n\s*checkoutSaleIdRef\.current = saleId;\s*\n\s*checkoutKeyHolderRef\.current\.reset\(\);\s*\n\s*checkoutAttemptRef\.current = null;/
+    );
+    assert.match(
+      source,
+      /if \(isConfirmedCheckoutRejection\(err\)\) \{\s*\n\s*checkoutKeyHolderRef\.current\.reset\(\);\s*\n\s*checkoutAttemptRef\.current = null;/
+    );
   });
 });
 
