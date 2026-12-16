@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using Core.Common;
 using Core.DTOs;
 using Core.Logging;
@@ -79,6 +80,10 @@ public partial class WpfDialogService : IDialogService
             && !dispatcher.HasShutdownFinished
             && dispatcher.Thread.IsAlive;
     }
+
+    // Test seam: WPF UI tests can supply an active dispatcher without creating a process-wide Application.
+    protected virtual Dispatcher? ResolveUiDispatcher()
+        => HasActiveUiDispatcher() ? Application.Current!.Dispatcher : null;
 
     public async Task<object?> ShowModalAsync(object content, string? dialogIdentifier = null)
     {
@@ -180,7 +185,8 @@ public partial class WpfDialogService : IDialogService
 
     private void ShowNotificationDialog(string title, string message, CustomDialogType type, string methodName)
     {
-        if (!HasActiveUiDispatcher())
+        var dispatcher = ResolveUiDispatcher();
+        if (dispatcher is null)
         {
             string logMessage = $"[NO-OP DIALOG SUPPRESSED] Sin Dispatcher UI activo en {methodName}. Diálogo suprimido: {title} - {message}";
             _logger?.LogWarning(logMessage);
@@ -196,21 +202,27 @@ public partial class WpfDialogService : IDialogService
             return;
         }
 
-        using var _ = TrackModal();
-        if (Application.Current.Dispatcher.CheckAccess())
+        if (dispatcher.CheckAccess())
         {
-            var dialog = new CustomDialogWindow(title, message, type);
-            dialog.ShowDialog();
+            using var _ = TrackModal();
+            PresentNotificationDialog(title, message, type);
         }
         else
         {
             // 8.9-B7: los diálogos informativos no bloquean el hilo de llamada (servicio/polling);
             // se envían al hilo UI en async y se reportan fallos vía SafeFireAndForget.
-            Application.Current.Dispatcher.InvokeAsync(() =>
+            dispatcher.InvokeAsync(() =>
             {
-                var dialog = new CustomDialogWindow(title, message, type);
-                dialog.ShowDialog();
+                using var _ = TrackModal();
+                PresentNotificationDialog(title, message, type);
             }).Task.SafeFireAndForget($"WpfDialogService.{methodName}");
         }
+    }
+
+    // Test seam: lets UI tests observe modal tracking across ShowDialog without opening a real window.
+    protected virtual void PresentNotificationDialog(string title, string message, CustomDialogType type)
+    {
+        var dialog = new CustomDialogWindow(title, message, type);
+        dialog.ShowDialog();
     }
 }

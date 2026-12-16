@@ -244,7 +244,8 @@
                             <Grid Grid.Column="1">
                                 <TextBox x:Name="AmountBox" MaxLength="15"
                                          AutomationProperties.AutomationId="CashTransaction_AmountInput"
-                                         b:IntegerTextBoxBehavior.IsIntegerOnly="True"
+                                         b:NumericInputBehavior.IsEnabled="True"
+                                         b:NumericInputBehavior.Kind="Money"
                                          Style="{StaticResource EmbeddedTextBoxStyle}"
                                          FontSize="15" FontWeight="SemiBold" Foreground="#0F172A"
                                          TextAlignment="Right" Padding="10,0" VerticalAlignment="Center"/>

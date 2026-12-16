@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using MaterialDesignThemes.Wpf;
 
@@ -8,7 +9,7 @@ namespace Desktop.Client.Views;
 
 public partial class CashTransactionDialog : UserControl
 {
-    public long Amount { get; private set; }
+    public decimal Amount { get; private set; }
     public string Reason { get; private set; } = string.Empty;
 
     public bool IsIncome { get; }
@@ -67,6 +68,17 @@ public partial class CashTransactionDialog : UserControl
         ReasonCounter.Text = $"{ReasonBox.Text.Length} / 40";
     }
 
+    public static bool TryParseAmount(string? text, out decimal amount)
+    {
+        if (!DesktopMoneyParser.TryParse(text, out amount) || amount <= 0m)
+        {
+            amount = 0m;
+            return false;
+        }
+
+        return true;
+    }
+
     private void Confirm_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(AmountBox.Text))
@@ -75,7 +87,7 @@ public partial class CashTransactionDialog : UserControl
             return;
         }
 
-        if (!long.TryParse(AmountBox.Text, out long amount) || amount <= 0)
+        if (!TryParseAmount(AmountBox.Text, out decimal amount))
         {
             ShowError("El monto debe ser un número positivo mayor que cero.");
             return;

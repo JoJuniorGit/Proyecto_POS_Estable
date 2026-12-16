@@ -67,6 +67,32 @@ public class CashLegacyDialogsTests
         Assert.Equal(expected, CashTransactionDialog.ResolveConfirmLabel(title));
     }
 
+    [Theory]
+    [InlineData("1500,50", 1500.50)]
+    [InlineData("1500.50", 1500.50)]
+    [InlineData("1.500,50", 1500.50)]
+    [InlineData("0,50", 0.50)]
+    public void TryParseAmount_AcceptsDecimalCommaAndDotCents(string input, double expected)
+    {
+        Assert.True(CashTransactionDialog.TryParseAmount(input, out decimal amount));
+        Assert.Equal((decimal)expected, amount);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("abc")]
+    [InlineData("1.2.3")]
+    [InlineData("0")]
+    [InlineData("0,00")]
+    [InlineData("-1500,50")]
+    public void TryParseAmount_RejectsNonPositiveOrInvalidText(string? input)
+    {
+        Assert.False(CashTransactionDialog.TryParseAmount(input, out decimal amount));
+        Assert.Equal(0m, amount);
+    }
+
     [Fact]
     public void CashAmountXaml_DeclaresTheEnterpriseContractWithoutLegacyEnglishActions()
     {
@@ -106,6 +132,9 @@ public class CashLegacyDialogsTests
         Assert.Contains("MaxLength=\"40\"", xaml, StringComparison.Ordinal);
         Assert.Contains("Content=\"Cancelar\"", xaml, StringComparison.Ordinal);
         Assert.Contains("AutomationProperties.AutomationId=\"CashTransaction_ConfirmButton\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("b:NumericInputBehavior.IsEnabled=\"True\"", xaml, StringComparison.Ordinal);
+        Assert.Contains("b:NumericInputBehavior.Kind=\"Money\"", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("IntegerTextBoxBehavior.IsIntegerOnly", xaml, StringComparison.Ordinal);
         Assert.DoesNotContain("Bs.S", xaml, StringComparison.Ordinal);
 
         Assert.Contains("\"Ingreso de caja\"", codeBehind, StringComparison.Ordinal);
@@ -114,6 +143,7 @@ public class CashLegacyDialogsTests
         Assert.Contains("\"Confirmar retiro\"", codeBehind, StringComparison.Ordinal);
         Assert.Contains("CurrencyDisplay.LocalCurrencySymbol", codeBehind, StringComparison.Ordinal);
         Assert.Contains("ReasonBox.Text.Length", codeBehind, StringComparison.Ordinal);
+        Assert.Contains("DesktopMoneyParser.TryParse", codeBehind, StringComparison.Ordinal);
 
         Assert.DoesNotContain("CANCEL", xaml, StringComparison.Ordinal);
         Assert.DoesNotContain("CONFIRM", xaml, StringComparison.Ordinal);
