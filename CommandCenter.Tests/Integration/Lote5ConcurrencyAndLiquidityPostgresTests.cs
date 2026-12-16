@@ -720,12 +720,27 @@ public sealed class Lote5ConcurrencyAndLiquidityPostgresTests
             sales.CompleteSaleAsync(sStock.Id, Rate, new[] { new PaymentInfo(2, 100m, 5000m, null) }));
         Assert.Equal(seqBeforeRollbacks, await GetInvoiceSequenceLastValueAsync(database.ConnectionString));
 
-        // Rollback por sobregiro de crédito (403 / CreditOverLimitRequiresAuthorizationException)
-        var sCredit = await sales.StartSaleAsync(admin.Id);
+        // Rollback por sobregiro de crédito (403 / CreditOverLimitRequiresAuthorizationException).
+        // S3 (#13): Admin/Manager completan el sobregiro directo; el rechazo con token aplica al cajero.
+        string cashierSuffix = Guid.NewGuid().ToString("N")[..6];
+        var cashier = new User
+        {
+            Name = "cajero_" + cashierSuffix,
+            Username = "cajero_" + cashierSuffix,
+            FullName = "Cajero PG5",
+            Cedula = "C-" + cashierSuffix,
+            PasswordHash = "x",
+            Role = UserRole.Cashier,
+            IsActive = true
+        };
+        salesDb.Users.Add(cashier);
+        await salesDb.SaveChangesAsync();
+
+        var sCredit = await sales.StartSaleAsync(cashier.Id);
         await sales.UpdateSaleCustomerAsync(sCredit.Id, customer.Id);
         await sales.AddItemAsync(sCredit.Id, prod.Id, 1m, Rate); // $20 > cupo $5
         await Assert.ThrowsAsync<CreditOverLimitRequiresAuthorizationException>(() =>
-            sales.CompleteCreditSaleAsync(sCredit.Id, new CreditSaleRequest { ExchangeRate = Rate }, admin.Id));
+            sales.CompleteCreditSaleAsync(sCredit.Id, new CreditSaleRequest { ExchangeRate = Rate }, cashier.Id));
         Assert.Equal(seqBeforeRollbacks, await GetInvoiceSequenceLastValueAsync(database.ConnectionString));
     }
 }

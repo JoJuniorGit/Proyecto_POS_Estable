@@ -1,4 +1,5 @@
 using Core.DTOs;
+using Core.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Sales.Module.DTOs;
@@ -36,6 +37,11 @@ public partial class SalesService
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // S3 (#13): elevated roles (Admin/Manager) complete an over-limit credit sale directly,
+        // matching the manual-price direct-override rule. The persisted role resolves fail-closed.
+        bool effectiveCreditOverLimitAuthorized = creditOverLimitAuthorized
+            || await IsElevatedCreditActorAsync(actingUserId, cancellationToken);
+
         return await CompleteSaleCoreAsync(
             saleId,
             request.ExchangeRate,
@@ -48,8 +54,24 @@ public partial class SalesService
             actingUserId,
             allowFinancedRemainder: true,
             idempotentRequestPath,
-            creditOverLimitAuthorized,
+            effectiveCreditOverLimitAuthorized,
             consumeCreditAuthorization);
+    }
+
+    private async Task<bool> IsElevatedCreditActorAsync(int? actingUserId, CancellationToken cancellationToken)
+    {
+        if (actingUserId is null or <= 0)
+        {
+            return false;
+        }
+
+        UserRole? role = await _context.Users
+            .AsNoTracking()
+            .Where(user => user.Id == actingUserId.Value && user.IsActive)
+            .Select(user => (UserRole?)user.Role)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return role.HasValue && AuthorizationService.IsElevatedRole(role.Value);
     }
 
     /// <summary>
