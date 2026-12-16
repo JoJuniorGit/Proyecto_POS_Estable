@@ -52,7 +52,7 @@ public partial class SalesController
                 return this.ApiForbidden("Acceso denegado: no tiene permisos para modificar esta venta.");
             }
 
-            bool isAuthorized = User.IsInRole("Admin") || User.IsInRole("Manager");
+            bool isAuthorized = await IsDirectManualPriceAllowedAsync(cancellationToken);
             var sale = await _salesService.UpdateSaleItemsAsync(id, request, isAuthorized, GetActorUserId(), cancellationToken);
             return Ok(sale);
         }

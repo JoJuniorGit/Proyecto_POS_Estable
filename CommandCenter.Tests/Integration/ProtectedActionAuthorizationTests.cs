@@ -9,6 +9,7 @@ using Backend.API.Hubs;
 using Backend.API.Services;
 using CommandCenter.Tests.Builders;
 using CommandCenter.Tests.Fixtures;
+using Core.Constants;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
@@ -44,6 +45,7 @@ public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAu
     private const string TestKey = "POS_Test_Super_Secret_Key_At_Least_32_Chars_Long!";
     private const string ForbiddenMessage = "Modificación de precios no autorizada. Se requiere rol de Administrador o Supervisor.";
     private const int CashierId = 70;
+    private const int ManagerId = 3;
     private const int AdminId = 2;
     private const int ProductId = 10;
     private const decimal Quantity = 2m;
@@ -267,6 +269,56 @@ public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAu
         Assert.Equal(0, await app.Db.SaleItems.CountAsync(saleItem => saleItem.SaleId == saleId));
     }
 
+    // ------------------------------------------- Wave 1 S2: política de precio manual en el PUT
+
+    [Fact]
+    public async Task UpdateSaleItems_ManagerWithCustomPrice_WhenPolicyRestrictedToAdmin_ReturnsForbiddenWithoutMutation()
+    {
+        var app = _app;
+        app.SetManualPriceAllowedRoles("Admin");
+        var saleId = await app.StartSaleAsync(CashierId);
+        await app.MarkSaleOnHoldClaimedByAsync(saleId, ManagerId);
+        using var manager = app.CreateClient(ManagerId, UserRole.Manager, "Gerente 3");
+
+        using var response = await SendUpdateItemsAsync(manager, saleId, BuildUpdateItemsPayload(), token: null);
+
+        await AssertPutPriceOverrideForbiddenAsync(response);
+        Assert.Equal(0, await app.Db.SaleItems.CountAsync(saleItem => saleItem.SaleId == saleId));
+    }
+
+    [Fact]
+    public async Task UpdateSaleItems_AdminWithCustomPrice_WhenPolicyRestrictedToAdmin_Succeeds()
+    {
+        var app = _app;
+        app.SetManualPriceAllowedRoles("Admin");
+        var saleId = await app.StartSaleAsync(CashierId);
+        await app.MarkSaleOnHoldClaimedByAsync(saleId, AdminId);
+        using var admin = app.CreateClient(AdminId, UserRole.Admin, "Admin Dos");
+
+        using var response = await SendUpdateItemsAsync(admin, saleId, BuildUpdateItemsPayload(), token: null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var item = body.GetProperty("items")[0];
+        Assert.Equal(CustomUsd, item.GetProperty("unitPrice").GetDecimal());
+        Assert.Equal(1, await app.Db.SaleItems.CountAsync(saleItem => saleItem.SaleId == saleId));
+    }
+
+    [Fact]
+    public async Task UpdateSaleItems_ManagerWithCustomPrice_WhenPolicyAllowsManager_Succeeds()
+    {
+        var app = _app;
+        app.SetManualPriceAllowedRoles("Admin,Manager");
+        var saleId = await app.StartSaleAsync(CashierId);
+        await app.MarkSaleOnHoldClaimedByAsync(saleId, ManagerId);
+        using var manager = app.CreateClient(ManagerId, UserRole.Manager, "Gerente 3");
+
+        using var response = await SendUpdateItemsAsync(manager, saleId, BuildUpdateItemsPayload(), token: null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, await app.Db.SaleItems.CountAsync(saleItem => saleItem.SaleId == saleId));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private static object BuildItemPayload(
@@ -351,6 +403,7 @@ public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAu
 
     private static object BuildUpdateItemsPayload() => new
     {
+        exchangeRate = ExchangeRate,
         items = new[]
         {
             new { productId = ProductId, quantity = Quantity, unitPrice = CustomUsd }
@@ -401,6 +454,13 @@ public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAu
 
         public AuthorizationTokenService TokenService { get; private set; } = null!;
 
+        private string? _manualPriceAllowedRolesCsv;
+
+        public void SetManualPriceAllowedRoles(string? rolesCsv)
+        {
+            _manualPriceAllowedRolesCsv = rolesCsv;
+        }
+
         public async Task InitializeAsync()
         {
             var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
@@ -408,7 +468,10 @@ public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAu
             Db = db;
             await TestDatabaseFactory.SeedStandardSalesDataAsync(db);
             // Sales.CashierId tiene FK a Users: los solicitantes/elevados deben existir.
-            db.Users.AddRange(CreateUser(CashierId, UserRole.Cashier), CreateUser(AdminId, UserRole.Admin));
+            db.Users.AddRange(
+                CreateUser(CashierId, UserRole.Cashier),
+                CreateUser(AdminId, UserRole.Admin),
+                CreateUser(ManagerId, UserRole.Manager));
             await db.SaveChangesAsync();
 
             TokenService = new AuthorizationTokenService(
@@ -431,6 +494,10 @@ public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAu
             var mediator = new Mock<IDomainEventDispatcher>();
             var cashDrawerService = new CashDrawerService(db);
             var settings = new Mock<ISystemSettingsService>();
+            settings.Setup(store => store.GetSettingAsync(It.IsAny<string>()))
+                .ReturnsAsync((string key) => key == SettingKeys.ManualPriceOverrideAllowedRoles
+                    ? _manualPriceAllowedRolesCsv
+                    : null);
             SalesService = new SalesService(
                 db,
                 inventory.Object,
@@ -485,6 +552,7 @@ public class ProtectedActionAuthorizationTests : IClassFixture<ProtectedActionAu
 
         public async Task ResetAsync()
         {
+            _manualPriceAllowedRolesCsv = null;
             await Db.SaleItems.ExecuteDeleteAsync();
             await Db.SalePayments.ExecuteDeleteAsync();
             await Db.CashTransactions.ExecuteDeleteAsync();
