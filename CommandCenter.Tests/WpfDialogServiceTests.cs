@@ -184,6 +184,67 @@ public class WpfDialogServiceTests
         }
     }
 
+    [Fact]
+    public void ShowInterruptedTransactionDialog_FromBackgroundThread_TracksModalInsideUiDispatchedDelegate()
+    {
+        Dispatcher? dispatcher = null;
+        Exception? startupFailure = null;
+        using var started = new ManualResetEventSlim(false);
+        var uiThread = new Thread(() =>
+        {
+            try
+            {
+                dispatcher = Dispatcher.CurrentDispatcher;
+                started.Set();
+                Dispatcher.Run();
+            }
+            catch (Exception exception)
+            {
+                startupFailure = exception;
+                started.Set();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "WpfDialogServiceInterruptedTransactionModalTrackingTest"
+        };
+        uiThread.SetApartmentState(ApartmentState.STA);
+        uiThread.Start();
+
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        Assert.Null(startupFailure);
+        Assert.NotNull(dispatcher);
+        var uiDispatcher = dispatcher!;
+
+        try
+        {
+            using var dialogService = new TestWpfDialogService(new ClientStateService(), uiDispatcher);
+            try
+            {
+                // Caller is off the dispatcher thread, exercising the InvokeAsync path.
+                Assert.False(uiDispatcher.CheckAccess());
+                dialogService.ShowInterruptedTransactionDialog("Cerrar Venta", "La conexión se interrumpió durante la operación.");
+
+                Assert.True(dialogService.DialogOpened.Wait(TimeSpan.FromSeconds(10)));
+                Assert.True(dialogService.DialogShownOnUiThread);
+                Assert.True(dialogService.ModalTrackedWhileDialogOpen);
+                Assert.True(dialogService.HasOpenModalDialog);
+
+                dialogService.ReleaseDialog.Set();
+                Assert.True(SpinWait.SpinUntil(() => !dialogService.HasOpenModalDialog, TimeSpan.FromSeconds(10)));
+            }
+            finally
+            {
+                dialogService.ReleaseDialog.Set();
+            }
+        }
+        finally
+        {
+            uiDispatcher.InvokeShutdown();
+            Assert.True(uiThread.Join(TimeSpan.FromSeconds(10)));
+        }
+    }
+
     private sealed class TestWpfDialogService : WpfDialogService, IDisposable
     {
         private readonly Dispatcher _dispatcher;
@@ -204,6 +265,14 @@ public class WpfDialogServiceTests
         protected override Dispatcher? ResolveUiDispatcher() => _dispatcher;
 
         protected override void PresentNotificationDialog(string title, string message, CustomDialogType type)
+        {
+            DialogShownOnUiThread = _dispatcher.CheckAccess();
+            ModalTrackedWhileDialogOpen = HasOpenModalDialog;
+            _dialogOpened.Set();
+            _releaseDialog.Wait(TimeSpan.FromSeconds(10));
+        }
+
+        protected override void PresentInterruptedTransactionDialog(string title, string message)
         {
             DialogShownOnUiThread = _dispatcher.CheckAccess();
             ModalTrackedWhileDialogOpen = HasOpenModalDialog;

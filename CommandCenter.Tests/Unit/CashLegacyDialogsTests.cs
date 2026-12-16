@@ -1,53 +1,18 @@
 using System;
 using System.IO;
-using Core.DTOs;
-using Core.Helpers;
-using Desktop.Client.Services;
 using Desktop.Client.Views;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
 
 /// <summary>
-/// Contrato enterprise de los dos modales legacy de caja mostrados por DialogHost
-/// (41-monto-efectivo / 42-transaccion-caja): geometría fija, copy en español y
+/// Contrato enterprise del modal legacy de caja mostrado por DialogHost
+/// (42-transaccion-caja): geometría fija, copy en español y
 /// símbolo/formatos monetarios tomados del perfil vigente.
 /// </summary>
 [Collection(CurrencyDisplayStateCollection.Name)]
 public class CashLegacyDialogsTests
 {
-    [Fact]
-    public void ExpectedCashLabel_UsesTheActiveLocalSymbolAndStandardFormatter()
-    {
-        var previousFormat = CurrencyDisplay.Current;
-        try
-        {
-            CurrencyDisplay.SetMonetaryProfile(null);
-            CurrencyDisplay.Current = MoneyDisplayFormat.Venezuelan;
-
-            Assert.Equal(
-                "Usar efectivo esperado (Bs.S 1.500,00)",
-                CashAmountDialog.BuildExpectedCashLabel(1500));
-
-            CurrencyDisplay.SetMonetaryProfile(new MonetaryProfileDto
-            {
-                Mode = MonetaryMode.Single,
-                PrimaryCurrencyCode = "EUR",
-                PrimaryCurrencySymbol = "€",
-                IsConfigured = true
-            });
-
-            Assert.Equal(
-                "Usar efectivo esperado (€ 1.500,00)",
-                CashAmountDialog.BuildExpectedCashLabel(1500));
-        }
-        finally
-        {
-            CurrencyDisplay.Current = previousFormat;
-            CurrencyDisplay.SetMonetaryProfile(null);
-        }
-    }
-
     [Theory]
     [InlineData("Cash In (Add Funds)", "Ingreso de caja")]
     [InlineData("Cash Out (Withdraw Funds)", "Retiro de caja")]
@@ -91,31 +56,6 @@ public class CashLegacyDialogsTests
     {
         Assert.False(CashTransactionDialog.TryParseAmount(input, out decimal amount));
         Assert.Equal(0m, amount);
-    }
-
-    [Fact]
-    public void CashAmountXaml_DeclaresTheEnterpriseContractWithoutLegacyEnglishActions()
-    {
-        var xaml = File.ReadAllText(ResolveFile("CashAmountDialog.xaml"));
-        var codeBehind = File.ReadAllText(ResolveFile("CashAmountDialog.xaml.cs"));
-
-        Assert.Contains("Width=\"460\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("Text=\"Monto en efectivo\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("Text=\"Ingrese el monto físico en efectivo para continuar.\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("Content=\"Cancelar\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("Content=\"Confirmar\"", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Bs.S", xaml, StringComparison.Ordinal);
-
-        Assert.Contains("BuildExpectedCashLabel", codeBehind, StringComparison.Ordinal);
-        Assert.Contains("CurrencyDisplay.LocalCurrencySymbol", codeBehind, StringComparison.Ordinal);
-        Assert.Contains("CurrencyDisplay.FormatSecondary", codeBehind, StringComparison.Ordinal);
-        Assert.DoesNotContain("Bs.S", codeBehind, StringComparison.Ordinal);
-
-        Assert.DoesNotContain("CANCEL", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("CONFIRM", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Keep expected cash", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Enter Amount", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("DropShadowEffect", xaml, StringComparison.Ordinal);
     }
 
     [Fact]

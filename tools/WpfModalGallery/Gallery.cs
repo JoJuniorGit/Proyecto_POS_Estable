@@ -555,9 +555,6 @@ internal sealed class Gallery
         WindowCapture("error", "Diálogo de error", () =>
             new CustomDialogWindow("Error", "No se pudo conectar con el servidor. Verifique la red.", CustomDialogType.Error));
 
-        ControlCapture("monto-efectivo", "Monto de efectivo", () =>
-            new CashAmountDialog("Monto de apertura de caja", 1500));
-
         ControlCapture("transaccion-caja", "Transacción de caja", () =>
             new CashTransactionDialog("Ingreso de caja"));
 

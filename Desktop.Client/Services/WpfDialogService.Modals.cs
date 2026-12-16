@@ -325,18 +325,27 @@ public partial class WpfDialogService
 
     public void ShowInterruptedTransactionDialog(string title, string message)
     {
-        if (Application.Current == null) return;
-        using var _ = TrackModal();
+        // ResolveUiDispatcher() returns null when Application.Current is absent, preserving the no-op guard.
+        var dispatcher = ResolveUiDispatcher();
+        if (dispatcher == null) return;
+
         Action openDialog = () =>
         {
-            var vm = new ViewModels.InterruptedTransactionViewModel(title, message);
-            var dialog = new InterruptedTransactionDialog(vm);
-            dialog.Owner = Application.Current.MainWindow;
-            dialog.ShowDialog();
+            using var _ = TrackModal();
+            PresentInterruptedTransactionDialog(title, message);
         };
 
-        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
-        else Application.Current.Dispatcher.InvokeAsync(openDialog).Task.SafeFireAndForget("WpfDialogService.ShowInterruptedTransactionDialog");
+        if (dispatcher.CheckAccess()) openDialog();
+        else dispatcher.InvokeAsync(openDialog).Task.SafeFireAndForget("WpfDialogService.ShowInterruptedTransactionDialog");
+    }
+
+    // Test seam: lets UI tests observe modal tracking across ShowDialog without opening a real window.
+    protected virtual void PresentInterruptedTransactionDialog(string title, string message)
+    {
+        var vm = new ViewModels.InterruptedTransactionViewModel(title, message);
+        var dialog = new InterruptedTransactionDialog(vm);
+        dialog.Owner = Application.Current.MainWindow;
+        dialog.ShowDialog();
     }
 
     public async System.Threading.Tasks.Task<CustomerDto?> ShowCustomerPickerAsync()
