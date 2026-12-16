@@ -210,9 +210,22 @@ public class PettyCashService : IPettyCashService
                 int cashMethodId = await ResolveCashPaymentMethodIdAsync(request.Currency, drawerContext, cancellationToken);
                 string drawerCurrencyCode = ResolveDrawerCurrencyCode(request.Currency, drawerContext);
 
-                decimal physicalBalance = await _cashDrawerService.GetPhysicalBalanceAsync(session.Id, request.Currency, cancellationToken);
                 decimal requiredAmount = request.Currency == PettyCashCurrency.Usd ? amountUsd : amountBsS;
-                if (physicalBalance < requiredAmount)
+                // S2 (#9): the chosen cash method must cover the payout; the currency aggregate is
+                // only a legacy fallback for sessions without per-method balance rows.
+                var methodBalances = await _cashDrawerService.GetPhysicalMethodBalancesAsync(session.Id, cancellationToken);
+                decimal availableForExpense;
+                if (methodBalances is { Count: > 0 })
+                {
+                    availableForExpense = methodBalances
+                        .FirstOrDefault(balance => balance.PaymentMethodId == cashMethodId)?.CurrentBalance ?? 0m;
+                }
+                else
+                {
+                    availableForExpense = await _cashDrawerService.GetPhysicalBalanceAsync(session.Id, request.Currency, cancellationToken);
+                }
+
+                if (availableForExpense < requiredAmount)
                 {
                     // 8.153 (SEC-06): sin exponer el efectivo disponible (arqueo ciego); el monto
                     // requerido es dato del propio operador que asienta el gasto.

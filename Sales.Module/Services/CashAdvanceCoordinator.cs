@@ -26,19 +26,23 @@ public partial class CashAdvanceCoordinator
     // 8.211-T3c3c1 (S4): local cash precision depends on the profile regime. Null keeps the
     // historical integer rule (legacy/fail-safe).
     private readonly IMonetaryProfileService? _monetaryProfileService;
+    // Lote 12 (S9): TTL configurado de idempotencia; el fallback sin registro es 24 h.
+    private readonly TimeSpan _idempotencyTtl;
 
     public CashAdvanceCoordinator(
         SalesDbContext context,
         ISalesService salesService,
         ICashDrawerService cashDrawerService,
         ISystemSettingsService settingsService,
-        IMonetaryProfileService? monetaryProfileService = null)
+        IMonetaryProfileService? monetaryProfileService = null,
+        IdempotencyTtl? idempotencyTtl = null)
     {
         _context = context;
         _salesService = salesService;
         _cashDrawerService = cashDrawerService;
         _settingsService = settingsService;
         _monetaryProfileService = monetaryProfileService;
+        _idempotencyTtl = idempotencyTtl?.Value ?? IdempotencyTtl.Default;
     }
 
     public async Task<CashAdvanceResultDto> ProcessAsync(
@@ -227,6 +231,10 @@ public partial class CashAdvanceCoordinator
                 anchoredRate = createdSale.AppliedRate;
             }
 
+            // S1 (#8): the legacy path carries only the electronic receiver; the physical outflow
+            // must debit the active physical cash method of the local drawer currency.
+            int expensePaymentMethodId = await ResolveLegacyPhysicalCashMethodIdAsync(paymentMethodId, cancellationToken);
+
             var expenseTx = await _cashDrawerService.AddTransactionAsync(
                 sessionId: sessionId,
                 type: CashTransactionType.Expense,
@@ -237,7 +245,7 @@ public partial class CashAdvanceCoordinator
                 description: $"Adelanto de Efectivo - {paymentMethodName} {commissionPercentage:0}% {activeUserName}",
                 referenceId: createdSale?.Id,
                 isPhysicalCash: true,
-                paymentMethodId: paymentMethodId,
+                paymentMethodId: expensePaymentMethodId,
                 cancellationToken: cancellationToken
             );
 
@@ -317,6 +325,41 @@ public partial class CashAdvanceCoordinator
         }
     }
 
+    private async Task<int> ResolveLegacyPhysicalCashMethodIdAsync(
+        int paymentMethodId,
+        CancellationToken cancellationToken)
+    {
+        var physicalMethods = await _context.PaymentMethods
+            .AsNoTracking()
+            .Where(method => method.IsCash && method.IsActive && !method.IsDeleted)
+            .OrderBy(method => method.DisplayOrder)
+            .ThenBy(method => method.Id)
+            .ToListAsync(cancellationToken);
+
+        if (physicalMethods.Count == 0)
+        {
+            // Legacy fixtures without seeded physical cash methods keep the historical method.
+            return paymentMethodId;
+        }
+
+        var profile = await ResolveProfileOrNullAsync(cancellationToken);
+        string localCurrency = profile is null
+            ? PaymentMethodCurrencyResolver.LocalCurrency
+            : CashDrawerBalanceService.ResolveLocalCurrency(profile);
+        string? localIso = CurrencyCodeNormalizer.NormalizeToIso(localCurrency);
+        var allowedCurrencies = CashDrawerBalanceService.ResolveAllowedCurrencies(profile, localCurrency);
+
+        var validPhysicalMethods = physicalMethods
+            .Where(method => NormalizeCurrency(method) is { } currency && allowedCurrencies.Contains(currency))
+            .ToList();
+
+        var physicalMethod = validPhysicalMethods.FirstOrDefault(method =>
+                string.Equals(NormalizeCurrency(method), localIso, StringComparison.Ordinal))
+            ?? (validPhysicalMethods.Count > 0 ? validPhysicalMethods[0] : physicalMethods[0]);
+
+        return physicalMethod.Id;
+    }
+
     private async Task<CashAdvanceResultDto?> TryReadIdempotentAdvanceAsync(
         CashAdvanceIdempotency idempotency,
         CancellationToken cancellationToken)
@@ -358,7 +401,7 @@ public partial class CashAdvanceCoordinator
             ResponseBody = idempotency.SerializeResponse(result),
             UserId = idempotency.UserId,
             CreatedAtUtc = now,
-            ExpiresAtUtc = now.AddHours(24)
+            ExpiresAtUtc = now.Add(_idempotencyTtl)
         });
 
         await _context.SaveChangesAsync(cancellationToken);
@@ -381,17 +424,7 @@ public partial class CashAdvanceCoordinator
     }
 
     private static bool IsIdempotentRequestUniqueViolation(DbUpdateException ex)
-    {
-        if (ex.InnerException is Npgsql.PostgresException postgresException)
-        {
-            return postgresException.SqlState == "23505"
-                && (string.IsNullOrEmpty(postgresException.ConstraintName)
-                    || postgresException.ConstraintName.Contains("IdempotentRequests", StringComparison.Ordinal));
-        }
-
-        return ex.Message.Contains("IdempotentRequests", StringComparison.Ordinal)
-            || ex.InnerException?.Message.Contains("IdempotentRequests", StringComparison.Ordinal) == true;
-    }
+        => IdempotencyExceptionHelper.IsIdempotentRequestUniqueViolation(ex);
 
     /// <summary>
     /// 8.211-T3c3c1 (S4): Single cash is fractional (2dp primary) and Dual non-VES uses the

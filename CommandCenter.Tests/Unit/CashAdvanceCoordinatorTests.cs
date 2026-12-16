@@ -1,5 +1,8 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
+using CommandCenter.Tests.Builders;
+using CommandCenter.Tests.TestHelpers;
 using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
@@ -459,5 +462,52 @@ public class CashAdvanceCoordinatorTests
         var payment = await context.SalePayments.AsNoTracking()
             .SingleAsync(p => p.SaleId == result.RelatedSaleId!.Value);
         Assert.Equal("COP", payment.CurrencyCode);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_LegacyTransferOverPhysicalCash_DebitsPhysicalMethodAndKeepsDigitalExpectedAt105()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+
+        var settingsMock = new Mock<ISystemSettingsService>();
+        settingsMock.Setup(s => s.GetSettingAsync(Core.Constants.SettingKeys.CashAdvanceTransferCommissionPct))
+            .ReturnsAsync("5.0");
+        settingsMock.Setup(s => s.GetSettingAsync(Core.Constants.SettingKeys.CashAdvanceCashCommissionPct))
+            .ReturnsAsync("10.0");
+
+        var profile = CreateProfileMock(MonetaryMode.Dual, "USD", "VES");
+        var (coordinator, drawerService) = CreateCoordinator(context, settingsMock.Object, profile.Object);
+        var session = await drawerService.OpenSessionAsync(1000m, 50m, openingBalanceUsd: 100m);
+
+        var result = await coordinator.ProcessAsync(
+            sessionId: session.Id,
+            requestedAmountLocal: 100m,
+            paymentMethodId: 4,
+            paymentMethodName: "Pago Móvil",
+            isTransfer: true,
+            exchangeRate: 50m);
+
+        Assert.Equal(100m, result.RequestedAmountLocal);
+        Assert.Equal(5m, result.CommissionAmountLocal);
+        Assert.Equal(105m, result.TotalChargedLocal);
+
+        Assert.Equal(2, result.ExpenseTransaction.PaymentMethodId);
+        Assert.True(result.ExpenseTransaction.IsPhysicalCash);
+        Assert.Equal(100m, result.ExpenseTransaction.AmountLocal);
+        Assert.Equal(4, result.IncomeTransaction.PaymentMethodId);
+        Assert.False(result.IncomeTransaction.IsPhysicalCash);
+
+        var methodBalances = await drawerService.GetPhysicalMethodBalancesAsync(session.Id);
+        Assert.Equal(900m, methodBalances.Single(balance => balance.PaymentMethodId == 2).CurrentBalance);
+        Assert.Equal(100m, methodBalances.Single(balance => balance.PaymentMethodId == 1).CurrentBalance);
+        Assert.Equal(900m, await drawerService.GetPhysicalBalanceAsync(session.Id, PettyCashCurrency.BsS));
+
+        var closure = DailyClosureTestHelper.CreateService(context);
+        var expected = await closure.GetExpectedTotalsByPaymentMethodAsync(DateTime.UtcNow);
+        var digitalExpected = Assert.Single(expected, total => total.PaymentMethodId == 4);
+        Assert.Equal(105m, digitalExpected.ExpectedAmountBsS);
+        var physicalExpected = Assert.Single(expected, total => total.PaymentMethodId == 2);
+        Assert.Equal(-100m, physicalExpected.ExpectedAmountBsS);
     }
 }

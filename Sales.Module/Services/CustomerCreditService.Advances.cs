@@ -701,11 +701,27 @@ public partial class CustomerCreditService
                     pocketCurrency,
                     cancellationToken);
 
-                decimal physicalBalance = await _cashDrawerService.GetPhysicalBalanceAsync(openSession.Id, pettyCurrency, cancellationToken);
-                if (physicalBalance < amount)
+                // S2 (#9): validate the chosen physical method's own balance. The currency
+                // aggregate is only the legacy fallback for sessions without per-method rows.
+                var methodBalances = await _cashDrawerService.GetPhysicalMethodBalancesAsync(openSession.Id, cancellationToken);
+                if (methodBalances is { Count: > 0 })
                 {
-                    throw new InvalidOperationException(
-                        $"Efectivo físico insuficiente en caja ({ResolveDisplayCurrencySymbol(pocketCurrency, ctx)}) para realizar la devolución del anticipo.");
+                    decimal methodBalance = methodBalances
+                        .FirstOrDefault(balance => balance.PaymentMethodId == cashMethodId)?.CurrentBalance ?? 0m;
+                    if (methodBalance < amount)
+                    {
+                        throw new InvalidOperationException(
+                            $"Efectivo físico insuficiente en caja ({ResolveDisplayCurrencySymbol(pocketCurrency, ctx)}) para realizar la devolución del anticipo.");
+                    }
+                }
+                else
+                {
+                    decimal physicalBalance = await _cashDrawerService.GetPhysicalBalanceAsync(openSession.Id, pettyCurrency, cancellationToken);
+                    if (physicalBalance < amount)
+                    {
+                        throw new InvalidOperationException(
+                            $"Efectivo físico insuficiente en caja ({ResolveDisplayCurrencySymbol(pocketCurrency, ctx)}) para realizar la devolución del anticipo.");
+                    }
                 }
 
                 decimal rate = await ResolveEffectiveRateForAdvanceAsync(ctx, cancellationToken);

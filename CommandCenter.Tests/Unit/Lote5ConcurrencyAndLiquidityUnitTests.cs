@@ -726,16 +726,87 @@ public sealed class Lote5ConcurrencyAndLiquidityUnitTests
         var stockSale = await harness.SalesDb.Sales.AsNoTracking().SingleAsync(s => s.Id == sStock.Id);
         Assert.Null(stockSale.InvoiceNumber);
 
-        // 2. Sobregiro de crédito -> CreditOverLimitRequiresAuthorizationException sin asignar InvoiceNumber
-        var sCredit = await harness.SalesService.StartSaleAsync(admin.Id);
+        // 2. Sobregiro de crédito -> CreditOverLimitRequiresAuthorizationException sin asignar InvoiceNumber.
+        // S3 (#13): elevated roles complete directly, so the over-limit rejection applies to Cashier.
+        var cashier = new User
+        {
+            Id = 77,
+            Name = "cajero_l5",
+            FullName = "Cajero L5",
+            Cedula = "V-00000077",
+            Username = "cajero_l5",
+            Role = UserRole.Cashier,
+            IsActive = true
+        };
+        harness.SalesDb.Users.Add(cashier);
+        await harness.SalesDb.SaveChangesAsync();
+
+        var sCredit = await harness.SalesService.StartSaleAsync(cashier.Id);
         await harness.SalesService.UpdateSaleCustomerAsync(sCredit.Id, customer.Id);
         await harness.SalesService.AddItemAsync(sCredit.Id, prod.Id, 1m, DefaultRate); // $20 > cupo $5
         await Assert.ThrowsAsync<CreditOverLimitRequiresAuthorizationException>(() =>
             harness.SalesService.CompleteCreditSaleAsync(sCredit.Id, new CreditSaleRequest
             {
                 ExchangeRate = DefaultRate
-            }, actingUserId: admin.Id));
+            }, actingUserId: cashier.Id));
         var creditSale = await harness.SalesDb.Sales.AsNoTracking().SingleAsync(s => s.Id == sCredit.Id);
         Assert.Null(creditSale.InvoiceNumber);
+    }
+
+    // ------------------------------------------------------------------
+    // 8. Per-method cash-out validation on chosen physical method
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public async Task RefundAdvanceCash_ChosenMethodWithoutBalance_IsRejectedWithoutNegativeMethodBalance()
+    {
+        using var harness = new Lote5Harness();
+        var (_, customer, admin) = await harness.SeedAsync(priceUsd: 10m);
+        harness.SalesDb.PaymentMethods.Add(new PaymentMethod
+        {
+            Id = 9,
+            Name = "Efectivo Bs.S Caja 2",
+            IsCash = true,
+            IsActive = true,
+            IsDeleted = false,
+            Currency = "Bs.S",
+            DisplayOrder = 9
+        });
+        await harness.SalesDb.SaveChangesAsync();
+
+        var session = await harness.Drawer.OpenSessionAsync(
+            1000m,
+            DefaultRate,
+            openingBalanceUsd: 100m,
+            requestedMethodBalances: new List<OpenSessionMethodBalanceRequest>
+            {
+                new() { PaymentMethodId = 2, OpeningAmount = 1000m },
+                new() { PaymentMethodId = 9, OpeningAmount = 0m }
+            });
+
+        await harness.CreditService.RegisterAdvanceAsync(new RegisterCustomerAdvanceRequest
+        {
+            CustomerId = customer.Id,
+            PaymentMethodId = 4,
+            Amount = 100m
+        }, admin.Id);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.CreditService.RefundAdvanceCashAsync(customer.Id, new RefundCustomerAdvanceRequest
+            {
+                Currency = "VES",
+                Amount = 100m,
+                DispensedCashPaymentMethodId = 9,
+                Reason = "Retiro desde método sin saldo"
+            }, admin.Id, admin.Id));
+
+        Assert.Contains("Efectivo físico insuficiente", ex.Message);
+
+        var balances = await harness.Drawer.GetPhysicalMethodBalancesAsync(session.Id);
+        Assert.Equal(1000m, balances.Single(balance => balance.PaymentMethodId == 2).CurrentBalance);
+        Assert.Equal(0m, balances.Single(balance => balance.PaymentMethodId == 9).CurrentBalance);
+        Assert.Equal(0, await harness.SalesDb.CashTransactions.CountAsync(t => t.Source == CashTransactionSource.CustomerAdvanceRefund));
+        var lot = await harness.SalesDb.CustomerCreditLots.AsNoTracking().SingleAsync(candidate => candidate.CustomerId == customer.Id);
+        Assert.Equal(100m, lot.RemainingAmount);
     }
 }
