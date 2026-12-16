@@ -10,6 +10,7 @@ using CommandCenter.Tests.Builders;
 using CommandCenter.Tests.Fixtures;
 using Core.DTOs;
 using Core.Entities;
+using Core.Interfaces;
 using Core.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -149,6 +150,75 @@ public class Phase3AuthenticationAndPolicyTests
         var result = await authController.ChangePasswordAsync(request);
         var badReq = Assert.IsType<BadRequestObjectResult>(result);
         Assert.NotNull(badReq.Value);
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_WithSamePassword_ReturnsPolicyViolationAndKeepsMustChangePassword()
+    {
+        var context = TestDatabaseFactory.CreateSalesDbContext();
+        const string password = "OldStrongPass123!";
+        const string initialStamp = "initial-stamp-same-password";
+        var initialHash = TestPasswordHashes.GetOrCreate(password);
+        var user = new User
+        {
+            Id = 12,
+            Username = "cajero3",
+            Cedula = "V-20000003",
+            PasswordHash = initialHash,
+            IsActive = true,
+            MustChangePassword = true,
+            SecurityStamp = initialStamp
+        };
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+
+        var authService = new AuthService(context, _policyService);
+        var result = await authService.ChangePasswordAsync("V-20000003", password, password);
+
+        Assert.Equal(PasswordChangeOutcome.PolicyViolation, result.Outcome);
+        Assert.Equal("La nueva contraseña debe ser diferente a la actual.", result.PolicyError);
+
+        var unchangedUser = await context.Users.AsNoTracking().SingleAsync(u => u.Id == 12);
+        Assert.True(unchangedUser.MustChangePassword);
+        Assert.Equal(initialHash, unchangedUser.PasswordHash);
+        Assert.Equal(initialStamp, unchangedUser.SecurityStamp);
+    }
+
+    [Fact]
+    public async Task ChangePassword_WithSamePassword_ReturnsBadRequestProblemDetails()
+    {
+        var context = TestDatabaseFactory.CreateSalesDbContext();
+        const string password = "OldStrongPass123!";
+        var user = new User
+        {
+            Id = 13,
+            Username = "cajero4",
+            Cedula = "V-20000004",
+            PasswordHash = TestPasswordHashes.GetOrCreate(password),
+            IsActive = true,
+            MustChangePassword = true,
+            SecurityStamp = "initial-stamp-controller-same"
+        };
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+
+        var tokenServiceMock = new Mock<ITokenService>();
+        var authController = new AuthController(new AuthService(context, _policyService), tokenServiceMock.Object);
+
+        var result = await authController.ChangePasswordAsync(new ChangePasswordRequest
+        {
+            Cedula = "V-20000004",
+            CurrentPassword = password,
+            NewPassword = password
+        });
+
+        var badReq = Assert.IsType<BadRequestObjectResult>(result);
+        var problem = Assert.IsType<ProblemDetails>(badReq.Value);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
+        Assert.Equal("La nueva contraseña debe ser diferente a la actual.", problem.Detail);
+
+        var unchangedUser = await context.Users.AsNoTracking().SingleAsync(u => u.Id == 13);
+        Assert.True(unchangedUser.MustChangePassword);
     }
 
     [Fact]

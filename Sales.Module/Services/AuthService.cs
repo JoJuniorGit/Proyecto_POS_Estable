@@ -298,6 +298,13 @@ public class AuthService : IAuthService
             return new PasswordChangeResult(PasswordChangeOutcome.PolicyViolation, PolicyError: policyError);
         }
 
+        if (PasswordHasher.VerifyPassword(newPassword, user.PasswordHash))
+        {
+            return new PasswordChangeResult(
+                PasswordChangeOutcome.PolicyViolation,
+                PolicyError: "La nueva contraseña debe ser diferente a la actual.");
+        }
+
         var newPasswordHash = PasswordHasher.HashPassword(newPassword);
         string newSecurityStamp = Guid.NewGuid().ToString("N");
 
