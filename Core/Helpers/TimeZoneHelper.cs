@@ -126,7 +126,7 @@ public static class TimeZoneHelper
         DateTime? effectiveEnd = endDate;
         if (!effectiveEnd.HasValue && defaultEndDateToToday)
         {
-            var today = GetVenezuelaDate();
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz));
             effectiveEnd = new DateTime(today.Year, today.Month, today.Day, 0, 0, 0, DateTimeKind.Unspecified);
         }
 
