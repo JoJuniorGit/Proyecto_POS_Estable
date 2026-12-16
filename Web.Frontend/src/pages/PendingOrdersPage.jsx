@@ -132,6 +132,58 @@ export function buildPendingAbonoPayments(paymentList, exchangeRate) {
   }));
 }
 
+/**
+ * S3 (#3): firma del intento lógico de abono parcial (venta + métodos/montos), sin la tasa viva.
+ * Un tick BCV no cambia la intención del cobro y no debe rotar la Idempotency-Key.
+ * @param {number} saleId
+ * @param {Array<object>} normalizedPayments
+ * @returns {string}
+ */
+function buildPendingAbonoIntentSignature(saleId, normalizedPayments) {
+  return JSON.stringify({
+    saleId,
+    payments: normalizedPayments.map((payment) => ({
+      paymentMethodId: payment.paymentMethodId,
+      ...(payment.customerCreditCurrency ? { customerCreditCurrency: payment.customerCreditCurrency } : {}),
+      amountUSD: payment.amountUSD,
+      amountBsS: payment.amountBsS,
+      referenceNumber: payment.referenceNumber,
+    })),
+  });
+}
+
+/**
+ * S3 (#3): resuelve el intento congelado `{ signature, key, payloadSnapshot }` de un abono
+ * parcial. La misma intención reutiliza clave y snapshot (con la tasa original); una edición
+ * de montos/métodos rota el intento.
+ * @param {{ signature: string, key: string, payloadSnapshot?: Array<object> } | undefined} batch
+ * @param {{ saleId: number, paymentList: Array<object>, exchangeRate: number }} intent
+ * @returns {{ signature: string, key: string, payloadSnapshot: Array<object> }}
+ */
+export function resolvePendingAbonoAttempt(batch, { saleId, paymentList, exchangeRate }) {
+  const normalizedPayments = buildPendingAbonoPayments(paymentList, exchangeRate);
+  const abonoSignature = buildPendingAbonoIntentSignature(saleId, normalizedPayments);
+  if (!batch || batch.signature !== abonoSignature || !batch.payloadSnapshot) {
+    return {
+      signature: abonoSignature,
+      key: generateIdempotencyKey('abono-batch'),
+      payloadSnapshot: normalizedPayments,
+    };
+  }
+  return batch;
+}
+
+/**
+ * S3 (#3): solo un 4xx confirmado descarta el intento congelado; red/timeout/5xx lo conservan
+ * para que el reintento reuse la misma Idempotency-Key y el mismo payload.
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+export function isConfirmedPendingAbonoRejection(err) {
+  const status = Number(err?.status);
+  return Number.isFinite(status) && status >= 400 && status < 500;
+}
+
 function PendingOrdersPageContent() {
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -651,27 +703,30 @@ function PendingOrdersPageContent() {
                   });
                 }
               } else {
-                const normalizedPayments = buildPendingAbonoPayments(paymentList, exchangeRate);
-                const abonoSignature = JSON.stringify({
-                  saleId: targetSaleId,
-                  exchangeRate,
-                  payments: normalizedPayments,
-                });
                 let batch = abonoBatchKeysRef.current.get(targetSaleId);
-                if (!batch || batch.signature !== abonoSignature) {
-                  batch = { signature: abonoSignature, key: generateIdempotencyKey('abono-batch') };
-                  abonoBatchKeysRef.current.set(targetSaleId, batch);
+                batch = resolvePendingAbonoAttempt(batch, {
+                  saleId: targetSaleId,
+                  paymentList,
+                  exchangeRate,
+                });
+                abonoBatchKeysRef.current.set(targetSaleId, batch);
+                try {
+                  await addPaymentsBatchToHoldSale(
+                    targetSaleId,
+                    batch.payloadSnapshot,
+                    batch.key
+                  );
+                } catch (err) {
+                  if (isConfirmedPendingAbonoRejection(err)) {
+                    abonoBatchKeysRef.current.delete(targetSaleId);
+                  }
+                  throw err;
                 }
-                await addPaymentsBatchToHoldSale(
-                  targetSaleId,
-                  normalizedPayments,
-                  batch.key
-                );
+                abonoBatchKeysRef.current.delete(targetSaleId);
                 setSelectedSaleForCheckout(null);
                 await releaseActiveLock();
                 await loadPendingData();
                 window.dispatchEvent(new CustomEvent('onHoldSalesUpdated'));
-                abonoBatchKeysRef.current.delete(targetSaleId);
 
                 setCompletedLiquidation({
                   invoiceNumber: null,
