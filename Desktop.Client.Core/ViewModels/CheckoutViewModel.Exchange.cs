@@ -14,6 +14,7 @@ public partial class CheckoutViewModel
 {
     private readonly PendingExchangeContext? _exchangeContext;
     private readonly ISalesReturnClientService? _salesReturnService;
+    private static readonly TimeSpan ExchangeReconciliationClockSkew = TimeSpan.FromSeconds(5);
 
     public PendingExchangeContext? ExchangeContext => _exchangeContext;
     public bool IsExchangeMode => _exchangeContext != null;
@@ -159,7 +160,14 @@ public partial class CheckoutViewModel
             ReturnItems = request.Items,
             Exchange = request.ExchangeOrder
         });
+        string? previousAttemptKey = _attemptKey.CurrentKey;
         request.IdempotencyKey = _attemptKey.GetOrCreate(exchangeSignature);
+        if (!string.Equals(previousAttemptKey, request.IdempotencyKey, StringComparison.Ordinal))
+        {
+            // S5 (#7): a retry that reuses the frozen key keeps the original attempt start;
+            // the small skew margin absorbs client/server clock drift for the timestamp guard.
+            _exchangeAttemptStartedUtc = DateTime.UtcNow - ExchangeReconciliationClockSkew;
+        }
         _lastExchangeRequest = request;
         _attemptSignature = exchangeSignature;
 
@@ -243,6 +251,7 @@ public partial class CheckoutViewModel
         ExchangeResult = result;
         _attemptKey.Reset();
         _attemptSignature = null;
+        _exchangeAttemptStartedUtc = default;
         CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger.Default.UnregisterAll(this);
         _dialogService?.CloseCurrentModal(result);
     }

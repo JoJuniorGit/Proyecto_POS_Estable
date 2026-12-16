@@ -21,6 +21,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     private readonly IdempotentAttemptKey _attemptKey = new();
     private string? _attemptSignature;
     private CreateSalesReturnRequest? _lastExchangeRequest;
+    private System.DateTime _exchangeAttemptStartedUtc;
 
     // 8.156 (CLEAN-05): preview canónico del servidor (fuente de verdad del gate de cobro).
     private const string CanonicalPreviewConnectionError =
@@ -280,6 +281,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         _cts = null;
         _attemptKey.Reset();
         _attemptSignature = null;
+        _exchangeAttemptStartedUtc = default;
     }
 
     [RelayCommand]
@@ -1208,7 +1210,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             {
                 var returns = await _salesReturnService.GetReturnsForSaleAsync(_exchangeContext.OriginalSaleId);
                 var match = returns
-                    .Where(r => r.ResolutionType == SalesReturnResolutionType.MerchandiseExchange)
+                    .Where(r => r.ResolutionType == SalesReturnResolutionType.MerchandiseExchange
+                        && r.CreatedAtUtc >= _exchangeAttemptStartedUtc)
                     .OrderByDescending(r => r.Id)
                     .FirstOrDefault(r => Math.Abs(r.TotalReturnedBsS - _exchangeContext.TotalReturnedBsS) <= 0.01m);
 
