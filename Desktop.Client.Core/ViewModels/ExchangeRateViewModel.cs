@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 
 namespace Desktop.Client.ViewModels;
 
-public partial class ExchangeRateViewModel : ObservableObject, IDisposable
+public partial class ExchangeRateViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private const int HistoryWindowSize = 365;
     private const int HistoryPageSize = 25;
@@ -438,6 +438,31 @@ public partial class ExchangeRateViewModel : ObservableObject, IDisposable
         {
             LoadAllAsync().SafeFireAndForget("ExchangeRateViewModel.MonetaryProfileChanged");
         }
+    }
+
+    public void ResetForLogout()
+    {
+        CurrentRate = 0m;
+        NewRateText = "0.00";
+        LastUpdated = null;
+        CanRetrySync = false;
+        IsLoading = false;
+        IsSaving = false;
+        IsHistoryLoading = false;
+        StatusMessage = null;
+
+        _historyRowCache.Clear();
+        _historyTotalCount = 0;
+        _historyTotalPages = 1;
+        _historyPage = 1;
+        _historyTargetPageInput = "1";
+        ClearHistory();
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        // La pantalla de tasa no expone propiedades derivadas del rol; XAML enlaza UserSession directamente.
     }
 
     public void Dispose()

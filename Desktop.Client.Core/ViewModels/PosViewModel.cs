@@ -18,7 +18,7 @@ namespace Desktop.Client.ViewModels;
 /// <summary>
 /// Orchestrates the POS UI, including product search, sales workflow, and coordination with the Cart logic.
 /// </summary>
-public partial class PosViewModel : ObservableObject, IDisposable
+public partial class PosViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private readonly ISalesService _salesService;
     private readonly IProductService _productService;
@@ -303,6 +303,13 @@ public partial class PosViewModel : ObservableObject, IDisposable
     }
 
     private readonly SemaphoreSlim _sessionInitializationGate = new(1, 1);
+
+    public void ResetForLogout() => ResetSession();
+
+    public void RefreshSessionPermissions()
+    {
+        // POS no expone permisos derivados del rol; la sesión y el guard de navegación viven en el shell.
+    }
 
     public void ResetSession()
     {

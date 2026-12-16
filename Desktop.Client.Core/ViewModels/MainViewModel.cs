@@ -74,6 +74,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private int _disposed;
     private int _notificationDialogOpen;
     private int _forceDisconnectHandled;
+    private int _sessionResetCompleted;
 
     public MainViewModel(
         UserSession? userSession,
@@ -273,6 +274,77 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// S6 (#6): limpia el estado cacheado de los ViewModels singleton al cerrar sesión. Es
+    /// idempotente frente a la invocación desde Logout/ForceDisconnected y desde SessionChanged:
+    /// se ejecuta una sola vez hasta que un nuevo login vuelva a habilitar el shell.
+    /// </summary>
+    private void ResetSessionViewModels()
+    {
+        if (Interlocked.Exchange(ref _sessionResetCompleted, 1) != 0)
+        {
+            return;
+        }
+
+        foreach (var viewModel in GetSessionResettableViewModels())
+        {
+            if (viewModel is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                viewModel.ResetForLogout();
+            }
+            catch (Exception)
+            {
+                // Un fallo de limpieza de una pantalla no debe impedir el logout ni el resto.
+            }
+        }
+    }
+
+    private void RefreshSessionPermissions()
+    {
+        Interlocked.Exchange(ref _sessionResetCompleted, 0);
+
+        foreach (var viewModel in GetSessionResettableViewModels())
+        {
+            if (viewModel is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                viewModel.RefreshSessionPermissions();
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    private ISessionResettable?[] GetSessionResettableViewModels() => new ISessionResettable?[]
+    {
+        _posViewModel,
+        _inventoryViewModel,
+        _salesHistoryViewModel,
+        _pendingOrdersViewModel,
+        _pendingPickupsViewModel,
+        _settingsViewModel,
+        _exchangeRateViewModel,
+        _cashDrawerViewModel,
+        _importProductsViewModel,
+        _supplierInvoiceViewModel,
+        _dailyClosureViewModel,
+        _usersManagementViewModel,
+        _stockKardexViewModel,
+        _stockCountViewModel,
+        _creditReceivablesViewModel,
+        _profitabilityViewModel
+    };
+
     private void OnLoginSuccess()
     {
         Core.Common.TaskExtensions.SafeFireAndForget(OnLoginSuccessAsync(), "MainViewModel.OnLoginSuccess");
@@ -283,6 +355,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         StartupTimeline.Mark("Wpf.Login.Success");
         // Un login nuevo rehabilita el cierre forzado para una futura revocación en esta instancia.
         Interlocked.Exchange(ref _forceDisconnectHandled, 0);
+        RefreshSessionPermissions();
 
         var fallbackView = WpfNavigationPolicy.GetFallbackView(UserSession?.CurrentUser?.Role);
         if (fallbackView == WpfNavigationPolicy.Pickups)
@@ -313,7 +386,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             Title = "INICIO DE SESIÓN";
             CurrentViewModel = _loginViewModel ?? new object();
-            _posViewModel?.ResetSession();
+            ResetSessionViewModels();
+        }
+        else
+        {
+            RefreshSessionPermissions();
         }
 
         // 8.150 (T10, spec WPF hub lifecycle): el canal de notificaciones admin solo vive en
@@ -356,9 +433,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             _pendingPickupsViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.ForceDisconnectPendingPickups");
             _creditReceivablesViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.ForceDisconnectCreditReceivables");
-            _posViewModel?.ResetSession();
 
             UserSession?.Logout();
+            ResetSessionViewModels();
 
             if (UserSession == null || !UserSession.IsLoggedIn)
             {
@@ -453,8 +530,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         _pendingPickupsViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LogoutPendingPickups");
         _creditReceivablesViewModel?.ReleaseActiveClaimAsync().SafeFireAndForget("MainViewModel.LogoutCreditReceivables");
-        _posViewModel?.ResetSession();
         UserSession?.Logout();
+        ResetSessionViewModels();
     }
 
     /// <summary>Shared shell guard: hidden items are also rejected by the navigation commands.</summary>

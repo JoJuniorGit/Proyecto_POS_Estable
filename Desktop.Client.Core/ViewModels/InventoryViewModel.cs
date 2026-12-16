@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 
 namespace Desktop.Client.ViewModels;
 
-public partial class InventoryViewModel : ObservableObject, IDisposable
+public partial class InventoryViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private readonly IProductService _productService;
     private readonly IExchangeRateService _exchangeRateService;
@@ -614,6 +614,82 @@ public partial class InventoryViewModel : ObservableObject, IDisposable
                 ClientStateLogger.LogWarning($"_loadLock ya liberado en MergeProductsAsync: {ex.Message}", nameof(InventoryViewModel));
             }
         }
+    }
+
+    public void ResetForLogout()
+    {
+        var oldCts = Interlocked.Exchange(ref _cancellationTokenSource, null);
+        try
+        {
+            oldCts?.Cancel();
+            oldCts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        Products.Clear();
+        CategoryFilterOptions.Clear();
+        PageNumbers.Clear();
+
+        _searchText = string.Empty;
+        OnPropertyChanged(nameof(SearchText));
+        _selectedCurrency = CurrencyDisplay.LocalCurrencyCode;
+        OnPropertyChanged(nameof(SelectedCurrency));
+        OnPropertyChanged(nameof(RetailPriceHeader));
+        OnPropertyChanged(nameof(WholesalePriceHeader));
+        ShowWholesale = false;
+        _selectedStatusFilter = "active";
+        OnPropertyChanged(nameof(SelectedStatusFilter));
+        _selectedCategoryFilter = CategoryOption.AllFilter;
+        OnPropertyChanged(nameof(SelectedCategoryFilter));
+
+        CurrentPage = 1;
+        TotalCount = 0;
+        TotalPages = 1;
+        PageSummary = "Página 1 de 1 (0 productos)";
+        TargetPageInput = "1";
+        SortBy = "name";
+        IsSortDescending = false;
+        HasMore = false;
+        IsSearching = false;
+        IsScanning = false;
+        IsRefreshing = false;
+
+        _selectedProductIds.Clear();
+        _selectAllFiltered = false;
+        _filteredMatchCount = 0;
+        _isApplyingSelection = false;
+        NotifySelectionChanged();
+
+        _lastQuickActionKind = null;
+        _lastQuickTarget = null;
+        OnPropertyChanged(nameof(HasLastQuickRepeat));
+        OnPropertyChanged(nameof(LastQuickRepeatIcon));
+        OnPropertyChanged(nameof(LastQuickRepeatToolTip));
+        RepeatLastActionCommand.NotifyCanExecuteChanged();
+
+        InventoryHealth?.Dispose();
+        InventoryHealth = null;
+        IsHealthSectionActive = false;
+
+        OnPropertyChanged(nameof(CanGoFirst));
+        OnPropertyChanged(nameof(CanGoPrevious));
+        OnPropertyChanged(nameof(CanGoNext));
+        OnPropertyChanged(nameof(CanGoLast));
+        OnPropertyChanged(nameof(IsSortedByName));
+        OnPropertyChanged(nameof(IsSortedBySku));
+        OnPropertyChanged(nameof(IsSortedByStock));
+        OnPropertyChanged(nameof(IsSortedByCost));
+        OnPropertyChanged(nameof(IsSortedByPrice));
+        NotifyPaginationCanExecute();
+
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        NotifyCatalogMutationCommands();
     }
 
     public void Dispose()

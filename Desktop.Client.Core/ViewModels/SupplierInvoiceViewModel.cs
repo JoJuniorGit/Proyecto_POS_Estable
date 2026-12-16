@@ -16,7 +16,7 @@ using ClientSupplierInvoiceService = Desktop.Client.Services.ISupplierInvoiceSer
 
 namespace Desktop.Client.ViewModels;
 
-public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
+public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     public const string UnifiedInvoiceFileFilter =
         "Todos los formatos de factura soportados (*.xlsx;*.xls;*.csv;*.xml;*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tiff;*.tif;*.pdf)|" +
@@ -753,6 +753,49 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         SetFileHeaders([]);
         ClearOcrReviewState();
         StatusMessage = "Seleccione un archivo de factura y un proveedor para comenzar.";
+        RefreshCommandStates();
+    }
+
+    public void ResetForLogout()
+    {
+        _lastScannedOcrFilePath = null;
+        _isCreatingProduct = false;
+        _isUpdatingBulkApproval = false;
+        _isPropagatingLinkedGroup = false;
+
+        ClearLines();
+        foreach (var mapping in ColumnMappings)
+        {
+            mapping.PropertyChanged -= OnColumnMappingChanged;
+        }
+        ColumnMappings.Clear();
+        _fileHeaders = [];
+        OnPropertyChanged(nameof(FileHeaders));
+        OnPropertyChanged(nameof(HasFileHeaders));
+        OnPropertyChanged(nameof(HasMappings));
+
+        SelectedFilePath = string.Empty;
+        InvoiceNumber = null;
+        SupplierRifOrNit = string.Empty;
+        SupplierCommercialName = string.Empty;
+        Suppliers.Clear();
+        SelectedSupplier = null;
+        StagedInvoice = null;
+        SelectedCurrency = _hasSecondaryCurrency ? CurrencyCodes.Usd : _primaryCurrencyOption;
+        SetAppliedRateTextProgrammatically(string.Empty);
+        _isRateManuallyEdited = false;
+        RoundingRule = MapGlobalUsdRoundingRule(_globalUsdRoundingRule);
+        IsBusy = false;
+        StatusMessage = "Seleccione un archivo de factura y un proveedor para comenzar.";
+        ClearOcrReviewState();
+
+        RefreshCommandStates();
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        OnPropertyChanged(nameof(CanMutateCatalog));
         RefreshCommandStates();
     }
 

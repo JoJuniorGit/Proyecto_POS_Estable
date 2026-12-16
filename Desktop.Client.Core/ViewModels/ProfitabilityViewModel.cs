@@ -21,7 +21,7 @@ public enum ProfitabilityViewMode
 /// rentabilidad (las comisiones son costo del negocio y nunca se suman al cliente), y el acceso
 /// queda restringido a Admin/Manager igual que el endpoint F3.
 /// </summary>
-public partial class ProfitabilityViewModel : ObservableObject, IDisposable
+public partial class ProfitabilityViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private readonly IProfitabilityClientService _profitabilityService;
     private readonly IFilePickerDialog _filePicker;
@@ -367,6 +367,57 @@ public partial class ProfitabilityViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(UnknownFeePaymentsCount));
         OnPropertyChanged(nameof(GlobalCostsNote));
         OnPropertyChanged(nameof(HasGlobalCostsNote));
+    }
+
+    public void ResetForLogout()
+    {
+        ResetSessionData();
+        NotifySessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        if (!CanViewProfitability)
+        {
+            ResetSessionData();
+        }
+
+        NotifySessionPermissions();
+    }
+
+    private void NotifySessionPermissions()
+    {
+        OnPropertyChanged(nameof(CanViewProfitability));
+        OnPropertyChanged(nameof(CanExport));
+    }
+
+    private void ResetSessionData()
+    {
+        var previous = Interlocked.Exchange(ref _loadCts, null);
+        try
+        {
+            previous?.Cancel();
+            previous?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _hasLoaded = false;
+        _summary = null;
+        ClearCollections();
+
+        IsLoading = false;
+        ErrorMessage = string.Empty;
+        IsExporting = false;
+        ExportStatus = string.Empty;
+        SelectedPreset = ProfitabilityPeriodPresetClient.Today;
+        CustomFromDate = DateTime.Today;
+        CustomToDate = DateTime.Today;
+        SelectedGroupBy = ProfitabilityGroupByClient.Day;
+        ViewMode = ProfitabilityViewMode.Both;
+
+        NotifySummaryProperties();
     }
 
     public void Dispose()

@@ -17,7 +17,7 @@ using System.Threading.Tasks;
 
 namespace Desktop.Client.ViewModels;
 
-public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDisposable
+public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDisposable, ISessionResettable
 {
     private readonly ISalesService _salesService;
     private readonly IExchangeRateService _exchangeRateService;
@@ -686,6 +686,54 @@ public partial class PendingOrdersViewModel : PaginatedListViewModelBase, IDispo
             await EnsureLoadedAsync();
             if (releaseMessage != null) SuccessMessage = releaseMessage;
         }
+    }
+
+    public void ResetForLogout()
+    {
+        var cts = Interlocked.Exchange(ref _searchCts, null);
+        try
+        {
+            cts?.Cancel();
+            cts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _loadGeneration++;
+        _reloadPage = null;
+        _loaded = false;
+        SearchRefreshTask = Task.CompletedTask;
+
+        PendingSales.Clear();
+        SearchQuery = string.Empty;
+        OnPropertyChanged(nameof(SearchQuery));
+        CurrentExchangeRate = 1m;
+        SuccessMessage = null;
+        IsDetailOpen = false;
+        DetailSale = null;
+        DetailModel = null;
+        IsDetailBusy = false;
+        IsLoading = false;
+
+        ApplyPagination(1, 0);
+        CurrentPage = 1;
+        TargetPageInput = "1";
+        NotifyListPresentation();
+        NotifyDetailNavigation();
+
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        OnPropertyChanged(nameof(CanForceRelease));
+        OnPropertyChanged(nameof(CanCancelOrders));
+        NotifyDetailNavigation();
+        LiquidarAbonarCommand.NotifyCanExecuteChanged();
+        EditarCommand.NotifyCanExecuteChanged();
+        AnularPedidoCommand.NotifyCanExecuteChanged();
+        LiberarBloqueoCommand.NotifyCanExecuteChanged();
     }
 
     public void Dispose()

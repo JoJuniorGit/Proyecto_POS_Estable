@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -11,7 +12,7 @@ using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
 
-public partial class UsersManagementViewModel : ObservableObject, IDisposable
+public partial class UsersManagementViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private readonly IUserService _userService;
     private readonly UserSession _userSession;
@@ -20,6 +21,64 @@ public partial class UsersManagementViewModel : ObservableObject, IDisposable
     private bool _disposed;
 
     public CustomerManagementViewModel CustomerViewModel { get; }
+
+    public void ResetForLogout()
+    {
+        var oldToastCts = _toastCts;
+        _toastCts = null;
+        try
+        {
+            oldToastCts?.Cancel();
+            oldToastCts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _allUsers.Clear();
+        _filteredUsers.Clear();
+        Users.Clear();
+        UserPageNumbers.Clear();
+
+        UserSearchQuery = string.Empty;
+        OnPropertyChanged(nameof(UserSearchQuery));
+        SelectedUserRoleFilter = UserRoleFilters[0];
+        OnPropertyChanged(nameof(SelectedUserRoleFilter));
+        SelectedUserStatusFilter = UserStatusFilters[0];
+        OnPropertyChanged(nameof(SelectedUserStatusFilter));
+
+        UserCurrentPage = 1;
+        UserTotalPages = 0;
+        UserFilteredCount = 0;
+        UserTargetPageInput = "1";
+        OnPropertyChanged(nameof(UserCurrentPage));
+        OnPropertyChanged(nameof(UserTotalPages));
+        OnPropertyChanged(nameof(UserFilteredCount));
+        OnPropertyChanged(nameof(UserTargetPageInput));
+        OnPropertyChanged(nameof(UserPageSummary));
+        OnPropertyChanged(nameof(CanGoFirstUser));
+        OnPropertyChanged(nameof(CanGoPreviousUser));
+        OnPropertyChanged(nameof(CanGoNextUser));
+        OnPropertyChanged(nameof(CanGoLastUser));
+        OnPropertyChanged(nameof(TotalUserCount));
+
+        SelectedUser = null;
+        ResetForm();
+        IsUserModalOpen = false;
+        UserModalError = null;
+        IsUserSaving = false;
+        ToastMessage = null;
+        IsToastVisible = false;
+        StatusMessage = string.Empty;
+        SelectedTabIndex = 0;
+
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        OnPropertyChanged(nameof(IsEditingSelf));
+    }
 
     public void Dispose()
     {

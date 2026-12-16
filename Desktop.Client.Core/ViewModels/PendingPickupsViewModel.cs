@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 
 namespace Desktop.Client.ViewModels;
 
-public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisposable
+public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisposable, ISessionResettable
 {
     private readonly ISalesService _salesService;
     private readonly IDialogService _dialogService;
@@ -1023,6 +1023,64 @@ public partial class PendingPickupsViewModel : PaginatedListViewModelBase, IDisp
             $"Nota_Despacho_{receipt.SaleId}_{receipt.DeliveryId}_{DateTime.Now:yyyyMMdd_HHmmss}.pdf");
         await File.WriteAllBytesAsync(filePath, bytes);
         Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true });
+    }
+
+    public void ResetForLogout()
+    {
+        CancelSearchSource(Interlocked.Exchange(ref _searchCts, null));
+        CancelCopyFeedback();
+
+        _loadGeneration++;
+        _reloadPage = null;
+        _deliverAttempt.Reset();
+        _allMatchCount = 0;
+        _notPickedUpMatchCount = 0;
+        _partialMatchCount = 0;
+        FilterReloadTask = Task.CompletedTask;
+        SearchRefreshTask = Task.CompletedTask;
+
+        Pickups.Clear();
+        FilteredPickups.Clear();
+
+        _suppressFilterReload = true;
+        try
+        {
+            SearchQuery = string.Empty;
+            SelectedStatusFilter = PickupStatusFilter.All;
+            SelectedSortOption = SortOptions[0];
+        }
+        finally
+        {
+            _suppressFilterReload = false;
+        }
+
+        IsLoading = false;
+        SuccessMessage = null;
+        SelectedCustody = null;
+        IsDetailOpen = false;
+        DetailPickup = null;
+        DetailModel = null;
+        IsPhoneCopied = false;
+        ClearDetailLockState();
+
+        ApplyPagination(1, 0);
+        CurrentPage = 1;
+        TargetPageInput = "1";
+        NotifyPresentationChanged();
+
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        if (!CanForceRelease)
+        {
+            CanForceReleaseDetail = false;
+        }
+
+        OnPropertyChanged(nameof(CanForceRelease));
+        OnPropertyChanged(nameof(CanReturnDetailPickup));
+        NotifyDetailNavigation();
     }
 
     private bool _disposed;

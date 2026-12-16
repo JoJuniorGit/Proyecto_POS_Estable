@@ -17,7 +17,7 @@ using Desktop.Client.Presentation;
 
 namespace Desktop.Client.ViewModels;
 
-public partial class SalesHistoryViewModel : ObservableObject, IDisposable
+public partial class SalesHistoryViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private readonly ISalesService _salesService;
     private readonly Action<Action> _dispatchAction;
@@ -801,6 +801,102 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         {
             _target.Add(_item);
         }
+    }
+
+    public void ResetForLogout()
+    {
+        CancelPendingOperations();
+        ResetSessionState();
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        OnPropertyChanged(nameof(CanReturnSelectedSale));
+        ReturnSelectedSaleCommand.NotifyCanExecuteChanged();
+    }
+
+    private void CancelPendingOperations()
+    {
+        CancelAndDispose(ref _searchCts);
+        CancelAndDispose(ref _selectionCts);
+        CancelAndDispose(ref _searchDebounceCts);
+    }
+
+    private static void CancelAndDispose(ref CancellationTokenSource? source)
+    {
+        var pending = Interlocked.Exchange(ref source, null);
+        try
+        {
+            pending?.Cancel();
+            pending?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private void ResetSessionState()
+    {
+        _hasLoaded = false;
+        _isDirty = false;
+
+        Sales.Clear();
+        _pageBuffer.Clear();
+        _knownCashiers.Clear();
+        Cashiers.Clear();
+        PageNumbers.Clear();
+
+        _selectedSale = null;
+        OnPropertyChanged(nameof(SelectedSale));
+        ClearSelectedDetailState();
+
+        _searchText = string.Empty;
+        OnPropertyChanged(nameof(SearchText));
+        _cashierFilterText = string.Empty;
+        OnPropertyChanged(nameof(CashierFilterText));
+        _hideTestTransactions = false;
+        OnPropertyChanged(nameof(HideTestTransactions));
+        _draftCashierFilterText = string.Empty;
+        OnPropertyChanged(nameof(DraftCashierFilterText));
+        _draftHideTestTransactions = false;
+        OnPropertyChanged(nameof(DraftHideTestTransactions));
+        _isFilterFlyoutOpen = false;
+        OnPropertyChanged(nameof(IsFilterFlyoutOpen));
+        _saleConditionValue = "all";
+        OnPropertyChanged(nameof(SaleConditionValue));
+
+        var venezuelaToday = Core.Helpers.TimeZoneHelper.GetVenezuelaDate().ToDateTime(TimeOnly.MinValue);
+        _startDate = venezuelaToday;
+        _endDate = venezuelaToday;
+        OnPropertyChanged(nameof(StartDate));
+        OnPropertyChanged(nameof(EndDate));
+
+        _currentPage = 1;
+        _pageSize = 25;
+        _totalItems = 0;
+        _pageSummary = string.Empty;
+        _targetPageInput = "1";
+        _hiddenByFilterCount = 0;
+        _totalBsSForThePeriod = 0m;
+        _totalUsdForThePeriod = 0m;
+        _isLoading = false;
+        _errorMessage = null;
+
+        OnPropertyChanged(nameof(CurrentPage));
+        OnPropertyChanged(nameof(PageSize));
+        OnPropertyChanged(nameof(TotalItems));
+        OnPropertyChanged(nameof(PageSummary));
+        OnPropertyChanged(nameof(TargetPageInput));
+        OnPropertyChanged(nameof(IsLoading));
+        OnPropertyChanged(nameof(ErrorMessage));
+        OnPropertyChanged(nameof(HiddenByFilterCount));
+        OnPropertyChanged(nameof(HiddenByFilterSummary));
+        OnPropertyChanged(nameof(HasActiveSecondaryFilters));
+        OnPropertyChanged(nameof(TotalBsSForThePeriod));
+        OnPropertyChanged(nameof(TotalUsdForThePeriod));
+        NotifyPaginationCanExecute();
+        NotifyInvoiceNavigationCanExecute();
     }
 
     public void Dispose()

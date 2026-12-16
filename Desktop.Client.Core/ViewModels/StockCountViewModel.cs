@@ -24,7 +24,7 @@ namespace Desktop.Client.ViewModels;
 /// descuadre se carga únicamente para Admin/Manager. La matriz de acceso se comparte con el
 /// sidebar mediante <see cref="WpfNavigationPolicy"/>.
 /// </summary>
-public partial class StockCountViewModel : ObservableObject, IDisposable
+public partial class StockCountViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     public const string AccessDeniedMessage = "Su rol no tiene acceso al conteo físico.";
 
@@ -961,6 +961,66 @@ public partial class StockCountViewModel : ObservableObject, IDisposable
 
     private static string FormatQuantity(decimal value)
         => value.ToString("#,##0.###", MoneyFormat.Culture);
+
+    public void ResetForLogout()
+    {
+        var oldCts = Interlocked.Exchange(ref _loadCts, null);
+        try
+        {
+            oldCts?.Cancel();
+            oldCts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _hasLoaded = false;
+
+        Sessions.Clear();
+        FilteredSessions.Clear();
+        Items.Clear();
+        ReviewItems.Clear();
+        CreateScopeProducts.Clear();
+        Categories.Clear();
+        Categories.Add(new StockCountCategoryOption(null, "Todo el inventario"));
+        CreateScopeCategory = Categories[0];
+        OnPropertyChanged(nameof(CreateScopeCategory));
+
+        SelectedStatusOption = StatusOptions[0];
+        OnPropertyChanged(nameof(SelectedStatusOption));
+        SessionSearchText = string.Empty;
+        OnPropertyChanged(nameof(SessionSearchText));
+        SelectedCreateScopeType = ScopeTypeOptions[0];
+        OnPropertyChanged(nameof(SelectedCreateScopeType));
+
+        SelectedSession = null;
+        Review = null;
+        IsBusy = false;
+        IsLoadingDetail = false;
+        IsReviewLoading = false;
+        IsActionPending = false;
+        ErrorMessage = null;
+        ScanCode = string.Empty;
+        ScanFeedback = null;
+        ScanFeedbackIsError = false;
+        ScanFeedbackIsScopeViolation = false;
+        IsCreatePanelOpen = false;
+        CreateName = string.Empty;
+        CreateScopeCategory = Categories[0];
+        CreateNotes = string.Empty;
+        CreateError = null;
+        ActionFeedback = null;
+
+        ApplySessionFilter();
+        NotifyCreateScopeStateChanged();
+        NotifyStateChanged();
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        NotifyStateChanged();
+    }
 
     public void Dispose()
     {

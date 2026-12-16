@@ -23,7 +23,7 @@ namespace Desktop.Client.ViewModels;
 /// servidor; la UI solo filtra, presenta alertas de mora y orquesta abonos, anulación, devolución
 /// y comprobantes. El dinero se muestra en USD y Bs.S a la tasa del día sin recalcular políticas.
 /// </summary>
-public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, IDisposable
+public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, IDisposable, ISessionResettable
 {
     private const string AllStatuses = "Todas las pendientes";
     private const string DefaultCustomerFilterNote = "Busque por cliente, cédula/RIF o factura.";
@@ -913,6 +913,118 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
             SelectedReceivable = target;
             await OpenOrderDetailAsync(target);
         }
+    }
+
+    public void ResetForLogout()
+    {
+        _loadGeneration++;
+        _reloadPage = null;
+        _paidLoadGeneration++;
+        _advancesLoadGeneration++;
+        _advanceDrawerGeneration++;
+
+        _orderDetailCts?.Cancel();
+        _orderDetailCts?.Dispose();
+        _orderDetailCts = null;
+
+        Receivables.Clear();
+        SearchQuery = string.Empty;
+        SelectedStatus = AllStatuses;
+        OverdueOnly = false;
+        IsLoading = false;
+        HasLoaded = false;
+        TotalOpenUSD = 0m;
+        TotalOverdueUSD = 0m;
+        OpenCount = 0;
+        TodayRate = 0m;
+        SuccessMessage = null;
+        ErrorMessage = null;
+        SelectedReceivable = null;
+        SettledNotice = null;
+        ShowViewPaidLink = false;
+        _timelineNavigationIds.Clear();
+        _timelineNavigationIndex = -1;
+
+        CloseOrderDetail();
+        ApplyPagination(1, 0);
+        CurrentPage = 1;
+        TargetPageInput = "1";
+
+        PaidDebts.Clear();
+        PaidPayments.Clear();
+        PaidMethods.Clear();
+        PaidPageNumbers.Clear();
+        IsPaidSelected = false;
+        IsPaidLoading = false;
+        PaidError = null;
+        PaidSearchQuery = string.Empty;
+        PaidFrom = null;
+        PaidTo = null;
+        SelectedPaidMethod = null;
+        PaidSummary = new PaidReceivablesSummaryClientDto();
+        IsPaidPaymentMode = false;
+        PaidTotalCount = 0;
+        PaidTotalPages = 0;
+        PaidPage = 1;
+        PaidPageSize = 25;
+        PaidHasMore = false;
+        PaidPageSummary = "Página 0 de 0 (0 deudas)";
+        PaidTargetPageInput = "1";
+        IsTimelineOpen = false;
+        IsTimelineLoading = false;
+        TimelineError = null;
+        Timeline = null;
+        OnPropertyChanged(nameof(CanTimelinePrevious));
+        OnPropertyChanged(nameof(CanTimelineNext));
+
+        _voidAdvanceAttempt.Reset();
+        _hasServerAdvancesKpis = false;
+        _advancesCurrencyOptionsKey = null;
+        _advancesCurrencyOptions = null;
+        CustomerAdvances.Clear();
+        AdvanceDrawerLots.Clear();
+        AdvanceDrawerMovements.Clear();
+        AdvancesPageNumbers.Clear();
+        IsAdvancesSelected = false;
+        IsAdvancesLoading = false;
+        AdvancesError = null;
+        AdvancesSearchQuery = string.Empty;
+        AdvancesStatusFilter = "WithActiveBalance";
+        AdvancesCurrencyFilter = "ALL";
+        AdvancesKpis = new CustomerCreditKpiDto();
+        AdvancesPage = 1;
+        AdvancesPageSize = 25;
+        AdvancesTotalCount = 0;
+        AdvancesTotalPages = 0;
+        AdvancesPageSummary = "Página 0 de 0 (0 clientes)";
+        AdvancesTargetPageInput = "1";
+        SelectedCustomerAdvance = null;
+        IsAdvanceDrawerOpen = false;
+        IsAdvanceDrawerLoading = false;
+        AdvanceDrawerError = null;
+        AdvanceDrawerDetail = null;
+        AdvanceDrawerTabIndex = 0;
+
+        NotifyDerivedPresentation();
+        NotifyPaidNavigationChanged();
+        NotifyAdvancesNavigation();
+        OnPropertyChanged(nameof(ShowAdvancesEmptyState));
+        OnPropertyChanged(nameof(ShowPaidEmptyState));
+        OnPropertyChanged(nameof(ShowPaidPaymentsEmptyState));
+        OnPropertyChanged(nameof(IsPendingSelected));
+        OnPropertyChanged(nameof(AdvancesCurrencyOptions));
+
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        OnPropertyChanged(nameof(CanForceRelease));
+        OnPropertyChanged(nameof(CanRegisterMerchandiseReturn));
+        OnPropertyChanged(nameof(CanVoidAdvances));
+        OnPropertyChanged(nameof(CanRegisterAdvances));
+        UpdateOrderDetailLockState(_orderDetailReceivable);
+        ReturnOrderDetailCommand.NotifyCanExecuteChanged();
     }
 
     public void Dispose()

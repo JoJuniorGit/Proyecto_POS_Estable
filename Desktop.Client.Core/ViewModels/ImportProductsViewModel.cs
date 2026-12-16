@@ -41,7 +41,7 @@ public partial class ColumnMappingItem : ObservableObject
     }
 }
 
-public partial class ImportProductsViewModel : ObservableObject, IDisposable
+public partial class ImportProductsViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private readonly IProductImportService _importService;
     private readonly IExchangeRateService _exchangeRateService;
@@ -807,6 +807,25 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
     private void ShowInfo(string title, string message)
     {
         _dialogService?.ShowInfo(title, message);
+    }
+
+    public void ResetForLogout()
+    {
+        ClearData();
+        OverwriteMerge = false;
+        ExportActiveOnly = true;
+        IsBusy = false;
+        IsSaving = false;
+        IsProgressIndeterminate = false;
+        ProgressValue = 0;
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        OnPropertyChanged(nameof(CanMutateCatalog));
+        OnPropertyChanged(nameof(CanCommit));
+        CommitImportCommand.NotifyCanExecuteChanged();
     }
 
     private bool _disposed;

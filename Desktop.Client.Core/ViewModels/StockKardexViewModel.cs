@@ -32,7 +32,7 @@ public enum StockKardexDatePreset
 /// server-side y exportación CSV/XLSX/PDF. Solo lectura y solo Admin/Manager (RBAC del
 /// <c>StockMovementsController</c> de T2).
 /// </summary>
-public partial class StockKardexViewModel : ObservableObject, IDisposable
+public partial class StockKardexViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     public const int FixedPageSize = 25;
     public const string AccessDeniedMessage = "Su rol no tiene acceso al Centro de Auditoría de Inventario (Kardex).";
@@ -564,6 +564,73 @@ public partial class StockKardexViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsNetVolumePositive));
         OnPropertyChanged(nameof(HasEntriesValue));
         OnPropertyChanged(nameof(HasLossesValue));
+    }
+
+    public void ResetForLogout()
+    {
+        ResetSessionState();
+        NotifySessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        if (!HasAccess)
+        {
+            ResetSessionState();
+        }
+
+        NotifySessionPermissions();
+    }
+
+    private void NotifySessionPermissions()
+    {
+        OnPropertyChanged(nameof(HasAccess));
+        OnPropertyChanged(nameof(CanExport));
+    }
+
+    private void ResetSessionState()
+    {
+        foreach (var cts in new[] { _loadCts, _suggestionCts })
+        {
+            try
+            {
+                cts?.Cancel();
+                cts?.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+        _loadCts = null;
+        _suggestionCts = null;
+
+        _hasLoaded = false;
+        _appliedSummary = null;
+        Rows.Clear();
+        ResetProductSelection();
+        ProductSuggestions.Clear();
+        IsProductSuggestionsOpen = false;
+
+        var today = TimeZoneHelper.GetVenezuelaDate();
+        SetDateRange(today, today, StockKardexDatePreset.Today);
+        SelectedReason = ReasonOptions[0];
+        SelectedOrigin = OriginOptions[0];
+        SelectedDirection = DirectionOptions[0];
+
+        IsBusy = false;
+        IsExporting = false;
+        ErrorMessage = null;
+        CurrentPage = 1;
+        TotalCount = 0;
+        TotalMovementsDisplay = "0";
+        NetVolumeDisplay = "0";
+        EntriesValueDisplay = "$0,00";
+        LossesValueDisplay = "$0,00";
+        NetValueDisplay = "$0,00";
+        UnvaluedMovements = 0;
+
+        NotifyPaginationChanged();
+        NotifyKpiStateChanged();
     }
 
     public void Dispose()

@@ -248,7 +248,7 @@ public sealed class CashierBreakdownRowViewModel
     public string ReturnsSummaryDisplay => $"{ReturnsCount} devolución(es)";
 }
 
-public partial class DailyClosureViewModel : ObservableObject, IDisposable
+public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private readonly IDailyClosureClientService _closureService;
     private readonly IDialogService _dialogService;
@@ -452,6 +452,84 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
                 row.NotifyCurrencyFormatChanged();
             }
         });
+    }
+
+    public void ResetForLogout()
+    {
+        ResetClosureAttempt();
+        DetailRows.Clear();
+        SetElectronicRefunds(null);
+        CashierBreakdownRows.Clear();
+        UnattributedBreakdownRow = null;
+        CashierBreakdown = null;
+        LastCreatedClosure = null;
+        NextOpeningFundLocalText = string.Empty;
+        NextOpeningFundUsdText = string.Empty;
+        Observation = null;
+        ActualClosingBalanceUsdText = string.Empty;
+        IsSaved = false;
+        IsLoading = false;
+        HasConflictRecoveryFailure = false;
+        TotalExpectedBsS = 0m;
+        TotalActualBsS = 0m;
+        TotalDifferenceBsS = 0m;
+        RecalculateTotals();
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        SetBlindClosingForRole(UserSession?.IsCashier == true);
+
+        OnPropertyChanged(nameof(IsDailyClosurePermissionDenied));
+        OnPropertyChanged(nameof(CanToggleBlindClosing));
+        OnPropertyChanged(nameof(CanViewExpectedUsd));
+        OnPropertyChanged(nameof(CanViewCashierBreakdown));
+        OnPropertyChanged(nameof(CanViewUsdExpected));
+        OnPropertyChanged(nameof(ShowUsdReconciliation));
+        OnPropertyChanged(nameof(ExpectedClosingBalanceUsdDisplay));
+        OnPropertyChanged(nameof(DifferenceUsdDisplay));
+        OnPropertyChanged(nameof(CanConfirmClosure));
+        ConfirmClosureCommand.NotifyCanExecuteChanged();
+
+        if (!CanViewCashierBreakdown)
+        {
+            CashierBreakdownRows.Clear();
+            UnattributedBreakdownRow = null;
+            CashierBreakdown = null;
+        }
+
+        if (!HasDailyClosurePermission)
+        {
+            ClearForDeniedPermission();
+        }
+    }
+
+    private void SetBlindClosingForRole(bool value)
+    {
+        if (_isBlindClosing == value)
+        {
+            return;
+        }
+
+        _isBlindClosing = value;
+        OnPropertyChanged(nameof(IsBlindClosing));
+        OnPropertyChanged(nameof(DifferenceStatusLabel));
+        OnPropertyChanged(nameof(DifferenceStatusColor));
+        OnPropertyChanged(nameof(DifferenceBadgeLabel));
+        OnPropertyChanged(nameof(DifferenceBadgeBackground));
+        OnPropertyChanged(nameof(DifferenceBadgeForeground));
+        OnPropertyChanged(nameof(DifferenceCardBackground));
+        OnPropertyChanged(nameof(DifferenceCardBorder));
+        OnPropertyChanged(nameof(FooterStatusText));
+        OnPropertyChanged(nameof(FooterStatusColor));
+        OnPropertyChanged(nameof(CanViewUsdExpected));
+        OnPropertyChanged(nameof(ShowUsdReconciliation));
+        OnPropertyChanged(nameof(ExpectedClosingBalanceUsdDisplay));
+        OnPropertyChanged(nameof(DifferenceUsdDisplay));
+        OnPropertyChanged(nameof(CanEqualize));
+        OnPropertyChanged(nameof(CanConfirmClosure));
+        ConfirmClosureCommand.NotifyCanExecuteChanged();
     }
 
     public void Dispose()

@@ -22,7 +22,7 @@ public enum CashMovementTypeFilter
     Expense
 }
 
-public partial class CashDrawerViewModel : ObservableObject, IDisposable
+public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private readonly ICashDrawerService _cashDrawerService;
     private readonly IExchangeRateService _exchangeRateService;
@@ -978,6 +978,128 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable
         {
             _dialogService.ShowError("Error de Adelanto", $"No se pudo procesar el adelanto: {ex.Message}");
         }
+    }
+
+    public void ResetForLogout()
+    {
+        ActiveSession = null;
+
+        RecentIncomes.Clear();
+        OrderedTransactions.Clear();
+        PhysicalMethodBalances.Clear();
+        CurrencySummaries.Clear();
+        OpeningPhysicalMethods.Clear();
+        _allPhysicalTransactions.Clear();
+        _filteredPhysicalTransactions.Clear();
+        PageNumbers.Clear();
+
+        _currentPage = 1;
+        TargetPageInput = "1";
+        SearchText = string.Empty;
+        MovementTypeFilter = CashMovementTypeFilter.All;
+        IsRecentIncomesExpanded = false;
+        _isOpeningSession = false;
+        _openingBalanceLocalText = "0";
+        _openingBalanceUsdText = "0";
+        NextOpeningFundLocalText = string.Empty;
+        NextOpeningFundUsdText = string.Empty;
+
+        _currentBalanceBsS = 0m;
+        _formattedBalanceBsS = "0";
+        _formattedBalanceUsd = FormatPrimaryAmount(0m);
+        _totalIncomeBsS = 0m;
+        _formattedTotalIncomeBsS = CurrencyDisplay.FormatSecondary(0m, 0);
+        _totalExpenseBsS = 0m;
+        _formattedTotalExpenseBsS = CurrencyDisplay.FormatSecondary(0m, 0);
+
+        PettyCashExpenses.Clear();
+        FilteredPettyCashExpenses.Clear();
+        PettyCashFilter = PettyCashSectionFilter.All;
+        PettyCashSearchText = string.Empty;
+        IsPettyCashPanelOpen = false;
+        IsPettyCashLoading = false;
+        PettyCashPhysicalBalanceBsS = 0m;
+        PettyCashPhysicalBalanceUsd = 0m;
+
+        OnPropertyChanged(nameof(CurrentBalanceBsS));
+        OnPropertyChanged(nameof(FormattedBalanceBsS));
+        OnPropertyChanged(nameof(FormattedBalanceUsd));
+        OnPropertyChanged(nameof(TotalIncomeBsS));
+        OnPropertyChanged(nameof(FormattedTotalIncomeBsS));
+        OnPropertyChanged(nameof(TotalExpenseBsS));
+        OnPropertyChanged(nameof(FormattedTotalExpenseBsS));
+        OnPropertyChanged(nameof(CurrentPage));
+        OnPropertyChanged(nameof(TargetPageInput));
+        OnPropertyChanged(nameof(SearchText));
+        OnPropertyChanged(nameof(MovementTypeFilter));
+        OnPropertyChanged(nameof(IsRecentIncomesExpanded));
+        OnPropertyChanged(nameof(IsOpeningSession));
+        OnPropertyChanged(nameof(OpeningBalanceLocalText));
+        OnPropertyChanged(nameof(OpeningBalanceUsdText));
+        OnPropertyChanged(nameof(NextOpeningFundLocalText));
+        OnPropertyChanged(nameof(NextOpeningFundUsdText));
+        OnPropertyChanged(nameof(PettyCashFilter));
+        OnPropertyChanged(nameof(PettyCashSearchText));
+        OnPropertyChanged(nameof(IsPettyCashPanelOpen));
+        OnPropertyChanged(nameof(IsPettyCashLoading));
+        OnPropertyChanged(nameof(PettyCashPhysicalBalanceBsS));
+        OnPropertyChanged(nameof(PettyCashPhysicalBalanceUsd));
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterIncome));
+        OnPropertyChanged(nameof(IsFilterExpense));
+        OnPropertyChanged(nameof(HasActiveFilter));
+        OnPropertyChanged(nameof(IsCashMovementsSectionVisible));
+        NotifyPettyCashChanged();
+        NotifyPaginationState();
+
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        var rate = _exchangeRateService.CurrentRate;
+        if (CanViewTheoreticalBalance)
+        {
+            FormattedBalanceBsS = CurrencyDisplay.Number(CurrentBalanceBsS, 0);
+            FormattedBalanceUsd = FormatPrimaryAmount(rate > 0 ? CurrentBalanceBsS / rate : 0);
+        }
+        else
+        {
+            FormattedBalanceBsS = "—";
+            FormattedBalanceUsd = string.Empty;
+        }
+
+        OnPropertyChanged(nameof(IsAdmin));
+        OnPropertyChanged(nameof(CanViewTheoreticalBalance));
+        OnPropertyChanged(nameof(CanViewCashMovements));
+        OnPropertyChanged(nameof(CanUsePettyCash));
+        OnPropertyChanged(nameof(CanCloseCashDrawer));
+        OnPropertyChanged(nameof(CanOpenCashDrawer));
+        OnPropertyChanged(nameof(IsSessionActive));
+        OnPropertyChanged(nameof(IsSessionInactive));
+        OnPropertyChanged(nameof(IsCashMovementsSectionVisible));
+        OnPropertyChanged(nameof(PettyCashPhysicalBalanceBsSDisplay));
+        OnPropertyChanged(nameof(PettyCashPhysicalBalanceUsdDisplay));
+    }
+
+    private void NotifyPaginationState()
+    {
+        OnPropertyChanged(nameof(TotalPhysicalTransactions));
+        OnPropertyChanged(nameof(TotalCount));
+        OnPropertyChanged(nameof(VisibleCount));
+        OnPropertyChanged(nameof(TotalPages));
+        OnPropertyChanged(nameof(CanGoFirst));
+        OnPropertyChanged(nameof(CanGoPrevious));
+        OnPropertyChanged(nameof(CanGoNext));
+        OnPropertyChanged(nameof(CanGoLast));
+        OnPropertyChanged(nameof(HasActiveFilter));
+        OnPropertyChanged(nameof(MovementsGridMinHeight));
+        OnPropertyChanged(nameof(PaginationSummary));
+        OnPropertyChanged(nameof(CurrentPageDisplay));
+        FirstPageCommand.NotifyCanExecuteChanged();
+        PreviousPageCommand.NotifyCanExecuteChanged();
+        NextPageCommand.NotifyCanExecuteChanged();
+        LastPageCommand.NotifyCanExecuteChanged();
     }
 
     public void Dispose()

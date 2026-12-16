@@ -12,7 +12,7 @@ using Core.Diagnostics;
 
 namespace Desktop.Client.ViewModels;
 
-public partial class SettingsViewModel : ObservableObject, IDisposable
+public partial class SettingsViewModel : ObservableObject, IDisposable, ISessionResettable
 {
     private readonly IPaymentService _paymentService;
     private readonly ISettingsService _settingsService;
@@ -623,6 +623,157 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         {
             Apply();
         }
+    }
+
+    public void ResetForLogout()
+    {
+        _hasLoaded = false;
+        IsLoading = false;
+        ErrorMessage = string.Empty;
+
+        PaymentMethods.Clear();
+        AvailableTimeZones.Clear();
+        _selectedTimeZone = null;
+        OnPropertyChanged(nameof(SelectedTimeZone));
+
+        _selectedCurrencyFormat = null;
+        OnPropertyChanged(nameof(SelectedCurrencyFormat));
+        CurrencyFormatPreviewBsS = "Bs.S 172.786,94";
+        CurrencyFormatPreviewUSD = "$ 1.250,50";
+        CurrencyFormatAutoSaveStatus = "Auto-guardado";
+
+        AllowNegativeStock = false;
+        ManualPriceManagerAllowed = true;
+        ManualPriceCashierAllowed = false;
+        ManualPricePolicyStatus = string.Empty;
+        TimeZoneAutoSaveStatus = "✓ Guardado";
+        SelectedTimeZoneCurrentTimeDisplay = DateTime.Now.ToString("dd/MM/yyyy hh:mm tt", Core.Helpers.MoneyFormat.Culture);
+        SelectedSettingsSectionIndex = 0;
+
+        ResetBackupState();
+        ResetCashAdvanceSettingsState();
+        ResetPricingPoliciesState();
+        ResetPaymentMethodFeeState();
+        ResetReturnWindowState();
+
+        IsRestarting = false;
+
+        RefreshSessionPermissions();
+    }
+
+    public void RefreshSessionPermissions()
+    {
+        OnPropertyChanged(nameof(ManualPriceAdminAllowed));
+        OnPropertyChanged(nameof(CanEditCashAdvanceCommission));
+        OnPropertyChanged(nameof(CanSaveCashAdvanceCommission));
+        OnPropertyChanged(nameof(CanEditPaymentMethodFeeRules));
+        OnPropertyChanged(nameof(CanSaveFeeRule));
+        SaveCashAdvanceCommissionCommand.NotifyCanExecuteChanged();
+        SaveFeeRuleCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ResetBackupState()
+    {
+        _lastBackupOverview = null;
+        _isBackupHistoryLoading = false;
+        BackupEnabled = true;
+        BackupDirectory = @"C:\ProgramData\CommandCenterPOS\Backups";
+        BackupIntervalHours = 24;
+        BackupPreferredLocalTime = "23:30";
+        BackupRetentionDays = 90;
+        BackupWeeklyVerifyDay = nameof(DayOfWeek.Sunday);
+        BackupWeeklyVerifyLocalTime = "03:00";
+        IsBackupBusy = false;
+        IsBackupHealthy = true;
+        HasBackupAlert = false;
+        BackupAlertBannerText = string.Empty;
+        BackupLastRunDisplay = "Sin copias";
+        BackupLastVerifyDisplay = "Sin verificar";
+        BackupNextRunDisplay = "Pendiente";
+        BackupStorageSummary = "0 copias · 0 KB";
+        BackupStorageDetail = "Historial de 90 días";
+        BackupScheduleSummary = "Programación: pendiente de configurar";
+        BackupHealthStatusText = "● Protegido";
+        BackupFolderTooltip = string.Empty;
+        HasBackupVerify = false;
+        IsBackupAdvancedExpanded = false;
+        BackupFeedbackMessage = string.Empty;
+        BackupErrorMessage = string.Empty;
+        BackupHistory.Clear();
+        BackupHistoryPageNumbers.Clear();
+        BackupHistoryTotalCount = 0;
+        BackupHistoryTotalPages = 0;
+        BackupHistoryPage = 0;
+        BackupHistoryPageSummary = PaginationSupport.BuildPageSummary(0, 0, 0, "registro", "registros");
+        BackupHistoryTargetPageInput = "0";
+    }
+
+    private void ResetCashAdvanceSettingsState()
+    {
+        TransferCommissionText = "0";
+        CashCommissionText = "0";
+        TransferCommissionError = string.Empty;
+        CashCommissionError = string.Empty;
+        IsCashAdvanceCommissionSaving = false;
+        CashAdvanceCommissionStatus = string.Empty;
+        IsCashAdvanceCommissionSaved = false;
+    }
+
+    private void ResetPricingPoliciesState()
+    {
+        _isApplyingPricingPolicies = true;
+        try
+        {
+            _selectedUsdRoundingRule = null;
+            _selectedCashBsRoundingRule = null;
+            OnPropertyChanged(nameof(SelectedUsdRoundingRule));
+            OnPropertyChanged(nameof(SelectedCashBsRoundingRule));
+            EnforceMinimumMarginFloor = true;
+            OnPropertyChanged(nameof(EnforceMinimumMarginFloor));
+            _appliedPricingPolicies = new PricingPoliciesDto();
+            PricingPoliciesAutoSaveStatus = "Auto-guardado";
+            PricingPoliciesSaveTask = Task.CompletedTask;
+        }
+        finally
+        {
+            _isApplyingPricingPolicies = false;
+        }
+    }
+
+    private void ResetPaymentMethodFeeState()
+    {
+        PaymentMethodFeeRules.Clear();
+        FeeEligiblePaymentMethods.Clear();
+        FeeMethodSuggestions.Clear();
+        FeeCurrencyOptions.Clear();
+        IsFeeRuleLoading = false;
+        IsFeeRuleSaving = false;
+        IsFeeRuleFormVisible = false;
+        FeeRuleStatus = string.Empty;
+        EditingFeeRuleId = null;
+        SelectedFeePaymentMethod = null;
+        FeePaymentMethodName = string.Empty;
+        SelectedFeeTypeOption = null;
+        FeePercentageText = string.Empty;
+        FeeFixedAmountText = string.Empty;
+        FeeCurrencyCode = "USD";
+        FeeEffectiveFromDate = DateTime.Today;
+        FeeEffectiveToDate = null;
+        IsFeeRuleActive = true;
+        FeeRuleValidationMessage = string.Empty;
+        FeeMethodNameHasError = false;
+        FeeValueHasError = false;
+        FeeDateHasError = false;
+    }
+
+    private void ResetReturnWindowState()
+    {
+        ReturnWindowDays = 0;
+        ReturnWindowDaysText = "0";
+        ReturnWindowStatus = "Sin límite de días (0 = siempre elegible)";
+        AdvanceExpirationDays = 0;
+        AdvanceExpirationDaysText = "0";
+        AdvanceExpirationStatus = "Sin vencimiento (0 días)";
     }
 
     public void Dispose()
