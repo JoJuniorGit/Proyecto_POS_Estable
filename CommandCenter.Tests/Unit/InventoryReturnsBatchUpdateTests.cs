@@ -277,7 +277,7 @@ public sealed class InventoryReturnsBatchUpdateTests
     }
 
     [Fact]
-    public async Task ApplyReturnStockMovementsAsync_CustodyOnly_OnSqlite_IssuesZeroProductUpdates()
+    public async Task ApplyReturnStockMovementsAsync_CustodyOnly_OnSqlite_RestoresSellableStockAndKardex()
     {
         var (context, connection, counter) = CreateTrackedSqliteContext();
         await using var ctxScope = context;
@@ -295,12 +295,12 @@ public sealed class InventoryReturnsBatchUpdateTests
             new ReturnStockMovementItemRequest(1, product.Id, 0m, 0m, 2m, 103, 203, "DEV-00004", 80, 5m)
         });
 
-        Assert.Equal(0, counter.ProductUpdateCount);
+        Assert.Equal(1, counter.ProductUpdateCount);
         var saved = await context.Products.AsNoTracking().SingleAsync(p => p.Id == product.Id);
-        Assert.Equal(10m, saved.StockQuantity);
+        Assert.Equal(12m, saved.StockQuantity);
 
         var movement = await context.StockMovements.AsNoTracking().SingleAsync(m => m.ProductId == product.Id);
-        Assert.Equal(0m, movement.QuantityChange);
-        Assert.Equal(10m, movement.NewStockLevel);
+        Assert.Equal(2m, movement.QuantityChange);
+        Assert.Equal(12m, movement.NewStockLevel);
     }
 }

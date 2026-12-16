@@ -201,15 +201,18 @@ public partial class InventoryService
 
                 if (custodyConverted > 0m)
                 {
-                    // Custodia: la mercancía nunca salió del local. Se libera el saldo pendiente
-                    // (SalesReturnService reduce ReturnedFromCustodyQuantity) pero el stock físico
-                    // no cambia: el asiento queda con cantidad 0 para trazabilidad de kardex.
+                    // Custodia: se libera el saldo pendiente (SalesReturnService reduce
+                    // ReturnedFromCustodyQuantity) y las unidades vuelven al stock vendible,
+                    // por lo que el kardex registra el reingreso real (+CustodyReleasedQty).
+                    runningStock += custodyConverted;
+                    sellableDelta += custodyConverted;
+
                     custodyMovement = new StockMovement
                     {
                         ProductId = entry.TargetProductId,
-                        QuantityChange = 0m,
+                        QuantityChange = custodyConverted,
                         NewStockLevel = runningStock,
-                        Reason = $"{variantPrefix}Liberación de Custodia por Devolución {req.ReturnNumber} ({invoiceLabel}) — sin impacto en stock",
+                        Reason = $"{variantPrefix}Liberación de Custodia por Devolución {req.ReturnNumber} ({invoiceLabel}) — reingreso a stock vendible",
                         MovementDate = nowUtc.AddTicks(1),
                         SaleId = req.SaleId,
                         SalesReturnId = req.SalesReturnId,

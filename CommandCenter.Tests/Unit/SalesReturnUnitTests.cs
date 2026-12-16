@@ -261,10 +261,11 @@ public sealed class SalesReturnUnitTests
     }
 
     [Fact]
-    public async Task ExecuteReturn_PureCustody_ReleasesPendingWithZeroStockImpact()
+    public async Task ExecuteReturn_PureCustody_RestoresPendingUnitsToSellableStock()
     {
         using var h = new ReturnHarness();
-        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        // Stock post-venta: 10 iniciales - 3 unidades vendidas en custodia = 7.
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 7m, costUsd: 6m, priceUsd: 10m);
         var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 3m, deliveredQty: 0m, isCustody: true);
 
         var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
@@ -292,16 +293,18 @@ public sealed class SalesReturnUnitTests
 
         var custodyMovement = await h.InventoryDb.StockMovements.AsNoTracking()
             .SingleAsync(m => m.SaleId == sale.Id && m.Reason.Contains("Custodia"));
-        Assert.Equal(0m, custodyMovement.QuantityChange);
+        Assert.Equal(3m, custodyMovement.QuantityChange);
         Assert.Equal(10m, custodyMovement.NewStockLevel);
         Assert.Equal(3m, (await h.SalesDb.SaleItems.AsNoTracking().SingleAsync(i => i.Id == sale.Items.Single().Id)).ReturnedFromCustodyQuantity);
     }
 
     [Fact]
-    public async Task ExecuteReturn_MixedDeliveredAndCustody_ConsolidatesOneLineAndOnlyGoodAddsStock()
+    public async Task ExecuteReturn_MixedDeliveredAndCustody_ConsolidatesOneLineAndRestoresSellableStock()
     {
         using var h = new ReturnHarness();
-        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 10m, costUsd: 6m, priceUsd: 10m);
+        // Stock post-venta: 10 iniciales - 5 unidades vendidas = 5. Reingresan 1 buena + 2 de
+        // custodia; la dañada netea 0 por asiento doble (+1 / -1) => 8.
+        var (prod, cust, admin) = await h.SeedCatalogAndCustomerAsync(stock: 5m, costUsd: 6m, priceUsd: 10m);
         var sale = await h.SeedCompletedSaleAsync(cust, admin, prod, qty: 5m, deliveredQty: 2m, isCustody: true);
 
         var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, new CreateSalesReturnRequest
@@ -328,7 +331,7 @@ public sealed class SalesReturnUnitTests
         Assert.Equal(4m, line.TotalReturnedQty);
 
         var updatedProd = await h.InventoryDb.Products.AsNoTracking().SingleAsync(p => p.Id == prod.Id);
-        Assert.Equal(11m, updatedProd.StockQuantity);
+        Assert.Equal(8m, updatedProd.StockQuantity);
         var trackedItem = await h.SalesDb.SaleItems.AsNoTracking().SingleAsync(i => i.Id == sale.Items.Single().Id);
         Assert.Equal(2m, trackedItem.ReturnedFromCustodyQuantity);
 
@@ -336,8 +339,8 @@ public sealed class SalesReturnUnitTests
             .Where(m => m.SaleId == sale.Id)
             .ToListAsync();
         var custodyMovement = Assert.Single(movements, m => m.Reason.Contains("Custodia"));
-        Assert.Equal(0m, custodyMovement.QuantityChange);
-        Assert.Equal(11m, custodyMovement.NewStockLevel);
+        Assert.Equal(2m, custodyMovement.QuantityChange);
+        Assert.Equal(8m, custodyMovement.NewStockLevel);
     }
 
     [Fact]
