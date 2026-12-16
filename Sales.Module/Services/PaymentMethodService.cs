@@ -279,16 +279,20 @@ public class PaymentMethodService : IPaymentMethodService
         if (existing == null) throw new KeyNotFoundException($"El método de pago con ID {id} no fue encontrado.");
         if (existing.IsDeleted) throw new InvalidOperationException($"El método de pago '{existing.Name}' ya fue eliminado previamente.");
 
-        bool hasSales = await _context.SalePayments.AnyAsync(sp => sp.PaymentMethodId == id, cancellationToken);
-        bool hasClosures = await _context.ClosureDetails.AnyAsync(cd => cd.PaymentMethodId == id, cancellationToken);
-        bool hasCashTransactions = await _context.CashTransactions.AnyAsync(ct => ct.PaymentMethodId == id, cancellationToken);
-        // The optional OperatingExpense FK is Restrict: a method referenced by a recurring charge
-        // must be soft-deleted instead of hitting a foreign-key error on the hard-delete path.
-        bool hasOperatingExpenses = await _context.OperatingExpenses.AnyAsync(expense => expense.PaymentMethodId == id, cancellationToken);
+        // Any referencing row requires a soft delete: Restrict FKs would reject a hard delete
+        // (e.g. a seeded method with only a fee rule or balance row) and cascade would erase history.
+        bool hasReferences =
+            await _context.SalePayments.AnyAsync(sp => sp.PaymentMethodId == id, cancellationToken)
+            || await _context.ClosureDetails.AnyAsync(cd => cd.PaymentMethodId == id, cancellationToken)
+            || await _context.CashTransactions.AnyAsync(ct => ct.PaymentMethodId == id, cancellationToken)
+            || await _context.OperatingExpenses.AnyAsync(expense => expense.PaymentMethodId == id, cancellationToken)
+            || await _context.PaymentMethodFeeRules.AnyAsync(rule => rule.PaymentMethodId == id, cancellationToken)
+            || await _context.CashDrawerSessionMethodBalances.AnyAsync(balance => balance.PaymentMethodId == id, cancellationToken)
+            || await _context.ReceivablePayments.AnyAsync(payment => payment.PaymentMethodId == id, cancellationToken)
+            || await _context.CustomerCreditLots.AnyAsync(lot => lot.PaymentMethodId == id, cancellationToken)
+            || await _context.SalesReturns.AnyAsync(salesReturn => salesReturn.RefundPayoutMethodId == id, cancellationToken);
 
-        bool hasBeenUsed = hasSales || hasClosures || hasCashTransactions || hasOperatingExpenses;
-
-        if (hasBeenUsed)
+        if (hasReferences)
         {
             existing.IsActive = false;
             existing.IsDeleted = true;

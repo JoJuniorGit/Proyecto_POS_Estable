@@ -186,6 +186,33 @@ public class PaymentMethodManagementTests
     }
 
     [Fact]
+    public async Task DeleteAsync_WhenMethodHasOnlyFeeRule_PerformsSoftDelete()
+    {
+        using var context = CreateInMemoryDbContext();
+        context.PaymentMethods.Add(new PaymentMethod { Id = 6, Name = "Punto de Venta", IsDeleted = false, IsActive = true, IsCash = false });
+        context.PaymentMethodFeeRules.Add(new PaymentMethodFeeRule
+        {
+            Id = 601,
+            PaymentMethodId = 6,
+            FeeType = PaymentMethodFeeType.Percentage,
+            Percentage = 2.5m,
+            CurrencyCode = "USD",
+            EffectiveFromUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            IsActive = true
+        });
+        await context.SaveChangesAsync();
+
+        var service = new PaymentMethodService(context);
+
+        await service.DeleteAsync(6);
+
+        var inDb = await context.PaymentMethods.FindAsync(6);
+        Assert.NotNull(inDb);
+        Assert.True(inDb.IsDeleted);
+        Assert.False(inDb.IsActive);
+    }
+
+    [Fact]
     public async Task DeleteAsync_WhenUnusedDigitalMethod_PerformsHardDelete()
     {
         using var context = CreateInMemoryDbContext();
