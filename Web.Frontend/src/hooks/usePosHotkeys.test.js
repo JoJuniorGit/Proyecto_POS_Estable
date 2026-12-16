@@ -2,7 +2,7 @@
 // puro; el hook conserva el mismo comportamiento de listener.
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { resolvePosHotkey } from './usePosHotkeys.js';
+import { resolvePosHotkey, shouldStopHotkeyPropagation } from './usePosHotkeys.js';
 
 describe('usePosHotkeys gating [14B]', () => {
   it('1. resolves nothing when the hook is disabled', () => {
@@ -91,5 +91,29 @@ describe('usePosHotkeys gating [14B]', () => {
       resolvePosHotkey({ key: 'Escape', activeModal: 'checkout' }),
       { type: 'escape', action: 'closeActiveModal' }
     );
+  });
+
+  it('10. lets Escape propagate to nested dialogs while function keys still stop propagation', () => {
+    const discardConfirmEscape = resolvePosHotkey({
+      key: 'Escape',
+      activeModal: 'external',
+      isAnyModalOpen: true,
+    });
+
+    assert.deepStrictEqual(discardConfirmEscape, { type: 'escape', action: 'closeActiveModal' });
+    assert.strictEqual(
+      shouldStopHotkeyPropagation(discardConfirmEscape),
+      false,
+      'Escape must bubble so the topmost ConfirmModal can close itself'
+    );
+    assert.strictEqual(shouldStopHotkeyPropagation(resolvePosHotkey({ key: 'Escape' })), false);
+    assert.strictEqual(
+      shouldStopHotkeyPropagation(resolvePosHotkey({ key: 'F1', activeModal: 'external' })),
+      true,
+      'blocked function keys must still stop propagation'
+    );
+    assert.strictEqual(shouldStopHotkeyPropagation(resolvePosHotkey({ key: 'F8' })), true);
+    assert.strictEqual(shouldStopHotkeyPropagation(resolvePosHotkey({ key: '+' })), false);
+    assert.strictEqual(shouldStopHotkeyPropagation(null), false);
   });
 });

@@ -17,7 +17,12 @@ export function registerShutdownCleanup(handler) {
 }
 
 export function runShutdownCleanups() {
+  if (shutdownHandlers.size === 0) return;
+
+  // Snapshot and clear before invoking so logout, 401 and pagehide cannot re-run handlers
+  // already executed; handlers registered during this run stay queued for the next call.
   const handlers = Array.from(shutdownHandlers.values()).reverse();
+  shutdownHandlers.clear();
 
   for (const handler of handlers) {
     try {

@@ -79,4 +79,18 @@ describe('shutdownRegistry.js', () => {
 
     assert.strictEqual(executed, false);
   });
+
+  test('5. una segunda llamada a runShutdownCleanups no re-ejecuta los handlers ya corridos', () => {
+    const calls = [];
+
+    registerShutdownCleanup(() => calls.push('first'));
+    registerShutdownCleanup(() => calls.push('second'));
+
+    runShutdownCleanups();
+    assert.deepStrictEqual(calls, ['second', 'first']);
+    assert.strictEqual(shutdownCleanupCount(), 0);
+
+    runShutdownCleanups();
+    assert.deepStrictEqual(calls, ['second', 'first']);
+  });
 });

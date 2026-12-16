@@ -8,6 +8,8 @@ const AuthContext = createContext(null);
 
 /** Shared marker: another tab may still hold the web session even if this tab has no profile. */
 export const WEB_SESSION_FLAG = 'pos_web_session_active';
+const LOGOUT_BROADCAST_KEY = 'pos_logout_broadcast';
+const AUTH_STORAGE_KEYS = new Set(['pos_user', 'pos_token', WEB_SESSION_FLAG]);
 export const DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const MIN_IDLE_TIMEOUT_MS = 60 * 1000;
 
@@ -20,11 +22,27 @@ function readStorage(storage, key) {
 }
 
 function getSessionStorage() {
-  return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  } catch {
+    return null;
+  }
 }
 
 function getLocalStorage() {
-  return typeof localStorage !== 'undefined' ? localStorage : null;
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function isAuthLogoutStorageEvent(event) {
+  if (!event) return false;
+  if (event.key === null) return true;
+  const removed = event.newValue === null || event.newValue === undefined;
+  if (event.key === LOGOUT_BROADCAST_KEY) return !removed;
+  return removed && AUTH_STORAGE_KEYS.has(event.key);
 }
 
 function writeStorage(storage, key, value) {
@@ -194,6 +212,8 @@ export function AuthProvider({ children }) {
   const clearLocalSession = useCallback(() => {
     bootRunIdRef.current += 1;
     bootRequestRef.current?.abort();
+    // Idempotent at the registry root: logout, 401 and cross-tab logout share this path.
+    runShutdownCleanups();
     // El socket SignalR captura la cookie al conectar: al soltar la sesion debe cerrarse para
     // que el siguiente usuario no herede la identidad previa (p. ej. Admin -> Cajero).
     void disconnectAuthorizationHub();
@@ -211,7 +231,8 @@ export function AuthProvider({ children }) {
     // The backend releases only the claims of the id it receives; capture it before the local
     // cleanup below calls resetClaimSessionId(), which would make api.js send a fresh one.
     const claimSessionId = getClaimSessionId();
-    runShutdownCleanups();
+    // Broadcast only from logout; clearLocalSession must not rebroadcast or tabs would loop.
+    writeStorage(getLocalStorage(), LOGOUT_BROADCAST_KEY, String(Date.now()));
     // Clear local state first so the UI returns to login even if the network is down.
     clearLocalSession();
 
@@ -239,15 +260,26 @@ export function AuthProvider({ children }) {
   // 8.7-M1: la UI debe reaccionar al 401/revocación. api.js emite 'pos_unauthorized' cuando el
   // servidor rechaza el token (stamp inválido tras logout/rotación o expiración). Aquí se limpia
   // el estado de sesión en memoria para volver a la pantalla de login.
+  // #20: otras pestañas también cierran sesión al recibir el broadcast de logout o al limpiarse
+  // el almacenamiento de auth (event.key === null / claves de sesión eliminadas).
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
 
     const handleUnauthorized = () => {
       clearLocalSession();
     };
+    const handleStorage = (event) => {
+      if (isAuthLogoutStorageEvent(event)) {
+        clearLocalSession();
+      }
+    };
 
     window.addEventListener('pos_unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('pos_unauthorized', handleUnauthorized);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('pos_unauthorized', handleUnauthorized);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, [clearLocalSession]);
 
   // Shared-terminal cleanup: a tab without a profile either belongs to another active tab

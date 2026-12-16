@@ -56,6 +56,17 @@ export function resolvePosHotkey({
 }
 
 /**
+ * Function keys claim the event so browser defaults and lower handlers cannot run behind a
+ * modal. Escape only blocks the native default and keeps bubbling: a nested topmost dialog
+ * (e.g. the checkout discard ConfirmModal) listens on window bubble to close itself.
+ * @param {{ type?: string } | null} hotkey
+ * @returns {boolean}
+ */
+export function shouldStopHotkeyPropagation(hotkey) {
+  return hotkey?.type === 'function';
+}
+
+/**
  * Hook global para manejo y homologación de atajos de teclado POS estándar.
  *
  * Características:
@@ -163,10 +174,11 @@ export function usePosHotkeys({
       });
       if (!hotkey) return;
 
-      // Teclas de función y ESCAPE siempre bloquean el comportamiento nativo; las de
-      // carrito conservan el preventDefault sin stopPropagation del contrato original.
+      // Las teclas de función bloquean el comportamiento nativo y no deben llegar a otros
+      // listeners; ESCAPE solo bloquea el default para que un diálogo anidado (ConfirmModal de
+      // descarte) reciba el evento en bubble y se cierre. Las de carrito solo hacen preventDefault.
       e.preventDefault();
-      if (hotkey.type === 'escape' || hotkey.type === 'function') {
+      if (shouldStopHotkeyPropagation(hotkey)) {
         e.stopPropagation();
       }
 
