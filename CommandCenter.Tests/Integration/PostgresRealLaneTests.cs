@@ -305,16 +305,17 @@ public class PostgresRealLaneTests
             .Setup(service => service.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(bcvRate);
 
-        // Los abonos del carril usan métodos NO efectivo: la gaveta solo aporta el lock de sesión
-        // (GetOrCreateActiveSessionAsync + LockOpenSessionForWriteAsync), sin persistir CashTransaction
-        // ni ninguna FK a CashDrawerSessions.
+        // 22A-S2 (SalesService.CreditPayments.cs:184-189): todo abono con tender distinto de cero
+        // exige sesión activa, incluso si el método es NO efectivo, para serializarse con el cierre;
+        // la gaveta solo aporta GetOrCreateActiveSessionAsync + LockOpenSessionForWriteAsync, sin
+        // persistir CashTransaction ni ninguna FK a CashDrawerSessions.
         var openSession = new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open };
         var cashDrawer = new Mock<ICashDrawerService>();
         cashDrawer
             .Setup(service => service.GetOrCreateActiveSessionAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(openSession);
         cashDrawer
-            .Setup(service => service.LockOpenSessionForWriteAsync(openSession.Id, It.IsAny<CancellationToken>()))
+            .Setup(service => service.LockOpenSessionForWriteAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(openSession);
 
         return new SalesService(

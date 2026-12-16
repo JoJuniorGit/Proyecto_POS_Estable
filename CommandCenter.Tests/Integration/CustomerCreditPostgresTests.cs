@@ -641,6 +641,20 @@ public sealed class CustomerCreditPostgresTests
         Assert.Equal(CustomerCreditLotStatus.Voided, voidOpen.Lot.Status);
 
         // 2. Cerrar turno 1 (incluye los 200 Bs.S de advAcrossClose: 100 + 200 = 300 Bs.S, 10 USD)
+        // 22A-S3: el cierre manual con actividad exige Reporte Z; se siembra el DailyClosure del turno
+        // para satisfacer el guard de producción. No se abre turno siguiente: el paso 3 espera 409.
+        await using (var db = app.CreateSalesDbContext())
+        {
+            db.DailyClosures.Add(new DailyClosure
+            {
+                SessionId = shift1Id,
+                ClosureDate = DateTime.UtcNow,
+                ExchangeRate = Rate,
+                UserId = admin.Id.ToString()
+            });
+            await db.SaveChangesAsync();
+        }
+
         await CloseShiftAsync(adminHttp, closingLocal: 300m, closingUsd: 10m);
 
         // 3. Sin caja abierta: anular advAcrossClose debe fallar con 409 Conflict

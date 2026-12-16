@@ -324,8 +324,8 @@ public sealed class SalesReturnPostgresTests
             Assert.Equal(HttpStatusCode.OK, custRetResp.StatusCode);
         }
 
-        // Custodia cerró automáticamente y ya no aparece en Retiros Pendientes; el stock físico
-        // NO cambia: la mercancía nunca salió del local (asiento de kardex con cantidad 0).
+        // Custodia cerró automáticamente y ya no aparece en Retiros Pendientes; las 3 unidades
+        // liberadas reingresan al stock vendible (asiento de kardex +3).
         var pickups = await client.GetFromJsonAsync<List<PendingPickupDto>>("/api/sales/pending-pickups", JsonOptions);
         Assert.DoesNotContain(pickups!, p => p.SaleId == custodySale.Id);
         await using (var invVerify2 = app.CreateInventoryDbContext())
@@ -335,7 +335,7 @@ public sealed class SalesReturnPostgresTests
 
             var custodyMovement = await invVerify2.StockMovements.AsNoTracking()
                 .SingleAsync(m => m.SaleId == custodySale.Id && m.Reason.Contains("Custodia"));
-            Assert.Equal(0m, custodyMovement.QuantityChange);
+            Assert.Equal(3m, custodyMovement.QuantityChange);
             Assert.Equal(10m, custodyMovement.NewStockLevel);
         }
     }
@@ -1123,7 +1123,8 @@ public sealed class SalesReturnPostgresTests
             await using var cDb = app.CreateSalesDbContext();
             var closureService = CreateRealClosureService(cDb);
             return await closureService.CreateClosureFromCommandAsync(
-                new CreateClosureCommand(DateTime.UtcNow, admin.Id.ToString(), "Cierre concurrente refund", Array.Empty<DeclaredPaymentAmount>()),
+                // Declarar el efectivo teórico de la gaveta: apertura 1000 + venta en efectivo 1000.
+                new CreateClosureCommand(DateTime.UtcNow, admin.Id.ToString(), "Cierre concurrente refund", new[] { new DeclaredPaymentAmount(bsCashId, 2000m) }),
                 CancellationToken.None);
         });
 
