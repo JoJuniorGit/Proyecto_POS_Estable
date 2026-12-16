@@ -636,6 +636,114 @@ public sealed class UpdaterHardeningTests : IDisposable
     }
 
     [Fact]
+    public void Extract_WhenPostCommitJournalSaveFails_RollsBackReplacedAndCreatedFiles()
+    {
+        File.WriteAllText(Path.Combine(_targetDir, "Backend.API.dll"), "V100");
+        File.WriteAllText(Path.Combine(_targetDir, "Legacy.dll"), "LEGACY-100");
+
+        string pkg110 = CreateSignedPackage("v110_journal_fail.zip", "1.1.0", new Dictionary<string, string>
+        {
+            ["Backend.API.dll"] = "V110",
+            ["New.dll"] = "NEW-110",
+            ["newdir/sub/Added.dll"] = "ADDED-110"
+        });
+
+        var ex = Assert.Throws<IOException>(() => UpdatePackageExtractor.ExtractWithHooks(
+            pkg110,
+            _targetDir,
+            _backupsRoot,
+            saveJournal: (_, _) => throw new IOException("Simulated disk full while saving rollback journal.")));
+
+        Assert.Contains("Simulated disk full", ex.Message);
+        Assert.Equal("V100", File.ReadAllText(Path.Combine(_targetDir, "Backend.API.dll")));
+        Assert.Equal("LEGACY-100", File.ReadAllText(Path.Combine(_targetDir, "Legacy.dll")));
+        Assert.False(File.Exists(Path.Combine(_targetDir, "New.dll")));
+        Assert.False(File.Exists(Path.Combine(_targetDir, "newdir", "sub", "Added.dll")));
+        Assert.False(Directory.Exists(Path.Combine(_targetDir, "newdir")));
+        Assert.Empty(Directory.GetDirectories(_backupsRoot));
+    }
+
+    [Fact]
+    public void Extract_WhenPostCommitPruneFails_RollsBackReplacedPrunedAndCreatedFiles()
+    {
+        File.WriteAllText(Path.Combine(_targetDir, "Backend.API.dll"), "V100");
+        File.WriteAllText(Path.Combine(_targetDir, "Legacy.dll"), "LEGACY-100");
+        File.WriteAllText(Path.Combine(_targetDir, "Kept.dll"), "KEPT-100");
+
+        string pkg110 = CreateSignedPackage("v110_prune_fail.zip", "1.1.0", new Dictionary<string, string>
+        {
+            ["Backend.API.dll"] = "V110",
+            ["New.dll"] = "NEW-110"
+        });
+
+        bool journalExistedBeforePrune = false;
+        bool journalListedReplacedFileBeforePrune = false;
+        bool obsoleteWasMovedBeforeThrow = false;
+
+        var ex = Assert.Throws<IOException>(() => UpdatePackageExtractor.ExtractWithHooks(
+            pkg110,
+            _targetDir,
+            _backupsRoot,
+            pruneObsoleteFiles: (_, _, _, transaction) =>
+            {
+                string journalPath = Path.Combine(transaction.BackupDirectory, RollbackJournal.JournalFileName);
+                journalExistedBeforePrune = File.Exists(journalPath);
+                if (journalExistedBeforePrune)
+                {
+                    RollbackJournal journal = RollbackJournal.Load(transaction.BackupDirectory);
+                    journalListedReplacedFileBeforePrune = journal.ReplacedFiles.Contains("Backend.API.dll")
+                        && !journal.PrunedFiles.Contains("Legacy.dll");
+                }
+
+                string legacyPath = Path.Combine(_targetDir, "Legacy.dll");
+                string backupPath = Path.Combine(transaction.BackupDirectory, "Legacy.dll");
+                File.Move(legacyPath, backupPath);
+                transaction.RegisterPrunedFile(legacyPath, backupPath, "Legacy.dll");
+                obsoleteWasMovedBeforeThrow = !File.Exists(legacyPath) && File.Exists(backupPath);
+
+                throw new IOException("Simulated prune failure after moving an obsolete file.");
+            }));
+
+        Assert.True(journalExistedBeforePrune);
+        Assert.True(journalListedReplacedFileBeforePrune);
+        Assert.True(obsoleteWasMovedBeforeThrow);
+        Assert.Contains("Simulated prune failure", ex.Message);
+        Assert.Equal("V100", File.ReadAllText(Path.Combine(_targetDir, "Backend.API.dll")));
+        Assert.Equal("LEGACY-100", File.ReadAllText(Path.Combine(_targetDir, "Legacy.dll")));
+        Assert.Equal("KEPT-100", File.ReadAllText(Path.Combine(_targetDir, "Kept.dll")));
+        Assert.False(File.Exists(Path.Combine(_targetDir, "New.dll")));
+        Assert.Empty(Directory.GetDirectories(_backupsRoot));
+    }
+
+    [Fact]
+    public void Extract_PersistsJournalBeforePruneAndRefreshesPrunedPaths()
+    {
+        File.WriteAllText(Path.Combine(_targetDir, "Backend.API.dll"), "V100");
+        File.WriteAllText(Path.Combine(_targetDir, "Legacy.dll"), "LEGACY-100");
+
+        string pkg110 = CreateSignedPackage("v110_journal_refresh.zip", "1.1.0", new Dictionary<string, string>
+        {
+            ["Backend.API.dll"] = "V110"
+        });
+
+        int journalSaves = 0;
+        var transaction = UpdatePackageExtractor.ExtractWithHooks(
+            pkg110,
+            _targetDir,
+            _backupsRoot,
+            saveJournal: (backupDir, journal) =>
+            {
+                journalSaves++;
+                RollbackJournal.SaveAtomic(backupDir, journal);
+            });
+
+        Assert.Equal(2, journalSaves);
+        RollbackJournal persisted = RollbackJournal.Load(transaction.BackupDirectory);
+        Assert.Contains("Backend.API.dll", persisted.ReplacedFiles);
+        Assert.Contains("Legacy.dll", persisted.PrunedFiles);
+    }
+
+    [Fact]
     public void RollbackJournal_RestoreFromBackupDirectory_RejectsPathTraversalBeforeMutatingTarget()
     {
         string backupDir = Path.Combine(_backupsRoot, "malicious_backup");

@@ -42,6 +42,50 @@ public static class UpdatePackageExtractor
         string? sourceVersion = null,
         string? targetVersion = null,
         DateTimeOffset? createdAtUtc = null)
+        => ExtractCore(
+            packagePath: packagePath,
+            targetDir: targetDir,
+            logAction: logAction,
+            maxTotalUncompressedBytes: maxTotalUncompressedBytes,
+            maxEntries: maxEntries,
+            backupBaseDirectory: backupBaseDirectory,
+            sourceVersion: sourceVersion,
+            targetVersion: targetVersion,
+            createdAtUtc: createdAtUtc,
+            saveJournal: RollbackJournal.SaveAtomic,
+            pruneObsoleteFiles: PruneObsoleteFiles);
+
+    internal static UpdatePackageTransaction ExtractWithHooks(
+        string packagePath,
+        string targetDir,
+        string? backupBaseDirectory,
+        Action<string, RollbackJournal>? saveJournal = null,
+        Action<string, List<(string RelativePath, long Length)>, Action<string>, UpdatePackageTransaction>? pruneObsoleteFiles = null)
+        => ExtractCore(
+            packagePath: packagePath,
+            targetDir: targetDir,
+            logAction: null,
+            maxTotalUncompressedBytes: 1L * 1024 * 1024 * 1024,
+            maxEntries: 10_000,
+            backupBaseDirectory: backupBaseDirectory,
+            sourceVersion: null,
+            targetVersion: null,
+            createdAtUtc: null,
+            saveJournal: saveJournal ?? RollbackJournal.SaveAtomic,
+            pruneObsoleteFiles: pruneObsoleteFiles ?? PruneObsoleteFiles);
+
+    private static UpdatePackageTransaction ExtractCore(
+        string packagePath,
+        string targetDir,
+        Action<string>? logAction,
+        long maxTotalUncompressedBytes,
+        int maxEntries,
+        string? backupBaseDirectory,
+        string? sourceVersion,
+        string? targetVersion,
+        DateTimeOffset? createdAtUtc,
+        Action<string, RollbackJournal> saveJournal,
+        Action<string, List<(string RelativePath, long Length)>, Action<string>, UpdatePackageTransaction> pruneObsoleteFiles)
     {
         var log = logAction ?? Console.WriteLine;
 
@@ -78,15 +122,64 @@ public static class UpdatePackageExtractor
                 targetVersion,
                 effectiveCreatedAtUtc,
                 log);
-            PruneObsoleteFiles(canonicalTargetDir, stagedFiles, log, transaction);
-            RollbackJournal.SaveAtomic(transaction.BackupDirectory, transaction.Journal);
-            log("[Updater] Extracción completada exitosamente.");
-            return transaction;
+
+            // S6 (#10): persist the rollback journal before pruning, refresh it if pruning
+            // records moved files, and roll back automatically if any post-commit step fails
+            // so the target is never left half-moved without a recoverable journal.
+            try
+            {
+                saveJournal(transaction.BackupDirectory, transaction.Journal);
+                int prunedFileCountBefore = transaction.Journal.PrunedFiles.Count;
+                pruneObsoleteFiles(canonicalTargetDir, stagedFiles, log, transaction);
+                if (transaction.Journal.PrunedFiles.Count > prunedFileCountBefore)
+                {
+                    saveJournal(transaction.BackupDirectory, transaction.Journal);
+                }
+
+                log("[Updater] Extracción completada exitosamente.");
+                return transaction;
+            }
+            catch (Exception ex)
+            {
+                RollbackFailedCommit(
+                    transaction,
+                    "durante los pasos posteriores al reemplazo de binarios",
+                    ex,
+                    log,
+                    saveJournal);
+                throw;
+            }
         }
         finally
         {
             TryDeleteDirectory(stagingDir);
         }
+    }
+
+    private static void RollbackFailedCommit(
+        UpdatePackageTransaction transaction,
+        string context,
+        Exception ex,
+        Action<string> log,
+        Action<string, RollbackJournal> saveJournal)
+    {
+        log($"[Updater] ERROR CRÍTICO {context}: {ex.Message}. Restaurando respaldo...");
+        bool restored = transaction.Rollback(log);
+        if (restored)
+        {
+            transaction.DeleteBackup(log);
+            return;
+        }
+
+        try
+        {
+            saveJournal(transaction.BackupDirectory, transaction.Journal);
+        }
+        catch (Exception journalEx)
+        {
+            log($"[Updater] [AVISO] No se pudo guardar el journal tras restauración incompleta: {journalEx.Message}");
+        }
+        log($"[Updater] [AVISO] Restauración incompleta. Respaldo conservado en: '{transaction.BackupDirectory}'");
     }
 
     private static List<(string RelativePath, long Length)> ExtractToStaging(
@@ -320,24 +413,7 @@ public static class UpdatePackageExtractor
         }
         catch (Exception ex)
         {
-            log($"[Updater] ERROR CRÍTICO durante el reemplazo de binarios: {ex.Message}. Restaurando respaldo...");
-            bool restored = transaction.Rollback(log);
-            if (restored)
-            {
-                transaction.DeleteBackup(log);
-            }
-            else
-            {
-                try
-                {
-                    RollbackJournal.SaveAtomic(backupDir, transaction.Journal);
-                }
-                catch (Exception journalEx)
-                {
-                    log($"[Updater] [AVISO] No se pudo guardar el journal tras restauración incompleta: {journalEx.Message}");
-                }
-                log($"[Updater] [AVISO] Restauración incompleta. Respaldo conservado en: '{backupDir}'");
-            }
+            RollbackFailedCommit(transaction, "durante el reemplazo de binarios", ex, log, RollbackJournal.SaveAtomic);
             throw;
         }
 

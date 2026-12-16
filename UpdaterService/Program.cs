@@ -155,7 +155,7 @@ public class Program
             catch (Exception ex)
             {
                 Console.WriteLine($"[Updater] ERROR CRÍTICO durante la extracción del paquete: {ex.Message}");
-                Console.WriteLine("[Updater] Restaurando binarios previos y reiniciando el servicio para no dejarlo detenido...");
+                Console.WriteLine("[Updater] El extractor restauró los binarios previos (o conservó el respaldo si la restauración fue incompleta); reiniciando el servicio para no dejarlo detenido...");
                 if (!serviceControl("start", options.ServiceName, options.TargetDir) || !runningWait(options.ServiceName))
                 {
                     Console.WriteLine($"[Updater] ERROR CRÍTICO: El servicio '{options.ServiceName}' no pudo reiniciarse tras el fallo de extracción.");
