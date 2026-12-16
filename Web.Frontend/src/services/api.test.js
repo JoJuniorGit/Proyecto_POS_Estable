@@ -628,6 +628,114 @@ describe('apiFetch ProblemDetails and validation error extraction', () => {
     assert.strictEqual(calls, 2);
   });
 
+  it('9.1. Cancels the discarded 503 response body once before retrying and succeeds', async () => {
+    const events = [];
+    let calls = 0;
+    originalFetch = global.fetch;
+    global.fetch = async () => {
+      calls++;
+      events.push(`fetch-${calls}`);
+      if (calls === 1) {
+        return {
+          ok: false,
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: { get: () => 'application/json' },
+          body: {
+            cancel: async () => { events.push('cancel-1'); }
+          },
+          text: async () => '{}',
+          json: async () => ({})
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        text: async () => JSON.stringify({ recovered: true }),
+        json: async () => ({ recovered: true })
+      };
+    };
+
+    const result = await apiFetch('/api/test');
+
+    assert.strictEqual(calls, 2);
+    assert.deepStrictEqual(events, ['fetch-1', 'cancel-1', 'fetch-2']);
+    assert.deepStrictEqual(result, { recovered: true });
+  });
+
+  it('9.2. On persistent 504 cancels only the discarded first body and surfaces the final error', async () => {
+    const cancelled = [];
+    let calls = 0;
+    originalFetch = global.fetch;
+    global.fetch = async () => {
+      calls++;
+      const call = calls;
+      return {
+        ok: false,
+        status: 504,
+        statusText: 'Gateway Timeout',
+        headers: { get: () => 'application/json' },
+        body: {
+          cancel: async () => { cancelled.push(call); }
+        },
+        text: async () => '{}',
+        json: async () => ({})
+      };
+    };
+
+    await assert.rejects(
+      async () => await apiFetch('/api/test'),
+      { message: 'Error 504: Gateway Timeout' }
+    );
+    assert.strictEqual(calls, 2);
+    assert.deepStrictEqual(cancelled, [1], 'only the discarded response body must be cancelled');
+  });
+
+  it('9.3. Swallows body.cancel failures and still retries successfully', async () => {
+    const cancelFailures = [
+      async () => { throw new Error('cancel rejected'); },
+      () => { throw new Error('cancel threw'); },
+    ];
+    originalFetch = global.fetch;
+    for (const failCancel of cancelFailures) {
+      let calls = 0;
+      let cancelCalls = 0;
+      global.fetch = async () => {
+        calls++;
+        if (calls === 1) {
+          return {
+            ok: false,
+            status: 503,
+            statusText: 'Service Unavailable',
+            headers: { get: () => 'application/json' },
+            body: {
+              cancel: () => {
+                cancelCalls++;
+                return failCancel();
+              }
+            },
+            text: async () => '{}',
+            json: async () => ({})
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          text: async () => JSON.stringify({ recovered: true }),
+          json: async () => ({ recovered: true })
+        };
+      };
+
+      const result = await apiFetch('/api/test');
+
+      assert.strictEqual(calls, 2);
+      assert.strictEqual(cancelCalls, 1, 'cancel must be attempted on the discarded response');
+      assert.deepStrictEqual(result, { recovered: true });
+    }
+  });
+
   it('10. getWithMeta unifies with apiFetch and returns X-Total-Count', async () => {
     let capturedSignal = null;
     originalFetch = global.fetch;

@@ -341,6 +341,8 @@ export async function apiFetch(endpoint, options = {}) {
         throw mapNetworkError(err);
       }
       if (attempt === MAX_RETRIES || !shouldRetry(config, response, { noRetry, retryOn503 })) break;
+      // #5: descartar el cuerpo de la respuesta reintentable antes de liberar el intento.
+      try { await response?.body?.cancel?.(); } catch {}
       requestSignal.cleanup();
       await new Promise((resolve) => setTimeout(resolve, STATUS_RETRY_DELAY_MS));
     }
