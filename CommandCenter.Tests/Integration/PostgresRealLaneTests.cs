@@ -305,12 +305,23 @@ public class PostgresRealLaneTests
             .Setup(service => service.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(bcvRate);
 
-        // Los abonos del carril usan métodos NO efectivo: la gaveta no interviene.
+        // Los abonos del carril usan métodos NO efectivo: la gaveta solo aporta el lock de sesión
+        // (GetOrCreateActiveSessionAsync + LockOpenSessionForWriteAsync), sin persistir CashTransaction
+        // ni ninguna FK a CashDrawerSessions.
+        var openSession = new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open };
+        var cashDrawer = new Mock<ICashDrawerService>();
+        cashDrawer
+            .Setup(service => service.GetOrCreateActiveSessionAsync(It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(openSession);
+        cashDrawer
+            .Setup(service => service.LockOpenSessionForWriteAsync(openSession.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(openSession);
+
         return new SalesService(
             context,
             inventory.Object,
             new Mock<IDomainEventDispatcher>().Object,
-            new Mock<ICashDrawerService>().Object,
+            cashDrawer.Object,
             new Mock<ISystemSettingsService>().Object,
             creditService: new CreditService(context));
     }

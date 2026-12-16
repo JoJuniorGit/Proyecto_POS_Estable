@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Moq;
+using Npgsql;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
@@ -146,6 +147,55 @@ public sealed class CustomerCreditAdvanceSequenceTests
         return (user.Id, customer.Id, method.Id);
     }
 
+    private static async Task<int> InsertPreMigrationCustomerAsync(
+        SalesDbContext context,
+        string cedulaOrRif,
+        string name)
+    {
+        // The current EF Customer model maps Address (added after the cutoff migration), so
+        // pre-migration rows must be inserted with raw SQL against the intermediate schema.
+        await using var connection = new NpgsqlConnection(context.Database.GetConnectionString());
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "INSERT INTO \"Customers\" (\"CedulaOrRif\", \"Name\", \"Phone\", \"CreditLimitUSD\", " +
+            "\"IsDefault\", \"IsActive\", \"CreatedAt\", \"IsCreditEnabled\", \"PaymentTermDays\", " +
+            "\"CreditGraceDays\", \"CreditStatus\") " +
+            "VALUES (@cedulaOrRif, @name, '', 0, false, true, NOW(), false, 30, 0, 0) " +
+            "RETURNING \"Id\"",
+            connection);
+        command.Parameters.AddWithValue("cedulaOrRif", cedulaOrRif);
+        command.Parameters.AddWithValue("name", name);
+        return Convert.ToInt32(await command.ExecuteScalarAsync());
+    }
+
+    private static async Task InsertPreMigrationLotAsync(
+        SalesDbContext context,
+        string receiptNumber,
+        int customerId,
+        CustomerCreditOriginType originType,
+        decimal originalAmount,
+        decimal remainingAmount,
+        DateTime createdAtUtc,
+        int createdByUserId)
+    {
+        await context.Database.ExecuteSqlRawAsync(
+            "INSERT INTO \"CustomerCreditLots\" (\"ReceiptNumber\", \"CustomerId\", \"Currency\", " +
+            "\"OriginType\", \"ExchangeRateAtCreation\", \"OriginalAmount\", \"RemainingAmount\", " +
+            "\"Status\", \"CreatedAtUtc\", \"CreatedByUserId\") " +
+            "VALUES ({0}, {1}, 'USD', {2}, 0, {3}, {4}, {5}, {6}, {7})",
+            new object[]
+            {
+                receiptNumber,
+                customerId,
+                (int)originType,
+                originalAmount,
+                remainingAmount,
+                (int)CustomerCreditLotStatus.Active,
+                createdAtUtc,
+                createdByUserId
+            });
+    }
+
     [Fact]
     public async Task RegisterAdvanceAsync_Sqlite_WithSeededNumericAndNonNumericLots_AdvancesToAnt90004()
     {
@@ -214,8 +264,11 @@ public sealed class CustomerCreditAdvanceSequenceTests
 
         await using (var seed = database.CreateSalesDbContext())
         {
-            // Migrate up to the previous migration, seed existing ANT-90003 + non-numeric ANT-EXP-01,
-            // then migrate forward so we prove the migration SQL regex + setval handles mixed data.
+            // The sequence migration is the system under test: migrate to its immediate predecessor,
+            // seed existing mixed receipts (ANT-90003 + non-numeric ANT-EXP-01 + NC-99999), then
+            // migrate forward so we prove the migration SQL regex + setval handles mixed data.
+            // The current EF model has columns added after this cutoff (e.g. Customer.Address), so
+            // pre-migration rows are seeded with raw SQL instead of EF entities.
             var migrator = seed.GetService<IMigrator>();
             await migrator.MigrateAsync("20261213195800_AddMoneyRefundPayoutColumns");
 
@@ -228,63 +281,36 @@ public sealed class CustomerCreditAdvanceSequenceTests
                 "SELECT setval(pg_get_serial_sequence('\"Users\"', 'Id')::regclass, " +
                 "GREATEST((SELECT COALESCE(MAX(\"Id\"), 1) FROM \"Users\"), 1));");
 
-            var customerOne = new Customer
-            {
-                CedulaOrRif = "V-71000001",
-                Name = "Cliente Secuencia 1",
-                IsDefault = false,
-                IsActive = true
-            };
-            var customerTwo = new Customer
-            {
-                CedulaOrRif = "V-71000002",
-                Name = "Cliente Secuencia 2",
-                IsDefault = false,
-                IsActive = true
-            };
-            seed.Customers.AddRange(customerOne, customerTwo);
-            await seed.SaveChangesAsync();
-            customerOneId = customerOne.Id;
-            customerTwoId = customerTwo.Id;
+            customerOneId = await InsertPreMigrationCustomerAsync(seed, "V-71000001", "Cliente Secuencia 1");
+            customerTwoId = await InsertPreMigrationCustomerAsync(seed, "V-71000002", "Cliente Secuencia 2");
 
-            seed.CustomerCreditLots.AddRange(
-                new CustomerCreditLot
-                {
-                    ReceiptNumber = "ANT-90003",
-                    CustomerId = customerOneId,
-                    Currency = "USD",
-                    OriginType = CustomerCreditOriginType.CashAdvance,
-                    OriginalAmount = 10m,
-                    RemainingAmount = 10m,
-                    Status = CustomerCreditLotStatus.Active,
-                    CreatedAtUtc = DateTime.UtcNow.AddMinutes(-20),
-                    CreatedByUserId = userId
-                },
-                new CustomerCreditLot
-                {
-                    ReceiptNumber = "ANT-EXP-01",
-                    CustomerId = customerTwoId,
-                    Currency = "USD",
-                    OriginType = CustomerCreditOriginType.CashAdvance,
-                    OriginalAmount = 20m,
-                    RemainingAmount = 20m,
-                    Status = CustomerCreditLotStatus.Active,
-                    CreatedAtUtc = DateTime.UtcNow.AddMinutes(-10),
-                    CreatedByUserId = userId
-                },
-                new CustomerCreditLot
-                {
-                    ReceiptNumber = "NC-99999",
-                    CustomerId = customerTwoId,
-                    Currency = "USD",
-                    OriginType = CustomerCreditOriginType.ReturnCreditNote,
-                    OriginalAmount = 5m,
-                    RemainingAmount = 5m,
-                    Status = CustomerCreditLotStatus.Active,
-                    CreatedAtUtc = DateTime.UtcNow.AddMinutes(-5),
-                    CreatedByUserId = userId
-                });
-            await seed.SaveChangesAsync();
+            await InsertPreMigrationLotAsync(
+                seed,
+                "ANT-90003",
+                customerOneId,
+                CustomerCreditOriginType.CashAdvance,
+                originalAmount: 10m,
+                remainingAmount: 10m,
+                createdAtUtc: DateTime.UtcNow.AddMinutes(-20),
+                createdByUserId: userId);
+            await InsertPreMigrationLotAsync(
+                seed,
+                "ANT-EXP-01",
+                customerTwoId,
+                CustomerCreditOriginType.CashAdvance,
+                originalAmount: 20m,
+                remainingAmount: 20m,
+                createdAtUtc: DateTime.UtcNow.AddMinutes(-10),
+                createdByUserId: userId);
+            await InsertPreMigrationLotAsync(
+                seed,
+                "NC-99999",
+                customerTwoId,
+                CustomerCreditOriginType.ReturnCreditNote,
+                originalAmount: 5m,
+                remainingAmount: 5m,
+                createdAtUtc: DateTime.UtcNow.AddMinutes(-5),
+                createdByUserId: userId);
 
             await seed.Database.MigrateAsync();
 
