@@ -180,7 +180,15 @@ public partial class SalesService
             }
 
             sale.PriceListType = priceListType;
-            await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);
+            // 8.211-T6-U4: keep the manual pair's 8dp calculation rate across a price-list switch
+            // while preserving the persisted 4dp AppliedRate snapshot; BCV/Single pass null.
+            decimal? calculationRate = null;
+            var monetaryProfile = await ResolveMonetaryProfileSnapshotAsync(cancellationToken);
+            if (UsesManualPairRate(monetaryProfile))
+            {
+                calculationRate = await ResolveManualPairCalculationRateAsync(monetaryProfile, cancellationToken);
+            }
+            await RecalculateTotalAsync(sale, cancellationToken: cancellationToken, calculationRate: calculationRate);
 
             if (sale.Status == SaleStatus.OnHold && sale.Payments.Any())
             {

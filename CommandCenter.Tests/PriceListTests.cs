@@ -12,6 +12,7 @@ using Inventory.Module.Services;
 using Inventory.Module.Data;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -223,6 +224,62 @@ public partial class PriceListTests
 
         Assert.Equal("Wholesale", result.PriceListType);
         Assert.Equal(15.0m, result.TotalUSD);
+    }
+
+    [Fact]
+    public async Task UpdatePriceList_ManualPair_UsesEightDecimalCalculationRateAndKeepsFourDecimalSnapshot()
+    {
+        using var context = GetInMemoryDbContext();
+        var product = new Product { Id = 1, Name = "Producto Manual EUR", PriceUSD = 1000m, PriceRetailUSD = 1000m, PriceWholesaleUSD = 1000m, HasWholesale = true };
+        var mockInv = CreateMockInventory(product);
+
+        var sale = new Sale
+        {
+            Id = 1,
+            Status = SaleStatus.Pending,
+            AppliedRate = 0.9245m,
+            PriceListType = "Retail",
+            Items = new List<SaleItem>
+            {
+                new SaleItem { Id = 10, ProductId = 1, ProductName = "Producto Manual EUR", Quantity = 1m, UnitPrice = 1000m }
+            }
+        };
+        context.Sales.Add(sale);
+        await context.SaveChangesAsync();
+
+        var profile = new Mock<IMonetaryProfileService>();
+        profile.Setup(p => p.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new MonetaryProfileDto
+        {
+            Mode = MonetaryMode.Dual,
+            PrimaryCurrencyCode = "USD",
+            PrimaryCurrencySymbol = "$",
+            SecondaryCurrencyCode = "EUR",
+            SecondaryCurrencySymbol = "EUR"
+        });
+        var rates = new Mock<ICurrencyRateService>();
+        rates.Setup(r => r.GetRateAsync("USD", "EUR", null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CurrencyRateQuote(
+                0.92451234m,
+                CurrencyRateSource.Manual,
+                DateOnly.FromDateTime(DateTime.UtcNow),
+                "USD",
+                "EUR"));
+
+        var service = new SalesService(
+            context,
+            mockInv.Object,
+            Mock.Of<IDomainEventDispatcher>(),
+            Mock.Of<ICashDrawerService>(),
+            Mock.Of<ISystemSettingsService>(),
+            monetaryProfileService: profile.Object,
+            currencyRateService: rates.Object);
+
+        var result = await service.UpdatePriceListAsync(1, "Wholesale");
+
+        // 8dp calculation (1000 * 0.92451234 = 924.51234 -> ceiling 924.52), 4dp snapshot kept.
+        Assert.Equal(0.9245m, result.AppliedRate);
+        Assert.Equal(924.52m, result.Items[0].UnitPriceBsS);
+        Assert.Equal(924.52m, result.TotalBsS);
     }
 
     [Fact]
