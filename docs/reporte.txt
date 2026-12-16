@@ -22588,3 +22588,20 @@ D2. CI Playwright E2E, firma de release y compilacion Inno Setup quedaron valida
 D3. CommandCenter.Tests.csproj conserva las referencias FlaUI porque removerlas rompe los fixtures E2E enlazados; decision humana pendiente documentada en odd/tasks/wave3-polish.md L6.
 D4. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a 2a2e166 (este commit de docs).
 D5. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXXII: RONDA 17 (ajustes de fixtures Postgres y specs Playwright E2E) (2026-12-16)
+
+A. ALCANCE
+A1. Carril Postgres: PostgresRealLaneTests configura el mock de ICashDrawerService con GetOrCreateActiveSessionAsync/LockOpenSessionForWriteAsync para abonos no efectivo; CustomerCreditAdvanceSequenceTests siembra clientes y lotes previos a la migracion con SQL crudo para no depender de columnas agregadas despues del cutoff (Customer.Address).
+A2. Playwright E2E: mockApi agrega headers x-not-picked-count/x-partial-count y endpoints de claim/heartbeat/release de pickups; custody-delivery.spec alinea status 200, textos/roles actuales (Parcial, progressbar, Completa hoy) y redondeo 3dp; profitability.spec usa Cobros sin comision y Exportar Excel.
+
+B. ARCHIVOS
+B1. test(postgres): CommandCenter.Tests/Integration/PostgresRealLaneTests.cs, CommandCenter.Tests/Unit/CustomerCreditAdvanceSequenceTests.cs.
+B2. test(e2e): Web.Frontend/e2e/custody-delivery.spec.js, Web.Frontend/e2e/helpers/mockApi.js, Web.Frontend/e2e/profitability.spec.js.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release -> 0 advertencias / 0 errores (solo cambios de tests; suite .NET/Web no re-ejecutada en esta ronda).
+C2. node --check sobre los 3 archivos E2E -> exit 0; oxlint 0 warnings / 0 errores (420 archivos). Specs Playwright y tests Postgres no ejecutados localmente en esta ronda.
+
+D. RESIDUAL
+D1. La lane Postgres y los specs E2E quedan pendientes de ejecucion real en CI o entorno con Postgres/Chromium; no se corrio el gate completo .NET/Web porque no hubo cambios de produccion.
+D2. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
