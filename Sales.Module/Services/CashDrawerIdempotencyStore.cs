@@ -18,10 +18,13 @@ namespace Sales.Module.Services;
 internal sealed class CashDrawerIdempotencyStore
 {
     private readonly SalesDbContext _context;
+    // Lote 12 (S9): TTL configurado de idempotencia; el fallback sin registro es 24 h.
+    private readonly TimeSpan _idempotencyTtl;
 
-    public CashDrawerIdempotencyStore(SalesDbContext context)
+    public CashDrawerIdempotencyStore(SalesDbContext context, IdempotencyTtl? idempotencyTtl = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
+        _idempotencyTtl = idempotencyTtl?.Value ?? IdempotencyTtl.Default;
     }
 
     public Task<CashTransactionResponseDto?> TryReadAsync(
@@ -115,7 +118,7 @@ internal sealed class CashDrawerIdempotencyStore
             ResponseBody = responseBody,
             UserId = userId,
             CreatedAtUtc = now,
-            ExpiresAtUtc = now.AddHours(24)
+            ExpiresAtUtc = now.Add(_idempotencyTtl)
         });
 
         await _context.SaveChangesAsync(cancellationToken);
@@ -148,15 +151,5 @@ internal sealed class CashDrawerIdempotencyStore
     }
 
     public static bool IsUniqueViolation(DbUpdateException ex)
-    {
-        if (ex.InnerException is Npgsql.PostgresException postgresException)
-        {
-            return postgresException.SqlState == "23505"
-                && (string.IsNullOrEmpty(postgresException.ConstraintName)
-                    || postgresException.ConstraintName.Contains("IdempotentRequests", StringComparison.Ordinal));
-        }
-
-        return ex.Message.Contains("IdempotentRequests", StringComparison.Ordinal)
-            || ex.InnerException?.Message.Contains("IdempotentRequests", StringComparison.Ordinal) == true;
-    }
+        => IdempotencyExceptionHelper.IsIdempotentRequestUniqueViolation(ex);
 }

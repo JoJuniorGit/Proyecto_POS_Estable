@@ -29,11 +29,14 @@ public class CashDrawerService : ICashDrawerService
     // currency. Null preserves the historical Bs.S local currency.
     private readonly IMonetaryProfileService? _monetaryProfileService;
 
-    public CashDrawerService(SalesDbContext context, IMonetaryProfileService? monetaryProfileService = null)
+    public CashDrawerService(
+        SalesDbContext context,
+        IMonetaryProfileService? monetaryProfileService = null,
+        IdempotencyTtl? idempotencyTtl = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _balances = new CashDrawerBalanceService(_context, monetaryProfileService);
-        _idempotency = new CashDrawerIdempotencyStore(_context);
+        _idempotency = new CashDrawerIdempotencyStore(_context, idempotencyTtl);
         _monetaryProfileService = monetaryProfileService;
     }
 

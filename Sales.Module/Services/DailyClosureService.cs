@@ -44,6 +44,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     // Lote 14C: store time zone for closure windows and receipts; optional to preserve the
     // historical direct test compositions, with the Venezuela helper as fallback.
     private readonly ITimeZoneProvider? _timeZoneProvider;
+    // Lote 12 (S9): TTL configurado de idempotencia; el fallback sin registro es 24 h.
+    private readonly TimeSpan _idempotencyTtl;
 
     // 8.143: settings opcional para que los comprobantes de cierre honren CurrencyFormat; DI lo resuelve solo.
     public DailyClosureService(
@@ -53,7 +55,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         ISystemSettingsService? systemSettingsService = null,
         IMonetaryProfileService? monetaryProfileService = null,
         ICurrencyRateService? currencyRateService = null,
-        ITimeZoneProvider? timeZoneProvider = null)
+        ITimeZoneProvider? timeZoneProvider = null,
+        IdempotencyTtl? idempotencyTtl = null)
     {
         _context = context;
         _rateProvider = rateProvider;
@@ -62,6 +65,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         _monetaryProfileService = monetaryProfileService;
         _currencyRateService = currencyRateService;
         _timeZoneProvider = timeZoneProvider;
+        _idempotencyTtl = idempotencyTtl?.Value ?? IdempotencyTtl.Default;
     }
 
     /// <summary>
@@ -1646,7 +1650,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                         ?? System.Text.Json.JsonSerializer.Serialize(result),
                     UserId = actorUserId,
                     CreatedAtUtc = DateTime.UtcNow,
-                    ExpiresAtUtc = DateTime.UtcNow.AddHours(24)
+                    ExpiresAtUtc = DateTime.UtcNow.Add(_idempotencyTtl)
                 });
                 await _context.SaveChangesAsync(cancellationToken);
             }

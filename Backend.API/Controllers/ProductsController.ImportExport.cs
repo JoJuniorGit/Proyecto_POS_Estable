@@ -48,7 +48,7 @@ public partial class ProductsController
                 requestPath,
                 idempotency.PayloadHash,
                 _idempotencyResolver.GetActorUserId(),
-                TimeSpan.FromHours(24));
+                _idempotencyTtl);
         }
 
         try

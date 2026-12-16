@@ -10,6 +10,7 @@ using Core.Interfaces;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using Sales.Module.Services;
 using Xunit;
 
 namespace CommandCenter.Tests.Unit;
@@ -170,5 +171,71 @@ public class ProductsControllerBulkImportIdempotencyTests
                 7,
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task BulkImportAsync_WithConfiguredIdempotencyTtl_ForwardsConfiguredTtlToBulkImportIdempotency()
+    {
+        var expectedHash = SHA256.HashData("bulk-import-payload"u8);
+        BulkImportIdempotency? capturedIdempotency = null;
+
+        var inventoryMock = new Mock<IInventoryService>();
+        inventoryMock
+            .Setup(s => s.BulkImportProductsAsync(
+                It.IsAny<IEnumerable<ProductImportDto>>(),
+                true,
+                It.IsAny<CancellationToken>(),
+                It.IsAny<BulkImportIdempotency?>()))
+            .Callback<IEnumerable<ProductImportDto>, bool, CancellationToken, BulkImportIdempotency?>(
+                (_, _, _, idem) => capturedIdempotency = idem)
+            .ReturnsAsync((2, 1));
+
+        var idempotencyMock = new Mock<IIdempotencyService>();
+        idempotencyMock
+            .Setup(s => s.ValidateKeyFormat(It.IsAny<string?>(), out It.Ref<string?>.IsAny))
+            .Returns((string? key, out string? error) =>
+            {
+                error = null;
+                return !string.IsNullOrWhiteSpace(key);
+            });
+        idempotencyMock
+            .Setup(s => s.ComputePayloadHash("POST", "/api/products/bulk-import", It.IsAny<byte[]>()))
+            .Returns(expectedHash);
+        idempotencyMock
+            .Setup(s => s.CheckAsync(
+                "BULK-TTL-KEY",
+                "/api/products/bulk-import",
+                expectedHash,
+                7,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(IdempotencyCheckResult.New());
+        idempotencyMock
+            .Setup(s => s.RegisterSuccessAsync(
+                "BULK-TTL-KEY",
+                "/api/products/bulk-import",
+                expectedHash,
+                StatusCodes.Status200OK,
+                It.IsAny<string>(),
+                7,
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var controller = new ProductsController(
+            inventoryMock.Object,
+            Mock.Of<IProductManagementService>(),
+            CreateCatalogUser("7").Object,
+            idempotencyMock.Object,
+            new IdempotencyTtl(TimeSpan.FromHours(4)))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        controller.Request.Method = "POST";
+        controller.Request.Headers["Idempotency-Key"] = "BULK-TTL-KEY";
+
+        var result = await controller.BulkImportAsync(CreateRequest(), CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.NotNull(capturedIdempotency);
+        Assert.Equal(TimeSpan.FromHours(4), capturedIdempotency!.Ttl);
     }
 }

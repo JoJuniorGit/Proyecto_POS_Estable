@@ -166,13 +166,7 @@ public sealed class IdempotencyRequestResolver
     }
 
     public static bool IsIdempotencyUniqueViolation(Microsoft.EntityFrameworkCore.DbUpdateException ex)
-    {
-        return ex.Message.Contains("IX_IdempotentRequests")
-            || ex.InnerException?.Message.Contains("IX_IdempotentRequests") == true
-            || (ex.InnerException is Npgsql.PostgresException pg
-                && pg.SqlState == "23505"
-                && (string.IsNullOrEmpty(pg.ConstraintName) || pg.ConstraintName == "IX_IdempotentRequests_Key_RequestPath"));
-    }
+        => Sales.Module.Services.IdempotencyExceptionHelper.IsIdempotentRequestUniqueViolation(ex);
 
     /// <summary>
     /// Persiste la respuesta exitosa para que un reintento con la misma clave haga replay.

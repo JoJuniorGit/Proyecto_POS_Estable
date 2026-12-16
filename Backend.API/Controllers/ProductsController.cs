@@ -25,17 +25,21 @@ public partial class ProductsController : ControllerBase
     private readonly IProductManagementService _productManagementService;
     private readonly ICurrentUserService _currentUserService;
     private readonly Backend.API.Services.IdempotencyRequestResolver _idempotencyResolver;
+    // Lote 12 (S9): TTL configurado de idempotencia; el fallback sin registro es 24 h.
+    private readonly System.TimeSpan _idempotencyTtl;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public ProductsController(
         IInventoryService inventoryService,
         IProductManagementService productManagementService,
         ICurrentUserService currentUserService,
-        IIdempotencyService? idempotencyService = null)
+        IIdempotencyService? idempotencyService = null,
+        Sales.Module.Services.IdempotencyTtl? idempotencyTtl = null)
     {
         _inventoryService = inventoryService;
         _productManagementService = productManagementService;
         _currentUserService = currentUserService;
+        _idempotencyTtl = idempotencyTtl?.Value ?? Sales.Module.Services.IdempotencyTtl.Default;
         _idempotencyResolver = new Backend.API.Services.IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 
