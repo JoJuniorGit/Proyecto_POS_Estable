@@ -22605,3 +22605,32 @@ C2. node --check sobre los 3 archivos E2E -> exit 0; oxlint 0 warnings / 0 error
 D. RESIDUAL
 D1. La lane Postgres y los specs E2E quedan pendientes de ejecucion real en CI o entorno con Postgres/Chromium; no se corrio el gate completo .NET/Web porque no hubo cambios de produccion.
 D2. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXXIII: RONDA 18 (Wave 4: intentos congelados Web, idempotencia de confirmacion de factura proveedor, custodia a stock vendible, saldo por metodo fisico en egresos, split de CashDrawerService, fixture E2E headless sin FlaUI, limpieza CashAmountDialog) (2026-12-16)
+
+A. ALCANCE
+A1. Web intentos congelados: CheckoutModal, CashAdvanceModal y PendingOrdersPage congelan {signature, idempotencyKey, payloadSnapshot} por intencion; un tick de tasa no rota clave ni payload en reintentos timeout/5xx y el intento se limpia en 2xx, 4xx confirmado, cierre o edicion explicita.
+A2. Factura proveedor: ConfirmAsync soporta idempotencia atomica dentro de la misma transaccion del apply (status 200), con replay, 409 por payload/dueno distinto o fila en progreso y liberacion de la reserva si la transaccion falla; controller comparte helpers con staging y tests cubren replay, mismatch, rollback, colision concurrente y endpoint.
+A3. Devoluciones custodia: la liberacion de custodia reingresa las unidades al stock vendible (runningStock/sellableDelta += custodyConverted, kardex +cantidad con motivo reingreso) en lugar de asentar 0; tests SQLite/InMemory y expectativa Postgres actualizados.
+A4. Caja por metodo fisico: anulacion de adelanto, reembolso de devolucion, anulacion de abono CxC y egreso manual validan el saldo propio del metodo fisico elegido (fallback al agregado por moneda solo en sesiones legadas sin filas de metodo); CashDrawerService se divide en partials Balances/OpeningClosing/RolloverSettlement/Transactions sin cambiar firmas y se agregan tests Wave4 de metodos hermanos y fallback.
+A5. Desktop: ShowInterruptedTransactionDialog adquiere/libera TrackModal dentro del delegate despachado al hilo UI con seam PresentInterruptedTransactionDialog testeable; se elimina CashAmountDialog sin uso y su entrada en la galeria, manteniendo CashTransactionDialog y su contrato.
+A6. Harness E2E: FullStackBackendFixture concentra backend+Postgres+bootstrap headless y FullStackFixture lo extiende con cliente WPF/settings/pin; FullStackGating se extrae; CommandCenter.Tests elimina referencias FlaUI.Core/FlaUI.UIA3 y solo compila los archivos headless enlazados; FullStackHubWebSocketTests usa FullStackBackendFixture.
+A7. Fixtures Postgres: CustomerCreditPostgresTests siembra DailyClosure para el cierre manual con actividad; PostgresRealLaneTests configura GetOrCreateActiveSessionAsync/LockOpenSessionForWriteAsync; SalesReturnPostgresTests espera kardex +3 por custodia y declara el efectivo teorico en el cierre concurrente.
+
+B. ARCHIVOS
+B1. 7a40016 fix(web): CheckoutModal.jsx/.test.js, CashAdvanceModal.jsx/.idempotency.test.js, PendingOrdersPage.jsx/.idempotency.test.js.
+B2. a39ca1f fix(supplier-invoice): SupplierInvoicesController.cs, ISupplierInvoiceService.cs, SupplierInvoiceService.cs, SupplierInvoiceService.Apply.cs, Unit/ConcurrencyPhase4Tests.cs, Unit/SupplierInvoiceConfirmIdempotencyTests.cs (nuevo).
+B3. 55039b0 fix(returns): InventoryService.Returns.cs, Unit/InventoryReturnsBatchUpdateTests.cs, Unit/SalesReturnUnitTests.cs.
+B4. 9f808fb fix(cash-drawer): CashDrawerService.cs, CashDrawerService.Balances.cs (nuevo), OpeningClosing.cs (nuevo), RolloverSettlement.cs (nuevo), Transactions.cs (nuevo), CustomerCreditService.Advances.cs, SalesReturnService.CashRefund.cs, SalesService.CreditPayments.cs, Unit/Wave4PerMethodCashOutSiblingTests.cs (nuevo).
+B5. b6ebc50 refactor(desktop): WpfDialogService.Modals.cs, CashAmountDialog.xaml(.cs) (eliminados), CashLegacyDialogsTests.cs, WpfDialogServiceTests.cs, tools/WpfModalGallery/Gallery.cs. b8e1671 refactor(e2e): CommandCenter.Tests.csproj, FullStackFixture.cs, FullStackBackendFixture.cs (nuevo), FullStackGating.cs (nuevo), Integration/FullStackHubWebSocketTests.cs.
+B6. e10d12f test(postgres): Integration/CustomerCreditPostgresTests.cs, Integration/PostgresRealLaneTests.cs, Integration/SalesReturnPostgresTests.cs.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre el arbol completo -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 6719/6719, 11/11 lotes PASS.
+C3. Web (secuencial tras .NET): npm --prefix Web.Frontend test 1611/1611 PASS (3/3 lotes), lint 0 warnings / 0 errores (420 archivos).
+
+D. RESIDUAL
+D1. Lane Postgres no ejecutada por esta compuerta (TEST_POSTGRES_CONNECTION ausente); fixtures actualizados quedan para CI.
+D2. Specs Playwright E2E no ejecutados localmente en esta ronda.
+D3. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a e10d12f (este commit de docs).
+D4. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
