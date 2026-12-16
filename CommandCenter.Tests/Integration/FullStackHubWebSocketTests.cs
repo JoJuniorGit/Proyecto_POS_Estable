@@ -12,14 +12,14 @@ namespace CommandCenter.Tests.Integration;
 
 /// <summary>
 /// R9 (8.151, design D8): WebSockets reales contra el backend real del harness full-stack. Sin
-/// FlaUI/UIA: dos clientes SignalR reales (cajero y admin) se conectan SIN forzar transporte y el
+/// UI de escritorio: dos clientes SignalR reales (cajero y admin) se conectan SIN forzar transporte y el
 /// log del propio cliente debe demostrar que el transporte negociado fue WebSockets; después se
 /// prueba el roundtrip real create/resolve con entrega del token al solicitante. Gateado por
 /// <c>E2E_POSTGRES_CONNECTION</c> exactamente como el resto de la suite: sin la variable local
 /// retorna en silencio; en CI el fixture falla cerrado.
 /// </summary>
 [Collection(FullStackSerialCollection.Name)]
-public class FullStackHubWebSocketTests : IClassFixture<FullStackFixture>
+public class FullStackHubWebSocketTests : IClassFixture<FullStackBackendFixture>
 {
     private const string AuthorizationHubPath = "hubs/authorization";
     private const string RequestAuthorizationMethod = "RequestAuthorization";
@@ -30,9 +30,9 @@ public class FullStackHubWebSocketTests : IClassFixture<FullStackFixture>
     /// <summary>Marcador del transporte elegido que emite el cliente SignalR real (Microsoft.AspNetCore.Http.Connections).</summary>
     private const string WebSocketTransportMarker = "Starting transport 'WebSockets'";
 
-    private readonly FullStackFixture _fixture;
+    private readonly FullStackBackendFixture _fixture;
 
-    public FullStackHubWebSocketTests(FullStackFixture fixture)
+    public FullStackHubWebSocketTests(FullStackBackendFixture fixture)
     {
         _fixture = fixture;
     }

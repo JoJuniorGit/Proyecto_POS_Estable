@@ -25,8 +25,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="FlaUI.Core" />
-    <PackageReference Include="FlaUI.UIA3" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
   </ItemGroup>
 
@@ -34,10 +32,13 @@
     <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- El harness full-stack vive en el proyecto E2E; se compila también aquí para los tests de
-       integración/unitarios que se degradaron desde la cúpula E2E (WU1). -->
+  <!-- El harness full-stack headless vive en el proyecto E2E; aquí solo se compilan las piezas
+       libres de UI de escritorio para los tests de integración/unitarios degradados (WU1). -->
   <ItemGroup>
-    <Compile Include="..\tests\CommandCenter.Wpf.E2ETests\Fixtures\*.cs" Link="E2E\Fixtures\%(Filename)%(Extension)" />
+    <Compile Include="..\tests\CommandCenter.Wpf.E2ETests\Fixtures\FullStackGating.cs" Link="E2E\Fixtures\FullStackGating.cs" />
+    <Compile Include="..\tests\CommandCenter.Wpf.E2ETests\Fixtures\FullStackBackendFixture.cs" Link="E2E\Fixtures\FullStackBackendFixture.cs" />
+    <Compile Include="..\tests\CommandCenter.Wpf.E2ETests\Fixtures\E2eApiClient.cs" Link="E2E\Fixtures\E2eApiClient.cs" />
+    <Compile Include="..\tests\CommandCenter.Wpf.E2ETests\Fixtures\UiaRetry.cs" Link="E2E\Fixtures\UiaRetry.cs" />
   </ItemGroup>
 
   <ItemGroup>
