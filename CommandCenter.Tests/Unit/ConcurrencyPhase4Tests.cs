@@ -9,6 +9,7 @@ using Core.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Sales.Module.DTOs;
 using Sales.Module.Interfaces;
@@ -118,6 +119,108 @@ public class ConcurrencyPhase4Tests
         var contentResult = Assert.IsType<ContentResult>(actionResult.Result);
         Assert.Contains("FAC-001", contentResult.Content);
         supplierServiceMock.Verify(s => s.ConfirmAsync(It.IsAny<int>(), It.IsAny<ConfirmSupplierInvoiceRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task SupplierInvoicesController_StageAsync_WhenIdempotencyMismatch_Returns409ConflictWithoutStaging()
+    {
+        var supplierServiceMock = new Mock<ISupplierInvoiceService>();
+        var ocrMock = new Mock<IOcrExtractionService>();
+        var currentUserMock = new Mock<ICurrentUserService>();
+        currentUserMock.SetupGet(u => u.UserId).Returns("7");
+        var idempotencyMock = new Mock<IIdempotencyService>();
+
+        const string key = "STAGE-MISMATCH-KEY";
+        idempotencyMock.Setup(i => i.ValidateKeyFormat(key, out It.Ref<string?>.IsAny))
+            .Returns(true);
+        idempotencyMock.Setup(i => i.ComputePayloadHash(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<byte[]>()))
+            .Returns(new byte[] { 1, 2, 3 });
+        idempotencyMock.Setup(i => i.CheckAsync(key, It.IsAny<string>(), It.IsAny<byte[]>(), 7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(IdempotencyCheckResult.Mismatch());
+
+        var controller = new SupplierInvoicesController(
+            supplierServiceMock.Object,
+            ocrMock.Object,
+            currentUserMock.Object,
+            idempotencyMock.Object);
+
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().BuildServiceProvider()
+        };
+        httpContext.Request.Headers["Idempotency-Key"] = key;
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        var request = new StageSupplierInvoiceRequestDto(
+            1,
+            null,
+            null,
+            null,
+            new[] { new StageLineDto(null, null, "Product", 1m, 5m) },
+            "USD",
+            1m);
+        var actionResult = await controller.StageAsync(request, CancellationToken.None);
+
+        var conflict = Assert.IsType<ConflictObjectResult>(actionResult.Result);
+        Assert.Equal((int)HttpStatusCode.Conflict, conflict.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.Equal(Core.Interfaces.SupplierInvoiceStageIdempotency.PayloadMismatchMessage, problem.Detail);
+        supplierServiceMock.Verify(
+            s => s.StageAsync(
+                It.IsAny<StageSupplierInvoiceRequestDto>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Core.Interfaces.SupplierInvoiceStageIdempotency?>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task SupplierInvoicesController_StageAsync_WhenIdempotentReplay_ShortCircuitsSuccessfully()
+    {
+        var supplierServiceMock = new Mock<ISupplierInvoiceService>();
+        var ocrMock = new Mock<IOcrExtractionService>();
+        var currentUserMock = new Mock<ICurrentUserService>();
+        currentUserMock.SetupGet(u => u.UserId).Returns("7");
+        var idempotencyMock = new Mock<IIdempotencyService>();
+
+        const string key = "STAGE-REPLAY-KEY";
+        idempotencyMock.Setup(i => i.ValidateKeyFormat(key, out It.Ref<string?>.IsAny))
+            .Returns(true);
+        idempotencyMock.Setup(i => i.ComputePayloadHash(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<byte[]>()))
+            .Returns(new byte[] { 1, 2, 3 });
+        idempotencyMock.Setup(i => i.CheckAsync(key, It.IsAny<string>(), It.IsAny<byte[]>(), 7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(IdempotencyCheckResult.Replay(201, "{\"id\":45,\"status\":\"Draft\"}"));
+
+        var controller = new SupplierInvoicesController(
+            supplierServiceMock.Object,
+            ocrMock.Object,
+            currentUserMock.Object,
+            idempotencyMock.Object);
+
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().BuildServiceProvider()
+        };
+        httpContext.Request.Headers["Idempotency-Key"] = key;
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        var request = new StageSupplierInvoiceRequestDto(
+            1,
+            null,
+            null,
+            null,
+            new[] { new StageLineDto(null, null, "Product", 1m, 5m) },
+            "USD",
+            1m);
+        var actionResult = await controller.StageAsync(request, CancellationToken.None);
+
+        var content = Assert.IsType<ContentResult>(actionResult.Result);
+        Assert.Contains("\"id\":45", content.Content);
+        supplierServiceMock.Verify(
+            s => s.StageAsync(
+                It.IsAny<StageSupplierInvoiceRequestDto>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Core.Interfaces.SupplierInvoiceStageIdempotency?>()),
+            Times.Never);
     }
 
     [Fact]

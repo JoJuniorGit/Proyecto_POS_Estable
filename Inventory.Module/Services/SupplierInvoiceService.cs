@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Core.DTOs;
 using Core.Entities;
 using Core.Extensions;
@@ -60,6 +62,221 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
         _rateProvider = rateProvider;
         _monetaryProfileService = monetaryProfileService;
         _currencyRateService = currencyRateService;
+    }
+
+    private static readonly JsonSerializerOptions IdempotencyJsonOptions = new(JsonSerializerDefaults.Web);
+
+    private async Task<SupplierInvoiceDetailDto> StageInvoiceIdempotentlyAsync(
+        StageSupplierInvoiceRequestDto request,
+        SupplierInvoiceStageIdempotency idempotency,
+        CancellationToken cancellationToken)
+    {
+        SupplierInvoiceDetailDto? result = null;
+        int attempt = 0;
+
+        await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
+        {
+            if (attempt++ > 0)
+            {
+                _context.ChangeTracker.Clear();
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                await DeleteExpiredSupplierInvoiceIdempotencyAsync(idempotency, cancellationToken);
+                var existing = await TryReadSupplierInvoiceIdempotencyRowAsync(idempotency, cancellationToken);
+                if (existing is not null)
+                {
+                    if (!MatchesIdempotencyOwnerAndPayload(existing, idempotency))
+                    {
+                        idempotency.IsMismatch = true;
+                        idempotency.PersistedInTransaction = true;
+                        await RollbackQuietlyAsync(transaction, cancellationToken);
+                        return;
+                    }
+
+                    var replay = TryDeserializeSupplierInvoiceReplay(existing.ResponseBody);
+                    if (replay is null)
+                    {
+                        throw new InvalidOperationException(SupplierInvoiceStageIdempotency.InProgressMessage);
+                    }
+
+                    idempotency.WasReplay = true;
+                    idempotency.PersistedInTransaction = true;
+                    result = replay;
+                    await RollbackQuietlyAsync(transaction, cancellationToken);
+                    return;
+                }
+
+                await ReserveSupplierInvoiceIdempotencyAsync(idempotency, cancellationToken);
+
+                var invoice = await StageInvoiceCoreAsync(request, cancellationToken);
+                var responseBody = JsonSerializer.Serialize(invoice, IdempotencyJsonOptions);
+                await _context.Database.ExecuteSqlRawAsync(
+                    "UPDATE \"IdempotentRequests\" SET \"ResponseBody\" = {0}, \"StatusCode\" = {1} WHERE \"Key\" = {2} AND \"RequestPath\" = {3}",
+                    new object[] { responseBody, 201, idempotency.Key, idempotency.RequestPath },
+                    cancellationToken);
+
+                await transaction.CommitAsync(cancellationToken);
+                idempotency.PersistedInTransaction = true;
+                result = invoice;
+            }
+            catch (Exception ex) when (IsSupplierInvoiceIdempotencyUniqueViolation(ex))
+            {
+                await RollbackQuietlyAsync(transaction, CancellationToken.None);
+                _context.ChangeTracker.Clear();
+                var collision = await TryReadSupplierInvoiceIdempotencyRowAsync(idempotency, CancellationToken.None);
+                if (collision is not null)
+                {
+                    if (!MatchesIdempotencyOwnerAndPayload(collision, idempotency))
+                    {
+                        idempotency.IsMismatch = true;
+                        idempotency.PersistedInTransaction = true;
+                        return;
+                    }
+
+                    var replay = TryDeserializeSupplierInvoiceReplay(collision.ResponseBody);
+                    if (replay is not null)
+                    {
+                        idempotency.WasReplay = true;
+                        idempotency.PersistedInTransaction = true;
+                        result = replay;
+                        return;
+                    }
+                }
+
+                throw;
+            }
+            catch (Exception)
+            {
+                await RollbackQuietlyAsync(transaction, cancellationToken);
+                throw;
+            }
+        }, cancellationToken);
+
+        if (idempotency.IsMismatch)
+        {
+            throw new InvalidOperationException(SupplierInvoiceStageIdempotency.PayloadMismatchMessage);
+        }
+
+        return result!;
+    }
+
+    private async Task DeleteExpiredSupplierInvoiceIdempotencyAsync(
+        SupplierInvoiceStageIdempotency idempotency,
+        CancellationToken cancellationToken)
+    {
+        await _context.Database.ExecuteSqlRawAsync(
+            "DELETE FROM \"IdempotentRequests\" WHERE \"Key\" = {0} AND \"RequestPath\" = {1} AND \"ExpiresAtUtc\" <= {2}",
+            new object[] { idempotency.Key, idempotency.RequestPath, DateTime.UtcNow },
+            cancellationToken);
+    }
+
+    private async Task ReserveSupplierInvoiceIdempotencyAsync(
+        SupplierInvoiceStageIdempotency idempotency,
+        CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        await _context.Database.ExecuteSqlRawAsync(
+            "INSERT INTO \"IdempotentRequests\" (\"Key\", \"RequestPath\", \"PayloadHash\", \"StatusCode\", \"ResponseBody\", \"UserId\", \"CreatedAtUtc\", \"ExpiresAtUtc\") " +
+            "VALUES ({0}, {1}, {2}, {3}, '', {4}, {5}, {6})",
+            new object[]
+            {
+                idempotency.Key,
+                idempotency.RequestPath,
+                idempotency.PayloadHash,
+                201,
+                idempotency.UserId.HasValue ? (object)idempotency.UserId.Value : DBNull.Value,
+                now,
+                now.Add(idempotency.Ttl)
+            },
+            cancellationToken);
+    }
+
+    private Task<SupplierInvoiceIdempotencyRow?> TryReadSupplierInvoiceIdempotencyRowAsync(
+        SupplierInvoiceStageIdempotency idempotency,
+        CancellationToken cancellationToken) =>
+        _context.Database
+            .SqlQueryRaw<SupplierInvoiceIdempotencyRow>(
+                "SELECT \"PayloadHash\", \"ResponseBody\", \"UserId\" FROM \"IdempotentRequests\" WHERE \"Key\" = {0} AND \"RequestPath\" = {1} AND \"ExpiresAtUtc\" > {2}",
+                idempotency.Key,
+                idempotency.RequestPath,
+                DateTime.UtcNow)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    private static bool MatchesIdempotencyOwnerAndPayload(
+        SupplierInvoiceIdempotencyRow row,
+        SupplierInvoiceStageIdempotency idempotency)
+    {
+        if (row.UserId != idempotency.UserId || row.PayloadHash is not { } storedHash)
+        {
+            return false;
+        }
+
+        return CryptographicOperations.FixedTimeEquals(storedHash, idempotency.PayloadHash);
+    }
+
+    private static SupplierInvoiceDetailDto? TryDeserializeSupplierInvoiceReplay(string? responseBody)
+    {
+        if (string.IsNullOrWhiteSpace(responseBody))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<SupplierInvoiceDetailDto>(responseBody, IdempotencyJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private async Task RollbackQuietlyAsync(
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await transaction.RollbackAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[SupplierInvoice] Falló el rollback de la transacción de staging.");
+        }
+    }
+
+    private static bool IsSupplierInvoiceIdempotencyUniqueViolation(Exception exception)
+    {
+        var visited = new HashSet<Exception>();
+        for (Exception? current = exception; current is not null && visited.Add(current); current = current.InnerException)
+        {
+            if (current is Npgsql.PostgresException postgres
+                && postgres.SqlState == "23505"
+                && (string.IsNullOrEmpty(postgres.ConstraintName)
+                    || postgres.ConstraintName.Contains("IdempotentRequests", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            if (current.Message.Contains("IdempotentRequests", StringComparison.OrdinalIgnoreCase)
+                && (current.Message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase)
+                    || current.Message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private sealed class SupplierInvoiceIdempotencyRow
+    {
+        public byte[]? PayloadHash { get; set; }
+        public string? ResponseBody { get; set; }
+        public int? UserId { get; set; }
     }
 
     public static List<int> NormalizeBatchCatalogProductIds(IReadOnlyList<int> productIds)

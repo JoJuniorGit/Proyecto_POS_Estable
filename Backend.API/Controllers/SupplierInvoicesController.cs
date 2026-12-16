@@ -53,14 +53,55 @@ public sealed class SupplierInvoicesController : ControllerBase
             requestPath,
             bodyJson,
             configuration?.GetValue<bool>("Idempotency:RequireCashSessionAndInvoiceStage") == true);
-        if (idempotency.ShouldStop) return idempotency.BlockingResult!;
+        if (idempotency.ShouldStop)
+        {
+            // Wave 1 S4: el staging reporta el conflicto de payload como 409 (el resolutor
+            // compartido conserva 422 para los demas flujos).
+            if (idempotency.BlockingResult is ObjectResult { StatusCode: StatusCodes.Status422UnprocessableEntity })
+            {
+                return this.ApiConflict(Services.IdempotencyRequestResolver.PayloadMismatchMessage);
+            }
+            return idempotency.BlockingResult!;
+        }
 
-        var invoice = await _supplierInvoiceService.StageAsync(request, cancellationToken);
-        await _idempotencyResolver.RegisterSuccessAsync(
-            idempotency,
-            requestPath,
-            JsonSerializer.Serialize(invoice, WebJsonOptions),
-            cancellationToken);
+        SupplierInvoiceStageIdempotency? stageIdempotency = null;
+        if (!string.IsNullOrWhiteSpace(idempotency.Key) && idempotency.PayloadHash is not null)
+        {
+            var ttl = (HttpContext?.RequestServices?.GetService(typeof(Sales.Module.Services.IdempotencyTtl)) as Sales.Module.Services.IdempotencyTtl)?.Value
+                ?? Sales.Module.Services.IdempotencyTtl.Default;
+            stageIdempotency = new SupplierInvoiceStageIdempotency(
+                idempotency.Key,
+                requestPath,
+                idempotency.PayloadHash,
+                _idempotencyResolver.GetActorUserId(),
+                ttl);
+        }
+
+        SupplierInvoiceDetailDto invoice;
+        try
+        {
+            invoice = stageIdempotency is null
+                ? await _supplierInvoiceService.StageAsync(request, cancellationToken)
+                : await _supplierInvoiceService.StageAsync(request, cancellationToken, stageIdempotency);
+        }
+        catch (InvalidOperationException) when (stageIdempotency?.IsMismatch == true)
+        {
+            return this.ApiConflict(Services.IdempotencyRequestResolver.PayloadMismatchMessage);
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (Services.IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
+        {
+            return this.ApiConflict("Operación concurrente en progreso para esta clave de idempotencia.");
+        }
+
+        if (stageIdempotency?.WasReplay == true)
+        {
+            if (Response?.Headers != null)
+            {
+                Response.Headers["X-Cache-Lookup"] = "HIT";
+            }
+            return Content(JsonSerializer.Serialize(invoice, WebJsonOptions), "application/json");
+        }
+
         return CreatedAtAction(nameof(GetAsync), new { id = invoice.Id }, invoice);
     }
 

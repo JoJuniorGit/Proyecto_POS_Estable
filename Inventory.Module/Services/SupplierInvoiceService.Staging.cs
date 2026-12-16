@@ -12,12 +12,30 @@ public partial class SupplierInvoiceService
 {
     private const int MaxStageLineCount = 5000;
 
-    public async Task<SupplierInvoiceDetailDto> StageAsync(
+    public Task<SupplierInvoiceDetailDto> StageAsync(
         StageSupplierInvoiceRequestDto request,
         CancellationToken cancellationToken = default)
+        => StageAsync(request, cancellationToken, idempotency: null);
+
+    public async Task<SupplierInvoiceDetailDto> StageAsync(
+        StageSupplierInvoiceRequestDto request,
+        CancellationToken cancellationToken,
+        SupplierInvoiceStageIdempotency? idempotency)
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        if (idempotency is null || !_context.Database.IsRelational())
+        {
+            return await StageInvoiceCoreAsync(request, cancellationToken);
+        }
+
+        return await StageInvoiceIdempotentlyAsync(request, idempotency, cancellationToken);
+    }
+
+    private async Task<SupplierInvoiceDetailDto> StageInvoiceCoreAsync(
+        StageSupplierInvoiceRequestDto request,
+        CancellationToken cancellationToken)
+    {
         var (currency, appliedRate) = await ResolveCurrencySnapshotAsync(request, cancellationToken);
         var lines = ValidateAndNormalizeLines(request.Lines);
         var supplier = await ResolveSupplierAsync(request, cancellationToken);

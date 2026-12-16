@@ -12,6 +12,11 @@ public interface ISupplierInvoiceService
         StageSupplierInvoiceRequestDto request,
         CancellationToken cancellationToken = default);
 
+    Task<SupplierInvoiceDetailDto> StageAsync(
+        StageSupplierInvoiceRequestDto request,
+        CancellationToken cancellationToken,
+        SupplierInvoiceStageIdempotency? idempotency);
+
     Task<SupplierInvoiceDetailDto?> GetInvoiceAsync(
         int invoiceId,
         CancellationToken cancellationToken = default);
@@ -57,6 +62,46 @@ public interface ISupplierInvoiceService
         IReadOnlyList<int> productIds,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<ProductDto>>(Array.Empty<ProductDto>());
+}
+
+/// <summary>
+/// Wave 1 S4: contexto de idempotencia atomica del staging de factura de proveedor. La reserva
+/// y la respuesta viven en la misma transaccion de InventoryDbContext que el borrador.
+/// </summary>
+public sealed class SupplierInvoiceStageIdempotency
+{
+    public const string PayloadMismatchMessage =
+        "La clave de idempotencia ya fue utilizada para una transacción diferente con otro contenido.";
+
+    public const string InProgressMessage =
+        "Operación de factura de proveedor en progreso para esta clave de idempotencia.";
+
+    public SupplierInvoiceStageIdempotency(
+        string key,
+        string requestPath,
+        byte[] payloadHash,
+        int? userId,
+        TimeSpan ttl)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentException.ThrowIfNullOrWhiteSpace(requestPath);
+        ArgumentNullException.ThrowIfNull(payloadHash);
+
+        Key = key;
+        RequestPath = requestPath;
+        PayloadHash = payloadHash;
+        UserId = userId;
+        Ttl = ttl > TimeSpan.Zero ? ttl : TimeSpan.FromHours(24);
+    }
+
+    public string Key { get; }
+    public string RequestPath { get; }
+    public byte[] PayloadHash { get; }
+    public int? UserId { get; }
+    public TimeSpan Ttl { get; }
+    public bool PersistedInTransaction { get; set; }
+    public bool WasReplay { get; set; }
+    public bool IsMismatch { get; set; }
 }
 
 public sealed record SupplierSummaryDto(
