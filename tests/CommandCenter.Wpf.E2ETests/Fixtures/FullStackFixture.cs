@@ -80,7 +80,7 @@ public sealed class FullStackFixture : IDisposable
     /// </summary>
     public const decimal BootstrapTransferCommissionPct = 7m;
 
-    private const string ClientSettingsRelativePath = "ProyectoPOS\\client_settings.json";
+    private const string ClientSettingsRelativePath = "SolucionesPOS\\client_settings.json";
     private const string BackendHost = "127.0.0.1";
     private const int HealthTimeoutSeconds = 90;
     private const int BackendOutputTailChars = 8000;

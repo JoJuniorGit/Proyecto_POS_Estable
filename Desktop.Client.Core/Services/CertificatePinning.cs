@@ -22,17 +22,17 @@ public interface ICertificatePinStore
 
 public sealed class DpapiCertificatePinStore : ICertificatePinStore
 {
-    public static readonly string DefaultFilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SolucionesPOS",
-        "certificate-pins.dat"
-    );
+    public static readonly string DefaultFilePath = ClientDataPaths.GetDefaultFilePath("certificate-pins.dat");
 
     private readonly string _filePath;
 
     public DpapiCertificatePinStore(string? filePath = null)
     {
         _filePath = filePath ?? DefaultFilePath;
+        if (filePath is null)
+        {
+            ClientDataPaths.MigrateLegacyFileIfNeeded(DefaultFilePath, "certificate-pins.dat");
+        }
     }
 
     public IReadOnlyDictionary<string, string> Load()

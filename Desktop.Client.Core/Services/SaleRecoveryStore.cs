@@ -38,8 +38,7 @@ public class SaleRecoveryStore : ISaleRecoveryStore
         }
         else
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var folder = Path.Combine(appData, "ProyectoPOS");
+            var folder = ClientDataPaths.DataDirectory;
             try
             {
                 Directory.CreateDirectory(folder);
@@ -49,7 +48,8 @@ public class SaleRecoveryStore : ISaleRecoveryStore
                 ClientStateLogger.LogWarning($"[RECOVERY] Failed to create recovery directory ({folder}): {ex.Message}", nameof(SaleRecoveryStore));
             }
 
-            _recoveryFilePath = Path.Combine(folder, "active_sale_recovery.json");
+            _recoveryFilePath = ClientDataPaths.GetDefaultFilePath("active_sale_recovery.json");
+            ClientDataPaths.MigrateLegacyFileIfNeeded(_recoveryFilePath, "active_sale_recovery.json");
         }
     }
 
@@ -59,6 +59,7 @@ public class SaleRecoveryStore : ISaleRecoveryStore
 
         lock (_lock)
         {
+            var tempPath = _recoveryFilePath + ".tmp";
             try
             {
                 var dir = Path.GetDirectoryName(_recoveryFilePath);
@@ -68,12 +69,29 @@ public class SaleRecoveryStore : ISaleRecoveryStore
                 }
 
                 var json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(_recoveryFilePath, json);
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, _recoveryFilePath, overwrite: true);
             }
             catch (Exception ex)
             {
-                ClientStateLogger.LogError($"[RECOVERY] Failed to save sale snapshot to disk ({_recoveryFilePath}): {ex.Message}", nameof(SaleRecoveryStore));
+                DeleteTempFileQuietly(tempPath);
+                ClientStateLogger.LogWarning($"[RECOVERY] Failed to save sale snapshot to disk ({_recoveryFilePath}): {ex.Message}", nameof(SaleRecoveryStore));
             }
+        }
+    }
+
+    private static void DeleteTempFileQuietly(string tempPath)
+    {
+        try
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+        catch
+        {
+            // La escritura atómica ya falló y se registró; la limpieza del temporal es best-effort.
         }
     }
 

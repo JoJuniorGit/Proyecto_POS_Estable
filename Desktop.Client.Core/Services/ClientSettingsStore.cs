@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using Core.Logging;
 
 namespace Desktop.Client.Services;
 
@@ -34,10 +35,10 @@ public class ClientSettingsStore : IClientSettingsStore
         }
         else
         {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var folder = Path.Combine(appData, "ProyectoPOS");
+            var folder = ClientDataPaths.DataDirectory;
             Directory.CreateDirectory(folder);
-            _settingsFilePath = Path.Combine(folder, "client_settings.json");
+            _settingsFilePath = ClientDataPaths.GetDefaultFilePath("client_settings.json");
+            ClientDataPaths.MigrateLegacyFileIfNeeded(_settingsFilePath, "client_settings.json");
         }
     }
 
@@ -92,6 +93,7 @@ public class ClientSettingsStore : IClientSettingsStore
             settings.LastUpdatedUtc = DateTime.UtcNow;
             _cachedSettings = settings;
 
+            var tempPath = _settingsFilePath + ".tmp";
             try
             {
                 var dir = Path.GetDirectoryName(_settingsFilePath);
@@ -101,12 +103,29 @@ public class ClientSettingsStore : IClientSettingsStore
                 }
 
                 var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(_settingsFilePath, json);
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, _settingsFilePath, overwrite: true);
             }
-            catch
+            catch (Exception ex)
             {
-                // Manejar silenciosamente en caso de restricciones transitorias de disco
+                DeleteTempFileQuietly(tempPath);
+                ClientStateLogger.LogWarning($"[SETTINGS] Failed to save client settings to disk ({_settingsFilePath}): {ex.Message}", nameof(ClientSettingsStore));
             }
+        }
+    }
+
+    private static void DeleteTempFileQuietly(string tempPath)
+    {
+        try
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+        catch
+        {
+            // La escritura atómica ya falló y se registró; la limpieza del temporal es best-effort.
         }
     }
 

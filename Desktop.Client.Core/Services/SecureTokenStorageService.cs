@@ -19,10 +19,7 @@ public interface ISecureTokenStorageService
 /// </summary>
 public class SecureTokenStorageService : ISecureTokenStorageService
 {
-    private static readonly string DataDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SolucionesPOS"
-    );
+    private static readonly string DataDirectory = ClientDataPaths.DataDirectory;
 
     private static readonly string TokenFilePath = Path.Combine(DataDirectory, "session.dat");
 
