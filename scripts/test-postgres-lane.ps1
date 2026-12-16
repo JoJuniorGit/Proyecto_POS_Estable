@@ -100,7 +100,7 @@ try {
     Write-Host "[pg-lane] TEST_POSTGRES_CONNECTION=Host=localhost;Port=$Port;Database=postgres;Username=postgres"
     Write-Host "[pg-lane] ejecutando carril ~Postgres"
 
-    & dotnet test $testProject -c Release --filter "FullyQualifiedName~Postgres" --nologo
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot "Run-DotNetTestsBatched.ps1") -Project $testProject -Configuration Release -Lane Postgres
     $exitCode = $LASTEXITCODE
 }
 finally {
