@@ -119,6 +119,65 @@ public class ConcurrencyPhase4Tests
         var contentResult = Assert.IsType<ContentResult>(actionResult.Result);
         Assert.Contains("FAC-001", contentResult.Content);
         supplierServiceMock.Verify(s => s.ConfirmAsync(It.IsAny<int>(), It.IsAny<ConfirmSupplierInvoiceRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        supplierServiceMock.Verify(
+            s => s.ConfirmAsync(
+                It.IsAny<int>(),
+                It.IsAny<ConfirmSupplierInvoiceRequestDto>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Core.Interfaces.SupplierInvoiceStageIdempotency?>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task SupplierInvoicesController_ConfirmAsync_WhenIdempotencyMismatch_Returns409ConflictWithoutConfirming()
+    {
+        var supplierServiceMock = new Mock<ISupplierInvoiceService>();
+        var ocrMock = new Mock<IOcrExtractionService>();
+        var currentUserMock = new Mock<ICurrentUserService>();
+        currentUserMock.SetupGet(u => u.UserId).Returns("7");
+        var idempotencyMock = new Mock<IIdempotencyService>();
+
+        const string key = "CONFIRM-MISMATCH-KEY";
+        idempotencyMock.Setup(i => i.ValidateKeyFormat(key, out It.Ref<string?>.IsAny))
+            .Returns(true);
+        idempotencyMock.Setup(i => i.ComputePayloadHash(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<byte[]>()))
+            .Returns(new byte[] { 1, 2, 3 });
+        idempotencyMock.Setup(i => i.CheckAsync(key, It.IsAny<string>(), It.IsAny<byte[]>(), 7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(IdempotencyCheckResult.Mismatch());
+
+        var controller = new SupplierInvoicesController(
+            supplierServiceMock.Object,
+            ocrMock.Object,
+            currentUserMock.Object,
+            idempotencyMock.Object);
+
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().BuildServiceProvider()
+        };
+        httpContext.Request.Headers["Idempotency-Key"] = key;
+        controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
+
+        var request = new ConfirmSupplierInvoiceRequestDto(Array.Empty<ConfirmLineDto>());
+        var actionResult = await controller.ConfirmAsync(45, request, CancellationToken.None);
+
+        var conflict = Assert.IsType<ConflictObjectResult>(actionResult.Result);
+        Assert.Equal((int)HttpStatusCode.Conflict, conflict.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.Equal(Core.Interfaces.SupplierInvoiceStageIdempotency.PayloadMismatchMessage, problem.Detail);
+        supplierServiceMock.Verify(
+            s => s.ConfirmAsync(
+                It.IsAny<int>(),
+                It.IsAny<ConfirmSupplierInvoiceRequestDto>(),
+                It.IsAny<CancellationToken>()),
+            Times.Never);
+        supplierServiceMock.Verify(
+            s => s.ConfirmAsync(
+                It.IsAny<int>(),
+                It.IsAny<ConfirmSupplierInvoiceRequestDto>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<Core.Interfaces.SupplierInvoiceStageIdempotency?>()),
+            Times.Never);
     }
 
     [Fact]

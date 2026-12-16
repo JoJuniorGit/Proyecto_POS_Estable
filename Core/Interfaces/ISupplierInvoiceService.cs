@@ -26,6 +26,13 @@ public interface ISupplierInvoiceService
         ConfirmSupplierInvoiceRequestDto request,
         CancellationToken cancellationToken = default);
 
+    Task<SupplierInvoiceDetailDto> ConfirmAsync(
+        int invoiceId,
+        ConfirmSupplierInvoiceRequestDto request,
+        CancellationToken cancellationToken,
+        SupplierInvoiceStageIdempotency? idempotency) =>
+        ConfirmAsync(invoiceId, request, cancellationToken);
+
     Task<SupplierInvoiceDetailDto> CreateProductFromLineAsync(
         int invoiceId,
         int lineId,
@@ -65,8 +72,8 @@ public interface ISupplierInvoiceService
 }
 
 /// <summary>
-/// Wave 1 S4: contexto de idempotencia atomica del staging de factura de proveedor. La reserva
-/// y la respuesta viven en la misma transaccion de InventoryDbContext que el borrador.
+/// Wave 1 S4: contexto de idempotencia atomica del staging y confirmacion de factura de proveedor.
+/// La reserva y la respuesta viven en la misma transaccion de InventoryDbContext que la operacion.
 /// </summary>
 public sealed class SupplierInvoiceStageIdempotency
 {

@@ -18,10 +18,17 @@ public partial class SupplierInvoiceService
 {
     private const int MaxConcurrencyAttempts = 3;
 
-    public async Task<SupplierInvoiceDetailDto> ConfirmAsync(
+    public Task<SupplierInvoiceDetailDto> ConfirmAsync(
         int invoiceId,
         ConfirmSupplierInvoiceRequestDto request,
         CancellationToken cancellationToken = default)
+        => ConfirmAsync(invoiceId, request, cancellationToken, idempotency: null);
+
+    public async Task<SupplierInvoiceDetailDto> ConfirmAsync(
+        int invoiceId,
+        ConfirmSupplierInvoiceRequestDto request,
+        CancellationToken cancellationToken,
+        SupplierInvoiceStageIdempotency? idempotency)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Lines);
@@ -103,8 +110,17 @@ public partial class SupplierInvoiceService
             }
         }
 
-        return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        SupplierInvoiceDetailDto? result = null;
+
+        await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
         {
+            if (idempotency is not null)
+            {
+                idempotency.IsMismatch = false;
+                idempotency.WasReplay = false;
+                idempotency.PersistedInTransaction = false;
+            }
+
             for (var attempt = 0; attempt < MaxConcurrencyAttempts; attempt++)
             {
                 _context.ChangeTracker.Clear();
@@ -115,6 +131,20 @@ public partial class SupplierInvoiceService
 
                 try
                 {
+                    if (transaction is not null && idempotency is not null)
+                    {
+                        var (handled, replay) = await TryBeginIdempotentTransactionAsync(
+                            idempotency,
+                            transaction,
+                            statusCode: 200,
+                            cancellationToken);
+                        if (handled)
+                        {
+                            result = replay;
+                            return;
+                        }
+                    }
+
                     var invoice = await _context.SupplierInvoices
                         .AsSplitQuery()
                         .Include(candidate => candidate.Lines)
@@ -387,9 +417,24 @@ public partial class SupplierInvoiceService
                     invoice.Status = SupplierInvoiceStatus.Applied;
                     invoice.AppliedAt = DateTime.UtcNow;
                     await _context.SaveChangesAsync(cancellationToken);
+
+                    var detailDto = ToDetailDto(invoice);
                     if (transaction is not null)
                     {
+                        if (idempotency is not null)
+                        {
+                            await CompleteSupplierInvoiceIdempotencyAsync(
+                                idempotency,
+                                detailDto,
+                                statusCode: 200,
+                                cancellationToken);
+                        }
+
                         await transaction.CommitAsync(cancellationToken);
+                        if (idempotency is not null)
+                        {
+                            idempotency.PersistedInTransaction = true;
+                        }
                     }
 
                     InvalidateProductCache(productsById.Values
@@ -403,7 +448,19 @@ public partial class SupplierInvoiceService
                         invoice.SupplierId,
                         applicableLines.Count);
 
-                    return ToDetailDto(invoice);
+                    result = detailDto;
+                    return;
+                }
+                catch (Exception ex) when (transaction is not null && idempotency is not null && IsSupplierInvoiceIdempotencyUniqueViolation(ex))
+                {
+                    var (handled, replay) = await TryResolveIdempotencyCollisionAsync(idempotency, transaction);
+                    if (handled)
+                    {
+                        result = replay;
+                        return;
+                    }
+
+                    throw;
                 }
                 catch (DbUpdateConcurrencyException exception) when (
                     attempt + 1 < MaxConcurrencyAttempts && exception.Entries.Any(entry => entry.Entity is Product))
@@ -438,7 +495,14 @@ public partial class SupplierInvoiceService
             }
 
             throw new InvalidOperationException("8.155/W1: el bucle de retry del apply salió sin resultado.");
-        });
+        }, cancellationToken);
+
+        if (idempotency?.IsMismatch == true)
+        {
+            throw new InvalidOperationException(SupplierInvoiceStageIdempotency.PayloadMismatchMessage);
+        }
+
+        return result!;
     }
 
     /// <summary>8.184-T4 (S7): las reglas VES operan sobre el Bs.S y no están soportadas en el confirm (v1).</summary>
