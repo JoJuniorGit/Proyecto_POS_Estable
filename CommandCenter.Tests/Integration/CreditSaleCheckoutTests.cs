@@ -244,6 +244,45 @@ public class CreditSaleCheckoutTests
     }
 
     [Fact]
+    public async Task CompleteCreditSale_FullyUsdPaidWithOnlyBsSRoundingGap_CompletesWithoutReceivable()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        var customer = await SeedCustomerAsync(context);
+        // 1.05 × 100 = 105.00 → escalón ×10 superior = 110.00 Bs.S; el pago exacto en USD
+        // ($1.05 → 105.00 Bs.S) deja solo una brecha de redondeo en el dominio Bs.S.
+        var sale = await SeedPendingSaleAsync(
+            context,
+            customer.Id,
+            unitPriceUsd: 1.05m,
+            roundingRule: RoundingRuleType.VesCashFriendlyStep10);
+        await SeedPaymentMethodsAsync(context);
+        var (service, _, _) = CreateHarness(context, todayExchangeRate: 100m);
+
+        var invoiceNumber = await service.CompleteCreditSaleAsync(
+            sale.Id,
+            new CreditSaleRequest
+            {
+                ExchangeRate = 100m,
+                Payments = new List<SalePaymentDto>
+                {
+                    new() { PaymentMethodId = 1, Amount = 1.05m, AmountBsS = 105m }
+                }
+            });
+
+        Assert.True(invoiceNumber > 0);
+
+        var persisted = await context.Sales
+            .AsNoTracking()
+            .Include(candidate => candidate.Payments)
+            .FirstAsync(candidate => candidate.Id == sale.Id);
+
+        Assert.Equal(SaleStatus.Completed, persisted.Status);
+        Assert.Equal(110.00m, persisted.TotalBsS);
+        Assert.Single(persisted.Payments);
+        Assert.Equal(0, await context.Receivables.AsNoTracking().CountAsync(candidate => candidate.SaleId == sale.Id));
+    }
+
+    [Fact]
     public async Task CompleteCreditSale_WithoutCustomer_IsRejected()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
@@ -398,10 +437,11 @@ public class CreditSaleCheckoutTests
     private static (SalesService Service, Mock<IInventoryService> Inventory, Mock<ICashDrawerService> CashDrawer) CreateHarness(
         SalesDbContext context,
         IMonetaryProfileService? monetaryProfileService = null,
-        ICurrencyRateService? currencyRateService = null)
+        ICurrencyRateService? currencyRateService = null,
+        decimal todayExchangeRate = 50m)
     {
         var inventory = new Mock<IInventoryService>();
-        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(50m);
+        inventory.Setup(i => i.GetTodayExchangeRateAsync(It.IsAny<CancellationToken>())).ReturnsAsync(todayExchangeRate);
         var mediator = new Mock<IDomainEventDispatcher>();
         var cashDrawer = new Mock<ICashDrawerService>();
         var settings = new Mock<ISystemSettingsService>();

@@ -692,10 +692,12 @@ public partial class SalesService
             // 8.187-T2 (F2a, S2/S6): remanente financiado del cierre a crédito derivado del TotalBsS
             // EFECTIVO (política cash incluida) contra lo efectivamente cobrado en el dominio Bs.S.
             // Con allowFinancedRemainder=false el bloque es inerte y la ruta regular queda intacta.
+            // Wave 1 S1: solo se financia si la venta está impaga en AMBOS dominios; un pago
+            // completo en USD con una brecha de redondeo en Bs.S no genera deuda/CxC.
             decimal financedBsS = 0m;
             decimal financedUsd = 0m;
             bool hasFinancedRemainder = false;
-            if (allowFinancedRemainder)
+            if (allowFinancedRemainder && isUnderpaidInBothDomains)
             {
                 financedBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsSDomain);
                 // 8.211-T3c3d (S4/S5): the principal is derived from the calculation rate (8dp
