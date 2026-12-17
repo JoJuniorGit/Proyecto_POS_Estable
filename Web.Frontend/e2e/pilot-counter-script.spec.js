@@ -7,7 +7,6 @@ import {
   loadState,
   near,
   parseEsNumber,
-  repoRoot,
   writeWebEvidence,
 } from './helpers/pilotEnv.js';
 

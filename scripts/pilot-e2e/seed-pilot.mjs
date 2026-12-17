@@ -260,11 +260,11 @@ async function main() {
     token: adminToken,
     idempotencyKey: crypto.randomUUID(),
     body: {
-      OpeningBalanceLocal: 500.00,
+      OpeningBalanceLocal: 20000.00,
       OpeningBalanceUsd: 20.00,
       CurrentExchangeRate: RATE,
       MethodBalances: [
-        { PaymentMethodId: methods['Efectivo Bs.S'].id, OpeningAmount: 500.00 },
+        { PaymentMethodId: methods['Efectivo Bs.S'].id, OpeningAmount: 20000.00 },
         { PaymentMethodId: methods['Efectivo Bs.S Caja 2'].id, OpeningAmount: 0.00 },
         { PaymentMethodId: methods['Efectivo USD'].id, OpeningAmount: 20.00 },
       ],
@@ -277,7 +277,7 @@ async function main() {
   const balances = activeSession?.physicalMethodBalances || activeSession?.PhysicalMethodBalances || [];
   const balanceMap = Object.fromEntries(balances.map((b) => [b.paymentMethodId ?? b.PaymentMethodId, Number(b.currentBalance ?? b.CurrentBalance)]));
   const expectBalances = [
-    [methods['Efectivo Bs.S'].id, 500],
+    [methods['Efectivo Bs.S'].id, 20000],
     [methods['Efectivo Bs.S Caja 2'].id, 0],
     [methods['Efectivo USD'].id, 20],
   ];
@@ -332,10 +332,10 @@ async function main() {
     priorCreditSale: { id: Number(saleIdDb), invoiceNumber: Number(invoiceNumber), totalUsd: Number(totalUsd), openDebtUsd },
     cashSession: {
       id: cashSessionId,
-      openingLocal: 500,
+      openingLocal: 20000,
       openingUsd: 20,
       methodBalances: {
-        [methods['Efectivo Bs.S'].id]: 500,
+        [methods['Efectivo Bs.S'].id]: 20000,
         [methods['Efectivo Bs.S Caja 2'].id]: 0,
         [methods['Efectivo USD'].id]: 20,
       },

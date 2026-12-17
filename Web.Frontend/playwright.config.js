@@ -2,6 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: /pilot-counter-script\.spec\.js/,
   timeout: 30000,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,

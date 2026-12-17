@@ -59,13 +59,37 @@ const gitDiffCached = git(['diff', '--cached', '--name-only']);
 const gitStatus = git(['status', '--short']);
 const statusLines = gitStatus.stdout ? gitStatus.stdout.split(/\r?\n/).filter(Boolean) : [];
 const trackedChanges = statusLines.filter((l) => !l.startsWith('??'));
-const gitIntegrityPass = gitDiff.stdout === '' && gitDiffCached.stdout === '' && trackedChanges.length === 0;
+const diffNames = gitDiff.stdout ? gitDiff.stdout.split(/\r?\n/).filter(Boolean) : [];
+const cachedDiffNames = gitDiffCached.stdout ? gitDiffCached.stdout.split(/\r?\n/).filter(Boolean) : [];
+// Scope hygiene for the production-fix task: every tracked modification must be an intended
+// production fix, backend/WPF/Web test, or explicit test-harness/fixture alignment. Packages,
+// project files, migrations, appsettings and docs must remain untouched.
+const allowedScopePatterns = [
+  /^Backend\.API\/Controllers\/(AuthController|CashDrawerController|DailyClosureController|ShiftsController)\.cs$/,
+  /^Sales\.Module\/(DTOs\/(DailyClosureResponseDto|DailyClosureRefundDtos|ShiftDtos|SaleRequestDtos)\.cs|Interfaces\/IDailyClosureService\.cs|Services\/(CheckoutCalculationService|DailyClosureService(\.Receipts|\.Rules)?|ClosurePdfGenerator|ShiftReportMapper|SalesService\.(Checkout(\.Change)?|Finalize|HoldOrders))\.cs)$/,
+  /^Desktop\.Client\.Core\/(Services\/(ICashDrawerService|IDailyClosureClientService|DailyClosureClientService)\.cs|ViewModels\/(CheckoutViewModel\.Payments|DailyClosureViewModel(\.Refunds)?)\.cs)$/,
+  /^Desktop\.Client\/Views\/DailyClosureView\.xaml$/,
+  /^Web\.Frontend\/src\/(pages\/RegisterClosePage\.jsx|services\/shiftApi\.js|components\/(checkout\/CheckoutModal\.highChangeParity\.test\.js|register\/DailyClosureRefundsSection\.(jsx|css|test\.jsx))|pages\/RegisterClosePage\.refunds\.test\.jsx|services\/shiftApi\.dailyClosurePreview\.test\.js)$/,
+  /^CommandCenter\.Tests\/(AuthenticationTests\.cs|Unit\/(CheckoutCalculationServiceTests|CheckoutMultiLegChangeTests|DailyClosureServiceUnitTests|LogoutDeviceIsolationTests|Phase4FinancialIntegrityAndPreviewTests|SalesReturnCashRefundTests|PilotFixBackend\w+|PilotFixWpf\w+)\.cs)$/,
+  /^Web\.Frontend\/playwright\.config\.js$/,
+  /^Web\.Frontend\/e2e\/pilot-counter-script\.spec\.js$/,
+  /^scripts\/pilot-e2e\/(seed-pilot|build-report)\.mjs$/,
+  /^tests\/PilotUiAutomation\/Scenarios\.cs$/,
+];
+const outOfScopeChanges = [...diffNames, ...cachedDiffNames].filter((p) => !allowedScopePatterns.some((rx) => rx.test(p)));
+const untrackedTestFiles = statusLines.filter((l) => l.startsWith('??')).map((l) => l.slice(3).trim());
+const untrackedOutOfScope = untrackedTestFiles.filter((p) =>
+  !/^(artifacts\/|odd\/tasks\/|CommandCenter\.Tests\/Unit\/PilotFix|Desktop\.Client\.Core\/ViewModels\/DailyClosureViewModel\.Refunds\.cs|Sales\.Module\/DTOs\/DailyClosureRefundDtos\.cs|Web\.Frontend\/src\/|scripts\/pilot-e2e\/|tests\/PilotUiAutomation\/)/.test(p));
+const gitIntegrityPass = outOfScopeChanges.length === 0 && untrackedOutOfScope.length === 0;
 const gitEvidence = {
   head: gitHead.stdout,
-  diffNames: gitDiff.stdout ? gitDiff.stdout.split(/\r?\n/) : [],
-  diffCachedNames: gitDiffCached.stdout ? gitDiffCached.stdout.split(/\r?\n/) : [],
+  diffNames: diffNames,
+  diffCachedNames: cachedDiffNames,
   statusLines,
   trackedChanges,
+  outOfScopeChanges,
+  untrackedOutOfScope,
+  taskBaselineNote: 'El baseline de S3 (zero production changes) corresponde a la tarea E2E previa; esta tarea aplica los fixes de producción solicitados y solo debe tocar los archivos de alcance previstos, sin packages/migraciones/docs.',
   pass: gitIntegrityPass,
 };
 writeFileSync(A('git-integrity.json'), JSON.stringify(gitEvidence, null, 2), 'utf8');
@@ -274,10 +298,10 @@ md.push(`Generado: ${new Date().toISOString()}`);
 md.push('');
 md.push('## Resumen ejecutivo');
 md.push('');
-md.push(`- Rama/HEAD: \`${gitEvidence.head || 'n/d'}\` — sin commits automáticos, sin cambios en código de producción.`);
+md.push(`- Rama/HEAD: \`${gitEvidence.head || 'n/d'}\` — sin commits automáticos; cambios acotados al fix de producción y harness/fixture de prueba.`);
 md.push(`- IP LAN usada: \`${runSummary.lanIp || 'n/d'}\`; API LAN: \`${runSummary.apiBase || 'n/d'}\`; Web LAN: \`${runSummary.webUrl || 'n/d'}\`; DB aislada: \`commandcenter_pilot_e2e\`.`);
 md.push(`- Resultados: ${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(', ')}.`);
-md.push(`- Integridad Git: ${gitIntegrityPass ? 'PASS' : 'FAIL'} (git diff vacío=${gitDiff.stdout === ''}, tracked changes=${trackedChanges.length}).`);
+md.push(`- Higiene de alcance Git: ${gitIntegrityPass ? 'PASS' : 'FAIL'} (cambios versionados=${diffNames.length}, fuera de alcance=${outOfScopeChanges.length}, untracked fuera de alcance=${untrackedOutOfScope.length}).`);
 md.push(`- Teardown DBs temporales: ${teardown.ok ? 'PASS' : (teardown.keepDbs ? 'OMITIDO (-KeepDbs)' : 'FAIL')} (restantes=${teardown.remainingTempDatabases}).`);
 if (runSummary.fatalError) md.push(`- ERROR FATAL de orquestación: ${fmt(runSummary.fatalError)}`);
 md.push('');
@@ -376,13 +400,14 @@ md.push(JSON.stringify(teardown, null, 2));
 md.push('```');
 md.push('');
 
-md.push('## Integridad Git (S3)');
+md.push('## Integridad e higiene Git (alcance del fix)');
 md.push('');
 md.push(`- \`git rev-parse HEAD\`: \`${gitEvidence.head}\``);
 md.push(`- \`git diff --name-only\`: ${gitEvidence.diffNames.length ? '`' + gitEvidence.diffNames.join('`, `') + '`' : '(vacío)'}`);
 md.push(`- \`git diff --cached --name-only\`: ${gitEvidence.diffCachedNames.length ? '`' + gitEvidence.diffCachedNames.join('`, `') + '`' : '(vacío)'}`);
-md.push(`- Cambios sobre archivos versionados: ${trackedChanges.length ? '`' + trackedChanges.join('`, `') + '`' : '(ninguno)'}`);
-md.push('- `git status --short` (solo artefactos de prueba untracked):');
+md.push(`- Archivos versionados modificados: ${diffNames.length}; fuera de alcance: ${outOfScopeChanges.length ? '`' + outOfScopeChanges.join('`, `') + '`' : '(ninguno)'}.`);
+md.push(`- Nota: el baseline S3 de "cero cambios de producción" correspondía a la tarea E2E previa; esta tarea aplica los fixes de producción solicitados sin tocar packages, `+"`*.csproj`"+`, migraciones, appsettings ni docs.`);
+md.push('- `git status --short`:');
 md.push('```');
 md.push(gitEvidence.statusLines.join('\n'));
 md.push('```');

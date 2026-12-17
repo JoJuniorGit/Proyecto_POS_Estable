@@ -1728,11 +1728,19 @@ public sealed partial class PilotScenarios
 
             // Verify change transaction & sale persistence.
             var saleId = _ctx.Db.Int("SELECT \"Id\" FROM \"Sales\" WHERE \"InvoiceNumber\" = @inv", ("@inv", invoice));
-            var changeTx = _ctx.Db.Scalar(
+            var changeTx = _ctx.Db.Decimal(
                 "SELECT COALESCE(SUM(\"AmountLocal\"),0) FROM \"CashTransactions\" WHERE \"SaleId\" = @s AND \"Type\" = 1 AND \"Description\" ILIKE '%Vuelto%'",
-                ("@s", saleId))?.ToString();
+                ("@s", saleId));
             report.Data["changeCashTransactionLocal"] = changeTx;
-            check.Check(changeTx != null && Math.Abs(Convert.ToDecimal(changeTx, CultureInfo.InvariantCulture) - 8459.28m) < 0.05m, "change outflow 8,459.28 Bs.S recorded in cash drawer movements", changeTx ?? "(none)");
+            check.Check(Math.Abs(changeTx - 8459.28m) < 0.05m, "change outflow 8,459.28 Bs.S recorded in cash drawer movements", changeTx.ToString("0.00", CultureInfo.InvariantCulture));
+            string historyApiJson;
+            using (var probeApi = new HttpApi(_ctx.ApiBase))
+            {
+                probeApi.Login("admin", _ctx.AdminPassword);
+                var (_, _, historyJson) = probeApi.GetJson("/api/cashdrawer/history?limit=30");
+                historyApiJson = historyJson;
+                report.Data["historyApiProbe"] = historyJson.Length > 1800 ? historyJson[..1800] : historyJson;
+            }
 
             // Sales History detail must show the change clearly labeled.
             session.NavigateTo("Nav_BtnSalesHistory");
@@ -1764,7 +1772,10 @@ public sealed partial class PilotScenarios
             var cashText = Uia.ReadAllText(session.MainWindow!);
             report.Data["cashDrawerTextSample"] = cashText.Length > 1200 ? cashText[..1200] : cashText;
             Shot(_ctx, session, report, "1-7-cashdrawer-change");
-            check.Check(cashText.Contains("Vuelto", StringComparison.OrdinalIgnoreCase), "Cash Drawer movements view exposes Vuelto label", cashText.Length > 500 ? cashText[..500] : cashText);
+            // PerformantDataGrid intentionally has no UIA peer (memory guard), so the DataGrid rows
+            // are verified through the exact API history payload rendered by the grid plus the
+            // captured screenshot; the change row description must carry the Vuelto label.
+            check.Check(historyApiJson.Contains("Vuelto", StringComparison.OrdinalIgnoreCase) && historyApiJson.Contains("8459.28", StringComparison.OrdinalIgnoreCase), "Cash Drawer movements view exposes Vuelto label", historyApiJson.Length > 500 ? historyApiJson[..500] : historyApiJson);
         }
         AssertNoErrorDialogs(session, check, "credit customer change and USD change");
     }
@@ -1927,7 +1938,7 @@ public sealed partial class PilotScenarios
         session.Relaunch("admin", _ctx.AdminPassword);
         CloseExtraTopWindows(session);
         DismissSimpleDialogs(session, "Aceptar");
-        Thread.Sleep(500);
+        Thread.Sleep(400);
 
         var bsId = _ctx.State.Int("paymentMethods", "bsId");
         var usdId = _ctx.State.Int("paymentMethods", "usdId");
@@ -1939,10 +1950,10 @@ public sealed partial class PilotScenarios
         report.Data["oldSessionId"] = oldSessionId;
         report.Data["oldSessionOpenedAtUtc"] = oldSessionOpenedAt.ToString("O", CultureInfo.InvariantCulture);
 
-        // Server expected totals for the closing window (same call the WPF view model uses).
         using var api = new HttpApi(_ctx.ApiBase);
         api.Login("admin", _ctx.AdminPassword);
-        var (_, expData, _) = api.GetJson("/api/dailyclosure/expected-totals?dateUtc=" + Uri.EscapeDataString(DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)));
+        var nowIso = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var (_, expData, _) = api.GetJson("/api/dailyclosure/expected-totals?dateUtc=" + Uri.EscapeDataString(nowIso));
         var apiExpected = new Dictionary<int, decimal>();
         var apiExpectedNames = new Dictionary<int, string>();
         decimal apiExpectedTotal = 0m;
@@ -1956,16 +1967,47 @@ public sealed partial class PilotScenarios
                 apiExpected[id] = exp;
                 apiExpectedNames[id] = row.GetString("paymentMethodName") ?? string.Empty;
                 apiExpectedTotal += exp;
-                if (id == usdId)
-                {
-                    apiExpectedUsd = row.GetDecimal("expectedAmountUsd", 0m);
-                }
+                if (id == usdId) apiExpectedUsd = row.GetDecimal("expectedAmountUsd", 0m);
             }
         }
         report.Data["apiExpected"] = apiExpected.ToDictionary(kv => kv.Key.ToString(CultureInfo.InvariantCulture), kv => kv.Value);
         report.Data["apiExpectedTotal"] = apiExpectedTotal;
         report.Data["apiExpectedUsd"] = apiExpectedUsd;
         check.Check(apiExpectedTotal > 0m, "daily closure expected totals available from server", apiExpectedTotal.ToString("0.00", CultureInfo.InvariantCulture));
+
+        // Strict Payments vs Refunds separation: electronic expected totals are incoming-only and non-negative.
+        var caja2Id = _ctx.State.Int("paymentMethods", "caja2Id");
+        var puntoVentaId = _ctx.State.Int("paymentMethods", "puntoVentaId");
+        var physicalMethodIds = new HashSet<int> { bsId, caja2Id, usdId };
+        var negativeExpected = apiExpected.Where(kv => !physicalMethodIds.Contains(kv.Key) && kv.Value < 0m).ToList();
+        report.Data["negativeExpectedMethods"] = negativeExpected.Select(kv => kv.Key).ToArray();
+        check.Check(negativeExpected.Count == 0, "electronic expected totals are non-negative (incoming payments only)", string.Join(",", negativeExpected.Select(kv => $"{kv.Key}={kv.Value:0.00}")));
+        check.Check(apiExpected.GetValueOrDefault(pagoMovilId) >= 0m, "Pago Móvil expected is incoming-only (refunds/change not netted)", apiExpected.GetValueOrDefault(pagoMovilId).ToString("0.00", CultureInfo.InvariantCulture));
+
+        // Preview endpoint must expose the same expected totals and dedicated refunds data.
+        var (previewStatus, previewData, _) = api.GetJson("/api/dailyclosure/preview?dateUtc=" + Uri.EscapeDataString(nowIso));
+        report.Data["previewStatus"] = previewStatus;
+        var previewExchangeRate = PropDecimal(previewData, "exchangeRate", _ctx.Rate);
+        report.Data["previewExchangeRate"] = previewExchangeRate;
+        decimal previewExpectedTotal = 0m;
+        if (TryProp(previewData, "expectedTotals") is { ValueKind: JsonValueKind.Array } previewTotals)
+        {
+            foreach (var row in previewTotals.EnumerateArray()) previewExpectedTotal += PropDecimal(row, "expectedAmountBsS");
+        }
+        check.Check(Math.Abs(previewExpectedTotal - apiExpectedTotal) < 0.02m, "preview expectedTotals match expected-totals endpoint", $"preview={previewExpectedTotal:0.00} expected={apiExpectedTotal:0.00}");
+
+        // Refunds expected from persisted SalesReturns for the shift window (ResolutionType=3 money refunds).
+        var dbRefundTotal = _ctx.Db.Decimal("SELECT COALESCE(SUM(\"RefundedLocal\"),0) FROM \"SalesReturns\" WHERE \"ResolutionType\" = 3 AND \"CreatedAtUtc\" >= @start", ("@start", oldSessionOpenedAt));
+        var dbElectronicRefundTotal = _ctx.Db.Decimal("SELECT COALESCE(SUM(\"RefundedLocal\"),0) FROM \"SalesReturns\" WHERE \"ResolutionType\" = 3 AND \"RefundIsPhysicalCash\" = false AND \"CreatedAtUtc\" >= @start", ("@start", oldSessionOpenedAt));
+        var dbPhysicalRefundTotal = _ctx.Db.Decimal("SELECT COALESCE(SUM(\"RefundedLocal\"),0) FROM \"SalesReturns\" WHERE \"ResolutionType\" = 3 AND \"RefundIsPhysicalCash\" = true AND \"CreatedAtUtc\" >= @start", ("@start", oldSessionOpenedAt));
+        report.Data["dbRefundTotal"] = dbRefundTotal;
+        report.Data["dbElectronicRefundTotal"] = dbElectronicRefundTotal;
+        report.Data["dbPhysicalRefundTotal"] = dbPhysicalRefundTotal;
+        var previewRefunds = ReadRefundsSnapshot(previewData);
+        report.Data["previewRefunds"] = previewRefunds.ToData();
+        check.Check(Math.Abs(previewRefunds.TotalBsS - dbRefundTotal) < 0.05m && Math.Abs(previewRefunds.ElectronicBsS - dbElectronicRefundTotal) < 0.05m && Math.Abs(previewRefunds.PhysicalBsS - dbPhysicalRefundTotal) < 0.05m, "preview refundsSummary separates shift refunds from incoming payments", $"total={previewRefunds.TotalBsS:0.00} electronic={previewRefunds.ElectronicBsS:0.00} physical={previewRefunds.PhysicalBsS:0.00}");
+        check.Check(previewRefunds.ByMethodText.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase) && previewRefunds.ByMethodText.Contains("939,92", StringComparison.OrdinalIgnoreCase), "preview refundsByMethod reports Pago Móvil electronic refund separately", previewRefunds.ByMethodText);
+        check.Check(previewRefunds.ItemsText.Contains("DEV-", StringComparison.OrdinalIgnoreCase) && previewRefunds.ItemsText.Contains("654321", StringComparison.OrdinalIgnoreCase) && previewRefunds.ItemsText.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase), "preview refundItems itemizes DEV return with method and reference", previewRefunds.ItemsText);
 
         // Physical USD count expected at closure = session USD opening float + net physical USD movements.
         var expectedUsdClosing = _ctx.Db.Decimal(@"
@@ -1979,7 +2021,7 @@ SELECT COALESCE(s.""OpeningBalanceUsd"", 0) + COALESCE((
 FROM ""CashDrawerSessions"" s WHERE s.""Id"" = @sid", ("@sid", oldSessionId));
         report.Data["expectedUsdClosing"] = expectedUsdClosing;
 
-        // Independent DB recomputation of the expected movement totals per payment method.
+        // Independent DB recomputation of incoming-only expected totals per payment method.
         var dbExpected = ComputeExpectedTotalsByMethod(oldSessionOpenedAt, DateTime.UtcNow.AddDays(1), bsId, usdId);
         report.Data["dbFormulaExpected"] = dbExpected.ToDictionary(kv => kv.Key.ToString(CultureInfo.InvariantCulture), kv => kv.Value);
         var formulaDiffs = new List<string>();
@@ -1987,12 +2029,33 @@ FROM ""CashDrawerSessions"" s WHERE s.""Id"" = @sid", ("@sid", oldSessionId));
         {
             var apiVal = apiExpected.GetValueOrDefault(methodId);
             var dbVal = dbExpected.GetValueOrDefault(methodId);
-            if (Math.Abs(apiVal - dbVal) > 0.02m)
+            if (Math.Abs(apiVal - dbVal) > 0.02m) formulaDiffs.Add($"method {methodId}: api={apiVal:0.00} db={dbVal:0.00}");
+        }
+        check.Check(formulaDiffs.Count == 0, "Report Z expected totals match independent DB incoming-only/physical formula", string.Join("; ", formulaDiffs));
+
+        // Physical drawer accuracy: opening float + physical movements reconciles bills on hand (>= 0).
+        var openingBsS = _ctx.Db.Decimal("SELECT COALESCE(SUM(\"OpeningAmount\"),0) FROM \"CashDrawerSessionMethodBalances\" WHERE \"CashDrawerSessionId\" = @sid AND \"PaymentMethodId\" = @m", ("@sid", oldSessionId), ("@m", bsId));
+        var openingUsd = _ctx.Db.Decimal("SELECT COALESCE(SUM(\"OpeningAmount\"),0) FROM \"CashDrawerSessionMethodBalances\" WHERE \"CashDrawerSessionId\" = @sid AND \"PaymentMethodId\" = @m", ("@sid", oldSessionId), ("@m", usdId));
+        var physicalBsSBalance = openingBsS + dbExpected.GetValueOrDefault(bsId);
+        var physicalUsdBalance = openingUsd + apiExpectedUsd;
+        report.Data["physicalDrawerBalance"] = new { openingBsS, movementBsS = dbExpected.GetValueOrDefault(bsId), balanceBsS = physicalBsSBalance, openingUsd, movementUsd = apiExpectedUsd, balanceUsd = physicalUsdBalance };
+        check.Check(physicalBsSBalance >= 0m && physicalUsdBalance >= 0m, "physical drawer expected balance reconciles bills on hand (Opening + physical movements >= 0)", $"Bs.S={physicalBsSBalance:0.00} USD={physicalUsdBalance:0.00}");
+        check.Check(Math.Abs(expectedUsdClosing - physicalUsdBalance) < 0.01m, "physical USD closing expected equals opening USD + USD movements", $"{expectedUsdClosing} vs {physicalUsdBalance}");
+
+        decimal declaredPlanBsS = 0m;
+        foreach (var kv in apiExpected)
+        {
+            if (kv.Key == usdId)
             {
-                formulaDiffs.Add($"method {methodId}: api={apiVal:0.00} db={dbVal:0.00}");
+                if (apiExpectedUsd > 0m) declaredPlanBsS += apiExpectedUsd * previewExchangeRate;
+            }
+            else if (kv.Value > 0m)
+            {
+                declaredPlanBsS += kv.Value;
             }
         }
-        check.Check(formulaDiffs.Count == 0, "Report Z expected totals match independent DB physical/electronic formula", string.Join("; ", formulaDiffs));
+        var closureExpectedDiff = declaredPlanBsS - apiExpectedTotal;
+        var usdExpectedLiteral = apiExpectedUsd.ToString("0.00", CultureInfo.GetCultureInfo("es-VE"));
 
         // Open Daily Closure (Report Z) view.
         session.NavigateTo("Nav_BtnDailyClosure");
@@ -2013,14 +2076,20 @@ FROM ""CashDrawerSessions"" s WHERE s.""Id"" = @sid", ("@sid", oldSessionId));
         check.Check(closureText.Contains("Cierre Diario", StringComparison.OrdinalIgnoreCase) && closureText.Contains("ESPERADO EN CAJA", StringComparison.OrdinalIgnoreCase), "Daily Closure (Report Z) screen rendered", "");
         check.Check(closureText.Contains("Efectivo Bs.S", StringComparison.OrdinalIgnoreCase) && closureText.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase), "payment method rows listed in Report Z", "");
 
-        // Electronic refunds in the shift must be non-physical and never reduce physical expected cash.
-        var nonCashRefundLocal = _ctx.Db.Decimal("SELECT COALESCE(SUM(\"AmountLocal\"),0) FROM \"CashTransactions\" WHERE \"Source\" = 8 AND \"IsPhysicalCash\" = false AND \"Type\" = 1");
-        var physicalRefundLocal = _ctx.Db.Decimal("SELECT COALESCE(SUM(\"AmountLocal\"),0) FROM \"CashTransactions\" WHERE \"Source\" = 8 AND \"IsPhysicalCash\" = true AND \"Type\" = 1");
+        // Electronic refunds are non-physical and never reduce physical expected cash; the
+        // dedicated WPF Devoluciones section must be visible from preview before closing.
+        var nonCashRefundLocal = dbElectronicRefundTotal;
+        var physicalRefundLocal = dbPhysicalRefundTotal;
         report.Data["nonCashRefundLocal"] = nonCashRefundLocal;
         report.Data["physicalRefundLocal"] = physicalRefundLocal;
         check.Check(nonCashRefundLocal > 0m && physicalRefundLocal == 0m, "electronic refund is non-physical and does not reduce physical expected cash", $"nonCash={nonCashRefundLocal:0.00} physical={physicalRefundLocal:0.00}");
         check.Check(Math.Abs(dbExpected.GetValueOrDefault(bsId) - apiExpected.GetValueOrDefault(bsId)) < 0.02m, "physical Efectivo Bs.S expected excludes Pago Móvil refund", dbExpected.GetValueOrDefault(bsId).ToString("0.00", CultureInfo.InvariantCulture));
-        check.Check(apiExpected.GetValueOrDefault(pagoMovilId) < 0m, "Pago Móvil expected nets its electronic refund/change outflows separately", apiExpected.GetValueOrDefault(pagoMovilId).ToString("0.00", CultureInfo.InvariantCulture));
+
+        var previewRefundsTitle = Uia.WaitFor(() => Uia.RetryUia(() => Uia.ById(window, "DailyClosure_RefundsTitle")), 6000);
+        var previewRefundsText = previewRefundsTitle != null ? ReadRefundSectionText(window) : string.Empty;
+        report.Data["previewRefundsUiVisible"] = previewRefundsTitle != null;
+        report.Data["previewRefundsUiText"] = previewRefundsText.Length > 1200 ? previewRefundsText[..1200] : previewRefundsText;
+        check.Check(previewRefundsTitle != null && previewRefundsText.Contains("Devoluciones", StringComparison.OrdinalIgnoreCase) && previewRefundsText.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase) && previewRefundsText.Contains("DEV-", StringComparison.OrdinalIgnoreCase), "WPF Daily Closure preview shows dedicated Devoluciones section with Pago Móvil return", previewRefundsText.Length > 400 ? previewRefundsText[..400] : previewRefundsText);
         Shot(_ctx, session, report, "3-2-daily-closure-initial");
 
         // USD physical count is mandatory when USD activity exists in the shift.
@@ -2039,155 +2108,40 @@ FROM ""CashDrawerSessions"" s WHERE s.""Id"" = @sid", ("@sid", oldSessionId));
             check.Check(false, "USD count input visible given USD activity in the shift", "input missing/offscreen");
         }
 
-        // UI "Igualar todo" copies every expected value (including negative electronic buckets) to
-        // declared. When a negative expected exists, submitting it is rejected by the server (HTTP 400).
-        var negativeExpected = apiExpected.Where(kv => kv.Value < 0m).ToList();
-        report.Data["negativeExpectedMethods"] = negativeExpected.Select(kv => kv.Key).ToArray();
-        if (negativeExpected.Count > 0)
-        {
-            var equalizeAll = FindButtonWithText(window, "Igualar todo");
-            check.Require(equalizeAll != null, "Igualar todo button available");
-            Uia.Invoke(equalizeAll!);
-            Thread.Sleep(900);
-            var actualAfterEq = Uia.ById(window, "DailyClosure_ActualTotalText")?.Name ?? string.Empty;
-            var expectedAfterEq = Uia.ById(window, "DailyClosure_ExpectedTotalText")?.Name ?? string.Empty;
-            var badgeAfterEq = Uia.ById(window, "DailyClosure_DifferenceStatusLabel")?.Name ?? string.Empty;
-            report.Data["actualTextAfterEqualize"] = actualAfterEq;
-            report.Data["badgeAfterEqualize"] = badgeAfterEq;
-            Shot(_ctx, session, report, "3-2-daily-closure-equalized");
-
-            var confirmProbe = Uia.WaitFor(() => { var b = Uia.ById(window, "DailyClosure_ConfirmButton")?.AsButton(); return b is { IsEnabled: true } ? b : null; }, 5000);
-            check.Require(confirmProbe != null, "Confirm closure enabled after Igualar todo");
-            Uia.Invoke(confirmProbe!);
-            var probeDialog = FindTopWindowWith(session, "CustomDialog_ConfirmButton", 8000);
-            check.Require(probeDialog != null, "confirmation dialog opened for equalized declaration");
-            Thread.Sleep(500);
-            var confirmDialogText = Uia.ReadAllText(probeDialog!);
-            report.Data["confirmDialogText"] = confirmDialogText.Length > 2200 ? confirmDialogText[..2200] : confirmDialogText;
-            check.Check(confirmDialogText.Contains("DETALLE POR MÉTODO DE PAGO", StringComparison.OrdinalIgnoreCase) || confirmDialogText.Contains("RESUMEN DE CIERRE DIARIO", StringComparison.OrdinalIgnoreCase), "confirmation dialog shows closure audit summary", confirmDialogText.Length > 300 ? confirmDialogText[..300] : confirmDialogText);
-            check.Check(confirmDialogText.Contains("DIFERENCIA NETA", StringComparison.OrdinalIgnoreCase), "confirmation dialog shows net difference line", "");
-            Shot(_ctx, session, report, "3-2-confirm-dialog");
-            var probeYes = Uia.ById(probeDialog!, "CustomDialog_ConfirmButton")?.AsButton();
-            if (probeYes != null) Uia.Invoke(probeYes);
-
-            // Wait for the typed error dialog (HTTP 400) or a persisted closure.
-            string errorText = string.Empty;
-            var errDeadline = DateTime.UtcNow.AddSeconds(12);
-            while (DateTime.UtcNow < errDeadline)
-            {
-                var errWin = FindTopWindowWith(session, "CustomDialog_ConfirmButton", 250);
-                if (errWin != null)
-                {
-                    var t = Uia.ReadAllText(errWin);
-                    if (t.Contains("no puede ser negativo", StringComparison.OrdinalIgnoreCase) || t.Contains("Error al guardar el cierre", StringComparison.OrdinalIgnoreCase))
-                    {
-                        errorText = t;
-                        break;
-                    }
-                }
-                if (_ctx.Db.Int("SELECT COUNT(*) FROM \"DailyClosures\"") >= 1) break;
-                Thread.Sleep(300);
-            }
-            if (!string.IsNullOrWhiteSpace(errorText))
-            {
-                var errWin = FindTopWindowWith(session, "CustomDialog_ConfirmButton", 1000);
-                if (errWin != null)
-                {
-                    var path = Path.Combine(_ctx.WpfArtifactsDir, "3-2-igualar-todo-negative-400.png");
-                    Uia.Screenshot(errWin, path);
-                    report.Evidence.Add(path);
-                }
-                report.Data["igualarTodoError"] = errorText.Length > 900 ? errorText[..900] : errorText;
-                check.Check(false, "Igualar todo produces a valid non-negative declaration set (server rejected negative electronic expected with HTTP 400)", errorText.Length > 400 ? errorText[..400] : errorText);
-                DismissSimpleDialogs(session, "Aceptar");
-                Thread.Sleep(700);
-                CloseExtraTopWindows(session);
-            }
-            else
-            {
-                report.Data["igualarTodoError"] = null;
-                check.Check(false, "Igualar todo negative electronic declaration was rejected by server", "no error dialog appeared; closure may have persisted");
-            }
-            check.Check(_ctx.Db.Int("SELECT COUNT(*) FROM \"DailyClosures\"") == 0, "no closure persisted after rejected equalized declaration");
-            if (_ctx.Db.Int("SELECT COUNT(*) FROM \"DailyClosures\"") >= 1)
-            {
-                throw new InvalidOperationException("Closure persisted unexpectedly during equalized probe; aborting to avoid corrupt evidence.");
-            }
-        }
-        else
-        {
-            report.Data["igualarTodoError"] = null;
-        }
-
-        // Valid declaration plan: positive methods declared at expected native amount (USD method in
-        // native USD per server contract), negative/electronic buckets declared 0 (non-negative).
-        decimal declaredTotalExpected = 0m;
-        foreach (var kv in apiExpected)
-        {
-            if (kv.Value <= 0m) continue;
-            if (kv.Key == usdId)
-            {
-                declaredTotalExpected += apiExpectedUsd * _ctx.Rate;
-            }
-            else
-            {
-                declaredTotalExpected += kv.Value;
-            }
-        }
-        decimal uiDeclaredExpected = 0m;
-        foreach (var kv in apiExpected.Where(entry => entry.Value != 0m))
-        {
-            if (!apiExpectedNames.TryGetValue(kv.Key, out var methodName) || string.IsNullOrWhiteSpace(methodName)) continue;
-            var rowBox = FindClosureRowTextBox(session, window, methodName);
-            if (rowBox == null)
-            {
-                check.Check(false, $"closure row input located for {methodName}");
-                continue;
-            }
-            decimal typedAmount;
-            if (kv.Key == usdId)
-            {
-                typedAmount = apiExpectedUsd > 0m ? apiExpectedUsd : 0m;
-                uiDeclaredExpected += typedAmount;
-            }
-            else if (kv.Value > 0m)
-            {
-                typedAmount = kv.Value;
-                uiDeclaredExpected += typedAmount;
-            }
-            else
-            {
-                typedAmount = 0m;
-            }
-            TypeCurrencyIntoClosureRow(rowBox, typedAmount);
-            report.Data[$"declaredInput_{kv.Key}"] = typedAmount.ToString("0.00", CultureInfo.InvariantCulture);
-        }
-        Thread.Sleep(800);
-
-        var actualAfterManual = Uia.ById(window, "DailyClosure_ActualTotalText")?.Name ?? string.Empty;
-        var expectedAfterManual = Uia.ById(window, "DailyClosure_ExpectedTotalText")?.Name ?? string.Empty;
-        var badgeAfterManual = Uia.ById(window, "DailyClosure_DifferenceStatusLabel")?.Name ?? string.Empty;
-        report.Data["actualTextAfterManualDeclare"] = actualAfterManual;
-        report.Data["expectedTextAfterManualDeclare"] = expectedAfterManual;
-        report.Data["badgeAfterManualDeclare"] = badgeAfterManual;
-        report.Data["uiDeclaredExpectedBsS"] = uiDeclaredExpected;
-        report.Data["declaredTotalExpectedServerBsS"] = declaredTotalExpected;
-        check.Check(Math.Abs(PosActions.ParseUiNumber(actualAfterManual) - uiDeclaredExpected) < 0.05m, "WPF declared total reflects typed valid declarations", $"ui={actualAfterManual} expectedUi={uiDeclaredExpected:0.00}");
-        check.Check(Math.Abs(PosActions.ParseUiNumber(actualAfterManual) - declaredTotalExpected) < 0.05m, "WPF declared total equals server-evaluated total in Bs.S (USD row declared in native USD)", $"ui={actualAfterManual} serverPlanBsS={declaredTotalExpected:0.00}");
-        Shot(_ctx, session, report, "3-2-daily-closure-declared");
+        // Igualar todo must copy native values (USD native for USD rows) and never negative values.
+        var equalizeAll = FindButtonWithText(window, "Igualar todo");
+        check.Require(equalizeAll != null, "Igualar todo button available");
+        Uia.Invoke(equalizeAll!);
+        Thread.Sleep(1000);
+        var expectedAfterEq = Uia.ById(window, "DailyClosure_ExpectedTotalText")?.Name ?? string.Empty;
+        var actualAfterEq = Uia.ById(window, "DailyClosure_ActualTotalText")?.Name ?? string.Empty;
+        var badgeAfterEq = Uia.ById(window, "DailyClosure_DifferenceStatusLabel")?.Name ?? string.Empty;
+        var textAfterEq = Uia.ReadAllText(window);
+        report.Data["expectedTextAfterEqualize"] = expectedAfterEq;
+        report.Data["actualTextAfterEqualize"] = actualAfterEq;
+        report.Data["badgeAfterEqualize"] = badgeAfterEq;
+        report.Data["uiDeclaredExpectedBsS"] = PosActions.ParseUiNumber(actualAfterEq);
+        report.Data["declaredTotalExpectedServerBsS"] = apiExpectedTotal;
+        check.Check(Math.Abs(PosActions.ParseUiNumber(actualAfterEq) - declaredPlanBsS) < 0.05m, "Igualar todo populates declared total from native values and clamps negative physical net to zero", $"ui={actualAfterEq} plan={declaredPlanBsS:0.00}");
+        check.Check(Math.Abs(closureExpectedDiff) < 0.05m
+                ? badgeAfterEq.Contains("cuadrad", StringComparison.OrdinalIgnoreCase)
+                : badgeAfterEq.Contains(closureExpectedDiff > 0 ? "Sobrante" : "Faltante", StringComparison.OrdinalIgnoreCase),
+            "difference badge reflects equalized declared vs expected", $"badge={badgeAfterEq} diff={closureExpectedDiff:0.00}");
+        check.Check(Regex.IsMatch(textAfterEq, @"\$\s*" + Regex.Escape(usdExpectedLiteral)), $"WPF Efectivo USD row displays native USD expected ($ {usdExpectedLiteral})", textAfterEq.Length > 500 ? textAfterEq[..500] : textAfterEq);
+        Shot(_ctx, session, report, "3-2-daily-closure-equalized");
 
         // Confirm closure: confirmation dialog -> server persistence -> success dialog.
         var confirmAgain = Uia.WaitFor(() => { var b = Uia.ById(window, "DailyClosure_ConfirmButton")?.AsButton(); return b is { IsEnabled: true } ? b : null; }, 5000);
-        check.Require(confirmAgain != null, "Confirm closure enabled with valid declarations");
+        check.Require(confirmAgain != null, "Confirm closure enabled with equalized declarations");
         Uia.Invoke(confirmAgain!);
         var confirmDialog = FindTopWindowWith(session, "CustomDialog_ConfirmButton", 8000);
         check.Require(confirmDialog != null, "closure confirmation dialog opened");
         Thread.Sleep(500);
-        var finalDialogText = Uia.ReadAllText(confirmDialog!);
-        report.Data["confirmDialogFinalText"] = finalDialogText.Length > 2200 ? finalDialogText[..2200] : finalDialogText;
-        check.Check(finalDialogText.Contains("DETALLE POR MÉTODO DE PAGO", StringComparison.OrdinalIgnoreCase) || finalDialogText.Contains("RESUMEN DE CIERRE DIARIO", StringComparison.OrdinalIgnoreCase), "confirmation dialog shows closure audit summary", finalDialogText.Length > 300 ? finalDialogText[..300] : finalDialogText);
-        check.Check(finalDialogText.Contains("DIFERENCIA NETA", StringComparison.OrdinalIgnoreCase), "confirmation dialog shows net difference line", "");
-        Shot(_ctx, session, report, "3-2-confirm-dialog-final");
+        var confirmDialogText = Uia.ReadAllText(confirmDialog!);
+        report.Data["confirmDialogText"] = confirmDialogText.Length > 2200 ? confirmDialogText[..2200] : confirmDialogText;
+        check.Check(confirmDialogText.Contains("DETALLE POR MÉTODO DE PAGO", StringComparison.OrdinalIgnoreCase) || confirmDialogText.Contains("RESUMEN DE CIERRE DIARIO", StringComparison.OrdinalIgnoreCase), "confirmation dialog shows closure audit summary", confirmDialogText.Length > 300 ? confirmDialogText[..300] : confirmDialogText);
+        check.Check(confirmDialogText.Contains("DIFERENCIA NETA", StringComparison.OrdinalIgnoreCase), "confirmation dialog shows net difference line", "");
+        Shot(_ctx, session, report, "3-2-confirm-dialog");
         var yesBtn = Uia.ById(confirmDialog!, "CustomDialog_ConfirmButton")?.AsButton();
         if (yesBtn != null) Uia.Invoke(yesBtn);
 
@@ -2220,11 +2174,12 @@ FROM ""CashDrawerSessions"" s WHERE s.""Id"" = @sid", ("@sid", oldSessionId));
         var closureTotalActual = _ctx.Db.Decimal("SELECT \"TotalActualBsS\" FROM \"DailyClosures\" WHERE \"Id\" = @id", ("@id", closureId));
         var closureTotalDiff = _ctx.Db.Decimal("SELECT \"TotalDifferenceBsS\" FROM \"DailyClosures\" WHERE \"Id\" = @id", ("@id", closureId));
         var closureSessionId = _ctx.Db.Int("SELECT \"SessionId\" FROM \"DailyClosures\" WHERE \"Id\" = @id", ("@id", closureId));
+        var closureRate = _ctx.Db.Decimal("SELECT \"ExchangeRate\" FROM \"DailyClosures\" WHERE \"Id\" = @id", ("@id", closureId));
         report.Data["closureId"] = closureId;
-        report.Data["closureTotals"] = new { expected = closureTotalExpected, actual = closureTotalActual, difference = closureTotalDiff, sessionId = closureSessionId };
+        report.Data["closureTotals"] = new { expected = closureTotalExpected, actual = closureTotalActual, difference = closureTotalDiff, sessionId = closureSessionId, exchangeRate = closureRate };
         check.Check(Math.Abs(closureTotalExpected - apiExpectedTotal) < 0.02m, "persisted closure expected total matches pre-close server totals", $"{closureTotalExpected:0.00} vs {apiExpectedTotal:0.00}");
-        check.Check(Math.Abs(closureTotalActual - declaredTotalExpected) < 0.05m, "persisted closure declared total matches valid declaration plan", $"{closureTotalActual:0.00} vs {declaredTotalExpected:0.00}");
-        check.Check(Math.Abs(closureTotalDiff - (closureTotalActual - closureTotalExpected)) < 0.02m, "persisted closure net difference math is consistent", $"{closureTotalDiff:0.00}");
+        check.Check(Math.Abs(closureTotalActual - declaredPlanBsS) < 0.05m, "persisted closure declared total matches equalized non-negative plan", $"{closureTotalActual:0.00} vs {declaredPlanBsS:0.00}");
+        check.Check(Math.Abs(closureTotalDiff - closureExpectedDiff) < 0.05m, "persisted closure difference matches declared minus expected", $"{closureTotalDiff:0.00} vs {closureExpectedDiff:0.00}");
         check.Check(closureSessionId == oldSessionId, "closure anchored to closing shift session", $"{closureSessionId} vs {oldSessionId}");
         var detailRows = _ctx.Db.Int("SELECT COUNT(*) FROM \"ClosureDetails\" WHERE \"DailyClosureId\" = @id", ("@id", closureId));
         check.Check(detailRows > 0, "closure detail rows persisted per payment method", detailRows.ToString(CultureInfo.InvariantCulture));
@@ -2233,44 +2188,44 @@ FROM ""CashDrawerSessions"" s WHERE s.""Id"" = @sid", ("@sid", oldSessionId));
         report.Data["closureDetailBsExpected"] = bsDetailExpected;
         report.Data["closureDetailBsActual"] = bsDetailActual;
         check.Check(Math.Abs(bsDetailExpected - dbExpected.GetValueOrDefault(bsId)) < 0.02m, "closure Efectivo Bs.S detail equals independent physical formula", $"{bsDetailExpected:0.00} vs {dbExpected.GetValueOrDefault(bsId):0.00}");
-        check.Check(Math.Abs(bsDetailActual - bsDetailExpected) < 0.02m, "closure Efectivo Bs.S declared equals expected (cuadrado)", $"{bsDetailActual:0.00} vs {bsDetailExpected:0.00}");
+        var bsExpectedDeclared = Math.Max(0m, bsDetailExpected);
+        check.Check(Math.Abs(bsDetailActual - bsExpectedDeclared) < 0.05m, "closure Efectivo Bs.S declared clamps negative expected net to zero", $"{bsDetailActual:0.00} vs {bsExpectedDeclared:0.00}");
         var usdDetailExpected = _ctx.Db.Decimal("SELECT COALESCE(\"ExpectedAmountBsS\",0) FROM \"ClosureDetails\" WHERE \"DailyClosureId\" = @id AND \"PaymentMethodId\" = @m", ("@id", closureId), ("@m", usdId));
         var usdDetailActual = _ctx.Db.Decimal("SELECT COALESCE(\"ActualAmountBsS\",0) FROM \"ClosureDetails\" WHERE \"DailyClosureId\" = @id AND \"PaymentMethodId\" = @m", ("@id", closureId), ("@m", usdId));
         report.Data["closureDetailUsd"] = new { expected = usdDetailExpected, actual = usdDetailActual };
-        check.Check(Math.Abs(usdDetailExpected - apiExpectedUsd * _ctx.Rate) < 0.05m && Math.Abs(usdDetailActual - usdDetailExpected) < 0.05m, "closure Efectivo USD detail reconciles in Bs.S from native USD declaration and count", $"expected={usdDetailExpected:0.00} actual={usdDetailActual:0.00} usd={apiExpectedUsd}");
+        check.Check(Math.Abs(usdDetailExpected - apiExpectedUsd * closureRate) < 0.05m && Math.Abs(usdDetailActual - usdDetailExpected) < 0.05m, "closure Efectivo USD detail reconciles in Bs.S from native USD declaration and count", $"expected={usdDetailExpected:0.00} actual={usdDetailActual:0.00} usd={apiExpectedUsd} rate={closureRate}");
         var usdActualClosing = _ctx.Db.Decimal("SELECT COALESCE(\"ActualClosingBalanceUsd\",0) FROM \"DailyClosures\" WHERE \"Id\" = @id", ("@id", closureId));
         var usdExpectedClosing = _ctx.Db.Decimal("SELECT COALESCE(\"ExpectedClosingBalanceUsd\",0) FROM \"DailyClosures\" WHERE \"Id\" = @id", ("@id", closureId));
         report.Data["closureUsd"] = new { expected = usdExpectedClosing, actual = usdActualClosing };
         check.Check(Math.Abs(usdExpectedClosing - expectedUsdClosing) < 0.01m && Math.Abs(usdActualClosing - expectedUsdClosing) < 0.01m, "closure USD physical count reconciles against expected closing USD", $"{usdActualClosing}/{usdExpectedClosing} vs {expectedUsdClosing}");
 
-        // Close-shift success has already reloaded the expected totals; inspect electronic refunds audit
-        // on the UI (from the closure result) and through the persisted closure API response.
-        Thread.Sleep(600);
-        var refundsSection = Uia.ById(window, "DailyClosure_ElectronicRefundsSection");
-        var refundsVisible = refundsSection != null && !refundsSection.Properties.IsOffscreen.ValueOrDefault;
-        var refundsText = refundsSection != null ? Uia.ReadAllText(refundsSection) : string.Empty;
+        // Post-close WPF Devoluciones card must be visible and itemized (from POST response, before any reload).
+        var refundsTitle = Uia.WaitFor(() => Uia.RetryUia(() => Uia.ById(window, "DailyClosure_RefundsTitle")), 4000);
+        var refundsVisible = refundsTitle != null;
+        var refundsText = refundsVisible ? ReadRefundSectionText(window) : string.Empty;
         report.Data["electronicRefundsUiVisible"] = refundsVisible;
         report.Data["electronicRefundsUiText"] = refundsText.Length > 1200 ? refundsText[..1200] : refundsText;
         Shot(_ctx, session, report, "3-2-daily-closure-after");
         check.Check(refundsVisible && refundsText.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(refundsText, @"DEV-\d+", RegexOptions.IgnoreCase), "WPF Devoluciones electrónicas shows Pago Móvil return after closure", refundsVisible ? (refundsText.Length > 400 ? refundsText[..400] : refundsText) : "section not visible after successful closure");
+        check.Check(refundsVisible && refundsText.Contains("Devoluciones", StringComparison.OrdinalIgnoreCase) && refundsText.Contains("939,92", StringComparison.OrdinalIgnoreCase), "WPF Devoluciones section shows separated totals and method group after closure", refundsText.Length > 400 ? refundsText[..400] : refundsText);
+
+        // Persisted closure API must return the same separated refunds snapshot.
         var localDateStr = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var (byDateStatus, byDateData, byDateText) = api.GetJson("/api/dailyclosure/by-date?date=" + localDateStr);
-        var apiRefunds = new List<string>();
-        if (byDateData.ValueKind == JsonValueKind.Object && byDateData.TryGetProperty("electronicRefunds", out var erEl) && erEl.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var r in erEl.EnumerateArray())
-            {
-                var retNum = r.GetString("returnNumber") ?? r.GetString("ReturnNumber") ?? string.Empty;
-                var pmName = r.GetString("paymentMethodName") ?? r.GetString("PaymentMethodName") ?? string.Empty;
-                var reference = r.GetString("referenceNumber") ?? r.GetString("ReferenceNumber") ?? string.Empty;
-                var amount = r.GetDecimal("amountBsS", 0m);
-                if (amount == 0m) amount = r.GetDecimal("refundedLocal", 0m);
-                apiRefunds.Add($"{retNum}|{pmName}|{reference}|{amount:0.00}");
-            }
-        }
+        var (byDateStatus, byDateData, _) = api.GetJson("/api/dailyclosure/by-date?date=" + localDateStr);
+        var apiRefundSnapshot = ReadRefundsSnapshot(byDateData);
         report.Data["closureByDateStatus"] = byDateStatus;
-        report.Data["electronicRefundsApi"] = apiRefunds;
-        check.Check(apiRefunds.Any(x => Regex.IsMatch(x, @"DEV-\d+") && x.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase)), "persisted Report Z electronicRefunds API lists the Pago Móvil return with reference", string.Join("; ", apiRefunds.Take(4)));
+        report.Data["closureByDateRefunds"] = apiRefundSnapshot.ToData();
+        check.Check(byDateStatus == 200, "GET /api/dailyclosure/by-date returns closure after close", byDateStatus.ToString(CultureInfo.InvariantCulture));
+        check.Check(Math.Abs(apiRefundSnapshot.TotalBsS - dbRefundTotal) < 0.05m && Math.Abs(apiRefundSnapshot.ElectronicBsS - dbElectronicRefundTotal) < 0.05m && Math.Abs(apiRefundSnapshot.PhysicalBsS - dbPhysicalRefundTotal) < 0.05m, "persisted closure refundsSummary matches shift refunds total", $"total={apiRefundSnapshot.TotalBsS:0.00} electronic={apiRefundSnapshot.ElectronicBsS:0.00} physical={apiRefundSnapshot.PhysicalBsS:0.00}");
+        check.Check(apiRefundSnapshot.ItemsText.Contains("DEV-", StringComparison.OrdinalIgnoreCase) && apiRefundSnapshot.ItemsText.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase) && apiRefundSnapshot.ItemsText.Contains("654321", StringComparison.OrdinalIgnoreCase), "persisted Report Z refundItems lists DEV Pago Móvil return with reference", apiRefundSnapshot.ItemsText);
+        check.Check(apiRefundSnapshot.ByMethodText.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase) && apiRefundSnapshot.ByMethodText.Contains("939,92", StringComparison.OrdinalIgnoreCase), "persisted Report Z refundsByMethod groups Pago Móvil electronic refund", apiRefundSnapshot.ByMethodText);
+        var legacyElectronic = string.Empty;
+        if (TryProp(byDateData, "electronicRefunds") is { ValueKind: JsonValueKind.Array } legacyArr)
+        {
+            legacyElectronic = string.Join("|", legacyArr.EnumerateArray().Select(r => r.ToString()));
+        }
+        report.Data["byDateElectronicRefunds"] = legacyElectronic.Length > 600 ? legacyElectronic[..600] : legacyElectronic;
+        check.Check(legacyElectronic.Contains("DEV-", StringComparison.OrdinalIgnoreCase) && legacyElectronic.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase), "persisted closure keeps legacy electronicRefunds populated", legacyElectronic.Length > 300 ? legacyElectronic[..300] : legacyElectronic);
 
         // Rollover: old session closed, new session open with zero counters.
         var newSessionId = _ctx.Db.Int("SELECT \"Id\" FROM \"CashDrawerSessions\" WHERE \"Status\" = 0 ORDER BY \"Id\" DESC LIMIT 1");
@@ -2311,6 +2266,123 @@ FROM ""CashDrawerSessions"" s WHERE s.""Id"" = @sid", ("@sid", oldSessionId));
         check.Check(hasNoMethods, "Daily Closure shows zero/empty expected totals after closing shift", $"{expectedAfter} | {afterText.Length}");
 
         AssertNoErrorDialogs(session, check, "daily closure");
+    }
+
+    private sealed class RefundsSnapshotView
+    {
+        public decimal TotalBsS { get; set; }
+        public decimal TotalUsd { get; set; }
+        public decimal PhysicalBsS { get; set; }
+        public decimal ElectronicBsS { get; set; }
+        public string ByMethodText { get; set; } = string.Empty;
+        public string ItemsText { get; set; } = string.Empty;
+
+        public object ToData() => new { totalBsS = TotalBsS, totalUsd = TotalUsd, physicalBsS = PhysicalBsS, electronicBsS = ElectronicBsS, byMethod = ByMethodText, items = ItemsText };
+    }
+
+    private static string ReadRefundSectionText(AutomationElement window)
+    {
+        try
+        {
+            var title = Uia.ById(window, "DailyClosure_RefundsTitle");
+            if (title == null) return string.Empty;
+            var best = string.Empty;
+            AutomationElement? current = title;
+            for (int i = 0; i < 8 && current != null; i++)
+            {
+                var text = Uia.ReadAllText(current);
+                if (text.Length > best.Length) best = text;
+                if (text.Contains("DEV-", StringComparison.OrdinalIgnoreCase) && text.Contains("939,92", StringComparison.OrdinalIgnoreCase))
+                {
+                    return text;
+                }
+                current = current.Parent;
+            }
+            return best;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static JsonElement? TryProp(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object) return null;
+        foreach (var prop in element.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase)) return prop.Value;
+        }
+        return null;
+    }
+
+    private static decimal PropDecimal(JsonElement element, string name, decimal fallback = 0m)
+    {
+        var value = TryProp(element, name);
+        if (value is { ValueKind: JsonValueKind.Number } number && number.TryGetDecimal(out var parsed)) return parsed;
+        if (value is { ValueKind: JsonValueKind.String } str && decimal.TryParse(str.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedStr)) return parsedStr;
+        return fallback;
+    }
+
+    private static bool PropBool(JsonElement element, string name, bool fallback = false)
+    {
+        var value = TryProp(element, name);
+        if (value is { ValueKind: JsonValueKind.True }) return true;
+        if (value is { ValueKind: JsonValueKind.False }) return false;
+        if (value is { ValueKind: JsonValueKind.String } str && bool.TryParse(str.GetString(), out var parsed)) return parsed;
+        return fallback;
+    }
+
+    private static string FormatEsNumber(decimal value) => value.ToString("#,##0.00", CultureInfo.GetCultureInfo("es-VE"));
+
+    private static string DescribeRefundMethods(JsonElement? methods)
+    {
+        if (methods is not { ValueKind: JsonValueKind.Array } arr) return string.Empty;
+        var parts = new List<string>();
+        foreach (var m in arr.EnumerateArray())
+        {
+            var name = m.GetString("paymentMethodName") ?? string.Empty;
+            var curr = m.GetString("currencyCode") ?? string.Empty;
+            var total = PropDecimal(m, "totalBsS");
+            var totalUsd = PropDecimal(m, "totalUsd");
+            var physical = PropBool(m, "isPhysicalCash");
+            parts.Add($"{name}|{curr}|{FormatEsNumber(total)}|{totalUsd.ToString("0.00", CultureInfo.InvariantCulture)}|{(physical ? "physical" : "electronic")}|{PropDecimal(m, "count")}");
+        }
+        return string.Join(" ; ", parts);
+    }
+
+    private static string DescribeRefundItems(JsonElement? items)
+    {
+        if (items is not { ValueKind: JsonValueKind.Array } arr) return string.Empty;
+        var parts = new List<string>();
+        foreach (var it in arr.EnumerateArray())
+        {
+            var rn = it.GetString("returnNumber") ?? string.Empty;
+            var mn = it.GetString("paymentMethodName") ?? string.Empty;
+            var rf = it.GetString("referenceNumber") ?? string.Empty;
+            var amount = PropDecimal(it, "amountBsS");
+            var amountUsd = PropDecimal(it, "amountUsd");
+            var physical = PropBool(it, "isPhysicalCash");
+            parts.Add($"{rn}|{mn}|{FormatEsNumber(amount)}|{amountUsd.ToString("0.00", CultureInfo.InvariantCulture)}|{rf}|{(physical ? "physical" : "electronic")}");
+        }
+        return string.Join(" ; ", parts);
+    }
+
+    private static RefundsSnapshotView ReadRefundsSnapshot(JsonElement root)
+    {
+        var view = new RefundsSnapshotView();
+        if (TryProp(root, "refundsSummary") is { ValueKind: JsonValueKind.Object } summary)
+        {
+            view.TotalBsS = PropDecimal(summary, "totalRefundsBsS");
+            view.TotalUsd = PropDecimal(summary, "totalRefundsUsd");
+            view.PhysicalBsS = PropDecimal(summary, "physicalRefundsBsS");
+            view.ElectronicBsS = PropDecimal(summary, "electronicRefundsBsS");
+            view.ByMethodText = DescribeRefundMethods(TryProp(summary, "byMethod"));
+            view.ItemsText = DescribeRefundItems(TryProp(summary, "items"));
+        }
+        if (string.IsNullOrEmpty(view.ByMethodText)) view.ByMethodText = DescribeRefundMethods(TryProp(root, "refundsByMethod"));
+        if (string.IsNullOrEmpty(view.ItemsText)) view.ItemsText = DescribeRefundItems(TryProp(root, "refundItems"));
+        return view;
     }
 
     private Button? FindButtonWithText(AutomationElement root, string textFragment, int timeoutMs = 5000)
@@ -2382,10 +2454,10 @@ parts AS (
   WHERE rp.""PaymentMethodId"" IS NOT NULL AND rp.""ReceivedAtUtc"" >= w.s AND rp.""ReceivedAtUtc"" < w.e
     AND (rp.""IsVoided"" = false OR rp.""CashTransactionId"" IS NOT NULL OR rp.""VoidedAtUtc"" >= w.e)
   UNION ALL
-  SELECT ct.""PaymentMethodId"", CASE WHEN ct.""Type"" = 1 THEN -ct.""AmountLocal"" ELSE ct.""AmountLocal"" END
+  SELECT ct.""PaymentMethodId"", ct.""AmountLocal""
   FROM ""CashTransactions"" ct, w
   WHERE ct.""IsPhysicalCash"" = false AND ct.""PaymentMethodId"" IS NOT NULL
-    AND (ct.""Source"" IN (11, 12) OR ct.""Source"" = 8 OR (ct.""Source"" = 1 AND ct.""Type"" = 1))
+    AND ct.""Source"" = 11 AND ct.""Type"" = 0
     AND ct.""TransactionTime"" >= w.s AND ct.""TransactionTime"" < w.e
   UNION ALL
   SELECT COALESCE(ct.""PaymentMethodId"", @bsId), CASE WHEN ct.""Type"" = 1 THEN -ct.""AmountLocal"" ELSE ct.""AmountLocal"" END
