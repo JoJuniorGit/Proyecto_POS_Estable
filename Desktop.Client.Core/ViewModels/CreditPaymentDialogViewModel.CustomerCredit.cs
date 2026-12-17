@@ -94,7 +94,7 @@ public partial class CreditPaymentDialogViewModel
     public bool CanAddCurrentMethodLine =>
         SelectedMethod != null
         && ParseAmount(AmountText) > 0m
-        && (!CreditPaymentReferencePolicy.RequiresReference(SelectedMethod) || !string.IsNullOrWhiteSpace(Reference));
+        && CreditPaymentReferencePolicy.HasValidReference(SelectedMethod, Reference);
 
     public bool CanApplyCreditUsd =>
         AvailableCreditPocketUsd > 0m
@@ -253,9 +253,9 @@ public partial class CreditPaymentDialogViewModel
             return;
         }
 
-        if (CreditPaymentReferencePolicy.RequiresReference(SelectedMethod) && string.IsNullOrWhiteSpace(Reference))
+        if (CreditPaymentReferencePolicy.ValidationMessage(SelectedMethod, Reference) is { } referenceError)
         {
-            _dialogService.ShowWarning("Abono CxC", "El método seleccionado exige número de referencia.");
+            _dialogService.ShowWarning("Abono CxC", referenceError);
             return;
         }
 

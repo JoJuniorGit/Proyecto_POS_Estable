@@ -63,6 +63,13 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable, ISes
         private set => SetProperty(ref _selectedSalePayments, value);
     }
 
+    private ObservableCollection<SaleChangeLegDto> _selectedSaleChangeLegs = new();
+    public ObservableCollection<SaleChangeLegDto> SelectedSaleChangeLegs
+    {
+        get => _selectedSaleChangeLegs;
+        private set => SetProperty(ref _selectedSaleChangeLegs, value);
+    }
+
     private bool _isDetailDebouncing;
     public bool IsDetailDebouncing
     {
@@ -117,6 +124,20 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable, ISes
     {
         get => _detailDateLocalFormatted;
         set => SetProperty(ref _detailDateLocalFormatted, value);
+    }
+
+    private decimal _detailTotalChangeBsS;
+    public decimal DetailTotalChangeBsS
+    {
+        get => _detailTotalChangeBsS;
+        set => SetProperty(ref _detailTotalChangeBsS, value);
+    }
+
+    private decimal _detailTotalChangeUsd;
+    public decimal DetailTotalChangeUSD
+    {
+        get => _detailTotalChangeUsd;
+        set => SetProperty(ref _detailTotalChangeUsd, value);
     }
 
     private bool _isDetailOpen;
@@ -413,6 +434,9 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable, ISes
             DetailTotalUSD = _value.EffectiveTotalUSD;
             DetailTotalBsS = _value.TotalBsS;
             DetailSubtotalBsS = 0;
+            DetailTotalChangeBsS = _value.TotalChangeBsS;
+            DetailTotalChangeUSD = _value.TotalChangeUSD;
+            ReplaceCollection(SelectedSaleChangeLegs, _value.ChangeLegs ?? new List<SaleChangeLegDto>());
             DetailErrorMessage = null;
         }
         else
@@ -687,6 +711,9 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable, ISes
         {
             ReplaceCollection(SelectedSaleItems, Array.Empty<SaleItemHistoryDto>());
             ReplaceCollection(SelectedSalePayments, Array.Empty<PaymentDetailDto>());
+            ReplaceCollection(SelectedSaleChangeLegs, Array.Empty<SaleChangeLegDto>());
+            DetailTotalChangeBsS = 0m;
+            DetailTotalChangeUSD = 0m;
         });
         IsDetailDebouncing = true;
         IsDetailFetching = false;
@@ -716,14 +743,20 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable, ISes
                     SelectedSale.TotalReturnedBsS = _detail.TotalReturnedBsS;
                     SelectedSale.IsFullyReturned = _detail.IsFullyReturned;
                     SelectedSale.SalesReturns = _detail.SalesReturns;
+                    SelectedSale.ChangeLegs = _detail.ChangeLegs ?? new List<SaleChangeLegDto>();
+                    SelectedSale.TotalChangeBsS = _detail.TotalChangeBsS;
+                    SelectedSale.TotalChangeUSD = _detail.TotalChangeUSD;
                 }
                 ReplaceCollection(SelectedSaleItems, _detail.Items);
                 ReplaceCollection(SelectedSalePayments, _detail.Payments);
+                ReplaceCollection(SelectedSaleChangeLegs, _detail.ChangeLegs ?? new List<SaleChangeLegDto>());
                 DetailDateLocalFormatted = _detail.DateLocal.ToString("dd/MM/yyyy · hh:mm tt", CultureInfo.CurrentCulture);
                 DetailAppliedRate = _detail.AppliedRate;
                 // ANEXO XIII: idem precarga — el detalle confirmado tambien muestra el efectivo.
                 DetailTotalUSD = _detail.EffectiveTotalUSD;
                 DetailTotalBsS = _detail.TotalBsS;
+                DetailTotalChangeBsS = _detail.TotalChangeBsS;
+                DetailTotalChangeUSD = _detail.TotalChangeUSD;
                 DetailSubtotalBsS = _detail.Items.Sum(_i => _i.SubtotalBsS);
                 IsDetailFetching = false;
                 OnPropertyChanged(nameof(CanReturnSelectedSale));
@@ -743,7 +776,10 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable, ISes
                     DetailErrorMessage = $"Error al cargar detalle de factura: {_ex.Message}";
                     ReplaceCollection(SelectedSaleItems, Array.Empty<SaleItemHistoryDto>());
                     ReplaceCollection(SelectedSalePayments, Array.Empty<PaymentDetailDto>());
+                    ReplaceCollection(SelectedSaleChangeLegs, Array.Empty<SaleChangeLegDto>());
                     DetailSubtotalBsS = 0;
+                    DetailTotalChangeBsS = 0m;
+                    DetailTotalChangeUSD = 0m;
                     IsDetailFetching = false;
                     RefreshDetailModel();
                 });
@@ -761,12 +797,15 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable, ISes
         DetailAppliedRate = 0;
         DetailTotalUSD = 0;
         DetailTotalBsS = 0;
+        DetailTotalChangeBsS = 0;
+        DetailTotalChangeUSD = 0;
         DetailDateLocalFormatted = string.Empty;
         DetailSubtotalBsS = 0;
         _dispatchAction(() =>
         {
             ReplaceCollection(SelectedSaleItems, Array.Empty<SaleItemHistoryDto>());
             ReplaceCollection(SelectedSalePayments, Array.Empty<PaymentDetailDto>());
+            ReplaceCollection(SelectedSaleChangeLegs, Array.Empty<SaleChangeLegDto>());
         });
     }
 

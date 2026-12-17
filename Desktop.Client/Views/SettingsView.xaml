@@ -753,6 +753,54 @@
                                 </Grid>
                             </Border>
 
+                            <!-- VUELTO AUTOMÁTICO Bs.S -->
+                            <Border Style="{StaticResource SettingsCardStyle}"
+                                    AutomationProperties.AutomationId="Settings_AutoBsSChangeCard">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Style="{StaticResource SettingsIconBadgeStyle}">
+                                                <materialDesign:PackIcon Kind="CashMultiple" Width="18" Height="18" Foreground="#6D28D9"
+                                                                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" MaxWidth="680">
+                                                <TextBlock Text="Vuelto en Cobro" Style="{StaticResource SettingsSectionTitleStyle}"/>
+                                                <TextBlock Text="Comportamiento del vuelto entregado al finalizar una venta."
+                                                           Style="{StaticResource SettingsSectionSubtitleStyle}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Background="#F1F5F9" BorderBrush="#CBD5E1"
+                                                Style="{StaticResource SettingsPillStyle}">
+                                            <TextBlock Text="Auto-guardado" Foreground="#64748B"
+                                                       Style="{StaticResource SettingsPillTextStyle}"/>
+                                        </Border>
+                                    </Grid>
+                                    <Border Style="{StaticResource SettingsToggleCardStyle}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="Automatizar vuelto para pagos en Bs.S" FontSize="12" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <TextBlock Text="Cuando está activo, los cobros en Bs.S completan el vuelto automáticamente en Bs.S sin abrir el modal. Los pagos que involucren USD siempre abrirán el modal de vuelto."
+                                                           Style="{StaticResource SettingsHelperStyle}" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <ToggleButton Grid.Column="1" Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                                          IsChecked="{Binding AutoBsSChangeEnabled, Mode=TwoWay}"
+                                                          Command="{Binding ToggleAutoBsSChangeEnabledCommand}"
+                                                          IsEnabled="{Binding UserSession.CanMutateSettings}"
+                                                          AutomationProperties.AutomationId="Settings_AutoBsSChangeToggle"
+                                                          VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
                             <!-- FEE-RULES-SECTION:START -->
                             <!-- F4: reglas de comisión -->
                             <Border Style="{StaticResource SettingsCardStyle}"

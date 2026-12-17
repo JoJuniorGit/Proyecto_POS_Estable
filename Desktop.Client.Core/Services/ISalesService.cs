@@ -340,6 +340,17 @@ public class SalePaymentDto
     }
 }
 
+/// <summary>
+/// S2/S7: pata de vuelto (multi-leg) enviada al completar la venta. <see cref="Amount"/> viaja en
+/// la moneda del método (USD para métodos USD, Bs.S para métodos locales/VES).
+/// </summary>
+public class ChangeLegRequestDto
+{
+    public int PaymentMethodId { get; set; }
+    public decimal Amount { get; set; }
+    public string? ReferenceNumber { get; set; }
+}
+
 /// <summary>8.156 (CLEAN-05): respuesta canónica de /api/sales/{id}/checkout-preview — redondeo
 /// fiscal, saldo, vuelto y estado de pago total calculados por el servidor (espejo del web).</summary>
 public class CheckoutPreviewClientDto
@@ -354,6 +365,7 @@ public class CheckoutPreviewClientDto
     public decimal ChangeDueUSD { get; set; }
     public decimal ChangeDueBsS { get; set; }
     public bool IsFullyPaid { get; set; }
+    public bool AutoBsSChangeEnabled { get; set; } = true;
 }
 
 public class SaleHistoryDto
@@ -406,6 +418,9 @@ public class SaleHistoryDto
     public List<SalesReturnSummaryDto> SalesReturns { get; set; } = new();
     public List<SaleItemHistoryDto> Items { get; set; } = new();
     public List<PaymentDetailDto> Payments { get; set; } = new();
+    public List<SaleChangeLegDto> ChangeLegs { get; set; } = new();
+    public decimal TotalChangeBsS { get; set; }
+    public decimal TotalChangeUSD { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool HasReturns => SalesReturnsCount > 0;
@@ -423,6 +438,16 @@ public class PaymentDetailDto
     public string MethodName { get; set; } = string.Empty;
     public decimal AmountBsS { get; set; }
     public string? Reference { get; set; }
+}
+
+public class SaleChangeLegDto
+{
+    public string MethodName { get; set; } = string.Empty;
+    public string CurrencyCode { get; set; } = string.Empty;
+    public decimal AmountBsS { get; set; }
+    public decimal AmountUSD { get; set; }
+    public string? Reference { get; set; }
+    public bool IsCash { get; set; }
 }
 
 public class SaleItemHistoryDto
@@ -445,7 +470,7 @@ public static class RecoverableOperationMessage
         "Conexión interrumpida. Puede reintentar con seguridad sin duplicar la operación.";
 }
 
-/// <summary>422 on a money mutation that may still have committed; callers reconcile before retrying.</summary>
+/// <summary>400/422 business rejection on a money mutation; callers reconcile before retrying.</summary>
 public sealed class SaleCheckoutUnprocessableException : InvalidOperationException
 {
     public SaleCheckoutUnprocessableException(string message) : base(message) { }
@@ -467,7 +492,7 @@ public interface ISalesService
     Task<SaleDto> UpdateItemQuantityAsync(int saleId, int itemId, decimal quantity, decimal exchangeRate);
     Task<SaleDto> UpdateExchangeRateAsync(int saleId, decimal exchangeRate);
     Task<SaleDto> UpdatePriceListAsync(int saleId, string priceListType);
-    Task<int> CompleteSaleAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments, decimal roundingAdjustment = 0, int? cashierId = null, bool isPendingPickup = false, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default);
+    Task<int> CompleteSaleAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments, decimal roundingAdjustment = 0, int? cashierId = null, bool isPendingPickup = false, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default, IReadOnlyList<ChangeLegRequestDto>? changeLegs = null);
     Task<CheckoutPreviewClientDto> GetCheckoutPreviewAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments);
     Task<(IEnumerable<SaleHistoryDto> Items, int TotalCount)> GetSalesHistoryAsync(int page, int pageSize, System.DateTime? startDate = null, System.DateTime? endDate = null, string? search = null, string? saleCondition = null, System.Threading.CancellationToken cancellationToken = default);
     Task<SaleHistoryDto> GetSaleHistoryDetailAsync(int saleId, System.Threading.CancellationToken cancellationToken = default);

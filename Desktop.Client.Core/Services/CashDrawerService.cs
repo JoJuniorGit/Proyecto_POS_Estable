@@ -166,19 +166,49 @@ public class CashDrawerService : ICashDrawerService
         return (await response.Content.ReadFromJsonAsync<System.Collections.Generic.List<CashTransactionDto>>())!;
     }
 
-    public async Task<CashTransactionDto> AddTransactionAsync(int sessionId, decimal amountLocal, CashTransactionType type, CashTransactionSource source, string description, decimal exchangeRate)
+    public Task<CashTransactionDto> AddTransactionAsync(int sessionId, decimal amountLocal, CashTransactionType type, CashTransactionSource source, string description, decimal exchangeRate)
+        => AddTransactionAsync(sessionId, amountLocal, type, source, description, exchangeRate, paymentMethodId: null, referenceNumber: null);
+
+    public async Task<CashTransactionDto> AddTransactionAsync(
+        int sessionId,
+        decimal amountLocal,
+        CashTransactionType type,
+        CashTransactionSource source,
+        string description,
+        decimal exchangeRate,
+        int? paymentMethodId = null,
+        string? referenceNumber = null)
     {
-        var request = new
+        string? normalizedReference = string.IsNullOrWhiteSpace(referenceNumber) ? null : referenceNumber.Trim();
+        var request = new System.Collections.Generic.Dictionary<string, object?>
+        {
+            ["SessionId"] = sessionId,
+            ["AmountLocal"] = amountLocal,
+            ["Type"] = type,
+            ["Source"] = source,
+            ["Description"] = description,
+            ["ExchangeRate"] = exchangeRate
+        };
+        if (paymentMethodId.HasValue)
+        {
+            request["PaymentMethodId"] = paymentMethodId.Value;
+        }
+        if (normalizedReference is not null)
+        {
+            request["ReferenceNumber"] = normalizedReference;
+        }
+
+        string signature = IdempotentAttemptSignature.Build(new
         {
             SessionId = sessionId,
             AmountLocal = amountLocal,
             Type = type,
             Source = source,
             Description = description,
-            ExchangeRate = exchangeRate
-        };
-
-        string signature = JsonSerializer.Serialize(request);
+            ExchangeRate = exchangeRate,
+            PaymentMethodId = paymentMethodId,
+            ReferenceNumber = normalizedReference
+        });
         string idempotencyKey = _transactionAttempt.GetOrCreate(signature);
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/cashdrawer/transaction")
         {
@@ -187,7 +217,11 @@ public class CashDrawerService : ICashDrawerService
         // A timeout after commit must replay the same movement, not duplicate the drawer entry.
         httpRequest.Headers.Add("Idempotency-Key", idempotencyKey);
         using var response = await _httpClient.SendAsync(httpRequest);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            await ThrowCashDrawerApiErrorAsync(response, "No se pudo registrar el movimiento de caja.");
+        }
+
         var transaction = (await response.Content.ReadFromJsonAsync<CashTransactionDto>())!;
         _transactionAttempt.Reset();
         return transaction;
@@ -224,7 +258,50 @@ public class CashDrawerService : ICashDrawerService
             exchangeRate,
             dispensedCashPaymentMethodId: null,
             dispensedAmount: null,
-            receivedPaymentMethodId: null);
+            receivedPaymentMethodId: null,
+            referenceNumber: null);
+
+    public Task<CashAdvanceResultClientDto?> ProcessCashAdvanceAsync(
+        int sessionId,
+        decimal requestedAmountLocal,
+        int paymentMethodId,
+        string paymentMethodName,
+        bool isTransfer,
+        decimal exchangeRate,
+        string? referenceNumber)
+        => ProcessCashAdvanceAsync(
+            sessionId,
+            requestedAmountLocal,
+            paymentMethodId,
+            paymentMethodName,
+            isTransfer,
+            exchangeRate,
+            dispensedCashPaymentMethodId: null,
+            dispensedAmount: null,
+            receivedPaymentMethodId: null,
+            referenceNumber: referenceNumber);
+
+    public Task<CashAdvanceResultClientDto?> ProcessCashAdvanceAsync(
+        int sessionId,
+        decimal requestedAmountLocal,
+        int paymentMethodId,
+        string paymentMethodName,
+        bool isTransfer,
+        decimal exchangeRate,
+        int? dispensedCashPaymentMethodId,
+        decimal? dispensedAmount,
+        int? receivedPaymentMethodId)
+        => ProcessCashAdvanceAsync(
+            sessionId,
+            requestedAmountLocal,
+            paymentMethodId,
+            paymentMethodName,
+            isTransfer,
+            exchangeRate,
+            dispensedCashPaymentMethodId,
+            dispensedAmount,
+            receivedPaymentMethodId,
+            referenceNumber: null);
 
     public async Task<CashAdvanceResultClientDto?> ProcessCashAdvanceAsync(
         int sessionId,
@@ -235,8 +312,10 @@ public class CashDrawerService : ICashDrawerService
         decimal exchangeRate,
         int? dispensedCashPaymentMethodId,
         decimal? dispensedAmount,
-        int? receivedPaymentMethodId)
+        int? receivedPaymentMethodId,
+        string? referenceNumber)
     {
+        string? normalizedReference = string.IsNullOrWhiteSpace(referenceNumber) ? null : referenceNumber.Trim();
         // 8.154 (SEC-03): la identidad del adelanto la resuelve el backend desde el token JWT;
         // el cliente solo envia los datos del movimiento.
         var request = new System.Collections.Generic.Dictionary<string, object?>
@@ -263,6 +342,11 @@ public class CashDrawerService : ICashDrawerService
             request["ReceivedPaymentMethodId"] = receivedPaymentMethodId.Value;
         }
 
+        if (normalizedReference is not null)
+        {
+            request["ReferenceNumber"] = normalizedReference;
+        }
+
         // ExchangeRate is excluded so a rate tick between retries never rotates the key and duplicates payout.
         var signature = IdempotentAttemptSignature.Build(new
         {
@@ -273,7 +357,8 @@ public class CashDrawerService : ICashDrawerService
             IsTransfer = isTransfer,
             DispensedCashPaymentMethodId = dispensedCashPaymentMethodId,
             DispensedAmount = dispensedAmount,
-            ReceivedPaymentMethodId = receivedPaymentMethodId
+            ReceivedPaymentMethodId = receivedPaymentMethodId,
+            ReferenceNumber = normalizedReference
         });
         var idempotencyKey = _cashAdvanceAttempt.GetOrCreate(signature);
 
@@ -289,8 +374,20 @@ public class CashDrawerService : ICashDrawerService
             _cashAdvanceAttempt.Reset();
         }
 
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            await ThrowCashDrawerApiErrorAsync(response, "No se pudo procesar el adelanto de efectivo.");
+        }
+
         return await response.Content.ReadFromJsonAsync<CashAdvanceResultClientDto>();
+    }
+
+    private static async Task ThrowCashDrawerApiErrorAsync(HttpResponseMessage response, string fallback)
+    {
+        HttpContent? content = response.Content;
+        string body = content is null ? string.Empty : await content.ReadAsStringAsync();
+        string message = ApiErrorParser.FromBody(body, fallback);
+        throw new HttpRequestException(message, null, response.StatusCode);
     }
 
     public async Task<PettyCashExpenseClientDto> RegisterPettyCashExpenseAsync(

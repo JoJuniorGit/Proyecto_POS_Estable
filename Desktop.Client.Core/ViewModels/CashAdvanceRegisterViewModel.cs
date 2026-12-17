@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.Common;
 using Core.Helpers;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using System;
 using System.Collections.Generic;
@@ -15,6 +16,7 @@ namespace Desktop.Client.ViewModels;
 public partial class CashAdvanceRegisterViewModel : ObservableObject
 {
     private readonly ICashDrawerService? _cashDrawerService;
+    private readonly Dictionary<int, PaymentMethodDto> _paymentMethodsById;
     private int _commissionRequestVersion;
 
     public Action? CloseAction { get; set; }
@@ -34,6 +36,9 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
 
     [ObservableProperty]
     private PhysicalMethodBalanceClientDto? _selectedDispensedCashMethod;
+
+    [ObservableProperty]
+    private string _reference = string.Empty;
 
     [ObservableProperty]
     private string _errorMessage = string.Empty;
@@ -59,6 +64,10 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
         _cashDrawerService = cashDrawer;
         AvailableCashLocal = availableCashLocal;
         ExchangeRate = exchangeRate;
+        _paymentMethodsById = paymentMethods
+            .Where(pm => pm is not null)
+            .GroupBy(pm => pm.Id)
+            .ToDictionary(group => group.Key, group => group.First());
 
         // Filter out physical Cash payment methods: advances are strictly paid via electronic channels
         var electronicMethods = paymentMethods
@@ -85,6 +94,30 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
             : PhysicalCashMethods.FirstOrDefault(method => method.CanDispense);
         ValidateInputs();
     }
+
+    public PaymentMethodDto? DispensedPaymentMethod => SelectedDispensedCashMethod is { } dispensed
+        && _paymentMethodsById.TryGetValue(dispensed.PaymentMethodId, out var method)
+            ? method
+            : null;
+
+    public PaymentMethodDto? ReferenceRequiringMethod =>
+        SelectedPaymentMethod?.RequiresReference == true
+            ? SelectedPaymentMethod
+            : (DispensedPaymentMethod?.RequiresReference == true ? DispensedPaymentMethod : null);
+
+    public bool RequiresReference => ReferenceRequiringMethod != null;
+
+    public string ReferenceLabel => RequiresReference ? "Referencia *" : "Referencia (opcional)";
+
+    public string ReferencePlaceholder => RequiresReference
+        ? "N° de referencia requerido (mín. 5)"
+        : "N° de comprobante (opcional)";
+
+    public string? ReferenceValidationMessage => ReferenceRequiringMethod is { } method
+        ? CreditPaymentReferencePolicy.ValidationMessage(method, Reference)
+        : null;
+
+    public string? ReferenceNumber => PaymentReferenceRules.Normalize(Reference);
 
     public bool IsTransfer => SelectedPaymentMethod != null &&
         (SelectedPaymentMethod.Name.Contains("Transfer", StringComparison.OrdinalIgnoreCase) ||
@@ -270,6 +303,7 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
             : true)
         && SelectedPaymentMethod != null
         && CommissionPercentage > 0
+        && ReferenceValidationMessage == null
         && string.IsNullOrEmpty(ErrorMessage);
 
     public async Task RefreshCommissionAsync(CancellationToken cancellationToken = default)
@@ -310,9 +344,24 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
 
     partial void OnSelectedPaymentMethodChanged(PaymentMethodDto? value)
     {
+        ClearReference();
         NotifyCalculationsChanged();
         ValidateInputs();
         RefreshCommissionAsync().SafeFireAndForget("CashAdvanceRegisterViewModel.CommissionRefresh");
+    }
+
+    partial void OnReferenceChanged(string value)
+    {
+        NotifyCalculationsChanged();
+        ValidateInputs();
+    }
+
+    private void ClearReference()
+    {
+        if (!string.IsNullOrEmpty(Reference))
+        {
+            Reference = string.Empty;
+        }
     }
 
     partial void OnCommissionPercentageChanged(decimal? value)
@@ -327,6 +376,7 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
 
     partial void OnSelectedDispensedCashMethodChanged(PhysicalMethodBalanceClientDto? value)
     {
+        ClearReference();
         NotifyCalculationsChanged();
         ValidateInputs();
     }
@@ -334,6 +384,13 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
     private void NotifyCalculationsChanged()
     {
         OnPropertyChanged(nameof(IsTransfer));
+        OnPropertyChanged(nameof(DispensedPaymentMethod));
+        OnPropertyChanged(nameof(ReferenceRequiringMethod));
+        OnPropertyChanged(nameof(RequiresReference));
+        OnPropertyChanged(nameof(ReferenceLabel));
+        OnPropertyChanged(nameof(ReferencePlaceholder));
+        OnPropertyChanged(nameof(ReferenceValidationMessage));
+        OnPropertyChanged(nameof(ReferenceNumber));
         OnPropertyChanged(nameof(DispensedCurrencyCode));
         OnPropertyChanged(nameof(ReceiverCurrencyCode));
         OnPropertyChanged(nameof(CommissionPercentage));
@@ -387,11 +444,21 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
         {
             ErrorMessage = "Seleccione un método de pago electrónico.";
         }
+        else if (ReferenceValidationMessage is { } referenceError)
+        {
+            ErrorMessage = referenceError;
+        }
         else
         {
             ErrorMessage = string.Empty;
         }
 
+        OnPropertyChanged(nameof(ReferenceRequiringMethod));
+        OnPropertyChanged(nameof(RequiresReference));
+        OnPropertyChanged(nameof(ReferenceLabel));
+        OnPropertyChanged(nameof(ReferencePlaceholder));
+        OnPropertyChanged(nameof(ReferenceValidationMessage));
+        OnPropertyChanged(nameof(ReferenceNumber));
         OnPropertyChanged(nameof(ErrorMessage));
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(FooterStatusState));
@@ -405,6 +472,11 @@ public partial class CashAdvanceRegisterViewModel : ObservableObject
         ValidateInputs();
         if (!CanConfirm) return;
 
+        string? normalizedReference = ReferenceNumber;
+        if (!string.Equals(normalizedReference ?? string.Empty, Reference, StringComparison.Ordinal))
+        {
+            Reference = normalizedReference ?? string.Empty;
+        }
         DialogResult = true;
         CloseAction?.Invoke();
     }

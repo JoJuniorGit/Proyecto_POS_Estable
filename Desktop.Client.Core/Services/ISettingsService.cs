@@ -12,6 +12,11 @@ public interface ISettingsService
     Task<bool> GetAllowNegativeStockAsync();
     Task SetAllowNegativeStockAsync(bool allowed);
 
+    /// <summary>S4: automatiza el vuelto en Bs.S para cobros 100% Bs.S; default true.</summary>
+    Task<bool> GetAutoBsSChangeEnabledAsync() => Task.FromResult(true);
+
+    Task SetAutoBsSChangeEnabledAsync(bool enabled) => Task.CompletedTask;
+
     /// <summary>
     /// 8.184-T3 (S4): políticas globales de precios y redondeo (regla USD, regla de efectivo Bs.S y
     /// toggle de protección de margen) para precargar los selectores del modal de producto. El

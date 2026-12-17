@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Desktop.Client.ViewModels;
@@ -30,6 +31,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
     private readonly IPaymentService? _paymentService;
     private readonly UserSession? _userSession;
     private readonly IDispatcherInvoker _dispatcherInvoker;
+    private int _cashAdvanceDialogInFlight;
 
     private CashDrawerSessionDto? _activeSession;
     public CashDrawerSessionDto? ActiveSession
@@ -809,10 +811,38 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
             return;
         }
 
-        var dialogRes = await _dialogService.ShowCashTransactionDialogAsync("Cash In (Add Funds)");
-
-        if (dialogRes is { } res && res.success)
+        var defaultMethod = await ResolveDefaultPhysicalPaymentMethodAsync();
+        var dialogRes = await _dialogService.ShowCashTransactionDialogAsync(
+            "Cash In (Add Funds)",
+            defaultMethod?.Name,
+            defaultMethod?.RequiresReference == true,
+            defaultMethod?.Id);
+        if (dialogRes is null && !_dialogService.SupportsReferenceAwareCashTransactionDialog)
         {
+            var legacy = await _dialogService.ShowCashTransactionDialogAsync("Cash In (Add Funds)");
+            if (legacy is { success: true } legacyResult)
+            {
+                dialogRes = new CashTransactionDialogResult(
+                    true,
+                    legacyResult.amount,
+                    legacyResult.reason,
+                    null,
+                    defaultMethod?.Id);
+            }
+        }
+
+        if (dialogRes is { Success: true } res)
+        {
+            string? reference = PaymentReferenceRules.Normalize(res.ReferenceNumber);
+            if (defaultMethod?.RequiresReference == true && !PaymentReferenceRules.MeetsMinimumLength(reference))
+            {
+                _dialogService.ShowWarning(
+                    "Referencia Requerida",
+                    CreditPaymentReferencePolicy.ValidationMessage(defaultMethod, reference)
+                        ?? CreditPaymentReferencePolicy.RequiredMessage(defaultMethod!.Name));
+                return;
+            }
+
             var rate = _exchangeRateService.CurrentRate;
             if (rate <= 0)
             {
@@ -823,19 +853,21 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
             try
             {
                 // Requirement 2: Format "{Description} - {Usuario Admin}", max 40 chars for description
-                string cleanReason = string.IsNullOrWhiteSpace(res.reason) ? "Ingreso de Caja" : res.reason.Trim();
+                string cleanReason = string.IsNullOrWhiteSpace(res.Reason) ? "Ingreso de Caja" : res.Reason.Trim();
                 if (cleanReason.Length > 40) cleanReason = cleanReason.Substring(0, 40).Trim();
 
                 string adminUser = _userSession?.CurrentUser?.Name ?? _userSession?.CurrentUser?.Cedula ?? "Admin";
                 string formattedDescription = $"{cleanReason} - {adminUser}";
 
-                await _cashDrawerService.AddTransactionAsync(
+                await AddCashTransactionAsync(
                     ActiveSession.Id,
-                    res.amount,
+                    res.Amount,
                     CashTransactionType.Income,
                     CashTransactionSource.CashIn,
                     formattedDescription,
-                    rate);
+                    rate,
+                    res.PaymentMethodId ?? defaultMethod?.Id,
+                    reference);
 
                 await LoadSessionAsync();
             }
@@ -857,10 +889,38 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
             return;
         }
 
-        var dialogRes = await _dialogService.ShowCashTransactionDialogAsync("Cash Out (Withdraw Funds)");
-
-        if (dialogRes is { } res && res.success)
+        var defaultMethod = await ResolveDefaultPhysicalPaymentMethodAsync();
+        var dialogRes = await _dialogService.ShowCashTransactionDialogAsync(
+            "Cash Out (Withdraw Funds)",
+            defaultMethod?.Name,
+            defaultMethod?.RequiresReference == true,
+            defaultMethod?.Id);
+        if (dialogRes is null && !_dialogService.SupportsReferenceAwareCashTransactionDialog)
         {
+            var legacy = await _dialogService.ShowCashTransactionDialogAsync("Cash Out (Withdraw Funds)");
+            if (legacy is { success: true } legacyResult)
+            {
+                dialogRes = new CashTransactionDialogResult(
+                    true,
+                    legacyResult.amount,
+                    legacyResult.reason,
+                    null,
+                    defaultMethod?.Id);
+            }
+        }
+
+        if (dialogRes is { Success: true } res)
+        {
+            string? reference = PaymentReferenceRules.Normalize(res.ReferenceNumber);
+            if (defaultMethod?.RequiresReference == true && !PaymentReferenceRules.MeetsMinimumLength(reference))
+            {
+                _dialogService.ShowWarning(
+                    "Referencia Requerida",
+                    CreditPaymentReferencePolicy.ValidationMessage(defaultMethod, reference)
+                        ?? CreditPaymentReferencePolicy.RequiredMessage(defaultMethod!.Name));
+                return;
+            }
+
             var rate = _exchangeRateService.CurrentRate;
             if (rate <= 0)
             {
@@ -871,19 +931,21 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
             try
             {
                 // Requirement 2: Format "{Description} - {Usuario Admin}", max 40 chars for description
-                string cleanReason = string.IsNullOrWhiteSpace(res.reason) ? "Retiro de Caja" : res.reason.Trim();
+                string cleanReason = string.IsNullOrWhiteSpace(res.Reason) ? "Retiro de Caja" : res.Reason.Trim();
                 if (cleanReason.Length > 40) cleanReason = cleanReason.Substring(0, 40).Trim();
 
                 string adminUser = _userSession?.CurrentUser?.Name ?? _userSession?.CurrentUser?.Cedula ?? "Admin";
                 string formattedDescription = $"{cleanReason} - {adminUser}";
 
-                await _cashDrawerService.AddTransactionAsync(
+                await AddCashTransactionAsync(
                     ActiveSession.Id,
-                    res.amount,
+                    res.Amount,
                     CashTransactionType.Expense,
                     CashTransactionSource.CashOut,
                     formattedDescription,
-                    rate);
+                    rate,
+                    res.PaymentMethodId ?? defaultMethod?.Id,
+                    reference);
 
                 await LoadSessionAsync();
             }
@@ -894,10 +956,64 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         }
     }
 
+    private async Task<PaymentMethodDto?> ResolveDefaultPhysicalPaymentMethodAsync()
+    {
+        if (_paymentService == null) return null;
+        try
+        {
+            var methods = await _paymentService.GetActiveMethodsAsync();
+            return PhysicalPaymentMethodResolver.ResolveDefaultPhysicalPaymentMethod(
+                methods,
+                CurrencyDisplay.LocalCurrencyCode);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<IReadOnlyList<PaymentMethodDto>> LoadActivePaymentMethodsSafeAsync()
+    {
+        if (_paymentService == null) return Array.Empty<PaymentMethodDto>();
+        try
+        {
+            var methods = await _paymentService.GetActiveMethodsAsync();
+            return methods?.ToList() ?? new List<PaymentMethodDto>();
+        }
+        catch
+        {
+            return Array.Empty<PaymentMethodDto>();
+        }
+    }
+
+    private Task<CashTransactionDto> AddCashTransactionAsync(
+        int sessionId,
+        decimal amountLocal,
+        CashTransactionType type,
+        CashTransactionSource source,
+        string description,
+        decimal exchangeRate,
+        int? paymentMethodId,
+        string? referenceNumber)
+        => paymentMethodId is null && referenceNumber is null
+            ? _cashDrawerService.AddTransactionAsync(sessionId, amountLocal, type, source, description, exchangeRate)
+            : _cashDrawerService.AddTransactionAsync(
+                sessionId,
+                amountLocal,
+                type,
+                source,
+                description,
+                exchangeRate,
+                paymentMethodId,
+                referenceNumber);
+
     [RelayCommand]
     private async Task ProcessCashAdvanceAsync()
     {
         if (ActiveSession == null || _dialogService == null) return;
+        // Re-entrancy guard: double-clicks, key repeat or concurrent invocations must not stack
+        // a second modal while the dialog is loading or open.
+        if (Interlocked.CompareExchange(ref _cashAdvanceDialogInFlight, 1, 0) != 0) return;
 
         try
         {
@@ -921,8 +1037,9 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
                 PhysicalMethodBalances.ToList());
 
             // Compatibility: headless test doubles and older dialog implementations only expose the
-            // legacy contract. Fall back to it when the method-aware dialog is unavailable.
-            if (dialogRes is null)
+            // legacy contract. Fall back only when the method-aware dialog is not implemented;
+            // a null from a method-aware service is an operator cancel, not an unavailable dialog.
+            if (dialogRes is null && !_dialogService.SupportsMethodAwareCashAdvanceDialog)
             {
                 var legacy = await _dialogService.ShowCashAdvanceRegisterDialogAsync(paymentMethods, currentBalance);
                 if (legacy is { success: true } legacyResult)
@@ -936,32 +1053,62 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
                         legacyResult.isTransfer,
                         null,
                         null,
-                        legacyResult.paymentMethodId);
+                        legacyResult.paymentMethodId,
+                        null);
                 }
             }
 
             if (dialogRes is { Success: true } res)
             {
                 var rate = _exchangeRateService.CurrentRate;
+                string? advanceReference = PaymentReferenceRules.Normalize(res.ReferenceNumber);
 
-                var advanceResult = res.DispensedCashPaymentMethodId.HasValue
-                    ? await _cashDrawerService.ProcessCashAdvanceAsync(
-                        ActiveSession.Id,
-                        res.RequestedAmount,
-                        res.PaymentMethodId,
-                        res.PaymentMethodName,
-                        res.IsTransfer,
-                        rate,
-                        res.DispensedCashPaymentMethodId,
-                        res.DispensedAmount,
-                        res.ReceivedPaymentMethodId ?? res.PaymentMethodId)
-                    : await _cashDrawerService.ProcessCashAdvanceAsync(
-                        ActiveSession.Id,
-                        res.RequestedAmount,
-                        res.PaymentMethodId,
-                        res.PaymentMethodName,
-                        res.IsTransfer,
-                        rate);
+                CashAdvanceResultClientDto? advanceResult;
+                if (res.DispensedCashPaymentMethodId.HasValue)
+                {
+                    int receivedPaymentMethodId = res.ReceivedPaymentMethodId ?? res.PaymentMethodId;
+                    advanceResult = advanceReference is null
+                        ? await _cashDrawerService.ProcessCashAdvanceAsync(
+                            ActiveSession.Id,
+                            res.RequestedAmount,
+                            res.PaymentMethodId,
+                            res.PaymentMethodName,
+                            res.IsTransfer,
+                            rate,
+                            res.DispensedCashPaymentMethodId,
+                            res.DispensedAmount,
+                            receivedPaymentMethodId)
+                        : await _cashDrawerService.ProcessCashAdvanceAsync(
+                            ActiveSession.Id,
+                            res.RequestedAmount,
+                            res.PaymentMethodId,
+                            res.PaymentMethodName,
+                            res.IsTransfer,
+                            rate,
+                            res.DispensedCashPaymentMethodId,
+                            res.DispensedAmount,
+                            receivedPaymentMethodId,
+                            advanceReference);
+                }
+                else
+                {
+                    advanceResult = advanceReference is null
+                        ? await _cashDrawerService.ProcessCashAdvanceAsync(
+                            ActiveSession.Id,
+                            res.RequestedAmount,
+                            res.PaymentMethodId,
+                            res.PaymentMethodName,
+                            res.IsTransfer,
+                            rate)
+                        : await _cashDrawerService.ProcessCashAdvanceAsync(
+                            ActiveSession.Id,
+                            res.RequestedAmount,
+                            res.PaymentMethodId,
+                            res.PaymentMethodName,
+                            res.IsTransfer,
+                            rate,
+                            advanceReference);
+                }
 
                 string invoiceInfo = advanceResult?.InvoiceNumber.HasValue == true
                     ? $" (Factura N° {advanceResult.InvoiceNumber.Value})"
@@ -977,6 +1124,10 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         catch (Exception ex)
         {
             _dialogService.ShowError("Error de Adelanto", $"No se pudo procesar el adelanto: {ex.Message}");
+        }
+        finally
+        {
+            Volatile.Write(ref _cashAdvanceDialogInFlight, 0);
         }
     }
 

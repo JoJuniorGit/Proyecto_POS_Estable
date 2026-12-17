@@ -38,6 +38,30 @@ public interface IDialogService
         => ShowManualPriceDialog(exchangeRate);
     bool ShowSuccessDialog(string message, string? secondaryActionLabel = null);
     Task<(bool success, decimal amount, string reason)?> ShowCashTransactionDialogAsync(string title);
+
+    /// <summary>
+    /// Variante con contexto del método físico por defecto: el diálogo captura referencia cuando
+    /// corresponde (RequiresReference=true) y la devuelve recortada. La implementación por defecto
+    /// conserva el contrato legacy para dobles de prueba.
+    /// </summary>
+    async Task<CashTransactionDialogResult?> ShowCashTransactionDialogAsync(
+        string title,
+        string? paymentMethodName,
+        bool requiresReference,
+        int? paymentMethodId)
+    {
+        var legacy = await ShowCashTransactionDialogAsync(title);
+        return legacy is { success: true } result
+            ? new CashTransactionDialogResult(true, result.amount, result.reason, null, paymentMethodId)
+            : null;
+    }
+
+    /// <summary>
+    /// True cuando la implementación abre el diálogo con captura de referencia. Si es false, un
+    /// null de la variante extendida habilita el fallback legacy para dobles de prueba.
+    /// </summary>
+    bool SupportsReferenceAwareCashTransactionDialog => false;
+
     bool? ShowProductDialog(ViewModels.ProductDialogViewModel dialogVm);
 
     /// <summary>
@@ -138,6 +162,12 @@ public interface IDialogService
         System.Collections.Generic.IReadOnlyList<PhysicalMethodBalanceClientDto> physicalCashMethods) =>
         Task.FromResult<CashAdvanceRegisterDialogResult?>(null);
 
+    /// <summary>
+    /// True when the implementation owns the method-aware advance dialog. In that case a null
+    /// result means the operator cancelled and must not open the legacy fallback dialog.
+    /// </summary>
+    bool SupportsMethodAwareCashAdvanceDialog => false;
+
     Task<(bool confirmed, System.Collections.Generic.IEnumerable<UpdateSaleItemDto>? modifiedItems)> ShowEditSaleDialogAsync(SaleDto sale, decimal exchangeRate);
     Task<PartialDeliveryDialogResult?> ShowPartialDeliveryDialogAsync(PendingPickupClientDto pickup) =>
         Task.FromResult<PartialDeliveryDialogResult?>(null);
@@ -237,10 +267,26 @@ public interface IDialogService
         decimal? currentBalanceUsd,
         bool showExpectedBalances = true) =>
         Task.FromResult<CashDrawerCloseResult?>(null);
+
+    /// <summary>
+    /// S7: modal multi-leg de distribución del vuelto. La implementación WPF abre la ventana
+    /// modal y devuelve las patas confirmadas; null equivale a cancelado (stubs headless).
+    /// </summary>
+    Task<System.Collections.Generic.IReadOnlyList<ChangeLegRequestDto>?> ShowChangeDistributionDialogAsync(
+        ViewModels.ChangeDistributionViewModel viewModel) =>
+        Task.FromResult<System.Collections.Generic.IReadOnlyList<ChangeLegRequestDto>?>(null);
 }
 
 /// <summary>V0.15 (S1): resultado del modal de edición de categorías.</summary>
 public sealed record CategoryEditResult(CategoryDto? UpdatedCategory, bool WasDeleted);
+
+/// <summary>Resultado del modal de ingreso/retiro manual de caja con referencia opcional.</summary>
+public sealed record CashTransactionDialogResult(
+    bool Success,
+    decimal Amount,
+    string Reason,
+    string? ReferenceNumber,
+    int? PaymentMethodId);
 
 /// <summary>T4 (Paso 13 / 8.188, S2): conteo capturado en el cierre de la sesión de caja.
 /// Model A (S2): NextOpeningFund* carry the optional next-shift opening fund captured in the dialog.</summary>
@@ -263,7 +309,8 @@ public sealed record CashAdvanceRegisterDialogResult(
     bool IsTransfer,
     int? DispensedCashPaymentMethodId,
     decimal? DispensedAmount,
-    int? ReceivedPaymentMethodId);
+    int? ReceivedPaymentMethodId,
+    string? ReferenceNumber = null);
 
 /// <summary>8.150 (T10): desenlace del dialogo de espera del cajero.</summary>
 public enum AuthorizationWaitOutcome

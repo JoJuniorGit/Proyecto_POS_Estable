@@ -1038,6 +1038,7 @@
                             <Border Style="{StaticResource FieldFrameStyle}" Width="280" HorizontalAlignment="Left">
                                 <TextBox Text="{Binding RefundReferenceNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
                                          Style="{StaticResource CleanTextBoxStyle}"
+                                         ToolTip="Obligatorio para el método de devolución seleccionado"
                                          AutomationProperties.AutomationId="RefundReferenceNumberTextBox"/>
                             </Border>
                         </StackPanel>

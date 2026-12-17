@@ -48,6 +48,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable, ISession
     [ObservableProperty]
     private bool _allowNegativeStock;
 
+    [ObservableProperty]
+    private bool _autoBsSChangeEnabled = true;
+
     public bool ManualPriceAdminAllowed => true;
 
     [ObservableProperty]
@@ -136,6 +139,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable, ISession
                 LoadTimeZonesAsync(),
                 LoadCurrencyFormatAsync(),
                 LoadAllowNegativeStockAsync(),
+                LoadAutoBsSChangeEnabledAsync(),
                 LoadManualPriceOverridePolicyAsync(),
                 // 8.184-T4 (S2): pol�ticas globales de precios y redondeo (fallback silencioso a defaults).
                 LoadPricingPoliciesAsync(),
@@ -156,6 +160,11 @@ public partial class SettingsViewModel : ObservableObject, IDisposable, ISession
     private async Task LoadAllowNegativeStockAsync()
     {
         AllowNegativeStock = await _settingsService.GetAllowNegativeStockAsync();
+    }
+
+    private async Task LoadAutoBsSChangeEnabledAsync()
+    {
+        AutoBsSChangeEnabled = await _settingsService.GetAutoBsSChangeEnabledAsync();
     }
 
     private async Task LoadManualPriceOverridePolicyAsync()
@@ -206,6 +215,22 @@ public partial class SettingsViewModel : ObservableObject, IDisposable, ISession
         {
             Core.Logging.ClientStateLogger.LogError($"Error al guardar la configuración de stock negativo: {ex.Message}", nameof(SettingsViewModel));
             _dialogService?.ShowError("Stock Negativo", "No se pudo guardar la configuración. Intente nuevamente.");
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleAutoBsSChangeEnabledAsync()
+    {
+        bool desired = AutoBsSChangeEnabled;
+        try
+        {
+            await _settingsService.SetAutoBsSChangeEnabledAsync(desired);
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.ClientStateLogger.LogError($"Error al guardar la configuración de vuelto automático en Bs.S: {ex.Message}", nameof(SettingsViewModel));
+            AutoBsSChangeEnabled = !desired;
+            _dialogService?.ShowError("Vuelto Bs.S", "No se pudo guardar la configuración. Intente nuevamente.");
         }
     }
 
@@ -643,6 +668,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable, ISession
         CurrencyFormatAutoSaveStatus = "Auto-guardado";
 
         AllowNegativeStock = false;
+        AutoBsSChangeEnabled = true;
         ManualPriceManagerAllowed = true;
         ManualPriceCashierAllowed = false;
         ManualPricePolicyStatus = string.Empty;

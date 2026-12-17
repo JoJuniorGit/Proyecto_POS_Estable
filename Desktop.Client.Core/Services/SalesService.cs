@@ -198,9 +198,9 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         return sale;
     }
 
-    public async Task<int> CompleteSaleAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments, decimal roundingAdjustment = 0, int? cashierId = null, bool isPendingPickup = false, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default)
+    public async Task<int> CompleteSaleAsync(int saleId, decimal exchangeRate, IEnumerable<SalePaymentDto> payments, decimal roundingAdjustment = 0, int? cashierId = null, bool isPendingPickup = false, string? idempotencyKey = null, System.Threading.CancellationToken cancellationToken = default, IReadOnlyList<ChangeLegRequestDto>? changeLegs = null)
     {
-        var _request = new { ExchangeRate = exchangeRate, Payments = payments, RoundingAdjustment = roundingAdjustment, CashierId = cashierId, IsPendingPickup = isPendingPickup };
+        var _request = new { ExchangeRate = exchangeRate, Payments = payments, RoundingAdjustment = roundingAdjustment, CashierId = cashierId, IsPendingPickup = isPendingPickup, ChangeLegs = changeLegs };
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/complete")
         {
             Content = JsonContent.Create(_request)
@@ -208,7 +208,7 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
         var effectiveKey = !string.IsNullOrWhiteSpace(idempotencyKey) ? idempotencyKey : Guid.NewGuid().ToString("N");
         httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
         var _response = await _httpClient.SendAsync(httpRequest, cancellationToken);
-        if (_response.StatusCode == System.Net.HttpStatusCode.UnprocessableEntity)
+        if (_response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.UnprocessableEntity)
         {
             var errorContent = await _response.Content.ReadAsStringAsync(cancellationToken);
             var message = ApiErrorParser.FromBody(errorContent, $"Error del servidor ({(int)_response.StatusCode})");

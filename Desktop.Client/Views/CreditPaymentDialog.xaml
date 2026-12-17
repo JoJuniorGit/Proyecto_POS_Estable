@@ -632,6 +632,7 @@
                                 <Grid>
                                     <TextBox Text="{Binding Reference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
                                              AutomationProperties.AutomationId="CreditPayment_ReferenceInput"
+                                             ToolTip="{Binding ReferencePlaceholder}"
                                              BorderThickness="0" Background="Transparent"
                                              FontSize="12" Foreground="#0F172A"
                                              VerticalContentAlignment="Center"

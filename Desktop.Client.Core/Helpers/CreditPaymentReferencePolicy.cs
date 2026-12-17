@@ -1,44 +1,45 @@
-using System;
-using System.Globalization;
-using System.Text;
+using Core.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.Helpers;
 
 /// <summary>
-/// Regla del abono CxC: el número de referencia sólo es obligatorio para transferencia o Pago Móvil.
-/// El flag genérico <see cref="PaymentMethodDto.RequiresReference"/> sigue gobernando otros flujos
-/// (por ejemplo, el cobro de una venta); en CxC se ignora para no exigir comprobante en tarjeta.
+/// Regla única de referencia de pago para la UI: el flag <see cref="PaymentMethodDto.RequiresReference"/>
+/// del método seleccionado decide si la referencia es obligatoria. Cuando lo es, se exigen al
+/// menos 5 caracteres sobre el texto recortado.
 /// </summary>
 public static class CreditPaymentReferencePolicy
 {
     public static bool RequiresReference(PaymentMethodDto? method)
-    {
-        if (method is null || string.IsNullOrWhiteSpace(method.Name))
-        {
-            return false;
-        }
+        => method?.RequiresReference == true;
 
-        string normalized = Normalize(method.Name);
-        return normalized.Contains("transferencia", StringComparison.Ordinal)
-            || normalized.Contains("pago movil", StringComparison.Ordinal);
+    public static bool HasValidReference(PaymentMethodDto? method, string? reference)
+        => !RequiresReference(method) || PaymentReferenceRules.MeetsMinimumLength(reference);
+
+    public static string RequiredMessage(string? methodName)
+    {
+        string normalizedName = methodName?.Trim() ?? string.Empty;
+        return string.IsNullOrWhiteSpace(normalizedName)
+            ? "El método de pago seleccionado requiere un número de referencia."
+            : $"El método de pago '{normalizedName}' requiere un número de referencia.";
     }
 
-    private static string Normalize(string value)
+    /// <summary>Null cuando la referencia cumple; mensaje de bloqueo cuando falta o es demasiado corta.</summary>
+    public static string? ValidationMessage(PaymentMethodDto? method, string? reference)
     {
-        string decomposed = value.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);
-        var builder = new StringBuilder(decomposed.Length);
-
-        foreach (char character in decomposed)
+        if (!RequiresReference(method))
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark)
-            {
-                continue;
-            }
-
-            builder.Append(char.IsLetterOrDigit(character) ? character : ' ');
+            return null;
         }
 
-        return string.Join(" ", builder.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        string methodName = method?.Name?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(reference))
+        {
+            return RequiredMessage(methodName);
+        }
+
+        return PaymentReferenceRules.MeetsMinimumLength(reference)
+            ? null
+            : PaymentReferenceRules.MinimumLengthMessageFor(methodName);
     }
 }

@@ -188,6 +188,30 @@ public partial class WpfDialogService
         return null;
     }
 
+    public async System.Threading.Tasks.Task<CashTransactionDialogResult?> ShowCashTransactionDialogAsync(
+        string title,
+        string? paymentMethodName,
+        bool requiresReference,
+        int? paymentMethodId)
+    {
+        if (Application.Current == null) return null;
+        using var _ = TrackModal();
+        var dialog = new CashTransactionDialog(title, paymentMethodName, requiresReference);
+        var result = await MaterialDesignThemes.Wpf.DialogHost.Show(dialog, "RootDialog");
+        if (result is bool success && success)
+        {
+            return new CashTransactionDialogResult(
+                true,
+                dialog.Amount,
+                dialog.Reason,
+                dialog.ReferenceNumber,
+                paymentMethodId);
+        }
+        return null;
+    }
+
+    public bool SupportsReferenceAwareCashTransactionDialog => true;
+
     public bool? ShowProductDialog(ViewModels.ProductDialogViewModel dialogVm)
     {
         if (Application.Current == null) return null;
@@ -459,6 +483,8 @@ public partial class WpfDialogService
         return result;
     }
 
+    public bool SupportsMethodAwareCashAdvanceDialog => true;
+
     public async System.Threading.Tasks.Task<CashAdvanceRegisterDialogResult?> ShowCashAdvanceRegisterDialogWithMethodsAsync(
         System.Collections.Generic.List<PaymentMethodDto> paymentMethods,
         decimal? availableCashLocal,
@@ -494,7 +520,8 @@ public partial class WpfDialogService
                     vm.IsTransfer,
                     vm.SelectedDispensedCashMethod?.PaymentMethodId,
                     vm.SelectedDispensedCashMethod is null ? null : vm.RequestedAmountBsS,
-                    vm.SelectedPaymentMethod.Id);
+                    vm.SelectedPaymentMethod.Id,
+                    vm.ReferenceNumber);
             }
         };
 
@@ -1300,6 +1327,40 @@ public partial class WpfDialogService
         else Application.Current.Dispatcher.Invoke(openDialog);
 
         return System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// S7: distribución multi-leg del vuelto. La ventana se abre modal (owner MainWindow) y
+    /// devuelve null si el operador cancela o cierra sin confirmar.
+    /// </summary>
+    public System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<ChangeLegRequestDto>?> ShowChangeDistributionDialogAsync(
+        ViewModels.ChangeDistributionViewModel viewModel)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        if (Application.Current == null)
+        {
+            return System.Threading.Tasks.Task.FromResult<System.Collections.Generic.IReadOnlyList<ChangeLegRequestDto>?>(null);
+        }
+
+        using var _ = TrackModal();
+        System.Collections.Generic.IReadOnlyList<ChangeLegRequestDto>? result = null;
+        Action openDialog = () =>
+        {
+            var dialog = new ChangeDistributionDialog(viewModel)
+            {
+                Owner = Application.Current.MainWindow,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            if (dialog.ShowDialog() == true)
+            {
+                result = viewModel.Result;
+            }
+        };
+
+        if (Application.Current.Dispatcher.CheckAccess()) openDialog();
+        else Application.Current.Dispatcher.Invoke(openDialog);
+
+        return System.Threading.Tasks.Task.FromResult(result);
     }
 
     private static Window? ResolveActiveOwnerWindow()

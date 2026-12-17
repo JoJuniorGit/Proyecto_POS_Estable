@@ -35,6 +35,16 @@ public sealed class OrderDetailPaymentItemModel
     public string? Reference { get; init; }
 }
 
+/// <summary>One change (vuelto) leg projected for the shared order-detail drawer.</summary>
+public sealed class OrderDetailChangeLegItemModel
+{
+    public string MethodName { get; init; } = string.Empty;
+    public string AmountFormatted { get; init; } = string.Empty;
+    public string? Reference { get; init; }
+    public bool IsCash { get; init; }
+    public string MethodTypeLabel => IsCash ? "Efectivo" : "Electrónico";
+}
+
 /// <summary>Resumen de una nota de devolución vinculada a la factura en el slide-over compartido.</summary>
 public sealed class OrderDetailReturnItemModel
 {
@@ -77,6 +87,14 @@ public sealed class OrderDetailDrawerModel
     public IReadOnlyList<OrderDetailLineItemModel> Items { get; init; } = Array.Empty<OrderDetailLineItemModel>();
     public IReadOnlyList<OrderDetailPaymentItemModel> Payments { get; init; } = Array.Empty<OrderDetailPaymentItemModel>();
     public bool ShowPaymentsSection { get; init; }
+    public IReadOnlyList<OrderDetailChangeLegItemModel> ChangeLegs { get; init; } = Array.Empty<OrderDetailChangeLegItemModel>();
+    public decimal TotalChangeBsS { get; init; }
+    public decimal TotalChangeUSD { get; init; }
+    public string ChangeTotalFormatted { get; init; } = string.Empty;
+    public string ChangeTotalUsdFormatted { get; init; } = string.Empty;
+    public string PaymentsSectionTitle => HasChangeBreakdown ? "Recibido" : "Desglose de pagos";
+    public bool HasChangeLegs => ChangeLegs.Count > 0;
+    public bool HasChangeBreakdown => HasChangeLegs || TotalChangeBsS > 0m || TotalChangeUSD > 0m;
 
     public bool IsDualCurrency { get; init; }
     public bool ShowRateRow { get; init; } = true;
@@ -150,6 +168,10 @@ public static class OrderDetailProjection
         var effectiveRate = appliedRate ?? sale.AppliedRate;
         var effectivePrimaryTotal = primaryTotal ?? sale.EffectiveTotalUSD;
         var effectiveLocalTotal = localTotal ?? sale.TotalBsS;
+        var changeLegs = (sale.ChangeLegs ?? new List<SaleChangeLegDto>())
+            .Where(leg => leg is not null)
+            .Select(MapHistoryChangeLeg)
+            .ToList();
 
         return new OrderDetailDrawerModel
         {
@@ -166,6 +188,11 @@ public static class OrderDetailProjection
             OperatorName = FirstNonEmpty(sale.CashierName, "Usuario Desconocido"),
             Items = effectiveItems.Select(MapHistoryItem).ToList(),
             Payments = effectivePayments.Select(MapHistoryPayment).ToList(),
+            ChangeLegs = changeLegs,
+            TotalChangeBsS = sale.TotalChangeBsS,
+            TotalChangeUSD = sale.TotalChangeUSD,
+            ChangeTotalFormatted = CurrencyDisplay.FormatSecondary(sale.TotalChangeBsS),
+            ChangeTotalUsdFormatted = CurrencyDisplay.FormatPrimary(sale.TotalChangeUSD),
             Returns = (sale.SalesReturns ?? new List<SalesReturnSummaryDto>()).Select(MapReturnSummary).ToList(),
             ShowPaymentsSection = true,
             IsDualCurrency = !CurrencyDisplay.IsSingle,
@@ -273,6 +300,20 @@ public static class OrderDetailProjection
         AmountFormatted = CurrencyDisplay.FormatSecondary(payment.AmountBsS),
         Reference = payment.Reference
     };
+
+    private static OrderDetailChangeLegItemModel MapHistoryChangeLeg(SaleChangeLegDto leg)
+    {
+        bool isUsd = string.Equals(leg.CurrencyCode?.Trim(), "USD", StringComparison.OrdinalIgnoreCase);
+        return new OrderDetailChangeLegItemModel
+        {
+            MethodName = FirstNonEmpty(leg.MethodName, "Método de pago"),
+            AmountFormatted = isUsd
+                ? CurrencyDisplay.FormatPrimary(leg.AmountUSD)
+                : CurrencyDisplay.FormatSecondary(leg.AmountBsS),
+            Reference = string.IsNullOrWhiteSpace(leg.Reference) ? null : leg.Reference!.Trim(),
+            IsCash = leg.IsCash
+        };
+    }
 
     private static OrderDetailPaymentItemModel MapPendingPayment(Core.DTOs.SalePaymentDto payment) => new()
     {

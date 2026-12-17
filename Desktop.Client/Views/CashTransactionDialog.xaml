@@ -274,6 +274,48 @@
                     </Border>
 
                     <StackPanel Margin="0,12,0,0">
+                        <TextBlock x:Name="ReferenceLabel"
+                                   Text="Referencia (opcional)"
+                                   Style="{StaticResource FieldLabelStyle}"
+                                   Margin="0,0,0,5"/>
+                        <Grid>
+                            <TextBox x:Name="ReferenceBox"
+                                     AutomationProperties.AutomationId="CashTransaction_ReferenceInput"
+                                     Style="{StaticResource ReasonTextBoxStyle}"
+                                     MaxLength="100"
+                                     TextChanged="ReferenceBox_TextChanged"/>
+                            <TextBlock x:Name="ReferencePlaceholder"
+                                       Text="N° de comprobante (opcional)"
+                                       FontSize="13" Foreground="#94A3B8"
+                                       VerticalAlignment="Center"
+                                       Margin="12,0,12,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Text, ElementName=ReferenceBox}" Value=""/>
+                                                    <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=ReferenceBox}" Value="False"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </MultiDataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <TextBlock x:Name="ReferenceErrorText"
+                                   Foreground="#B91C1C"
+                                   FontSize="11.5"
+                                   TextWrapping="Wrap"
+                                   Margin="2,4,0,0"
+                                   Visibility="Collapsed"/>
+                    </StackPanel>
+
+                    <StackPanel Margin="0,12,0,0">
                         <Grid Margin="0,0,0,5">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>

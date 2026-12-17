@@ -15,7 +15,7 @@ public partial class CheckoutViewModel
     private static bool IsUsdMethod(PaymentMethodDto? method)
         => string.Equals(method?.Currency?.Trim(), "USD", StringComparison.OrdinalIgnoreCase);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanAddPayment))]
     private void AddPayment()
     {
         if (SelectedMethod == null)
@@ -45,10 +45,8 @@ public partial class CheckoutViewModel
         }
         else
         {
-            // Apply specialized rounding to the input based on payment type
-            wireAmountBsS = SelectedMethod.IsCash
-                ? PricingCalculator.RoundToCash(rawInput)
-                : PricingCalculator.RoundToDigital(rawInput);
+            // S1: todos los métodos (efectivo y electrónicos) aceptan 2 decimales.
+            wireAmountBsS = PricingCalculator.RoundToDigital(rawInput);
             if (wireAmountBsS <= 0) return;
             wireAmountUsd = 0m;
             displayAmountBsS = wireAmountBsS;
@@ -68,15 +66,21 @@ public partial class CheckoutViewModel
             return;
         }
 
-        if (SelectedMethod.RequiresReference && string.IsNullOrWhiteSpace(CurrentReference))
+        string reference = PaymentReferenceRules.Normalize(CurrentReference) ?? string.Empty;
+        if (SelectedMethod.RequiresReference && reference.Length == 0)
         {
-            ShowWarning("Referencia Requerida", $"El método de pago '{SelectedMethod.Name}' requiere ingresar un número de referencia.");
+            ShowWarning("Referencia Requerida", $"El método de pago '{SelectedMethod.Name}' requiere un número de referencia.");
+            return;
+        }
+        if (SelectedMethod.RequiresReference && !PaymentReferenceRules.MeetsMinimumLength(reference))
+        {
+            ShowWarning("Referencia Requerida", PaymentReferenceRules.MinimumLengthMessageFor(SelectedMethod.Name));
             return;
         }
 
         // Rate-immune checkout: el cliente envía solo la pierna nativa ingresada y 0 en la
         // contraparte para que el servidor la derive a la tasa anclada sin falsos descuadres.
-        var dto = new SalePaymentDto(SelectedMethod.Id, wireAmountUsd, wireAmountBsS, CurrentReference);
+        var dto = new SalePaymentDto(SelectedMethod.Id, wireAmountUsd, wireAmountBsS, string.IsNullOrEmpty(reference) ? null : reference);
         Payments.Add(new CheckoutPaymentItem(dto, SelectedMethod.Name, displayAmountBsS, SelectedMethod.IsCash, displayAmountUsd));
 
         CurrentReference = string.Empty;
@@ -136,17 +140,152 @@ public partial class CheckoutViewModel
             return;
         }
 
+        // S1: el remanente sugerido conserva los centavos en todos los métodos (sin RoundToCash).
         decimal balance = RemainingBalanceLocal;
-        if (SelectedMethod != null && SelectedMethod.IsCash)
-        {
-            balance = PricingCalculator.RoundToCash(balance);
-        }
-        
+
         // 44-checkout: el monto sugerido sigue el formato monetario activo (coma decimal).
         AmountBsSText = CurrencyDisplay.Number(balance, 2);
     }
 
     public static decimal ParseAmount(string text) => DesktopMoneyParser.ParseOrZero(text);
+
+    /// <summary>
+    /// S3/S7: true solo si todos los tenders efectivos del cobro son Bs.S/locales (incluye los
+    /// pagos persistidos del pedido en modo override). Cualquier tender USD/otra moneda lo apaga.
+    /// </summary>
+    public bool PaymentsAreBsSOnly
+    {
+        get
+        {
+            bool sawTender = false;
+            foreach (var payment in Payments)
+            {
+                if (payment.Dto.Amount <= 0m && payment.Dto.AmountBsS <= 0m)
+                {
+                    continue;
+                }
+
+                sawTender = true;
+                if (!IsBsSOnlyTender(payment.Dto, payment.MethodName))
+                {
+                    return false;
+                }
+            }
+
+            if (IsOverrideMode && OverrideSale != null)
+            {
+                foreach (var payment in OverrideSale.Payments)
+                {
+                    if (payment.Amount <= 0m && payment.AmountBsS <= 0m)
+                    {
+                        continue;
+                    }
+
+                    sawTender = true;
+                    if (!IsBsSOnlyTender(payment))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return sawTender;
+        }
+    }
+
+    private bool IsBsSOnlyTender(SalePaymentDto dto, string? methodNameHint)
+    {
+        if (!string.IsNullOrWhiteSpace(dto.CustomerCreditCurrency))
+        {
+            return ChangeDistributionViewModel.IsLocalCurrencyCode(dto.CustomerCreditCurrency);
+        }
+
+        var method = AvailableMethods.FirstOrDefault(m => m.Id == dto.PaymentMethodId);
+        if (method != null)
+        {
+            return ChangeDistributionViewModel.IsLocalCurrencyCode(
+                ChangeDistributionViewModel.ResolveMethodCurrencyCode(method, methodNameHint));
+        }
+
+        return !IsUsdTenderFallback(methodNameHint, dto.Amount, dto.AmountBsS);
+    }
+
+    private bool IsBsSOnlyTender(Core.DTOs.SalePaymentDto dto)
+    {
+        if (!string.IsNullOrWhiteSpace(dto.CustomerCreditCurrency))
+        {
+            return ChangeDistributionViewModel.IsLocalCurrencyCode(dto.CustomerCreditCurrency);
+        }
+
+        var method = AvailableMethods.FirstOrDefault(m => m.Id == dto.PaymentMethodId);
+        if (method != null)
+        {
+            return ChangeDistributionViewModel.IsLocalCurrencyCode(
+                ChangeDistributionViewModel.ResolveMethodCurrencyCode(method, dto.PaymentMethodName));
+        }
+
+        if (!string.IsNullOrWhiteSpace(dto.CurrencyCode))
+        {
+            return ChangeDistributionViewModel.IsLocalCurrencyCode(dto.CurrencyCode);
+        }
+
+        return !IsUsdTenderFallback(dto.PaymentMethodName, dto.Amount, dto.AmountBsS);
+    }
+
+    private static bool IsUsdTenderFallback(string? methodName, decimal amountUsd, decimal amountBsS)
+        => (!string.IsNullOrWhiteSpace(methodName) && methodName.Contains("USD", StringComparison.OrdinalIgnoreCase))
+            || (amountUsd > 0m && amountBsS <= 0m);
+
+    /// <summary>
+    /// S4/S7: resuelve si el vuelto requiere el modal multi-leg antes de completar la venta.
+    /// Con automatismo activo y tenders 100% Bs.S devuelve (true, null) para la ruta automática
+    /// del backend; si el modal se cancela devuelve Proceed=false sin tocar la venta ni la clave.
+    /// </summary>
+    private async Task<(bool Proceed, IReadOnlyList<ChangeLegRequestDto>? Legs)> ResolveChangeLegsForCompletionAsync()
+    {
+        if (!HasChange && ChangeDueLocal <= 0m)
+        {
+            return (true, null);
+        }
+
+        bool autoEnabled = _preview?.AutoBsSChangeEnabled ?? true;
+        bool paymentsAreBsSOnly = PaymentsAreBsSOnly;
+        if (!ChangeDistributionViewModel.ShouldOpenChangeDistributionModal(autoEnabled, paymentsAreBsSOnly))
+        {
+            return (true, null);
+        }
+
+        if (_dialogService == null)
+        {
+            ShowWarning("Vuelto Requerido", "Debe distribuir el vuelto antes de finalizar el cobro.");
+            return (false, null);
+        }
+
+        var viewModel = new ChangeDistributionViewModel(
+            AvailableMethods,
+            ChangeDueLocal,
+            ChangeDueUsd,
+            ResolvePreviewRate(),
+            paymentsAreBsSOnly);
+
+        IReadOnlyList<ChangeLegRequestDto>? legs;
+        try
+        {
+            legs = await _dialogService.ShowChangeDistributionDialogAsync(viewModel);
+        }
+        catch (System.Exception ex)
+        {
+            ShowError("Vuelto", $"No se pudo abrir la distribución del vuelto: {ex.Message}");
+            return (false, null);
+        }
+
+        if (legs == null || legs.Count == 0)
+        {
+            return (false, null);
+        }
+
+        return (true, legs);
+    }
 
     private void ShowWarning(string title, string message)
     {

@@ -68,10 +68,18 @@ public partial class CartViewModel : ObservableObject, System.IDisposable
             LoadPricingPoliciesAsync().SafeFireAndForget("CartViewModel.LoadPricingPolicies");
         }
 
-        // Reactive sync: When active sale changes in SalesService, update Cart state
+        // Reactive sync: When active sale changes in SalesService, update Cart state.
+        // A same-instance customer-only update still needs header property notifications.
         WeakReferenceMessenger.Default.Register<CurrentSaleChangedMessage>(this, (r, m) =>
         {
-            CurrentSale = m.Value;
+            var cart = (CartViewModel)r;
+            if (m.Value != null && ReferenceEquals(cart.CurrentSale, m.Value))
+            {
+                cart.NotifyCustomerIdentityChanged();
+                return;
+            }
+
+            cart.CurrentSale = m.Value;
         });
 
         // Reactive sync: When OnHold sales are recalculated on server, refresh if current sale is OnHold
@@ -187,6 +195,15 @@ public partial class CartViewModel : ObservableObject, System.IDisposable
 
     public string CustomerName => _currentSale?.CustomerName ?? "Consumidor Final";
     public string CustomerCedula => _currentSale?.CustomerCedula ?? "V-00000000";
+
+    /// <summary>Refresca el encabezado de cliente del POS cuando la venta activa se actualiza in-place.</summary>
+    public void NotifyCustomerIdentityChanged()
+    {
+        OnPropertyChanged(nameof(CustomerName));
+        OnPropertyChanged(nameof(CustomerCedula));
+        OnPropertyChanged(nameof(CurrentSale));
+        PersistRecoveryState();
+    }
     public string PriceListType => _currentSale?.PriceListType ?? "Retail";
     public bool IsWholesalePriceList => PriceListType == "Wholesale";
 

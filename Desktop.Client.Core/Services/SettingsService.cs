@@ -75,6 +75,26 @@ public class SettingsService : ISettingsService
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<bool> GetAutoBsSChangeEnabledAsync()
+    {
+        try
+        {
+            var response = await _httpClient.GetFromJsonAsync<AutoBsSChangeEnabledResponse>("api/settings/auto-bss-change-enabled");
+            return response?.AutoBsSChangeEnabled ?? true;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    public async Task SetAutoBsSChangeEnabledAsync(bool enabled)
+    {
+        var request = new { AutoBsSChangeEnabled = enabled };
+        using var response = await _httpClient.PutAsJsonAsync("api/settings/auto-bss-change-enabled", request);
+        response.EnsureSuccessStatusCode();
+    }
+
     public async Task<ManualPriceOverridePolicyDto> GetManualPriceOverridePolicyAsync()
     {
         try
@@ -211,5 +231,10 @@ public class SettingsService : ISettingsService
     private class AllowNegativeStockResponse
     {
         public bool Allowed { get; set; }
+    }
+
+    private class AutoBsSChangeEnabledResponse
+    {
+        public bool AutoBsSChangeEnabled { get; set; } = true;
     }
 }

@@ -49,6 +49,47 @@
                 <Setter Property="FontSize" Value="12.5"/>
             </Style>
 
+            <Style x:Key="CheckoutChangeCustomerButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#DDD6FE"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Foreground" Value="#6D28D9"/>
+                <Setter Property="Height" Value="26"/>
+                <Setter Property="Padding" Value="11,0"/>
+                <Setter Property="FontSize" Value="11"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="ChangeCustomerBorder"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="13"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="ChangeCustomerBorder" Property="Background" Value="#F5F3FF"/>
+                                    <Setter TargetName="ChangeCustomerBorder" Property="BorderBrush" Value="#C4B5FD"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="ChangeCustomerBorder" Property="Background" Value="#EDE9FE"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="ChangeCustomerBorder" Property="Opacity" Value="0.55"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <Style x:Key="CheckoutAddButtonStyle" TargetType="Button">
                 <Setter Property="Height" Value="40"/>
                 <Setter Property="Padding" Value="14,0"/>
@@ -262,22 +303,49 @@
                                        Margin="12,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
 
-                        <WrapPanel Margin="0,9,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding CustomerContextDisplay}"
+                        <Grid Margin="0,9,0,0" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" MaxWidth="230"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*" MinWidth="8"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding CustomerContextDisplay}"
                                        FontSize="12" Foreground="#64748B"
-                                       MaxWidth="330" TextTrimming="CharacterEllipsis"
+                                       MaxWidth="230"
+                                       TextWrapping="NoWrap"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"
                                        ToolTip="{Binding CustomerContextDisplay}"/>
-                            <TextBlock Text="|"
-                                       FontSize="12" Foreground="#CBD5E1"
-                                       Margin="8,0"
-                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
-                            <TextBlock FontSize="12" Foreground="#64748B"
-                                       Typography.NumeralAlignment="Tabular"
-                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
-                                <Run Text="Tasa: "/>
-                                <Run Text="{Binding ExchangeRateContextDisplay, Mode=OneWay}"/>
-                            </TextBlock>
-                        </WrapPanel>
+
+                            <Button Grid.Column="1"
+                                    Command="{Binding SelectCreditCustomerCommand}"
+                                    AutomationProperties.AutomationId="Checkout_SelectCreditCustomerButton"
+                                    Content="Cambiar cliente"
+                                    Style="{StaticResource CheckoutChangeCustomerButtonStyle}"
+                                    ToolTip="Cambiar cliente de la venta"
+                                    VerticalAlignment="Center"
+                                    Margin="8,0,0,0"/>
+
+                            <StackPanel Grid.Column="3"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Center"
+                                        Margin="12,0,0,0"
+                                        Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}">
+                                <TextBlock Text="|"
+                                           FontSize="12" Foreground="#CBD5E1"
+                                           Margin="0,0,8,0"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock FontSize="12" Foreground="#64748B"
+                                           Typography.NumeralAlignment="Tabular"
+                                           VerticalAlignment="Center">
+                                    <Run Text="Tasa: "/>
+                                    <Run Text="{Binding ExchangeRateContextDisplay, Mode=OneWay}"/>
+                                </TextBlock>
+                            </StackPanel>
+                        </Grid>
                     </StackPanel>
 
                     <Button Grid.Column="1"
@@ -484,22 +552,16 @@
                         <StackPanel>
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <materialDesign:PackIcon Kind="CashMultiple" Width="17" Height="17"
-                                                             Foreground="#6D28D9" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding CustomerDisplay}" FontWeight="SemiBold"
-                                               Foreground="#5B21B6" Margin="8,0,0,0"
-                                               VerticalAlignment="Center"/>
-                                </StackPanel>
-                                <Button Grid.Column="1"
-                                        Command="{Binding SelectCreditCustomerCommand}"
-                                        AutomationProperties.AutomationId="Checkout_SelectCreditCustomerButton"
-                                        Content="Cambiar cliente"
-                                        Height="30" Padding="10,0" FontSize="11"
-                                        Style="{StaticResource SettingsSecondaryButtonStyle}"/>
+                                <materialDesign:PackIcon Grid.Column="0" Kind="CashMultiple" Width="17" Height="17"
+                                                         Foreground="#6D28D9" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding CustomerDisplay}" FontWeight="SemiBold"
+                                           Foreground="#5B21B6" Margin="8,0,0,0"
+                                           VerticalAlignment="Center"
+                                           TextWrapping="NoWrap"
+                                           TextTrimming="CharacterEllipsis"/>
                             </Grid>
 
                             <Grid Margin="0,12,0,0">
@@ -550,13 +612,17 @@
                             <Border Visibility="{Binding CreditOverLimitMessage, Converter={StaticResource StringToVisibilityConverter}}"
                                     Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1"
                                     CornerRadius="8" Padding="10,7" Margin="0,10,0,0">
-                                <StackPanel Orientation="Horizontal">
-                                    <materialDesign:PackIcon Kind="ShieldAlertOutline" Width="16" Height="16"
-                                                             Foreground="#B45309" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding CreditOverLimitMessage}" FontSize="11"
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <materialDesign:PackIcon Grid.Column="0" Kind="ShieldAlertOutline" Width="16" Height="16"
+                                                             Foreground="#B45309" VerticalAlignment="Top" Margin="0,1,0,0"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding CreditOverLimitMessage}" FontSize="11"
                                                Foreground="#92400E" TextWrapping="Wrap"
                                                Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                </StackPanel>
+                                </Grid>
                             </Border>
                         </StackPanel>
                     </Border>
@@ -772,13 +838,18 @@
                                     Margin="0,10,0,0">
                                 <TextBox Text="{Binding CurrentReference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
                                          AutomationProperties.AutomationId="Checkout_ReferenceInput"
-                                         materialDesign:HintAssist.Hint="Referencia"
+                                         materialDesign:HintAssist.Hint="N° de referencia (obligatorio)"
+                                         ToolTip="{Binding ReferencePlaceholder}"
                                          BorderThickness="0" Background="Transparent"
                                          FocusVisualStyle="{x:Null}"
                                          FontSize="12" Foreground="#0F172A"
                                          VerticalContentAlignment="Center"
                                          Padding="10,0"/>
                             </Border>
+                            <TextBlock Text="{Binding ReferenceValidationMessage}"
+                                       Visibility="{Binding ReferenceValidationMessage, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"
+                                       FontSize="11" Foreground="#B45309" TextWrapping="Wrap"
+                                       Margin="4,4,0,0"/>
                         </StackPanel>
                     </Border>
 
@@ -976,14 +1047,19 @@
                     <!-- VALIDATION -->
                     <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="1"
                             CornerRadius="8" Padding="12,8" Margin="0,12,0,0"
+                            HorizontalAlignment="Stretch"
                             Visibility="{Binding ValidationHelperMessage, Converter={StaticResource StringToVisibilityConverter}}">
-                        <StackPanel Orientation="Horizontal">
-                            <materialDesign:PackIcon Kind="InformationOutline" Width="16" Height="16"
-                                                     Foreground="#B45309" VerticalAlignment="Center"/>
-                            <TextBlock Text="{Binding ValidationHelperMessage}" FontSize="12"
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <materialDesign:PackIcon Grid.Column="0" Kind="InformationOutline" Width="16" Height="16"
+                                                     Foreground="#B45309" VerticalAlignment="Top" Margin="0,1,0,0"/>
+                            <TextBlock Grid.Column="1" Text="{Binding ValidationHelperMessage}" FontSize="12"
                                        Foreground="#B45309" TextWrapping="Wrap" Margin="8,0,0,0"
                                        VerticalAlignment="Center"/>
-                        </StackPanel>
+                        </Grid>
                     </Border>
                 </StackPanel>
             </ScrollViewer>

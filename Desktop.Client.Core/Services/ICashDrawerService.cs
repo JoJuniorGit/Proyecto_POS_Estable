@@ -134,6 +134,21 @@ public interface ICashDrawerService
     Task<CashTransactionDto> AddTransactionAsync(int sessionId, decimal amountLocal, CashTransactionType type, CashTransactionSource source, string description, decimal exchangeRate);
 
     /// <summary>
+    /// Variante con método físico y referencia de pago para movimientos manuales de caja.
+    /// La implementación por defecto conserva el contrato legacy para dobles de prueba.
+    /// </summary>
+    Task<CashTransactionDto> AddTransactionAsync(
+        int sessionId,
+        decimal amountLocal,
+        CashTransactionType type,
+        CashTransactionSource source,
+        string description,
+        decimal exchangeRate,
+        int? paymentMethodId = null,
+        string? referenceNumber = null) =>
+        AddTransactionAsync(sessionId, amountLocal, type, source, description, exchangeRate);
+
+    /// <summary>
     /// T4 (Paso 13 / 8.188, S1/S4/S5): egreso de caja chica. El servidor resuelve la tasa BCV, la
     /// valoración dual y la liquidez; el token de autorización es opcional y solo se envía en el
     /// reintento posterior a un 403 del contrato.
@@ -205,6 +220,46 @@ public interface ICashDrawerService
             paymentMethodName,
             isTransfer,
             exchangeRate);
+
+    /// <summary>Variante legacy con referencia de pago opcional.</summary>
+    Task<CashAdvanceResultClientDto?> ProcessCashAdvanceAsync(
+        int sessionId,
+        decimal requestedAmountLocal,
+        int paymentMethodId,
+        string paymentMethodName,
+        bool isTransfer,
+        decimal exchangeRate,
+        string? referenceNumber) =>
+        ProcessCashAdvanceAsync(
+            sessionId,
+            requestedAmountLocal,
+            paymentMethodId,
+            paymentMethodName,
+            isTransfer,
+            exchangeRate);
+
+    /// <summary>Variante method-aware con referencia de pago opcional.</summary>
+    Task<CashAdvanceResultClientDto?> ProcessCashAdvanceAsync(
+        int sessionId,
+        decimal requestedAmountLocal,
+        int paymentMethodId,
+        string paymentMethodName,
+        bool isTransfer,
+        decimal exchangeRate,
+        int? dispensedCashPaymentMethodId,
+        decimal? dispensedAmount,
+        int? receivedPaymentMethodId,
+        string? referenceNumber) =>
+        ProcessCashAdvanceAsync(
+            sessionId,
+            requestedAmountLocal,
+            paymentMethodId,
+            paymentMethodName,
+            isTransfer,
+            exchangeRate,
+            dispensedCashPaymentMethodId,
+            dispensedAmount,
+            receivedPaymentMethodId);
 }
 
 public class CashTransactionDto

@@ -418,6 +418,48 @@
                           Height="38"
                           VerticalContentAlignment="Center"
                           FocusVisualStyle="{x:Null}"/>
+
+                <TextBlock Text="{Binding ReferenceLabel}"
+                           Style="{StaticResource CashAdvanceLabelStyle}"
+                           Margin="0,12,0,5"/>
+                <Border Height="40" Style="{StaticResource CashAdvanceFieldBorderStyle}">
+                    <Grid>
+                        <TextBox x:Name="ReferenceInput"
+                                 Text="{Binding Reference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 MaxLength="100"
+                                 AutomationProperties.AutomationId="CashAdvance_ReferenceInput"
+                                 ToolTip="{Binding ReferencePlaceholder}"
+                                 Style="{StaticResource CashAdvanceAmountTextBoxStyle}"
+                                 FontSize="13"
+                                 FontWeight="Normal"/>
+                        <TextBlock Text="{Binding ReferencePlaceholder}"
+                                   IsHitTestVisible="False"
+                                   VerticalAlignment="Center"
+                                   Margin="11,0,0,0"
+                                   FontSize="13"
+                                   Foreground="#94A3B8">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Reference}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Reference}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
+                </Border>
+                <TextBlock Text="{Binding ReferenceValidationMessage}"
+                           Visibility="{Binding ReferenceValidationMessage, Converter={StaticResource StringToVisibilityConverter}, FallbackValue=Collapsed}"
+                           FontSize="11"
+                           Foreground="#B91C1C"
+                           TextWrapping="Wrap"
+                           Margin="2,4,0,0"/>
             </StackPanel>
         </Border>
 

@@ -388,18 +388,46 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Style="{StaticResource FieldLabelStyle}">
-                                    <Run Text="Referencia del comprobante"/><Run Text=" *" Foreground="#DC2626"/>
-                                </TextBlock>
+                                <TextBlock Style="{StaticResource FieldLabelStyle}"
+                                           Text="{Binding ReferenceLabel}"/>
                                 <TextBlock Grid.Column="1" Text="{Binding ReferenceCounterDisplay}"
                                            Style="{StaticResource FieldCounterStyle}"/>
                             </Grid>
                             <Border Height="38" Style="{StaticResource InputFrameStyle}">
-                                <TextBox AutomationProperties.AutomationId="PettyCashExpense_ReferenceInput"
-                                         Text="{Binding ReferenceNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource EmbeddedTextBoxStyle}"
-                                         MaxLength="100" Padding="10,0" VerticalAlignment="Center"/>
+                                <Grid>
+                                    <TextBox x:Name="ReferenceBox"
+                                             AutomationProperties.AutomationId="PettyCashExpense_ReferenceInput"
+                                             Text="{Binding ReferenceNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="{Binding ReferencePlaceholder}"
+                                             Style="{StaticResource EmbeddedTextBoxStyle}"
+                                             MaxLength="100" Padding="10,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding ReferencePlaceholder}"
+                                               Margin="11,0,0,0"
+                                               VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource FieldPlaceholderStyle}">
+                                                <Setter Property="FontSize" Value="13"/>
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding Text, ElementName=ReferenceBox}" Value=""/>
+                                                            <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=ReferenceBox}" Value="False"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
                             </Border>
+                            <TextBlock Text="{Binding ReferenceValidationMessage}"
+                                       Visibility="{Binding ReferenceValidationMessage, Converter={StaticResource StringToVis}, FallbackValue=Collapsed}"
+                                       FontSize="11"
+                                       Foreground="#B91C1C"
+                                       TextWrapping="Wrap"
+                                       Margin="2,4,0,0"/>
                         </StackPanel>
                     </Grid>
 

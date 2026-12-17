@@ -148,7 +148,9 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
     /// <summary>Prefijo interno del campo Monto: "Bs.S" por defecto, "USD" para métodos USD.</summary>
     public string InputCurrencyLabel => IsInputUsd ? "USD" : DisplayCode(_inputCurrencyCode);
 
-    public string ReferencePlaceholder => CreditPaymentReferencePolicy.RequiresReference(SelectedMethod)
+    public bool IsReferenceRequired => CreditPaymentReferencePolicy.RequiresReference(SelectedMethod);
+
+    public string ReferencePlaceholder => IsReferenceRequired
         ? "N° de referencia / comprobante (obligatorio)"
         : "Referencia / comprobante (opcional)";
 
@@ -259,8 +261,8 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
             if (AmountUSD <= 0m) return "Ingrese un monto de abono mayor a cero.";
             if (SelectedMethod == null) return "Seleccione el método de pago del abono.";
-            if (CreditPaymentReferencePolicy.RequiresReference(SelectedMethod) && string.IsNullOrWhiteSpace(Reference))
-                return "El método de pago seleccionado exige número de referencia.";
+            if (CreditPaymentReferencePolicy.ValidationMessage(SelectedMethod, Reference) is { } referenceError)
+                return referenceError;
             if (IsExplicitAllocation && !OpenReceivables.Any(option => option.IsSelected))
                 return "Seleccione al menos una factura para imputar el abono.";
             if (IsExplicitAllocation && ExceedsInputBalance(SelectedTotalUSD))
@@ -277,6 +279,11 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
 
     partial void OnSelectedMethodChanged(PaymentMethodDto? value)
     {
+        if (!string.IsNullOrEmpty(_reference))
+        {
+            Reference = string.Empty;
+        }
+
         string next = ResolveInputCurrency(value);
         if (!string.Equals(next, _inputCurrencyCode, StringComparison.OrdinalIgnoreCase))
         {
@@ -372,9 +379,9 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
                 return;
             }
 
-            if (CreditPaymentReferencePolicy.RequiresReference(SelectedMethod) && string.IsNullOrWhiteSpace(Reference))
+            if (CreditPaymentReferencePolicy.ValidationMessage(SelectedMethod, Reference) is { } referenceError)
             {
-                _dialogService.ShowWarning("Abono CxC", "El método de pago seleccionado exige número de referencia.");
+                _dialogService.ShowWarning("Abono CxC", referenceError);
                 return;
             }
 
@@ -627,6 +634,7 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(InputCurrencyCode));
         OnPropertyChanged(nameof(IsInputUsd));
         OnPropertyChanged(nameof(InputCurrencyLabel));
+        OnPropertyChanged(nameof(IsReferenceRequired));
         OnPropertyChanged(nameof(ReferencePlaceholder));
         OnPropertyChanged(nameof(IsFifoAllocation));
         OnPropertyChanged(nameof(AllocationHint));

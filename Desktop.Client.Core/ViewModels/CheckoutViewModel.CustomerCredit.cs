@@ -206,19 +206,12 @@ public partial class CheckoutViewModel
 
     private void RemoveCustomerCreditPaymentsIfCustomerChanged()
     {
-        bool removed = false;
         for (int i = Payments.Count - 1; i >= 0; i--)
         {
             if (Payments[i].IsCustomerCredit)
             {
                 Payments.RemoveAt(i);
-                removed = true;
             }
-        }
-
-        if (removed)
-        {
-            RecalculateBalances();
         }
     }
 

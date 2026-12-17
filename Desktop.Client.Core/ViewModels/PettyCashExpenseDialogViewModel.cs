@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.Helpers;
+using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -36,6 +38,7 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
     private readonly IDialogService _dialogService;
     private readonly int _sessionId;
     private readonly decimal _exchangeRate;
+    private readonly IReadOnlyList<PaymentMethodDto>? _activePaymentMethods;
     private string? _idempotencyKey;
     private PettyCashExpenseClientDto? _authorizedResult;
     private int _isDisposed;
@@ -44,12 +47,14 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
         ICashDrawerService cashDrawerService,
         IDialogService dialogService,
         int sessionId,
-        decimal exchangeRate)
+        decimal exchangeRate,
+        IEnumerable<PaymentMethodDto>? activePaymentMethods = null)
     {
         _cashDrawerService = cashDrawerService ?? throw new ArgumentNullException(nameof(cashDrawerService));
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _sessionId = sessionId;
         _exchangeRate = exchangeRate;
+        _activePaymentMethods = activePaymentMethods?.ToList();
 
         CurrencyOptions = new[]
         {
@@ -116,6 +121,41 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
 
     public bool IsUsd => SelectedCurrency.Value == PettyCashCurrencyClient.Usd;
 
+    public PaymentMethodDto? ReferencePaymentMethod => PhysicalPaymentMethodResolver.ResolveDefaultPhysicalPaymentMethod(
+        _activePaymentMethods,
+        IsUsd ? "USD" : CurrencyDisplay.LocalCurrencyCode);
+
+    public bool RequiresReference => _activePaymentMethods is null || ReferencePaymentMethod?.RequiresReference == true;
+
+    public string ReferenceLabel => RequiresReference
+        ? "Referencia del comprobante *"
+        : "Referencia del comprobante (opcional)";
+
+    public string ReferencePlaceholder => RequiresReference
+        ? "N° de referencia requerido (mín. 5)"
+        : "N° de comprobante (opcional)";
+
+    public string? ReferenceValidationMessage
+    {
+        get
+        {
+            if (!RequiresReference)
+            {
+                return null;
+            }
+
+            string? methodName = ReferencePaymentMethod?.Name;
+            if (string.IsNullOrWhiteSpace(ReferenceNumber))
+            {
+                return CreditPaymentReferencePolicy.RequiredMessage(methodName);
+            }
+
+            return PaymentReferenceRules.MeetsMinimumLength(ReferenceNumber)
+                ? null
+                : PaymentReferenceRules.MinimumLengthMessageFor(methodName);
+        }
+    }
+
     /// <summary>Símbolo del bloque de monto, tomado del perfil monetario vigente.</summary>
     public string AmountCurrencySymbol => IsUsd
         ? CurrencyDisplay.PrimaryCurrencySymbol
@@ -160,7 +200,7 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
             if (Concept.Trim().Length > 500) return "El concepto no puede exceder 500 caracteres.";
             if (string.IsNullOrWhiteSpace(Beneficiary)) return "Ingrese el beneficiario o proveedor.";
             if (Beneficiary.Trim().Length > 150) return "El beneficiario no puede exceder 150 caracteres.";
-            if (string.IsNullOrWhiteSpace(ReferenceNumber)) return "Ingrese la referencia del comprobante.";
+            if (ReferenceValidationMessage is { } referenceError) return referenceError;
             if (ReferenceNumber.Trim().Length > 100) return "La referencia no puede exceder 100 caracteres.";
             return null;
         }
@@ -243,7 +283,7 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
         Category = SelectedCategory!.Value,
         Concept = Concept.Trim(),
         Beneficiary = Beneficiary.Trim(),
-        ReferenceNumber = ReferenceNumber.Trim(),
+        ReferenceNumber = PaymentReferenceRules.Normalize(ReferenceNumber),
         IdempotencyKey = _idempotencyKey
     };
 
@@ -259,6 +299,14 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
     partial void OnSelectedCurrencyChanged(PettyCashCurrencyOption value)
     {
         if (value is null) return;
+        if (!string.IsNullOrEmpty(_referenceNumber))
+        {
+            ReferenceNumber = string.Empty;
+        }
+        if (!string.IsNullOrEmpty(_errorMessage))
+        {
+            ErrorMessage = string.Empty;
+        }
         NotifyCalculationsChanged();
     }
 
@@ -280,6 +328,10 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
 
     partial void OnReferenceNumberChanged(string value)
     {
+        if (!string.IsNullOrEmpty(_errorMessage))
+        {
+            ErrorMessage = string.Empty;
+        }
         OnPropertyChanged(nameof(ReferenceCounterDisplay));
         NotifyValidationChanged();
     }
@@ -304,6 +356,11 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
 
     private void NotifyValidationChanged()
     {
+        OnPropertyChanged(nameof(ReferencePaymentMethod));
+        OnPropertyChanged(nameof(RequiresReference));
+        OnPropertyChanged(nameof(ReferenceLabel));
+        OnPropertyChanged(nameof(ReferencePlaceholder));
+        OnPropertyChanged(nameof(ReferenceValidationMessage));
         OnPropertyChanged(nameof(ValidationMessage));
         OnPropertyChanged(nameof(CanConfirm));
         ConfirmCommand.NotifyCanExecuteChanged();

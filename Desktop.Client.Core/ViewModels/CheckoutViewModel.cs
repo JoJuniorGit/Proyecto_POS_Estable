@@ -54,6 +54,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                     ? (IsFullLiquidation ? "Liquidar pedido" : "Registrar abono")
                     : "Cobrar y Finalizar";
 
+    public bool CanCompleteCreditSale => CanFinalize;
+
     public string CheckoutTitle => IsExchangeMode
         ? ExchangeBannerTitle
         : IsOverrideMode
@@ -208,13 +210,53 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         {
             if (SetProperty(ref _selectedMethod, value))
             {
+                if (!string.IsNullOrEmpty(_currentReference))
+                {
+                    CurrentReference = string.Empty;
+                }
                 OnPropertyChanged(nameof(SelectedPaymentCurrencySymbol));
                 OnPropertyChanged(nameof(PaymentEntryTitle));
                 OnPropertyChanged(nameof(AmountUsdPreview));
+                OnPropertyChanged(nameof(IsReferenceRequired));
+                OnPropertyChanged(nameof(ReferencePlaceholder));
+                OnPropertyChanged(nameof(ReferenceValidationMessage));
+                OnPropertyChanged(nameof(CanAddPayment));
+                AddPaymentCommand.NotifyCanExecuteChanged();
                 SetAmountToRemainingBalance();
             }
         }
     }
+
+    public bool IsReferenceRequired => SelectedMethod?.RequiresReference == true;
+
+    public string ReferencePlaceholder => IsReferenceRequired
+        ? "N° de referencia (obligatorio)"
+        : "Referencia (opcional)";
+
+    public string? ReferenceValidationMessage
+    {
+        get
+        {
+            if (!IsReferenceRequired)
+            {
+                return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(CurrentReference))
+            {
+                return $"El método de pago '{SelectedMethod!.Name}' requiere un número de referencia.";
+            }
+
+            return PaymentReferenceRules.MeetsMinimumLength(CurrentReference)
+                ? null
+                : PaymentReferenceRules.MinimumLengthMessageFor(SelectedMethod!.Name);
+        }
+    }
+
+    public bool CanAddPayment => SelectedMethod != null
+        && ParseAmount(AmountBsSText) > 0m
+        && ResolvePreviewRate() > 0m
+        && CreditPaymentReferencePolicy.HasValidReference(SelectedMethod, CurrentReference);
 
     public string SelectedPaymentCurrencySymbol => SelectedMethod?.Currency switch
     {
@@ -236,6 +278,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             if (SetProperty(ref _amountBsSText, value))
             {
                 OnPropertyChanged(nameof(AmountUsdPreview));
+                OnPropertyChanged(nameof(CanAddPayment));
+                AddPaymentCommand.NotifyCanExecuteChanged();
             }
         }
     }
@@ -261,15 +305,47 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     public string CurrentReference
     {
         get => _currentReference;
-        set => SetProperty(ref _currentReference, value);
+        set
+        {
+            if (SetProperty(ref _currentReference, value))
+            {
+                OnPropertyChanged(nameof(ReferenceValidationMessage));
+                OnPropertyChanged(nameof(CanAddPayment));
+                AddPaymentCommand.NotifyCanExecuteChanged();
+            }
+        }
     }
 
     private bool _isProcessing;
     public bool IsProcessing
     {
         get => _isProcessing;
-        set => SetProperty(ref _isProcessing, value);
+        set
+        {
+            if (SetProperty(ref _isProcessing, value))
+            {
+                OnPropertyChanged(nameof(CanChangeCustomer));
+                SelectCreditCustomerCommand.NotifyCanExecuteChanged();
+                FinalizeSaleCommand.NotifyCanExecuteChanged();
+            }
+        }
     }
+
+    private bool _isChangingCustomer;
+    public bool IsChangingCustomer
+    {
+        get => _isChangingCustomer;
+        private set
+        {
+            if (SetProperty(ref _isChangingCustomer, value))
+            {
+                OnPropertyChanged(nameof(CanChangeCustomer));
+                SelectCreditCustomerCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool CanChangeCustomer => !IsProcessing && !IsChangingCustomer;
 
     private System.Threading.CancellationTokenSource? _cts;
 
@@ -395,6 +471,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     public bool HasRegisteredCustomer => _sale.CustomerId.HasValue && !IsDefaultCustomer;
 
+    public bool HasActiveCreditProfile => CreditProfile is { IsActive: true, IsCreditEnabled: true };
+
     public string CustomerDisplay => string.IsNullOrWhiteSpace(_sale.CustomerName)
         ? "Sin cliente"
         : _sale.CustomerName!;
@@ -436,20 +514,22 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         ? System.Math.Max(0m, _preview!.RemainingBalanceBsS)
         : System.Math.Max(0m, TotalAmountLocal - PaidAmountLocal);
 
-    public decimal? AvailableCreditUSD => CreditProfile?.AvailableCreditUSD;
+    public decimal? AvailableCreditUSD => HasActiveCreditProfile ? CreditProfile!.AvailableCreditUSD : null;
 
-    public System.DateTime? CreditDueDate => CreditProfile == null
-        ? null
-        : System.DateTime.Today.AddDays(CreditProfile.PaymentTermDays);
+    public System.DateTime? CreditDueDate => HasActiveCreditProfile
+        ? System.DateTime.Today.AddDays(CreditProfile!.PaymentTermDays)
+        : null;
 
-    public bool IsCreditOverLimit => CreditProfile != null
-        && FinancedUSD > CreditProfile.AvailableCreditUSD + 0.005m;
+    public bool IsCreditOverLimit => HasActiveCreditProfile
+        && FinancedUSD > CreditProfile!.AvailableCreditUSD + 0.005m;
 
     public string? CreditOverLimitMessage => IsCreditOverLimit
         ? $"El monto financiado ($ {FinancedUSD:N2}) excede el crédito disponible ($ {CreditProfile!.AvailableCreditUSD:N2}). Se solicitará autorización de un Administrador o Supervisor."
         : null;
 
-    public string CreditStatusDisplay => CreditProfile?.StatusLabel ?? "Sin perfil";
+    public string CreditStatusDisplay => HasActiveCreditProfile
+        ? CreditProfile!.StatusLabel
+        : "Sin perfil";
 
     /// <summary>true cuando el perfil del cliente impide operar a crédito (el cupo no bloquea aquí).</summary>
     public bool IsCreditProfileBlocked => CreditProfile == null
@@ -502,32 +582,156 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     }
 
     /// <summary>
-    /// Selección/cambio de cliente dentro del checkout cuando el operador activa el modo crédito
-    /// sin un cliente registrado. El cliente se persiste en la venta antes de consultar el perfil.
+    /// Cambio de cliente dentro de Finalizar Cobro (contado o crédito). Primero persiste el
+    /// cliente en la venta abierta (misma ruta que el web) y sólo tras el éxito actualiza el
+    /// estado local, el encabezado, los pagos de saldo a favor y el perfil crediticio.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanChangeCustomer))]
     private async Task SelectCreditCustomerAsync()
     {
-        if (_dialogService == null) return;
+        if (_dialogService == null || !CanChangeCustomer) return;
 
-        var customer = await _dialogService.ShowCustomerPickerAsync(_sale.CustomerId);
-        if (customer == null) return;
-
+        CustomerDto? customer;
         try
         {
-            var updated = await _salesService.UpdateSaleCustomerAsync(_sale.Id, customer.Id);
-            _sale.CustomerId = updated.CustomerId ?? customer.Id;
-            _sale.CustomerName = updated.CustomerName ?? customer.Name;
-            _sale.Customer = updated.Customer;
-            NotifyCreditDependentProperties();
-            NotifyExchangeProperties();
-            RecalculateBalances();
-            TriggerCreditProfileFetch();
+            customer = await _dialogService.ShowCustomerPickerAsync(_sale.CustomerId);
         }
         catch (System.Exception ex)
         {
+            ShowError("Cliente", $"No se pudo seleccionar el cliente: {ex.Message}");
+            return;
+        }
+
+        if (customer == null || customer.Id <= 0) return;
+
+        IsChangingCustomer = true;
+        try
+        {
+            var targetSale = OverrideSale ?? _sale;
+            var updated = await _salesService.UpdateSaleCustomerAsync(targetSale.Id, customer.Id);
+            ApplySelectedCustomer(customer, updated);
+
+            if (!IsOverrideMode)
+            {
+                // Mantiene sincronizado el encabezado del POS padre aunque el modal se cierre sin cobrar.
+                WeakReferenceMessenger.Default.Send(new CurrentSaleChangedMessage(_sale));
+            }
+        }
+        catch (System.Exception ex)
+        {
+            // La venta abierta y el estado local quedan intactos si el servidor rechaza el cambio.
             ShowError("Cliente", $"No se pudo asignar el cliente a la venta: {ex.Message}");
         }
+        finally
+        {
+            IsChangingCustomer = false;
+        }
+    }
+
+    private void ApplySelectedCustomer(CustomerDto selected, SaleDto? updatedSale)
+    {
+        int? previousCustomerId = _sale.CustomerId;
+        string? previousCustomerName = _sale.CustomerName;
+        string? previousCustomerCedula = _sale.CustomerCedula;
+
+        int? customerId = updatedSale?.CustomerId ?? selected.Id;
+        string? customerName = FirstNonBlank(
+            updatedSale?.CustomerName,
+            updatedSale?.Customer?.Name,
+            selected.Name,
+            _sale.CustomerName);
+        string? customerCedula = FirstNonBlank(
+            updatedSale?.CustomerCedula,
+            updatedSale?.Customer?.CedulaOrRif,
+            selected.CedulaOrRif,
+            _sale.CustomerCedula);
+
+        var sourceCustomer = updatedSale?.Customer is { } updatedCustomer
+            && updatedCustomer.Id == (customerId ?? updatedCustomer.Id)
+            ? updatedCustomer
+            : selected;
+        bool isDefault = DefaultCustomerMarkers.IsDefaultCustomer(
+            updatedSale?.Customer?.IsDefault == true || selected.IsDefault,
+            customerCedula,
+            customerName);
+
+        var customer = new CustomerDto
+        {
+            Id = customerId ?? 0,
+            Name = customerName ?? string.Empty,
+            CedulaOrRif = customerCedula ?? string.Empty,
+            Phone = sourceCustomer.Phone,
+            Address = sourceCustomer.Address,
+            CreditLimitUSD = sourceCustomer.CreditLimitUSD,
+            IsActive = sourceCustomer.IsActive,
+            IsDefault = isDefault
+        };
+
+        ApplyCustomerIdentityToSale(_sale, customerId, customerName, customerCedula, customer);
+        if (OverrideSale != null && !ReferenceEquals(OverrideSale, _sale))
+        {
+            ApplyCustomerIdentityToSale(OverrideSale, customerId, customerName, customerCedula, customer);
+        }
+
+        bool customerChanged = previousCustomerId != customerId
+            || !string.Equals(previousCustomerName, customerName, System.StringComparison.Ordinal)
+            || !string.Equals(previousCustomerCedula, customerCedula, System.StringComparison.Ordinal);
+        if (customerChanged)
+        {
+            RemoveCustomerCreditPaymentsIfCustomerChanged();
+        }
+
+        ResetCreditStateForCustomerChange();
+        NotifyCustomerIdentityProperties();
+        NotifyExchangeProperties();
+        RecalculateBalances();
+        TriggerCreditBalancesFetch();
+        TriggerCreditProfileFetch();
+        NotifyCreditDependentProperties();
+        OnPropertyChanged(nameof(CanChangeCustomer));
+    }
+
+    private static void ApplyCustomerIdentityToSale(
+        SaleDto sale,
+        int? customerId,
+        string? customerName,
+        string? customerCedula,
+        CustomerDto customer)
+    {
+        sale.CustomerId = customerId;
+        sale.CustomerName = customerName;
+        sale.CustomerCedula = customerCedula;
+        sale.Customer = customer;
+    }
+
+    private static string? FirstNonBlank(params string?[] values)
+        => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
+    private void ResetCreditStateForCustomerChange()
+    {
+        // Invalida cualquier fetch en vuelo y limpia estado de autorización/intento del cliente anterior.
+        ClearCreditProfile();
+        ClearCreditBalances();
+        CreditUsdInputText = string.Empty;
+        CreditLocalInputText = string.Empty;
+        _attemptKey.Reset();
+        _attemptSignature = null;
+        _lastExchangeRequest = null;
+    }
+
+    private void NotifyCustomerIdentityProperties()
+    {
+        OnPropertyChanged(nameof(CustomerDisplay));
+        OnPropertyChanged(nameof(CustomerContextDisplay));
+        OnPropertyChanged(nameof(HasRegisteredCustomer));
+        OnPropertyChanged(nameof(IsDefaultCustomer));
+        OnPropertyChanged(nameof(IsCustodyAllowed));
+        OnPropertyChanged(nameof(PendingPickupErrorMessage));
+        OnPropertyChanged(nameof(CanFinalize));
+        OnPropertyChanged(nameof(CanCompleteCreditSale));
+        OnPropertyChanged(nameof(FinalizeSaleButtonLabel));
+        OnPropertyChanged(nameof(ValidationHelperMessage));
+        FinalizeSaleCommand.NotifyCanExecuteChanged();
     }
 
     private void OnIsCreditModeChanged(bool value)
@@ -545,7 +749,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             IsPendingPickup = false;
             if (HasRegisteredCustomer)
             {
-                TriggerCreditProfileFetch();
+                bool profileMatchesCurrentCustomer = CreditProfile != null
+                    && CreditProfile.CustomerId == _sale.CustomerId
+                    && string.IsNullOrWhiteSpace(CreditProfileError);
+                if (!profileMatchesCurrentCustomer && !IsCreditProfileLoading)
+                {
+                    TriggerCreditProfileFetch();
+                }
             }
             else
             {
@@ -554,7 +764,12 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         }
         else
         {
-            ClearCreditProfile();
+            // Conserva el perfil del cliente actual mientras está en Contado: al volver a Crédito
+            // los datos ya están sincronizados (el cambio de cliente lo recarga en ambos modos).
+            if (!HasRegisteredCustomer)
+            {
+                ClearCreditProfile();
+            }
         }
 
         NotifyCreditDependentProperties();
@@ -615,9 +830,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(CustomerDisplay));
         OnPropertyChanged(nameof(CustomerContextDisplay));
         OnPropertyChanged(nameof(HasRegisteredCustomer));
+        OnPropertyChanged(nameof(IsDefaultCustomer));
+        OnPropertyChanged(nameof(IsCustodyAllowed));
+        OnPropertyChanged(nameof(PendingPickupErrorMessage));
         OnPropertyChanged(nameof(CanUseCreditMode));
         OnPropertyChanged(nameof(FinancedUSD));
         OnPropertyChanged(nameof(FinancedBsS));
+        OnPropertyChanged(nameof(HasActiveCreditProfile));
         OnPropertyChanged(nameof(AvailableCreditUSD));
         OnPropertyChanged(nameof(CreditDueDate));
         OnPropertyChanged(nameof(IsCreditOverLimit));
@@ -626,6 +845,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(IsCreditProfileBlocked));
         OnPropertyChanged(nameof(CreditValidationMessage));
         OnPropertyChanged(nameof(CanFinalize));
+        OnPropertyChanged(nameof(CanCompleteCreditSale));
         OnPropertyChanged(nameof(FinalizeSaleButtonLabel));
         OnPropertyChanged(nameof(ValidationHelperMessage));
         FinalizeSaleCommand.NotifyCanExecuteChanged();
@@ -676,39 +896,56 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         TotalUSD = message.NewTotal;
     }
 
-    public void UpdateCustomer(int? customerId, string? customerName)
+    public void UpdateCustomer(int? customerId, string? customerName, string? customerCedula = null)
     {
         int? previousCustomerId = _sale.CustomerId;
-        _sale.CustomerId = customerId;
-        _sale.CustomerName = customerName;
-        if (previousCustomerId != customerId)
+        string? previousCustomerName = _sale.CustomerName;
+        string? previousCustomerCedula = _sale.CustomerCedula;
+
+        bool isDefault = DefaultCustomerMarkers.IsDefaultCustomer(
+            !customerId.HasValue || string.IsNullOrWhiteSpace(customerName),
+            customerCedula,
+            customerName);
+        string? resolvedCedula = customerCedula;
+        if (isDefault && string.IsNullOrWhiteSpace(resolvedCedula))
+        {
+            resolvedCedula = "V-00000000";
+        }
+        else if (!string.Equals(previousCustomerId, customerId) && string.IsNullOrWhiteSpace(resolvedCedula))
+        {
+            resolvedCedula = null;
+        }
+
+        var customer = new CustomerDto
+        {
+            Id = customerId ?? 0,
+            Name = customerName ?? string.Empty,
+            CedulaOrRif = resolvedCedula ?? string.Empty,
+            IsActive = true,
+            IsDefault = isDefault
+        };
+
+        ApplyCustomerIdentityToSale(_sale, customerId, customerName, resolvedCedula, customer);
+        if (OverrideSale != null && !ReferenceEquals(OverrideSale, _sale))
+        {
+            ApplyCustomerIdentityToSale(OverrideSale, customerId, customerName, resolvedCedula, customer);
+        }
+
+        bool customerChanged = previousCustomerId != customerId
+            || !string.Equals(previousCustomerName, customerName, System.StringComparison.Ordinal)
+            || !string.Equals(previousCustomerCedula, resolvedCedula, System.StringComparison.Ordinal);
+        if (customerChanged)
         {
             RemoveCustomerCreditPaymentsIfCustomerChanged();
         }
-        OnPropertyChanged(nameof(IsDefaultCustomer));
-        OnPropertyChanged(nameof(IsCustodyAllowed));
-        OnPropertyChanged(nameof(PendingPickupErrorMessage));
-        OnPropertyChanged(nameof(CanFinalize));
-        OnPropertyChanged(nameof(FinalizeSaleButtonLabel));
-        OnPropertyChanged(nameof(ValidationHelperMessage));
-        OnPropertyChanged(nameof(CustomerDisplay));
-        OnPropertyChanged(nameof(CustomerContextDisplay));
-        OnPropertyChanged(nameof(HasRegisteredCustomer));
-        OnPropertyChanged(nameof(CreditValidationMessage));
-        FinalizeSaleCommand.NotifyCanExecuteChanged();
-        TriggerCreditBalancesFetch();
 
-        if (IsCreditMode)
-        {
-            if (HasRegisteredCustomer)
-            {
-                TriggerCreditProfileFetch();
-            }
-            else
-            {
-                ClearCreditProfile();
-            }
-        }
+        ResetCreditStateForCustomerChange();
+        NotifyCustomerIdentityProperties();
+        NotifyExchangeProperties();
+        RecalculateBalances();
+        TriggerCreditBalancesFetch();
+        TriggerCreditProfileFetch();
+        NotifyCreditDependentProperties();
     }
 
     private void RecalculateBalances()
@@ -873,6 +1110,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(IsCustodyAllowed));
         OnPropertyChanged(nameof(CanUseCreditMode));
         OnPropertyChanged(nameof(CanFinalize));
+        OnPropertyChanged(nameof(CanCompleteCreditSale));
         OnPropertyChanged(nameof(RoundingAdjustment));
         OnPropertyChanged(nameof(TotalAmountLocal));
         OnPropertyChanged(nameof(RemainingBalanceUsd));
@@ -1005,13 +1243,14 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         }
     }
 
-    private bool CanFinalizeSale() => CanFinalize;
+    private bool CanFinalizeSale() => CanFinalize && !IsProcessing;
 
     [RelayCommand(CanExecute = nameof(CanFinalizeSale))]
     private async Task FinalizeSale()
     {
         // 8.156 (CLEAN-05): sin validación canónica fresca no se cierra la transacción.
-        if (!CanFinalize) return;
+        // S7: tampoco se duplica el cierre mientras el modal de vuelto o el POST están en curso.
+        if (!CanFinalize || IsProcessing) return;
 
         var targetSale = OverrideSale ?? _sale;
 
@@ -1040,18 +1279,31 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 return;
             }
 
+            IReadOnlyList<ChangeLegRequestDto>? changeLegs = null;
+            if (!IsOverrideMode || IsFullLiquidation)
+            {
+                var changeResolution = await ResolveChangeLegsForCompletionAsync();
+                if (!changeResolution.Proceed)
+                {
+                    // Cancelar el modal de vuelto deja la venta abierta y el estado intacto.
+                    return;
+                }
+
+                changeLegs = changeResolution.Legs;
+            }
+
             if (IsOverrideMode)
             {
                 // 8.156 (CLEAN-05): la liquidación completa la define `preview.IsFullyPaid` del
                 // servidor; ya no hay umbral local sobre la deuda.
                 if (IsFullLiquidation)
                 {
-                    string fullKey = GetAttemptKey(targetSale, rawPayments);
+                    string fullKey = GetAttemptKey(targetSale, rawPayments, changeLegs);
                     targetSale.RoundingAdjustment = RoundingAdjustment;
                     int realId = await _salesService.CompleteSaleAsync(
                         targetSale.Id, ResolvePreviewRate(), rawPayments,
                         RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
-                        fullKey, _cts.Token);
+                        fullKey, _cts.Token, changeLegs);
 
                     CompleteCheckoutSuccess(realId);
                 }
@@ -1066,12 +1318,12 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             }
             else
             {
-                string cashKey = GetAttemptKey(targetSale, rawPayments);
+                string cashKey = GetAttemptKey(targetSale, rawPayments, changeLegs);
                 _sale.RoundingAdjustment = RoundingAdjustment;
                 int realId = await _salesService.CompleteSaleAsync(
                     _sale.Id, ResolvePreviewRate(), rawPayments,
                     RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
-                    cashKey, _cts.Token);
+                    cashKey, _cts.Token, changeLegs);
 
                 CompleteCheckoutSuccess(realId);
             }
@@ -1095,7 +1347,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         }
         catch (SaleCheckoutUnprocessableException ex)
         {
-            // 422 is a confirmed server rejection (nothing committed): rotate the key.
+            // 400/422 is a confirmed server rejection (nothing committed): rotate the key.
             if (!await TryReconcileCheckoutAsync(targetSale))
             {
                 _attemptKey.Reset();
@@ -1122,7 +1374,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         }
     }
 
-    private string GetAttemptKey(SaleDto targetSale, IReadOnlyList<SalePaymentDto> payments)
+    private string GetAttemptKey(SaleDto targetSale, IReadOnlyList<SalePaymentDto> payments, IReadOnlyList<ChangeLegRequestDto>? changeLegs = null)
     {
         string signature = IdempotentAttemptSignature.Build(new
         {
@@ -1140,7 +1392,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 p.AmountBsS,
                 p.ReferenceNumber,
                 p.CustomerCreditCurrency
-            })
+            }),
+            ChangeLegs = changeLegs?.Select(leg => new
+            {
+                leg.PaymentMethodId,
+                leg.Amount,
+                leg.ReferenceNumber
+            }).ToList()
         });
 
         _attemptSignature = signature;

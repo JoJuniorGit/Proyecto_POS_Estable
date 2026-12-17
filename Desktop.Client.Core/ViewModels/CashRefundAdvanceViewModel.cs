@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Core.DTOs;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
@@ -72,6 +73,7 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
 
     [ObservableProperty] private AdvanceCurrencyChoice? _selectedCurrency;
     [ObservableProperty] private PaymentMethodDto? _selectedCashMethod;
+    [ObservableProperty] private string _reference = string.Empty;
     [ObservableProperty] private string _amountText = string.Empty;
     [ObservableProperty] private string _reason = string.Empty;
     [ObservableProperty] private bool _isLoading;
@@ -81,6 +83,13 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
     public RefundCustomerAdvanceResultDto? Result { get; private set; }
 
     public bool IsAdminUser => _userSession?.IsAdmin == true;
+    public bool RequiresReference => SelectedCashMethod?.RequiresReference == true;
+    public string ReferenceLabel => RequiresReference ? "Referencia *" : "Referencia (opcional)";
+    public string ReferencePlaceholder => RequiresReference
+        ? "N° de referencia requerido (mín. 5)"
+        : "N° de comprobante (opcional)";
+    public string? ReferenceValidationMessage => CreditPaymentReferencePolicy.ValidationMessage(SelectedCashMethod, Reference);
+    public string? ReferenceNumber => PaymentReferenceRules.Normalize(Reference);
     public decimal ParsedAmount => ParseAmount(AmountText);
 
     public decimal AvailablePocketBalance => SelectedCurrency?.IsPrimaryPocket == true
@@ -169,6 +178,8 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
                 return $"El retiro supera el saldo disponible ({AvailablePocketDisplay}).";
             if (string.IsNullOrWhiteSpace(Reason) || Reason.Trim().Length < 5)
                 return "Ingrese un motivo obligatorio (mínimo 5 caracteres).";
+            if (ReferenceValidationMessage is { } referenceError)
+                return referenceError;
             return null;
         }
     }
@@ -199,14 +210,41 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
 
     partial void OnSelectedCurrencyChanged(AdvanceCurrencyChoice? value)
     {
+        ClearReferenceAndError();
         RebuildCashMethods();
         NotifyDerived();
     }
 
-    partial void OnSelectedCashMethodChanged(PaymentMethodDto? value) => NotifyDerived();
+    partial void OnSelectedCashMethodChanged(PaymentMethodDto? value)
+    {
+        ClearReferenceAndError();
+        NotifyDerived();
+    }
+
+    partial void OnReferenceChanged(string value)
+    {
+        if (!string.IsNullOrEmpty(ErrorMessage))
+        {
+            ErrorMessage = null;
+        }
+        NotifyDerived();
+    }
+
     partial void OnAmountTextChanged(string value) => NotifyDerived();
     partial void OnReasonChanged(string value) => NotifyDerived();
     partial void OnIsSubmittingChanged(bool value) => NotifyDerived();
+
+    private void ClearReferenceAndError()
+    {
+        if (!string.IsNullOrEmpty(Reference))
+        {
+            Reference = string.Empty;
+        }
+        if (!string.IsNullOrEmpty(ErrorMessage))
+        {
+            ErrorMessage = null;
+        }
+    }
 
     partial void OnErrorMessageChanged(string? value)
     {
@@ -222,7 +260,7 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
             : string.Empty;
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanConfirm))]
     private async Task ConfirmAsync()
     {
         if (IsSubmitting) return;
@@ -237,13 +275,15 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
         ErrorMessage = null;
         var amount = Math.Round(ParsedAmount, 2, MidpointRounding.AwayFromZero);
         var reason = Reason.Trim();
+        string? reference = PaymentReferenceRules.Normalize(Reference);
         var signature = IdempotentAttemptSignature.Build(new
         {
             Detail.CustomerId,
             Currency = SelectedCurrency!.Code,
             Amount = amount,
             DispensedCashPaymentMethodId = SelectedCashMethod!.Id,
-            Reason = reason
+            Reason = reason,
+            ReferenceNumber = reference
         });
         var request = new RefundCustomerAdvanceRequest
         {
@@ -251,6 +291,7 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
             Amount = amount,
             DispensedCashPaymentMethodId = SelectedCashMethod!.Id,
             Reason = reason,
+            ReferenceNumber = reference,
             IdempotencyKey = _refundAttempt.GetOrCreate(signature)
         };
 
@@ -365,6 +406,11 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
         OnPropertyChanged(nameof(AmountPillDisplay));
         OnPropertyChanged(nameof(RemainingPocketDisplay));
         OnPropertyChanged(nameof(RemainingPocketState));
+        OnPropertyChanged(nameof(RequiresReference));
+        OnPropertyChanged(nameof(ReferenceLabel));
+        OnPropertyChanged(nameof(ReferencePlaceholder));
+        OnPropertyChanged(nameof(ReferenceValidationMessage));
+        OnPropertyChanged(nameof(ReferenceNumber));
         OnPropertyChanged(nameof(ReasonLengthHint));
         OnPropertyChanged(nameof(ReasonHintState));
         OnPropertyChanged(nameof(FooterStatusState));

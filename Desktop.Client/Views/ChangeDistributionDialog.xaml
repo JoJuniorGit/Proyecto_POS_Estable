@@ -1,0 +1,282 @@
+<Window x:Class="Desktop.Client.Views.ChangeDistributionDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:behaviors="clr-namespace:Desktop.Client.Behaviors"
+        xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:ChangeDistributionViewModel}"
+        Title="Distribuir vuelto"
+        Width="640"
+        Height="680"
+        MinHeight="560"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="#FFFFFF"
+        FontFamily="{DynamicResource MaterialDesignFont}"
+        TextElement.FontSize="13"
+        TextElement.Foreground="#0F172A"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Auto"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+
+            <Style x:Key="SummaryCaptionStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="10.5"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="Foreground" Value="#64748B"/>
+            </Style>
+
+            <Style x:Key="SummaryValueStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="15"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter Property="Foreground" Value="#0F172A"/>
+                <Setter Property="Margin" Value="0,3,0,0"/>
+                <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
+
+            <Style x:Key="SummarySubValueStyle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="11.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="Margin" Value="0,1,0,0"/>
+                <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Cabecera -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="36" Height="36" CornerRadius="9" Background="#F5F3FF"
+                        BorderBrush="#DDD6FE" BorderThickness="1" VerticalAlignment="Center">
+                    <materialDesign:PackIcon Kind="CashMultiple" Width="18" Height="18"
+                                             Foreground="#6D28D9" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="Distribuir vuelto" FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
+                    <TextBlock Text="Asigne cómo se entrega el vuelto al cliente antes de finalizar el cobro."
+                               FontSize="12" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Cuerpo -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="20,16,20,16">
+
+                <!-- Resumen: Total vuelto / Asignado / Restante -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="TOTAL VUELTO" Style="{StaticResource SummaryCaptionStyle}"/>
+                            <TextBlock Text="{Binding TotalChangeBsSDisplay}" Style="{StaticResource SummaryValueStyle}"/>
+                            <TextBlock Text="{Binding TotalChangeUsdDisplay}" Style="{StaticResource SummarySubValueStyle}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="ASIGNADO" Style="{StaticResource SummaryCaptionStyle}"/>
+                            <TextBlock Text="{Binding AssignedBsSDisplay}" Style="{StaticResource SummaryValueStyle}"/>
+                            <TextBlock Text="{Binding AssignedUsdDisplay}" Style="{StaticResource SummarySubValueStyle}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="4" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                            CornerRadius="10" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="RESTANTE" Style="{StaticResource SummaryCaptionStyle}"/>
+                            <TextBlock Text="{Binding RemainingBsSDisplay}" Style="{StaticResource SummaryValueStyle}"/>
+                            <TextBlock Text="{Binding RemainingUsdDisplay}" Style="{StaticResource SummarySubValueStyle}"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Captura de pata de vuelto -->
+                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                        CornerRadius="10" Padding="16,14" Margin="0,14,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Método de entrega" Style="{StaticResource SettingsFormLabelStyle}"/>
+                        <Border Style="{StaticResource SettingsFieldFrameStyle}">
+                            <ComboBox ItemsSource="{Binding Methods}"
+                                      SelectedItem="{Binding SelectedMethod, Mode=TwoWay}"
+                                      DisplayMemberPath="Name"
+                                      AutomationProperties.AutomationId="ChangeDistribution_MethodCombo"
+                                      Style="{StaticResource SettingsComboBoxStyle}"/>
+                        </Border>
+                        <TextBlock Text="No hay métodos de pago activos disponibles para este vuelto."
+                                   Style="{StaticResource SettingsHelperStyle}"
+                                   Visibility="{Binding HasNoAvailableMethods, Converter={StaticResource BoolToVis}}"/>
+
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Monto" Style="{StaticResource SettingsFormLabelStyle}"/>
+                                <Border Style="{StaticResource SettingsFieldFrameStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding SelectedMethodCurrencySymbol}"
+                                                   FontSize="12" FontWeight="Bold" Foreground="#475569"
+                                                   Margin="10,0,4,0" VerticalAlignment="Center"/>
+                                        <TextBox Grid.Column="1"
+                                                 Text="{Binding AmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 behaviors:DecimalCentsBehavior.IsEnabled="True"
+                                                 AutomationProperties.AutomationId="ChangeDistribution_AmountInput"
+                                                 Style="{StaticResource SettingsTextBoxStyle}"
+                                                 FontSize="14" FontWeight="SemiBold"
+                                                 HorizontalContentAlignment="Right" Padding="0,0,10,0"/>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2"
+                                        Visibility="{Binding IsReferenceRequired, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Referencia" Style="{StaticResource SettingsFormLabelStyle}"/>
+                                <Border Style="{StaticResource SettingsFieldFrameStyle}">
+                                    <TextBox Text="{Binding ReferenceText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.AutomationId="ChangeDistribution_ReferenceInput"
+                                             ToolTip="{Binding ReferencePlaceholder}"
+                                             Style="{StaticResource SettingsTextBoxStyle}"
+                                             MaxLength="100"/>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="{Binding ReferenceValidationMessage}"
+                                   Visibility="{Binding ShowReferenceValidationMessage, Converter={StaticResource BoolToVis}}"
+                                   FontSize="11" Foreground="#B45309" TextWrapping="Wrap" Margin="2,6,0,0"/>
+                        <TextBlock Text="{Binding AmountValidationMessage}"
+                                   Visibility="{Binding ShowAmountValidationMessage, Converter={StaticResource BoolToVis}}"
+                                   FontSize="11" Foreground="#B45309" TextWrapping="Wrap" Margin="2,6,0,0"/>
+
+                        <Button Content="+ Agregar"
+                                Command="{Binding AddLegCommand}"
+                                AutomationProperties.AutomationId="ChangeDistribution_AddLegButton"
+                                Style="{StaticResource SettingsPrimaryButtonStyle}"
+                                HorizontalAlignment="Left" Height="36" Padding="14,0" Margin="0,12,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Entregas agregadas -->
+                <TextBlock Text="Entregas de vuelto" FontSize="13" FontWeight="Bold"
+                           Foreground="#0F172A" Margin="0,16,0,8"/>
+                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                        CornerRadius="10" ClipToBounds="True">
+                    <Grid>
+                        <ItemsControl ItemsSource="{Binding Legs}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Padding="12,9">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding MethodName}"
+                                                           FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
+                                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding MethodName}"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                    <TextBlock Text="{Binding MethodTypeLabel}"
+                                                               FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B"
+                                                               VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding ReferenceDisplay}"
+                                                               FontSize="10.5" FontWeight="SemiBold" Foreground="#6D28D9"
+                                                               Margin="8,0,0,0" VerticalAlignment="Center"
+                                                               Visibility="{Binding HasReference, Converter={StaticResource BoolToVis}}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding AmountDisplay}"
+                                                       FontSize="12.5" FontWeight="Bold" Foreground="#0F172A"
+                                                       VerticalAlignment="Center" Margin="0,0,8,0"
+                                                       Typography.NumeralAlignment="Tabular"/>
+                                            <Button Grid.Column="2"
+                                                    Command="{Binding DataContext.RemoveLegCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}"
+                                                    Style="{StaticResource SettingsDangerIconButtonStyle}"
+                                                    ToolTip="Quitar entrega"
+                                                    AutomationProperties.Name="Quitar entrega de vuelto">
+                                                <materialDesign:PackIcon Kind="Delete" Width="15" Height="15"/>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="Aún no se han agregado entregas de vuelto."
+                                   FontSize="12" Foreground="#94A3B8"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Padding="16,20" TextWrapping="Wrap" TextAlignment="Center"
+                                   Visibility="{Binding Legs.Count, Converter={StaticResource CollectionEmptyToVis}}"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Pie -->
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="La suma de las entregas debe coincidir con el total del vuelto."
+                           FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"
+                           TextWrapping="Wrap" Margin="0,0,12,0"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Cancelar"
+                            IsCancel="True"
+                            Style="{StaticResource SettingsSecondaryButtonStyle}"
+                            Height="40" MinWidth="92" Margin="0,0,8,0"/>
+                    <Button Content="Confirmar vuelto y finalizar"
+                            Command="{Binding ConfirmCommand}"
+                            AutomationProperties.AutomationId="ChangeDistribution_ConfirmButton"
+                            Style="{StaticResource SettingsPrimaryButtonStyle}"
+                            Height="40" Padding="16,0"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

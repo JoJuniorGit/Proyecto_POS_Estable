@@ -163,7 +163,9 @@ public partial class RegisterCustomerAdvanceViewModel : ObservableObject, IDispo
             if (SelectedMethod == null) return "Seleccione el método de pago de ingreso.";
             if (ParsedAmount <= 0m) return "Ingrese un monto mayor a cero.";
             if (RequiresReference && string.IsNullOrWhiteSpace(PaymentReference))
-                return $"El método '{SelectedMethod.Name}' exige número de referencia.";
+                return $"El método de pago '{SelectedMethod.Name}' requiere un número de referencia.";
+            if (RequiresReference && !PaymentReferenceRules.MeetsMinimumLength(PaymentReference))
+                return PaymentReferenceRules.MinimumLengthMessageFor(SelectedMethod.Name);
             return null;
         }
     }
@@ -239,9 +241,25 @@ public partial class RegisterCustomerAdvanceViewModel : ObservableObject, IDispo
         NotifyDerived();
     }
 
-    partial void OnSelectedMethodChanged(PaymentMethodDto? value) => NotifyDerived();
+    partial void OnSelectedMethodChanged(PaymentMethodDto? value)
+    {
+        if (!string.IsNullOrEmpty(_paymentReference))
+        {
+            PaymentReference = string.Empty;
+        }
+
+        ErrorMessage = null;
+        NotifyDerived();
+    }
+
     partial void OnAmountTextChanged(string value) => NotifyDerived();
-    partial void OnPaymentReferenceChanged(string value) => NotifyDerived();
+
+    partial void OnPaymentReferenceChanged(string value)
+    {
+        ErrorMessage = null;
+        NotifyDerived();
+    }
+
     partial void OnIsSubmittingChanged(bool value) => NotifyDerived();
 
     [RelayCommand]
@@ -283,7 +301,7 @@ public partial class RegisterCustomerAdvanceViewModel : ObservableObject, IDispo
         SelectedCustomer = customer;
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanConfirm))]
     private async Task ConfirmAsync()
     {
         if (IsSubmitting) return;

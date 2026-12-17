@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using Core.Helpers;
 using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 using MaterialDesignThemes.Wpf;
@@ -11,20 +12,35 @@ public partial class CashTransactionDialog : UserControl
 {
     public decimal Amount { get; private set; }
     public string Reason { get; private set; } = string.Empty;
+    public string? ReferenceNumber { get; private set; }
+    public bool RequiresReference { get; }
+    public string? PaymentMethodName { get; }
 
     public bool IsIncome { get; }
     public bool IsWithdrawal { get; }
 
     public CashTransactionDialog(string title)
+        : this(title, paymentMethodName: null, requiresReference: false)
+    {
+    }
+
+    public CashTransactionDialog(string title, string? paymentMethodName, bool requiresReference)
     {
         ArgumentNullException.ThrowIfNull(title);
         IsWithdrawal = IsWithdrawalTitle(title);
         IsIncome = !IsWithdrawal && IsIncomeTitle(title);
+        PaymentMethodName = string.IsNullOrWhiteSpace(paymentMethodName) ? null : paymentMethodName.Trim();
+        RequiresReference = requiresReference;
 
         InitializeComponent();
         TitleText.Text = ResolveTitle(title);
         AmountCurrencyText.Text = CurrencyDisplay.LocalCurrencySymbol;
         ConfirmButton.Content = ResolveConfirmLabel(title);
+        ReferenceLabel.Text = RequiresReference ? "Referencia *" : "Referencia (opcional)";
+        ReferencePlaceholder.Text = RequiresReference
+            ? "N° de referencia requerido (mín. 5)"
+            : "N° de comprobante (opcional)";
+        ReferenceBox.ToolTip = ReferencePlaceholder.Text;
     }
 
     /// <summary>
@@ -68,6 +84,18 @@ public partial class CashTransactionDialog : UserControl
         ReasonCounter.Text = $"{ReasonBox.Text.Length} / 40";
     }
 
+    private void ReferenceBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (ReferenceErrorText != null)
+        {
+            ReferenceErrorText.Visibility = Visibility.Collapsed;
+        }
+        if (ErrorText != null)
+        {
+            ErrorText.Visibility = Visibility.Collapsed;
+        }
+    }
+
     public static bool TryParseAmount(string? text, out decimal amount)
     {
         if (!DesktopMoneyParser.TryParse(text, out amount) || amount <= 0m)
@@ -81,6 +109,9 @@ public partial class CashTransactionDialog : UserControl
 
     private void Confirm_Click(object sender, RoutedEventArgs e)
     {
+        ReferenceErrorText.Visibility = Visibility.Collapsed;
+        ErrorText.Visibility = Visibility.Collapsed;
+
         if (string.IsNullOrWhiteSpace(AmountBox.Text))
         {
             ShowError("Ingrese un monto válido.");
@@ -93,6 +124,20 @@ public partial class CashTransactionDialog : UserControl
             return;
         }
 
+        string? reference = PaymentReferenceRules.Normalize(ReferenceBox.Text);
+        if (RequiresReference && reference is null)
+        {
+            ShowReferenceError(CreditPaymentReferencePolicy.RequiredMessage(PaymentMethodName));
+            ReferenceBox.Focus();
+            return;
+        }
+        if (RequiresReference && !PaymentReferenceRules.MeetsMinimumLength(reference))
+        {
+            ShowReferenceError(PaymentReferenceRules.MinimumLengthMessageFor(PaymentMethodName));
+            ReferenceBox.Focus();
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(ReasonBox.Text))
         {
             ShowError("Ingrese un motivo o descripción.");
@@ -101,6 +146,7 @@ public partial class CashTransactionDialog : UserControl
         }
 
         Amount = amount;
+        ReferenceNumber = reference;
         string reasonText = ReasonBox.Text.Trim();
         if (reasonText.Length > 40)
         {
@@ -115,5 +161,12 @@ public partial class CashTransactionDialog : UserControl
     {
         ErrorText.Text = message;
         ErrorText.Visibility = Visibility.Visible;
+    }
+
+    private void ShowReferenceError(string message)
+    {
+        ReferenceErrorText.Text = message;
+        ReferenceErrorText.Visibility = Visibility.Visible;
+        ShowError(message);
     }
 }

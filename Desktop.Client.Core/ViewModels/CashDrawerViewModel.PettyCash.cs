@@ -252,11 +252,13 @@ public partial class CashDrawerViewModel
 
         try
         {
+            var activePaymentMethods = await LoadActivePaymentMethodsSafeAsync();
             var dialogVm = new PettyCashExpenseDialogViewModel(
                 _cashDrawerService,
                 _dialogService,
                 ActiveSession.Id,
-                rate);
+                rate,
+                activePaymentMethods);
             var result = await _dialogService.ShowPettyCashExpenseDialogAsync(dialogVm);
             if (result is null) return;
 

@@ -748,6 +748,7 @@
                                         <TextBox x:Name="ReferenceInputBox" MaxLength="100"
                                                  Text="{Binding PaymentReference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  AutomationProperties.AutomationId="RegisterAdvance_ReferenceInput"
+                                                 ToolTip="{Binding ReferencePlaceholder}"
                                                  Style="{StaticResource AdvCleanTextBoxStyle}"/>
                                         <TextBlock Text="{Binding ReferencePlaceholder}"
                                                    IsHitTestVisible="False"
