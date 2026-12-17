@@ -5,6 +5,7 @@ import {
   closeShift,
   getCurrentShiftPaymentMethods,
   getCurrentShiftReport,
+  getDailyClosurePreview,
   validateActualClosingBalanceUsd,
 } from '../services/shiftApi';
 import { useAuth } from '../context/AuthContext';
@@ -40,7 +41,7 @@ import {
   FileText
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
-import ElectronicRefundsAudit from '../components/returns/ElectronicRefundsAudit.jsx';
+import DailyClosureRefundsSection from '../components/register/DailyClosureRefundsSection.jsx';
 
 /**
  * Bloque 5 (S2): en `Single` solo existen métodos de la moneda del perfil; declarar un método USD
@@ -71,6 +72,29 @@ export function filterUsedClosureDetails(details) {
   return list.filter((detail) => isNonZeroAmount(detail?.declaredAmount)
     || isNonZeroAmount(detail?.systemAmount)
     || isNonZeroAmount(detail?.difference));
+}
+
+/**
+ * Declared amounts are native, non-negative quantities. Keeps valid positive values (e.g. USD
+ * 1.00 stays 1.00) and clamps negative/NaN inputs to 0 before they reach the close payload.
+ */
+export function normalizeDeclaredAmount(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount > 0 ? amount : 0;
+}
+
+/**
+ * Blind pre-close only consumes refund audit fields from the Daily Closure preview; expected
+ * totals never enter the form state or the UI.
+ */
+export function resolvePreviewRefunds(preview) {
+  if (!preview || typeof preview !== 'object') return null;
+  return {
+    refundsSummary: preview.refundsSummary ?? null,
+    refundsByMethod: preview.refundsByMethod ?? null,
+    refundItems: preview.refundItems ?? null,
+    electronicRefunds: preview.electronicRefunds ?? null,
+  };
 }
 
 export default function RegisterClosePage() {
@@ -116,6 +140,7 @@ function RegisterClosePageContent() {
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [previewRefunds, setPreviewRefunds] = useState(null);
   const keyHolderRef = useRef(null);
   const submitLockRef = useRef(false);
   const baselineShiftIdRef = useRef(null);
@@ -144,7 +169,7 @@ function RegisterClosePageContent() {
     setLoading(true);
     setError(null);
     try {
-      const [methodsData, rateData] = await Promise.all([
+      const [methodsData, rateData, previewData] = await Promise.all([
         // Solo métodos con movimientos en el turno actual (criterio WPF). Si el endpoint
         // falla, se conserva el formulario completo con los métodos activos para no bloquear
         // el cierre; el servidor sigue exigiendo declarar los electrónicos con esperado.
@@ -156,10 +181,17 @@ function RegisterClosePageContent() {
           console.warn('[RegisterClosePage] No se pudo obtener tasa del día, usando fallback 0:', err);
           return { Value: 0 };
         }),
+        // Devoluciones del turno para la sección dedicada pre-cierre. Falla en silencio: el
+        // cierre ciego nunca se bloquea ni muestra totales esperados del preview.
+        getDailyClosurePreview(new Date().toISOString()).catch((err) => {
+          console.warn('[RegisterClosePage] No se pudo obtener la previsualización de devoluciones; continuando sin devoluciones:', err);
+          return null;
+        }),
       ]);
 
       setMethods(methodsData || []);
       setExchangeRate(rateData?.Value || rateData?.value || 0);
+      setPreviewRefunds(resolvePreviewRefunds(previewData));
 
       // Initialize declared amounts map
       const initialMap = {};
@@ -207,7 +239,7 @@ function RegisterClosePageContent() {
     keyHolderRef.current.reset();
     setDeclaredAmounts((prev) => ({
       ...prev,
-      [methodId]: numericValue,
+      [methodId]: normalizeDeclaredAmount(numericValue),
     }));
   };
 
@@ -298,7 +330,7 @@ function RegisterClosePageContent() {
       const payloadAmounts = visibleMethods.map((m) => ({
         paymentMethodId: m.id,
         paymentMethodName: m.name,
-        amount: declaredAmounts[m.id] || 0,
+        amount: normalizeDeclaredAmount(declaredAmounts[m.id]),
       }));
       const nextOpeningFunds = {
         nextOpeningFundLocal: nextOpeningFundLocalText.trim() === ''
@@ -542,10 +574,15 @@ function RegisterClosePageContent() {
             </table>
           </div>
 
-          {/* Wave 2 Money Refund (S2): dedicated electronic-refunds audit sub-section.
-              Fed only by closure.electronicRefunds (defensive: hidden while the shift
-              report does not carry it). It never feeds the physical drawer above. */}
-          <ElectronicRefundsAudit refunds={zReport.electronicRefunds} />
+          {/* Dedicated Devoluciones / Reembolsos audit section (physical + electronic),
+              fed by the ShiftReportDto refunds fields with legacy electronicRefunds fallback.
+              It never feeds the incoming-payment/drawer rows above. */}
+          <DailyClosureRefundsSection
+            refundsSummary={zReport.refundsSummary}
+            refundsByMethod={zReport.refundsByMethod}
+            refundItems={zReport.refundItems}
+            electronicRefunds={zReport.electronicRefunds}
+          />
 
           {/* Model A (S4): Admin-only per-user breakdown of this closure. */}
           {role === 'Admin' && (
@@ -813,6 +850,17 @@ function RegisterClosePageContent() {
           </form>
         )}
       </div>
+
+      {/* Dedicated Devoluciones / Reembolsos audit section from the preview. Blind close never
+          shows expected totals/system amounts; only the refund audit fields are rendered. */}
+      {previewRefunds && (
+        <DailyClosureRefundsSection
+          refundsSummary={previewRefunds.refundsSummary}
+          refundsByMethod={previewRefunds.refundsByMethod}
+          refundItems={previewRefunds.refundItems}
+          electronicRefunds={previewRefunds.electronicRefunds}
+        />
+      )}
 
       {/* Modal Secundario: Alerta de Todo en Cero */}
       <Modal

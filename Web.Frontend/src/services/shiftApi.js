@@ -87,6 +87,16 @@ export async function getCurrentShiftPaymentMethods() {
 }
 
 /**
+ * Previsualización del cierre diario: totales esperados (no visibles en el cierre ciego web) y
+ * devoluciones separadas (refundsSummary / electronicRefunds / refundItems).
+ * @param {string|Date} [dateUtc]
+ */
+export async function getDailyClosurePreview(dateUtc = new Date().toISOString()) {
+  const dateValue = dateUtc instanceof Date ? dateUtc.toISOString() : String(dateUtc);
+  return await api.get(`/api/dailyclosure/preview?dateUtc=${encodeURIComponent(dateValue)}`);
+}
+
+/**
  * Obtiene un reporte Z por ID de turno.
  */
 export async function getShiftReportById(shiftId) {
