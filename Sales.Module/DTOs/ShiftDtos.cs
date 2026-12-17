@@ -57,5 +57,18 @@ public class ShiftReportDto
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public decimal? DifferenceUsd { get; set; }
 
+    // Strict Payments vs Refunds separation: identical Devoluciones snapshot as Daily Closure.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ElectronicRefundClosureDto>? ElectronicRefunds { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public RefundsSummaryDto? RefundsSummary { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RefundByMethodDto>? RefundsByMethod { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<RefundItemDto>? RefundItems { get; set; }
+
     public List<ShiftReportDetailDto> Details { get; set; } = new();
 }

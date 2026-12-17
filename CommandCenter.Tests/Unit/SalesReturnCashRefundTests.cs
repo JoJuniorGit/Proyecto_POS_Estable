@@ -1226,7 +1226,9 @@ public sealed class SalesReturnCashRefundTests
 
         var closureTotals = await DailyClosureTestHelper.CreateService(h.SalesDb)
             .GetExpectedTotalsByPaymentMethodAsync(DateTime.UtcNow);
-        Assert.Equal(-1000m, closureTotals.Single(t => t.PaymentMethodId == ElectronicMethodId).ExpectedAmountBsS);
+        // Strict Payments vs Refunds separation: the electronic refund never nets the method row
+        // negative; incoming-only expected stays 0 and the payout is reported separately.
+        Assert.Equal(0m, closureTotals.Single(t => t.PaymentMethodId == ElectronicMethodId).ExpectedAmountBsS);
         Assert.Equal(0m, closureTotals.Single(t => t.PaymentMethodId == BsCashMethodId).ExpectedAmountBsS);
 
         // DEV PDF renders the electronic channel + reference.

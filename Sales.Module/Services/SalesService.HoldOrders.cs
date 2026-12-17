@@ -360,9 +360,11 @@ public partial class SalesService
 
                 if (isFullyPaid)
                 {
+                    decimal changeGivenBsS = 0m;
                     if (needsCashChange && _cashDrawerService != null && activeSession != null)
                     {
                         var (changeUsd, changeBsS) = CheckoutCalculationService.ComputeValidatedCashChange(-remainingBalanceBsS, paymentTotals.CashPaidBsS, sale.TotalUSD, anchoredHoldRate, toleranceBsS);
+                        changeGivenBsS = changeBsS;
 
                         string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);
                         int? cashMethodId = null;
@@ -428,6 +430,7 @@ public partial class SalesService
                         stockUserId: actingUserId?.ToString(),
                         addedCashIncomeTransactions,
                         changeMarker: $"__CHANGE_HOLD_{sale.Id}__",
+                        changeGivenBsS: changeGivenBsS,
                         idempotencyKey: idempotencyKey,
                         cancellationToken: cancellationToken);
                 }

@@ -682,10 +682,11 @@ public class CheckoutCalculationServiceTests
         var preview = await service.CalculatePreviewAsync(64, request);
 
         // Assert: vuelto = 40.00 − 33.00 = 7.00 Bs.S (0.70 USD); la fórmula canónica previa
-        // devolvía 8.80 Bs.S y regalaba el escalón de la política.
+        // devolvía 8.80 Bs.S y regalaba el escalón de la política. El vuelto no es ajuste de
+        // redondeo: el residuo tras entregarlo es cero.
         Assert.Equal(7.00m, preview.ChangeDueBsS);
         Assert.Equal(0.70m, preview.ChangeDueUSD);
-        Assert.Equal(7.00m, preview.RoundingAdjustment);
+        Assert.Equal(0m, preview.RoundingAdjustment);
         Assert.True(preview.IsFullyPaid);
     }
 

@@ -128,6 +128,33 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         return await GetExpectedTotalsForWindowAsync(startUtc, endUtc, localCurrency, cancellationToken);
     }
 
+    public async Task<DailyClosurePreviewDto> GetPreviewAsync(DateTime dateUtc, CancellationToken cancellationToken = default)
+    {
+        MonetaryProfileDto? monetaryProfile = await GetMonetaryProfileAsync(cancellationToken);
+        string localCurrency = MonetaryRateResolver.ResolveLocalCurrency(monetaryProfile);
+        var (startUtc, endUtc, _, _) = await ResolveClosureWindowAsync(dateUtc, cancellationToken);
+
+        var expectedTotals = await GetExpectedTotalsForWindowAsync(startUtc, endUtc, localCurrency, cancellationToken);
+        var refunds = await BuildRefundsSnapshotAsync(startUtc, endUtc, cancellationToken);
+        var electronicChangeOutflows = await BuildElectronicChangeOutflowsAsync(startUtc, endUtc, cancellationToken);
+        var resolvedRate = await MonetaryRateResolver.ResolveTodayRateForProfileAsync(
+            monetaryProfile,
+            _currencyRateService,
+            _rateProvider.GetEffectiveTodayRateAsync,
+            "la vista previa del cierre de caja",
+            cancellationToken);
+
+        return new DailyClosurePreviewDto(
+            dateUtc,
+            resolvedRate.SnapshotRate,
+            expectedTotals,
+            refunds.ElectronicRefunds,
+            refunds.Summary,
+            refunds.Summary.ByMethod,
+            refunds.Summary.Items,
+            electronicChangeOutflows);
+    }
+
     private bool IsSqliteProvider => _context.Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite";
 
     private async Task<List<ExpectedTotalDto>> GetExpectedTotalsForWindowAsync(
@@ -271,78 +298,33 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             }
         }
 
-        // Fase 1 (Anticipos): anticipos y anulaciones por medios electrónicos/bancarios (!IsCash).
-        // Los anticipos en efectivo físico (IsCash) entran por ledgerMovements (IsPhysicalCash = true).
+        // Fase 1 (Anticipos): solo anticipos electrónicos/bancarios ENTRANTES (!IsCash y Type=Income).
+        // Las anulaciones son egresos y no netean contra el esperado de cobros; los anticipos en
+        // efectivo físico entran por ledgerMovements (IsPhysicalCash = true).
         var nonCashAdvanceMovements = await _context.CashTransactions
             .AsNoTracking()
             .Where(ct => !ct.IsPhysicalCash
                 && ct.PaymentMethodId != null
-                && (ct.Source == CashTransactionSource.CustomerAdvance
-                    || ct.Source == CashTransactionSource.CustomerAdvanceVoid)
+                && ct.Source == CashTransactionSource.CustomerAdvance
+                && ct.Type == CashTransactionType.Income
                 && ct.TransactionTime >= startUtc
                 && ct.TransactionTime < endUtc)
-            .Select(ct => new { ct.Type, ct.AmountLocal, ct.AmountUsd, PaymentMethodId = ct.PaymentMethodId!.Value })
+            .Select(ct => new { ct.AmountLocal, ct.AmountUsd, PaymentMethodId = ct.PaymentMethodId!.Value })
             .ToListAsync(cancellationToken);
 
         foreach (var adv in nonCashAdvanceMovements)
         {
-            decimal signedLocal = adv.Type == CashTransactionType.Expense ? -adv.AmountLocal : adv.AmountLocal;
-            decimal signedUsd = adv.Type == CashTransactionType.Expense ? -adv.AmountUsd : adv.AmountUsd;
-            expectedByMethod[adv.PaymentMethodId] = expectedByMethod.GetValueOrDefault(adv.PaymentMethodId) + signedLocal;
-            expectedUsdByMethod[adv.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(adv.PaymentMethodId) + signedUsd;
+            expectedByMethod[adv.PaymentMethodId] = expectedByMethod.GetValueOrDefault(adv.PaymentMethodId) + adv.AmountLocal;
+            expectedUsdByMethod[adv.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(adv.PaymentMethodId) + adv.AmountUsd;
             if (adv.AmountUsd == 0m && adv.AmountLocal != 0m)
             {
                 methodsWithMissingNativeUsd.Add(adv.PaymentMethodId);
             }
         }
 
-        // Money Refund Wave 1 (2A): electronic refund payouts net against their own
-        // (non-cash) payment method, in a branch mutually exclusive with the physical ledger
-        // below. They never fall into the unattributed first-cash-method bucket.
-        var electronicRefundMovements = await _context.CashTransactions
-            .AsNoTracking()
-            .Where(ct => !ct.IsPhysicalCash
-                && ct.Source == CashTransactionSource.CreditRefund
-                && ct.PaymentMethodId != null
-                && ct.TransactionTime >= startUtc
-                && ct.TransactionTime < endUtc)
-            .Select(ct => new { ct.Type, ct.AmountLocal, ct.AmountUsd, PaymentMethodId = ct.PaymentMethodId!.Value })
-            .ToListAsync(cancellationToken);
-
-        foreach (var refund in electronicRefundMovements)
-        {
-            decimal signedLocal = refund.Type == CashTransactionType.Expense ? -refund.AmountLocal : refund.AmountLocal;
-            decimal signedUsd = refund.Type == CashTransactionType.Expense ? -refund.AmountUsd : refund.AmountUsd;
-            expectedByMethod[refund.PaymentMethodId] = expectedByMethod.GetValueOrDefault(refund.PaymentMethodId) + signedLocal;
-            expectedUsdByMethod[refund.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(refund.PaymentMethodId) + signedUsd;
-            if (refund.AmountUsd == 0m && refund.AmountLocal != 0m)
-            {
-                methodsWithMissingNativeUsd.Add(refund.PaymentMethodId);
-            }
-        }
-
-        // Multi-leg Change (S5): electronic change legs (IsPhysicalCash = false) net only
-        // against their own non-cash method. Physical expected cash stays physical.
-        var electronicChangeMovements = await _context.CashTransactions
-            .AsNoTracking()
-            .Where(ct => !ct.IsPhysicalCash
-                && ct.Source == CashTransactionSource.SalePayment
-                && ct.Type == CashTransactionType.Expense
-                && ct.PaymentMethodId != null
-                && ct.TransactionTime >= startUtc
-                && ct.TransactionTime < endUtc)
-            .Select(ct => new { ct.AmountLocal, ct.AmountUsd, PaymentMethodId = ct.PaymentMethodId!.Value })
-            .ToListAsync(cancellationToken);
-
-        foreach (var change in electronicChangeMovements)
-        {
-            expectedByMethod[change.PaymentMethodId] = expectedByMethod.GetValueOrDefault(change.PaymentMethodId) - change.AmountLocal;
-            expectedUsdByMethod[change.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(change.PaymentMethodId) - change.AmountUsd;
-            if (change.AmountUsd == 0m && change.AmountLocal != 0m)
-            {
-                methodsWithMissingNativeUsd.Add(change.PaymentMethodId);
-            }
-        }
+        // Strict Payments vs Refunds separation: electronic refunds (CreditRefund non-physical)
+        // and electronic change outflows (SalePayment Expense non-physical) are reported in their
+        // dedicated audit surfaces and never netted into incoming method expected totals.
 
         // Libro físico del turno. Solo aporta las fuentes que NO están ya representadas por los
         // cobros anteriores ni por la entidad de caja chica; de lo contrario el esperado se duplicaría:
@@ -466,16 +448,27 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             {
                 // 8.211-T3b2 (S8): la moneda persistida manda; el nombre solo es fallback legacy.
                 string methodCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name);
+                bool isCash = method.IsCash;
+                decimal expectedBsS = expectedByMethod.GetValueOrDefault(method.Id);
+                decimal expectedNativeUsd = expectedUsdByMethod.GetValueOrDefault(method.Id);
+                // Los métodos electrónicos son solo cobros entrantes: nunca quedan negativos por
+                // salidas legadas o reclasificaciones de la ventana.
+                if (!isCash)
+                {
+                    expectedBsS = Math.Max(0m, expectedBsS);
+                    expectedNativeUsd = Math.Max(0m, expectedNativeUsd);
+                }
+
                 decimal? nativeUsd = methodCurrency == PaymentMethodCurrencyResolver.Usd
                     && !methodsWithMissingNativeUsd.Contains(method.Id)
-                    ? expectedUsdByMethod.GetValueOrDefault(method.Id)
+                    ? expectedNativeUsd
                     : null;
 
                 return new ExpectedTotalDto
                 {
                     PaymentMethodId = method.Id,
                     PaymentMethodName = method.Name,
-                    ExpectedAmountBsS = expectedByMethod.GetValueOrDefault(method.Id),
+                    ExpectedAmountBsS = expectedBsS,
                     ExpectedAmountUsd = nativeUsd,
                     PaymentMethodCurrency = methodCurrency
                 };
@@ -533,12 +526,13 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
     // Model A (S4): per-cashier breakdown of a persisted closure. The money sources and their
     // dedup/exclusion rules mirror GetExpectedTotalsForWindowAsync exactly (sale payments by
-    // real payment date with the legacy floor fallback, voided-credit rule, non-cash advances
-    // and electronic refunds, then the physical ledger without SalePayment-Income /
-    // CreditPayment / PettyCash*), partitioned by the attributed user instead of by method.
-    // Petty cash deducts once through PettyCashExpenses (their ledger rows are excluded), and
-    // refund rows feed only the returns bucket because their payout already flows through the
-    // ledger/electronic-refund contributions — subtracting them again would double count.
+    // real payment date with the legacy floor fallback, voided-credit rule, incoming non-cash
+    // advances only, then the physical ledger without SalePayment-Income / CreditPayment /
+    // PettyCash*), partitioned by the attributed user instead of by method. Electronic refunds
+    // and electronic change outflows stay out of incoming expected totals. Petty cash deducts
+    // once through PettyCashExpenses (their ledger rows are excluded), and refund rows feed only
+    // the returns bucket because their payout already flows through the physical ledger
+    // contributions or the dedicated refunds audit — subtracting them again would double count.
     public async Task<DailyClosureCashierBreakdownDto?> GetCashierBreakdownByClosureIdAsync(
         int closureId,
         CancellationToken cancellationToken = default)
@@ -897,18 +891,16 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                     continue;
                 }
 
-                bool isAdvance = movement.Source is CashTransactionSource.CustomerAdvance or CashTransactionSource.CustomerAdvanceVoid;
-                bool isElectronicRefund = movement.Source == CashTransactionSource.CreditRefund;
-                bool isElectronicChange = movement.Source == CashTransactionSource.SalePayment
-                    && movement.Type == CashTransactionType.Expense;
-                if (!isAdvance && !isElectronicRefund && !isElectronicChange)
+                // Same incoming-only rule as expected totals: only incoming non-cash customer
+                // advances contribute; electronic refunds/change outflows are never netted.
+                bool isIncomingAdvance = movement.Source == CashTransactionSource.CustomerAdvance
+                    && movement.Type == CashTransactionType.Income;
+                if (!isIncomingAdvance)
                 {
                     continue;
                 }
 
-                decimal signedLocal = movement.Type == CashTransactionType.Expense ? -movement.AmountLocal : movement.AmountLocal;
-                decimal signedUsd = movement.Type == CashTransactionType.Expense ? -movement.AmountUsd : movement.AmountUsd;
-                AddContribution(ResolveCashTransactionUser(movement), movement.PaymentMethodId, signedLocal, signedUsd);
+                AddContribution(ResolveCashTransactionUser(movement), movement.PaymentMethodId, movement.AmountLocal, movement.AmountUsd);
                 continue;
             }
 
@@ -1257,9 +1249,16 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     {
         var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
         var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
-        var electronicRefunds = await BuildPersistedClosureElectronicRefundsAsync(closure, cancellationToken);
+        var refunds = await BuildPersistedClosureRefundsAsync(closure, cancellationToken);
         var electronicChangeOutflows = await BuildPersistedClosureElectronicChangeOutflowsAsync(closure, cancellationToken);
-        var dto = ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary, electronicRefunds);
+        var dto = ShiftReportMapper.MapClosure(
+            closure,
+            pettyCashSummary,
+            creditSummary,
+            refunds.ElectronicRefunds,
+            refunds.Summary,
+            refunds.Summary.ByMethod,
+            refunds.Summary.Items);
         if (electronicChangeOutflows is { Count: > 0 })
         {
             dto = dto with { ElectronicChangeOutflows = electronicChangeOutflows };
@@ -1654,6 +1653,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 }
             }
 
+            var refundsSummary = savedClosure.RefundsSummary ?? RefundsSummaryDto.Empty;
             var result = new CloseShiftResult(
                 savedClosure.Id,
                 resolvedUser.CashierName,
@@ -1663,7 +1663,11 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 reportDetails,
                 expectedClosingBalanceUsd,
                 actualClosingBalanceUsd,
-                differenceUsd);
+                differenceUsd,
+                savedClosure.ElectronicRefunds ?? Array.Empty<ElectronicRefundClosureDto>(),
+                refundsSummary,
+                savedClosure.RefundsByMethod ?? refundsSummary.ByMethod,
+                savedClosure.RefundItems ?? refundsSummary.Items);
 
             // SRE-02a: el registro de idempotencia se persiste dentro de la MISMA transacción
             // Serializable que el cierre. Si el proceso cae antes del commit, no queda ni cierre
@@ -1781,10 +1785,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             pettyCashWindowStartUtc,
             pettyCashWindowEndUtc,
             cancellationToken);
-        var electronicRefunds = await BuildElectronicRefundsAsync(
-            pettyCashWindowStartUtc,
-            pettyCashWindowEndUtc,
-            cancellationToken);
+        var refunds = await BuildPersistedClosureRefundsAsync(persisted, cancellationToken);
         var electronicChangeOutflows = await BuildElectronicChangeOutflowsAsync(
             pettyCashWindowStartUtc,
             pettyCashWindowEndUtc,
@@ -1794,7 +1795,10 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             persisted,
             pettyCashSummary,
             creditSummary,
-            electronicRefunds.Count > 0 ? electronicRefunds : null);
+            refunds.ElectronicRefunds,
+            refunds.Summary,
+            refunds.Summary.ByMethod,
+            refunds.Summary.Items);
         return electronicChangeOutflows.Count > 0
             ? dto with { ElectronicChangeOutflows = electronicChangeOutflows }
             : dto;
@@ -1831,13 +1835,16 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         return await BuildCustomerCreditSummaryAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
     }
 
-    private async Task<IReadOnlyList<ElectronicRefundClosureDto>?> BuildPersistedClosureElectronicRefundsAsync(
+    private sealed record ClosureRefundsSnapshot(
+        IReadOnlyList<ElectronicRefundClosureDto> ElectronicRefunds,
+        RefundsSummaryDto Summary);
+
+    private async Task<ClosureRefundsSnapshot> BuildPersistedClosureRefundsAsync(
         DailyClosure closure,
         CancellationToken cancellationToken)
     {
         var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
-        var refunds = await BuildElectronicRefundsAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
-        return refunds.Count > 0 ? refunds : null;
+        return await BuildRefundsSnapshotAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
     }
 
     private async Task<IReadOnlyList<ElectronicChangeClosureDto>?> BuildPersistedClosureElectronicChangeOutflowsAsync(
@@ -1890,9 +1897,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             .ToList();
     }
 
-    // Money Refund Wave 1 (2A): dedicated electronic-refunds audit surface for the window,
-    // read from the persisted SalesReturn payout snapshot (never parsed from Description).
-    private async Task<IReadOnlyList<ElectronicRefundClosureDto>> BuildElectronicRefundsAsync(
+    // Strict Payments vs Refunds separation: dedicated Devoluciones snapshot for the window,
+    // derived deterministically from persisted SalesReturn settlement rows (physical + electronic).
+    private async Task<ClosureRefundsSnapshot> BuildRefundsSnapshotAsync(
         DateTime startUtc,
         DateTime endUtc,
         CancellationToken cancellationToken,
@@ -1904,28 +1911,136 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             .Include(r => r.OriginalOrder)
             .Include(r => r.CreatedByUser)
             .Include(r => r.AuthorizedByUser)
+            .Include(r => r.RefundPayoutMethod)
             .Where(r => r.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
-                && r.RefundIsPhysicalCash == false
+                && (r.RefundedLocal != 0m || r.RefundedUsd != 0m)
                 && r.CreatedAtUtc >= startUtc
                 && (endInclusive ? r.CreatedAtUtc <= endUtc : r.CreatedAtUtc < endUtc))
             .OrderBy(r => r.CreatedAtUtc)
             .ThenBy(r => r.Id)
             .ToListAsync(cancellationToken);
 
-        return returns
-            .Select(r => new ElectronicRefundClosureDto(
-                r.ReturnNumber,
-                r.OriginalOrderId,
-                r.OriginalOrder?.InvoiceNumber,
-                r.CreatedAtUtc,
-                r.RefundPayoutMethodName,
-                r.RefundCurrencyCode,
-                r.RefundReferenceNumber,
-                r.RefundedUsd,
-                r.RefundedLocal,
-                r.CreatedByUser?.Name ?? (r.CreatedByUserId.HasValue ? $"Usuario #{r.CreatedByUserId.Value}" : "Sistema"),
-                r.AuthorizedByUser?.Name ?? (r.AuthorizedByUserId.HasValue ? $"Usuario #{r.AuthorizedByUserId.Value}" : null)))
+        var items = new List<RefundItemDto>(returns.Count);
+        var electronicRefunds = new List<ElectronicRefundClosureDto>();
+        foreach (var returnRow in returns)
+        {
+            bool isPhysicalCash = returnRow.RefundIsPhysicalCash != false;
+            string methodName = ResolveRefundMethodName(returnRow);
+            string currencyCode = ResolveRefundCurrencyCode(returnRow);
+            string cashierName = returnRow.CreatedByUser?.Name
+                ?? (returnRow.CreatedByUserId.HasValue ? $"Usuario #{returnRow.CreatedByUserId.Value}" : "Sistema");
+            string? authorizerName = returnRow.AuthorizedByUser?.Name
+                ?? (returnRow.AuthorizedByUserId.HasValue ? $"Usuario #{returnRow.AuthorizedByUserId.Value}" : null);
+
+            items.Add(new RefundItemDto(
+                returnRow.Id,
+                returnRow.ReturnNumber,
+                returnRow.OriginalOrderId,
+                returnRow.OriginalOrder?.InvoiceNumber,
+                returnRow.CreatedAtUtc,
+                returnRow.RefundPayoutMethodId,
+                methodName,
+                currencyCode,
+                isPhysicalCash,
+                returnRow.RefundReferenceNumber,
+                returnRow.RefundedLocal,
+                returnRow.RefundedUsd,
+                cashierName,
+                authorizerName));
+
+            if (!isPhysicalCash)
+            {
+                electronicRefunds.Add(new ElectronicRefundClosureDto(
+                    returnRow.ReturnNumber,
+                    returnRow.OriginalOrderId,
+                    returnRow.OriginalOrder?.InvoiceNumber,
+                    returnRow.CreatedAtUtc,
+                    methodName,
+                    currencyCode,
+                    returnRow.RefundReferenceNumber,
+                    returnRow.RefundedUsd,
+                    returnRow.RefundedLocal,
+                    cashierName,
+                    authorizerName));
+            }
+        }
+
+        decimal totalLocal = Math.Round(items.Sum(item => item.AmountBsS), 2, MidpointRounding.AwayFromZero);
+        decimal totalUsd = Math.Round(items.Sum(item => item.AmountUsd), 4, MidpointRounding.AwayFromZero);
+        var physicalItems = items.Where(item => item.IsPhysicalCash).ToList();
+        var electronicItems = items.Where(item => !item.IsPhysicalCash).ToList();
+        decimal physicalLocal = Math.Round(physicalItems.Sum(item => item.AmountBsS), 2, MidpointRounding.AwayFromZero);
+        decimal physicalUsd = Math.Round(physicalItems.Sum(item => item.AmountUsd), 4, MidpointRounding.AwayFromZero);
+        decimal electronicLocal = Math.Round(electronicItems.Sum(item => item.AmountBsS), 2, MidpointRounding.AwayFromZero);
+        decimal electronicUsd = Math.Round(electronicItems.Sum(item => item.AmountUsd), 4, MidpointRounding.AwayFromZero);
+
+        var byMethod = items
+            .GroupBy(item => new
+            {
+                item.PaymentMethodId,
+                MethodNameWhenIdMissing = item.PaymentMethodId.HasValue ? string.Empty : item.PaymentMethodName,
+                item.CurrencyCode,
+                item.IsPhysicalCash
+            })
+            .Select(group => new RefundByMethodDto(
+                group.Key.PaymentMethodId,
+                group.First().PaymentMethodName,
+                group.Key.CurrencyCode,
+                group.Key.IsPhysicalCash,
+                !group.Key.IsPhysicalCash,
+                group.Count(),
+                Math.Round(group.Sum(item => item.AmountBsS), 2, MidpointRounding.AwayFromZero),
+                Math.Round(group.Sum(item => item.AmountUsd), 4, MidpointRounding.AwayFromZero)))
+            .OrderBy(group => group.PaymentMethodName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(group => group.CurrencyCode, StringComparer.Ordinal)
+            .ThenBy(group => group.IsPhysicalCash)
             .ToList();
+
+        var summary = new RefundsSummaryDto(
+            totalLocal,
+            totalUsd,
+            physicalLocal,
+            physicalUsd,
+            electronicLocal,
+            electronicUsd,
+            byMethod,
+            items);
+
+        return new ClosureRefundsSnapshot(electronicRefunds, summary);
+    }
+
+    private static string ResolveRefundMethodName(SalesReturn salesReturn)
+    {
+        if (!string.IsNullOrWhiteSpace(salesReturn.RefundPayoutMethodName))
+        {
+            return salesReturn.RefundPayoutMethodName!;
+        }
+
+        if (salesReturn.RefundPayoutMethod is not null && !string.IsNullOrWhiteSpace(salesReturn.RefundPayoutMethod.Name))
+        {
+            return salesReturn.RefundPayoutMethod.Name;
+        }
+
+        return salesReturn.RefundPayoutMethodId.HasValue
+            ? $"Método #{salesReturn.RefundPayoutMethodId.Value}"
+            : "Desconocido";
+    }
+
+    private static string ResolveRefundCurrencyCode(SalesReturn salesReturn)
+    {
+        if (!string.IsNullOrWhiteSpace(salesReturn.RefundCurrencyCode))
+        {
+            return salesReturn.RefundCurrencyCode!;
+        }
+
+        if (salesReturn.RefundPayoutMethod is not null)
+        {
+            return PaymentMethodCurrencyResolver.ResolveStoredOrName(
+                salesReturn.RefundPayoutMethod.Currency,
+                salesReturn.RefundPayoutMethod.Name);
+        }
+
+        return PaymentMethodCurrencyResolver.LocalCurrency;
     }
 
     private async Task<CustomerCreditClosureSummaryDto?> BuildCustomerCreditSummaryAsync(

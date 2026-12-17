@@ -186,27 +186,35 @@ public class ShiftsController : ControllerBase
         }
     }
 
-    private static ShiftReportDto MapShiftReport(CloseShiftResult result) => new()
+    private static ShiftReportDto MapShiftReport(CloseShiftResult result)
     {
-        ShiftId = result.ClosureId,
-        CashierName = result.CashierName,
-        CashierCedula = result.CashierCedula,
-        ClosedAt = result.ClosedAt,
-        ExchangeRate = result.ExchangeRate,
-        ExpectedClosingBalanceUsd = result.ExpectedClosingBalanceUsd,
-        ActualClosingBalanceUsd = result.ActualClosingBalanceUsd,
-        DifferenceUsd = result.DifferenceUsd,
-        Details = result.Details.Select(d => new ShiftReportDetailDto
+        var refundsSummary = result.RefundsSummary ?? RefundsSummaryDto.Empty;
+        return new ShiftReportDto
         {
-            PaymentMethodId = d.PaymentMethodId,
-            PaymentMethodName = d.PaymentMethodName,
-            Currency = d.Currency,
-            DeclaredAmount = d.DeclaredAmount,
-            SystemAmount = d.SystemAmount,
-            Difference = d.Difference,
-            Status = d.Status
-        }).ToList()
-    };
+            ShiftId = result.ClosureId,
+            CashierName = result.CashierName,
+            CashierCedula = result.CashierCedula,
+            ClosedAt = result.ClosedAt,
+            ExchangeRate = result.ExchangeRate,
+            ExpectedClosingBalanceUsd = result.ExpectedClosingBalanceUsd,
+            ActualClosingBalanceUsd = result.ActualClosingBalanceUsd,
+            DifferenceUsd = result.DifferenceUsd,
+            ElectronicRefunds = result.ElectronicRefunds ?? Array.Empty<ElectronicRefundClosureDto>(),
+            RefundsSummary = refundsSummary,
+            RefundsByMethod = result.RefundsByMethod ?? refundsSummary.ByMethod,
+            RefundItems = result.RefundItems ?? refundsSummary.Items,
+            Details = result.Details.Select(d => new ShiftReportDetailDto
+            {
+                PaymentMethodId = d.PaymentMethodId,
+                PaymentMethodName = d.PaymentMethodName,
+                Currency = d.Currency,
+                DeclaredAmount = d.DeclaredAmount,
+                SystemAmount = d.SystemAmount,
+                Difference = d.Difference,
+                Status = d.Status
+            }).ToList()
+        };
+    }
 
     [HttpGet("current/report")]
     [Authorize(Roles = "Admin,Manager,Cashier")]
@@ -322,6 +330,7 @@ public class ShiftsController : ControllerBase
             ? (resolvedCedula ?? "V-00000000")
             : (closure.Observation ?? "V-00000000");
 
+        var refundsSummary = closure.RefundsSummary ?? RefundsSummaryDto.Empty;
         return Ok(new ShiftReportDto
         {
             ShiftId = closure.Id,
@@ -333,6 +342,10 @@ public class ShiftsController : ControllerBase
             ExpectedClosingBalanceUsd = closure.ExpectedClosingBalanceUsd,
             ActualClosingBalanceUsd = closure.ActualClosingBalanceUsd,
             DifferenceUsd = closure.DifferenceUsd,
+            ElectronicRefunds = closure.ElectronicRefunds ?? Array.Empty<ElectronicRefundClosureDto>(),
+            RefundsSummary = refundsSummary,
+            RefundsByMethod = closure.RefundsByMethod ?? refundsSummary.ByMethod,
+            RefundItems = closure.RefundItems ?? refundsSummary.Items,
             Details = details
         });
     }

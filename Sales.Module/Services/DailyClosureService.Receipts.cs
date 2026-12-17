@@ -147,7 +147,49 @@ public partial class DailyClosureService
                     sb.AppendLine($"  Reducción CxC por Devolución: USD {MoneyFormat.Number(ccs.ReturnCxcReducedUsd, format)}");
                 }
             }
-            if (closure.ElectronicRefunds is { Count: > 0 } electronicRefunds)
+            if (closure.RefundsSummary is { } refundsSummary)
+            {
+                sb.AppendLine("------------------------------------------------------------------------------------------");
+                sb.AppendLine("DEVOLUCIONES / REEMBOLSOS (INCLUYE DEVOLUCIONES ELECTRÓNICAS):");
+                sb.AppendLine($"  Total devoluciones:  {currencyLabel} {MoneyFormat.Number(refundsSummary.TotalRefundsBsS, format)} / USD {MoneyFormat.Number(refundsSummary.TotalRefundsUsd, format)}");
+                sb.AppendLine($"  Físico:              {currencyLabel} {MoneyFormat.Number(refundsSummary.PhysicalRefundsBsS, format)} / USD {MoneyFormat.Number(refundsSummary.PhysicalRefundsUsd, format)}");
+                sb.AppendLine($"  Electrónico:         {currencyLabel} {MoneyFormat.Number(refundsSummary.ElectronicRefundsBsS, format)} / USD {MoneyFormat.Number(refundsSummary.ElectronicRefundsUsd, format)}");
+                if (refundsSummary.ByMethod.Count > 0)
+                {
+                    sb.AppendLine("  Por método:");
+                    foreach (var refundMethod in refundsSummary.ByMethod)
+                    {
+                        bool isUsdMethod = string.Equals(
+                            refundMethod.CurrencyCode,
+                            PaymentMethodCurrencyResolver.Usd,
+                            StringComparison.OrdinalIgnoreCase);
+                        string displayCurrency = isUsdMethod ? PaymentMethodCurrencyResolver.Usd : currencyLabel;
+                        decimal displayAmount = isUsdMethod ? refundMethod.TotalUsd : refundMethod.TotalBsS;
+                        string classLabel = refundMethod.IsPhysicalCash ? "Físico" : "Electrónico";
+                        sb.AppendLine($"    {refundMethod.PaymentMethodName}  {displayCurrency} {MoneyFormat.Number(displayAmount, format)}  {classLabel}");
+                    }
+                }
+                if (refundsSummary.Items.Count > 0)
+                {
+                    sb.AppendLine("  Detalle:");
+                    foreach (var refundItem in refundsSummary.Items)
+                    {
+                        string classLabel = refundItem.IsPhysicalCash ? "Físico" : "Electrónico";
+                        string reference = string.IsNullOrWhiteSpace(refundItem.ReferenceNumber)
+                            ? "-"
+                            : refundItem.ReferenceNumber!;
+                        sb.AppendLine(
+                            $"    {refundItem.ReturnNumber}  Factura {(refundItem.InvoiceNumber?.ToString() ?? refundItem.SaleId.ToString())} "
+                            + $"{refundItem.PaymentMethodName}  {currencyLabel} {MoneyFormat.Number(refundItem.AmountBsS, format)} / USD {MoneyFormat.Number(refundItem.AmountUsd, format)} "
+                            + $"{classLabel}  Ref: {reference}  Cajero: {refundItem.CashierName}  Autorizador: {refundItem.AuthorizedByUserName ?? "-"}");
+                    }
+                }
+                else
+                {
+                    sb.AppendLine("  Sin devoluciones registradas en el turno.");
+                }
+            }
+            else if (closure.ElectronicRefunds is { Count: > 0 } electronicRefunds)
             {
                 sb.AppendLine("------------------------------------------------------------------------------------------");
                 sb.AppendLine("DEVOLUCIONES ELECTRÓNICAS (INFORMATIVO):");

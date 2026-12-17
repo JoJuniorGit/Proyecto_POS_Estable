@@ -38,7 +38,16 @@ public sealed record DailyClosureResponseDto(
     // Multi-leg Change (S5): non-physical change legs are reported separately from physical
     // drawer cash. Null/omitted when the closure window has no electronic change outflows.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<ElectronicChangeClosureDto>? ElectronicChangeOutflows = null);
+    IReadOnlyList<ElectronicChangeClosureDto>? ElectronicChangeOutflows = null,
+    // Strict Payments vs Refunds separation: dedicated Devoluciones snapshot. Service responses
+    // always populate the summary and top-level arrays (empty when zero); legacy direct mappings
+    // omit them to preserve the historical golden JSON.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    RefundsSummaryDto? RefundsSummary = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<RefundByMethodDto>? RefundsByMethod = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<RefundItemDto>? RefundItems = null);
 
 /// <summary>
 /// Money Refund Wave 1 (2A): one electronic (non-physical-cash) refund payout of the closure

@@ -41,7 +41,17 @@ public sealed record CloseShiftResult(
     // al formulario previo.
     decimal? ExpectedClosingBalanceUsd = null,
     decimal? ActualClosingBalanceUsd = null,
-    decimal? DifferenceUsd = null)
+    decimal? DifferenceUsd = null,
+    // Strict Payments vs Refunds separation: Devoluciones snapshot populated by the service so
+    // both the live response and its idempotent replay carry the same separated refunds data.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<ElectronicRefundClosureDto>? ElectronicRefunds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    RefundsSummaryDto? RefundsSummary = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<RefundByMethodDto>? RefundsByMethod = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<RefundItemDto>? RefundItems = null)
 {
     /// <summary>
     /// #2: resultado de la escritura best-effort de comprobantes. true = al menos un directorio
@@ -79,6 +89,7 @@ public interface IAtomicIdempotentClosureService
 public interface IDailyClosureService
 {
     Task<List<ExpectedTotalDto>> GetExpectedTotalsByPaymentMethodAsync(DateTime dateUtc, CancellationToken cancellationToken = default);
+    Task<DailyClosurePreviewDto> GetPreviewAsync(DateTime dateUtc, CancellationToken cancellationToken = default);
     Task<CloseShiftResult> CreateClosureFromCommandAsync(CreateClosureCommand command, CancellationToken cancellationToken);
     Task<DailyClosureResponseDto?> GetClosureAsync(int id, CancellationToken cancellationToken = default);
     Task<DailyClosureResponseDto?> GetClosureByDateAsync(DateOnly localDate, CancellationToken cancellationToken = default);

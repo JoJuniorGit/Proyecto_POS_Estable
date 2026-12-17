@@ -49,7 +49,7 @@ public partial class SalesService
     // Multi-leg Change (S2/S5): explicit ChangeLegs are validated and persisted as one Expense
     // CashTransaction per leg; the automatic local-cash path stays available only when enabled
     // and every effective tender is in the local Bs.S currency.
-    private async Task RecordCheckoutCashChangeAsync(
+    private async Task<decimal> RecordCheckoutCashChangeAsync(
         Sale sale,
         MonetaryProfileSnapshot monetaryProfile,
         Dictionary<int, PaymentMethod> paymentMethodsDict,
@@ -76,7 +76,7 @@ public partial class SalesService
                 throw new ArgumentException("No hay vuelto a entregar para esta venta; no envíe ChangeLegs.");
             }
 
-            return;
+            return 0m;
         }
 
         bool paymentsAreBsSOnly = ResolvePaymentsAreBsSOnly(sale, monetaryProfile, paymentMethodsDict);
@@ -97,7 +97,7 @@ public partial class SalesService
                 exchangeRate,
                 activeSessionId,
                 cancellationToken);
-            return;
+            return changeBsS;
         }
 
         await RecordExplicitChangeLegsAsync(
@@ -112,6 +112,7 @@ public partial class SalesService
             toleranceBsS,
             activeSessionId,
             cancellationToken);
+        return changeBsS;
     }
 
     private static bool ResolvePaymentsAreBsSOnly(

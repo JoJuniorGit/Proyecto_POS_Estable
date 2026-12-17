@@ -457,7 +457,7 @@ public class AuthenticationTests
     }
 
     [Fact]
-    public async Task Logout_DoesNotRotateSecurityStamp_OrInvalidateOtherUserSessions()
+    public async Task Logout_RotatesSecurityStampImmediately()
     {
         using var db = GetInMemorySalesDbContext();
         var config = GetMockConfiguration();
@@ -476,7 +476,8 @@ public class AuthenticationTests
         var result = await controller.LogoutAsync();
 
         Assert.IsType<OkObjectResult>(result);
-        Assert.Equal(0, stampValidator.RevokeCalls);
+        // Bug 2.4: logout revoca de inmediato mediante la rotación del SecurityStamp.
+        Assert.Equal(1, stampValidator.RevokeCalls);
         Assert.Equal(0, stampValidator.InvalidateSessionsCalls);
 
         var setCookieHeader = httpContext.Response.Headers["Set-Cookie"].ToString();

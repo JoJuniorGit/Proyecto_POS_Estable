@@ -23,9 +23,9 @@ using Xunit;
 namespace CommandCenter.Tests.Unit;
 
 /// <summary>
-/// 15B/S1-S2/S11: prueba a nivel de datos que el logout cierra solo la sesion del llamador (no rota
-/// el SecurityStamp persistido ni invalida el JWT de otra terminal), mientras que cambio de clave,
-/// baja y revocacion por Admin siguen rotando el sello y desconectando todas las sesiones.
+/// Bug 2.4: el logout revoca de inmediato el JWT del llamador y cualquier token previo del usuario
+/// mediante la rotación del SecurityStamp (y expulsa sus sesiones), conservando la liberación de
+/// claims limitada a la sesión del llamador y el borrado de la cookie.
 /// </summary>
 public class LogoutDeviceIsolationTests
 {
@@ -70,7 +70,7 @@ public class LogoutDeviceIsolationTests
     }
 
     [Fact]
-    public async Task Logout_OnDeviceA_KeepsDeviceBStampValid_AndReleasesOnlySessionA()
+    public async Task Logout_OnDeviceA_RotatesStamp_InvalidatesDeviceBToken_AndReleasesOnlySessionA()
     {
         using var db = TestDatabaseFactory.CreateSalesDbContext();
         var user = new User
@@ -116,13 +116,13 @@ public class LogoutDeviceIsolationTests
 
         db.ChangeTracker.Clear();
         var persisted = await db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id);
-        Assert.Equal("shared-session-stamp", persisted.SecurityStamp);
+        Assert.NotEqual("shared-session-stamp", persisted.SecurityStamp);
 
-        Assert.True(
+        Assert.False(
             await realValidator.ValidateStampAsync(user.Id, stampB, forceImmediateCheck: true),
-            "El sello embebido en el JWT de la terminal B debe seguir siendo valido tras el logout de A.");
+            "El logout debe revocar de inmediato el JWT previo de la terminal B al rotar el sello.");
 
-        Assert.Equal(0, recordingValidator.RevokeCalls);
+        Assert.Equal(1, recordingValidator.RevokeCalls);
         Assert.Equal(0, recordingValidator.InvalidateSessionsCalls);
 
         claimService.Verify(
@@ -257,9 +257,9 @@ public class LogoutDeviceIsolationTests
     }
 
     /// <summary>
-    /// Decorador de prueba: ValidateStampAsync delega en el validador real (lee el SecurityStamp
-    /// persistido), y los metodos de revocacion solo se cuentan para demostrar que el logout no
-    /// los invoca. No delegan para que una regresion no mute la BD y oculte la asercion.
+    /// Decorador de prueba: ValidateStampAsync y RevokeUserStampAsync delegan en el validador real
+    /// (lee y rota el SecurityStamp persistido); InvalidateSessionsAsync solo se cuenta para
+    /// verificar que el logout no duplica la invalidación.
     /// </summary>
     private sealed class RecordingSecurityStampValidator(ISecurityStampValidator inner) : ISecurityStampValidator
     {
@@ -278,7 +278,7 @@ public class LogoutDeviceIsolationTests
         public Task RevokeUserStampAsync(int userId)
         {
             RevokeCalls++;
-            return Task.CompletedTask;
+            return inner.RevokeUserStampAsync(userId);
         }
 
         public Task InvalidateUserSessionsAsync(int userId)

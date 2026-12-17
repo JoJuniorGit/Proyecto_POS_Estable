@@ -52,6 +52,7 @@ public partial class SalesService
         string? stockUserId,
         IReadOnlyList<CashTransaction> addedCashIncomeTransactions,
         string changeMarker,
+        decimal changeGivenBsS = 0m,
         SaleDeliveryStatus? deliveryStatus = null,
         Func<Task>? beforeStockDeduction = null,
         string? idempotencyKey = null,
@@ -81,10 +82,11 @@ public partial class SalesService
         sale.FinalPaidAmountBsS = PricingCalculator.RoundToDigital(totalPaidBsS);
         ApplyLocalCostSnapshots(sale);
 
+        // Bug 2.3: el ajuste persistido es solo el residuo de redondeo; el vuelto entregado se resta.
         decimal remainingUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
         sale.RoundingAdjustment = CheckoutCalculationService.ComputeRoundingAdjustment(
             remainingUsd,
-            totalPaidBsS - sale.TotalBsS);
+            totalPaidBsS - sale.TotalBsS - changeGivenBsS);
 
         var paymentsToRemove = sale.Payments.Where(p => p.Amount == 0m && p.AmountBsS == 0m).ToList();
         foreach (var payment in paymentsToRemove)

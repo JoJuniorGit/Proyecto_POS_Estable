@@ -307,7 +307,7 @@ public class DailyClosureServiceUnitTests
     }
 
     [Fact]
-    public async Task GetExpectedTotalsByPaymentMethodAsync_CreditRefundExpense_NetsPhysicalAndElectronicInTheirOwnMethods()
+    public async Task GetExpectedTotalsByPaymentMethodAsync_CreditRefundPhysicalNetsInItsMethodAndElectronicIsNotNetted()
     {
         var (service, context) = CreateService();
         await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
@@ -337,8 +337,8 @@ public class DailyClosureServiceUnitTests
             SaleId = 730,
             TransactionTime = now.AddDays(-3)
         });
-        // Reembolso electrónico (Wave 1): Pago Móvil (método 4 del seed estándar) netea contra
-        // su propio método, nunca contra la gaveta física ni el primer método de efectivo.
+        // Reembolso electrónico (Wave 1): Pago Móvil (método 4 del seed estándar) no netea contra
+        // el esperado de cobros (incoming-only); se reporta en la sección separada de Devoluciones.
         context.CashTransactions.Add(new CashTransaction
         {
             Type = CashTransactionType.Expense,
@@ -356,9 +356,10 @@ public class DailyClosureServiceUnitTests
         var totals = await service.GetExpectedTotalsByPaymentMethodAsync(now);
 
         // 1000 Bs.S del pago inicial − 200 Bs.S del reembolso físico de la ventana; el método
-        // físico queda intacto en 800 y el electrónico netea −400 en Pago Móvil.
+        // físico queda en 800 y el reembolso electrónico no netea contra el esperado de Pago Móvil
+        // (incoming-only, nunca negativo; se reporta en la sección separada de Devoluciones).
         Assert.Equal(800m, totals.First(t => t.PaymentMethodId == 1).ExpectedAmountBsS);
-        Assert.Equal(-400m, totals.First(t => t.PaymentMethodId == 4).ExpectedAmountBsS);
+        Assert.Equal(0m, totals.First(t => t.PaymentMethodId == 4).ExpectedAmountBsS);
         Assert.Equal(0m, totals.First(t => t.PaymentMethodId == 2).ExpectedAmountBsS);
     }
 

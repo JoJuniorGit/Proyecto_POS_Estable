@@ -652,7 +652,8 @@ public class Phase4FinancialIntegrityAndPreviewTests
         Assert.Equal(SaleStatus.Completed, saved.Status);
         Assert.Equal(33.00m, saved.TotalBsS);
         Assert.Equal(40.00m, saved.FinalPaidAmountBsS);
-        Assert.Equal(7.00m, saved.RoundingAdjustment);
+        // Bug 2.3: el vuelto (7.00) se registra como egreso y no como ajuste de redondeo.
+        Assert.Equal(0m, saved.RoundingAdjustment);
         cashDrawer.Verify(
             c => c.RecordSaleChangeAsync(1, 0.70m, 7.00m, 10m, It.IsAny<string>(), sale.Id, 1, It.IsAny<decimal>(), It.IsAny<System.Threading.CancellationToken>()),
             Times.Once);
@@ -751,7 +752,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
 
     // Caso 6: vuelto/efectivo redondeado con la regla de siempre (línea ExactMath, pago entero).
     [Fact]
-    public async Task CompleteSale_CashRoundedChange_CapturesVueltoAndRoundingAdjustment()
+    public async Task CompleteSale_CashRoundedChange_CapturesVueltoAndZeroRoundingAdjustment()
     {
         using var context = CreateInMemoryContext();
         var (service, cashDrawer) = CreateSalesServiceWithCashPolicy(context, neverRoundDownSetting: null);
@@ -771,7 +772,8 @@ public class Phase4FinancialIntegrityAndPreviewTests
         Assert.Equal(SaleStatus.Completed, saved.Status);
         Assert.Equal(14.40m, saved.TotalBsS);
         Assert.Equal(15.00m, saved.FinalPaidAmountBsS);
-        Assert.Equal(0.60m, saved.RoundingAdjustment);
+        // Bug 2.3: el vuelto (0.60) no contamina el ajuste de redondeo persistido.
+        Assert.Equal(0m, saved.RoundingAdjustment);
         cashDrawer.Verify(
             c => c.RecordSaleChangeAsync(1, 0.06m, 0.60m, 10m, It.IsAny<string>(), sale.Id, 1, It.IsAny<decimal>(), It.IsAny<System.Threading.CancellationToken>()),
             Times.Once);

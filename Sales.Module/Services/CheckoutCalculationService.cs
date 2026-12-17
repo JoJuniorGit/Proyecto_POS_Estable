@@ -160,7 +160,6 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         // si sobra tolerancia (0.05 USD por dominio) en al menos uno de los dos dominios.
         bool isFullyPaid = !IsUnderpaidInBothDomains(remainingUsd, remainingBsS, rate);
         decimal paidBsSMinusTotalBsS = totalPaidBsS - totalBsS;
-        decimal roundingAdjustment = ComputeRoundingAdjustment(remainingUsd, paidBsSMinusTotalBsS);
 
         // 8.185-T3 (decisión mantenedor): vuelto DUAL espejo del completar venta — el exceso se mide
         // contra el total EFECTIVO en el dominio Bs.S. Exacto al efectivo => sin vuelto (el escalón
@@ -172,6 +171,11 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             totalUsd,
             rate,
             toleranceBsS);
+
+        // Bug 2.3: el vuelto entregado no es ajuste de redondeo; solo queda el residuo tras devolverlo.
+        decimal roundingAdjustment = ComputeRoundingAdjustment(
+            remainingUsd,
+            paidBsSMinusTotalBsS - changeBsS);
 
         // 8.186-T3 (S2): el USD efectivo es el inverso del MISMO TotalBsS efectivo devuelto, con
         // la MISMA tasa del preview (garantía: EffectiveTotalUSD == round(TotalBsS / rate, 4));

@@ -100,22 +100,31 @@ public class AuthController : ControllerBase
     {
         var idClaim = User?.FindFirst(ClaimTypes.NameIdentifier)?.Value
                    ?? User?.FindFirst("sub")?.Value;
-        if (int.TryParse(idClaim, out int uid) && _claimService != null)
+        if (int.TryParse(idClaim, out int uid))
         {
-            // 15B/S1: el logout cierra solo la sesion del llamador. Rotar SecurityStamp aqui
-            // revocaba todos los JWT del usuario y expulsaba sus demas terminales; esa rotacion
-            // queda reservada a cambio de clave, baja y revocacion por Admin (S2).
-            var sessionId = Request?.Headers["X-Claim-Session"].ToString();
-            if (!string.IsNullOrWhiteSpace(sessionId))
+            if (_claimService != null)
             {
-                try
+                // 15B/S1: el logout cierra la sesion del llamador; el resto de terminales se
+                // revoca abajo mediante la rotacion inmediata del SecurityStamp.
+                var sessionId = Request?.Headers["X-Claim-Session"].ToString();
+                if (!string.IsNullOrWhiteSpace(sessionId))
                 {
-                    await _claimService.ReleaseAllForSessionAsync(uid, sessionId, cancellationToken);
+                    try
+                    {
+                        await _claimService.ReleaseAllForSessionAsync(uid, sessionId, cancellationToken);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // Ignorar cancelación durante cierre de sesión
+                    }
                 }
-                catch (OperationCanceledException)
-                {
-                    // Ignorar cancelación durante cierre de sesión
-                }
+            }
+
+            // Bug 2.4: el logout debe revocar de inmediato el JWT usado y cualquier token previo
+            // del usuario; el middleware valida el sello rotado en la siguiente petición.
+            if (_stampValidator != null)
+            {
+                await _stampValidator.RevokeUserStampAsync(uid);
             }
         }
 

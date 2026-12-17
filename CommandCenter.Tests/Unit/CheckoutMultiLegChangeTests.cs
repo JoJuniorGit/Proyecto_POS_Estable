@@ -286,7 +286,9 @@ public class CheckoutMultiLegChangeTests
         Assert.Equal(8460m, usdCashExpected.ExpectedAmountBsS);
         Assert.Equal(9m, usdCashExpected.ExpectedAmountUsd!.Value);
         var electronicExpected = expectedTotals.Single(t => t.PaymentMethodId == 4);
-        Assert.Equal(-7520m, electronicExpected.ExpectedAmountBsS);
+        // Strict Payments vs Refunds separation: electronic methods are incoming-only and never
+        // go negative from change outflows; the outflow stays in its dedicated audit list below.
+        Assert.Equal(0m, electronicExpected.ExpectedAmountBsS);
 
         var closure = new DailyClosure
         {

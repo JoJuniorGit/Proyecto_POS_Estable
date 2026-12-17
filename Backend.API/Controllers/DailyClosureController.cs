@@ -89,6 +89,24 @@ public class DailyClosureController : ControllerBase
         return Ok(totals);
     }
 
+    [HttpGet("preview")]
+    [Authorize(Roles = "Admin,Manager,Cashier")]
+    public async Task<ActionResult<DailyClosurePreviewDto>> GetPreviewAsync([FromQuery] DateTime dateUtc, CancellationToken cancellationToken)
+    {
+        if (!await CanCloseDailySalesLiveAsync(cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar la vista previa del cierre diario.");
+        }
+
+        if (dateUtc == default)
+        {
+            return this.ApiBadRequest("El parámetro dateUtc es obligatorio.");
+        }
+
+        var preview = await _closureService.GetPreviewAsync(dateUtc, cancellationToken);
+        return Ok(preview);
+    }
+
     [RequireSecurityStampValidation]
     [HttpPost]
     public async Task<ActionResult> CreateClosureAsync([FromBody] CreateClosureRequest request, CancellationToken cancellationToken)

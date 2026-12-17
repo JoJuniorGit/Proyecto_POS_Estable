@@ -540,7 +540,11 @@ public class CashDrawerController : ControllerBase
 
     private static CashTransactionResponseDto MapLocalTime(CashTransactionResponseDto transaction, TimeZoneInfo tz)
     {
-        string description = transaction.InvoiceNumber.HasValue
+        // S3 (1.7): el vuelto conserva su rótulo ("Vuelto - Venta POS - Factura N° ...") aunque la
+        // fila tenga InvoiceNumber; el resto mantiene el rótulo histórico de factura.
+        bool preserveVueltoDescription = !string.IsNullOrWhiteSpace(transaction.Description)
+            && transaction.Description.Contains("Vuelto", StringComparison.OrdinalIgnoreCase);
+        string description = !preserveVueltoDescription && transaction.InvoiceNumber.HasValue
             ? $"Factura N° {transaction.InvoiceNumber.Value}"
             : transaction.Description;
 

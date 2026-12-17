@@ -671,7 +671,7 @@ public partial class SalesService
                 actingUserId,
                 cancellationToken);
 
-            await RecordCheckoutCashChangeAsync(
+            decimal changeGivenBsS = await RecordCheckoutCashChangeAsync(
                 sale,
                 monetaryProfile,
                 paymentMethodsDict,
@@ -739,6 +739,7 @@ public partial class SalesService
                 stockUserId: cashierId?.ToString(),
                 addedCashIncomeTransactions,
                 changeMarker: $"__CHANGE_SALE_{sale.Id}__",
+                changeGivenBsS: changeGivenBsS,
                 deliveryStatus: isPendingPickup ? SaleDeliveryStatus.PendingPickup : SaleDeliveryStatus.Delivered,
                 beforeStockDeduction: hasFinancedRemainder
                     ? () => CreateCreditReceivableAsync(sale, financedBsS, financedUsd, creditOverLimitAuthorized, consumeCreditAuthorization, cancellationToken)

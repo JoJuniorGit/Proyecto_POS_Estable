@@ -12,7 +12,10 @@ public static class ShiftReportMapper
         DailyClosure closure,
         PettyCashSummaryDto? pettyCashSummary = null,
         CustomerCreditClosureSummaryDto? customerCreditSummary = null,
-        IReadOnlyList<ElectronicRefundClosureDto>? electronicRefunds = null)
+        IReadOnlyList<ElectronicRefundClosureDto>? electronicRefunds = null,
+        RefundsSummaryDto? refundsSummary = null,
+        IReadOnlyList<RefundByMethodDto>? refundsByMethod = null,
+        IReadOnlyList<RefundItemDto>? refundItems = null)
     {
         return new DailyClosureResponseDto(
             closure.Id,
@@ -31,7 +34,10 @@ public static class ShiftReportMapper
             customerCreditSummary,
             electronicRefunds,
             closure.CashierName,
-            closure.CashierCedula);
+            closure.CashierCedula,
+            RefundsSummary: refundsSummary,
+            RefundsByMethod: refundsByMethod ?? refundsSummary?.ByMethod,
+            RefundItems: refundItems ?? refundsSummary?.Items);
     }
 
     /// <summary>

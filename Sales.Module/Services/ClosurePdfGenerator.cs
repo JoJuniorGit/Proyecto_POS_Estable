@@ -206,11 +206,18 @@ public static class ClosurePdfGenerator
             }
         }
 
+        int cursorY = (!isBlind && closure.CustomerCreditSummary is { } creditSummary && yPos > 160)
+            ? (yPos - 78 - (creditSummary.ReturnCreditNotesLocal > 0m ? 62 : 50))
+            : (yPos - 78);
+
+        if (!isBlind)
+        {
+            cursorY = WriteRefundSection(contentSb, closure, currencyLabel, format, cursorY);
+        }
+
         if (!string.IsNullOrWhiteSpace(closure.Observation))
         {
-            int notesY = (!isBlind && closure.CustomerCreditSummary is { } creditSummary && yPos > 160)
-                ? (yPos - 78 - (creditSummary.ReturnCreditNotesLocal > 0m ? 62 : 50))
-                : (yPos - 78);
+            int notesY = cursorY;
 
             foreach (string line in WrapObservationLines(closure.Observation, maxCharsPerLine: 95))
             {
@@ -240,6 +247,85 @@ public static class ClosurePdfGenerator
 
         // S7 (22C): contenedor compartido (objetos, offsets, xref y trailer).
         return PdfDocumentWriter.Write(objects);
+    }
+
+    private static int WriteRefundSection(
+        StringBuilder sb,
+        DailyClosureResponseDto closure,
+        string currencyLabel,
+        MoneyDisplayFormat format,
+        int y)
+    {
+        if (closure.RefundsSummary is not { } summary || y < 60)
+        {
+            return y;
+        }
+
+        WriteTextLeft(sb, "DEVOLUCIONES / REEMBOLSOS (INCLUYE DEVOLUCIONES ELECTRÓNICAS):", 44, y, "/F2 8.5 Tf", "0.2 0.25 0.33 rg");
+        y -= 12;
+        if (y < 48) return y;
+
+        WriteTextLeft(sb, $"Total devoluciones: {currencyLabel} {MoneyFormat.Number(summary.TotalRefundsBsS, format)} / USD {MoneyFormat.Number(summary.TotalRefundsUsd, format)}", 44, y, "/F1 8 Tf", "0.25 0.3 0.4 rg");
+        y -= 10;
+        if (y < 48) return y;
+
+        WriteTextLeft(sb, $"Físico: {currencyLabel} {MoneyFormat.Number(summary.PhysicalRefundsBsS, format)} / USD {MoneyFormat.Number(summary.PhysicalRefundsUsd, format)}", 44, y, "/F1 8 Tf", "0.25 0.3 0.4 rg");
+        y -= 10;
+        if (y < 48) return y;
+
+        WriteTextLeft(sb, $"Electrónico: {currencyLabel} {MoneyFormat.Number(summary.ElectronicRefundsBsS, format)} / USD {MoneyFormat.Number(summary.ElectronicRefundsUsd, format)}", 44, y, "/F1 8 Tf", "0.25 0.3 0.4 rg");
+        y -= 10;
+        if (y < 48) return y;
+
+        if (summary.ByMethod.Count > 0)
+        {
+            WriteTextLeft(sb, "Por método:", 44, y, "/F2 8 Tf", "0.2 0.25 0.33 rg");
+            y -= 10;
+            foreach (var refundMethod in summary.ByMethod)
+            {
+                if (y < 48) break;
+                bool isUsdMethod = string.Equals(
+                    refundMethod.CurrencyCode,
+                    PaymentMethodCurrencyResolver.Usd,
+                    StringComparison.OrdinalIgnoreCase);
+                string displayCurrency = isUsdMethod ? PaymentMethodCurrencyResolver.Usd : currencyLabel;
+                decimal displayAmount = isUsdMethod ? refundMethod.TotalUsd : refundMethod.TotalBsS;
+                string classLabel = refundMethod.IsPhysicalCash ? "Físico" : "Electrónico";
+                WriteTextLeft(sb, $"{refundMethod.PaymentMethodName}  {displayCurrency} {MoneyFormat.Number(displayAmount, format)}  {classLabel}", 52, y, "/F1 8 Tf", "0.2 0.25 0.33 rg");
+                y -= 10;
+            }
+        }
+
+        if (summary.Items.Count > 0)
+        {
+            if (y < 48) return y;
+            WriteTextLeft(sb, "Detalle:", 44, y, "/F2 8 Tf", "0.2 0.25 0.33 rg");
+            y -= 10;
+            foreach (var refundItem in summary.Items)
+            {
+                if (y < 48) break;
+                string classLabel = refundItem.IsPhysicalCash ? "Físico" : "Electrónico";
+                string reference = string.IsNullOrWhiteSpace(refundItem.ReferenceNumber)
+                    ? "-"
+                    : refundItem.ReferenceNumber!;
+                string invoice = refundItem.InvoiceNumber?.ToString() ?? refundItem.SaleId.ToString();
+                WriteTextLeft(
+                    sb,
+                    $"{refundItem.ReturnNumber}  Factura {invoice}  {refundItem.PaymentMethodName}  {currencyLabel} {MoneyFormat.Number(refundItem.AmountBsS, format)} / USD {MoneyFormat.Number(refundItem.AmountUsd, format)}  {classLabel}  Ref: {reference}  Cajero: {refundItem.CashierName}  Autorizador: {refundItem.AuthorizedByUserName ?? "-"}",
+                    52,
+                    y,
+                    "/F1 7 Tf",
+                    "0.25 0.3 0.4 rg");
+                y -= 10;
+            }
+        }
+        else
+        {
+            WriteTextLeft(sb, "Sin devoluciones registradas en el turno.", 44, y, "/F1 8 Tf", "0.35 0.4 0.5 rg");
+            y -= 10;
+        }
+
+        return y;
     }
 
     private static IReadOnlyList<string> WrapObservationLines(string observation, int maxCharsPerLine)
