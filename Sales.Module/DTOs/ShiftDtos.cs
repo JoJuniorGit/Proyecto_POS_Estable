@@ -17,6 +17,10 @@ public class CloseShiftRequest
     // Model A (S2): optional next-shift opening fund (see CreateClosureRequest).
     public decimal? NextOpeningFundLocal { get; set; }
     public decimal? NextOpeningFundUsd { get; set; }
+
+    // Blind cashier recount confirmation and mandatory discrepancy note.
+    public bool ConfirmDiscrepancy { get; set; }
+    public string? Notes { get; set; }
 }
 
 public class DeclaredAmountDto
@@ -34,6 +38,11 @@ public class ShiftPaymentMethodDto
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Currency { get; set; } = string.Empty;
+    public bool IsCash { get; set; }
+    public bool HasActivity { get; set; }
+    public decimal ExchangeRate { get; set; }
+    public decimal UsdTolerance { get; set; }
+    public decimal BsSTolerance { get; set; }
 }
 
 public class ShiftReportDto
@@ -69,6 +78,12 @@ public class ShiftReportDto
 
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<RefundItemDto>? RefundItems { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Observation { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ElectronicChangeClosureDto>? ElectronicChangeOutflows { get; set; }
 
     public List<ShiftReportDetailDto> Details { get; set; } = new();
 }

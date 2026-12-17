@@ -13,13 +13,15 @@ public partial class DailyClosureService
         decimal declaredNative,
         decimal expectedBsS,
         decimal rate,
+        ClosureToleranceSettings tolerances,
         decimal? expectedUsd = null)
     {
         decimal systemAmount = currency == PaymentMethodCurrencyResolver.Usd
             ? (expectedUsd ?? PricingCalculator.ToUSD(expectedBsS, rate))
             : expectedBsS;
         decimal difference = declaredNative - systemAmount;
-        string status = Math.Abs(difference) < 0.05m
+        decimal tolerance = tolerances.ForCurrency(currency);
+        string status = Math.Abs(difference) <= tolerance
             ? ClosureStatus.Balanced
             : (difference > 0 ? ClosureStatus.Surplus : ClosureStatus.Shortage);
 
@@ -68,6 +70,7 @@ public partial class DailyClosureService
         IReadOnlyList<DeclaredPaymentAmount> declarations,
         Dictionary<int, ExpectedTotalDto> expectedById,
         decimal exchangeRate,
+        ClosureToleranceSettings tolerances,
         List<ClosureDetail> details,
         List<ShiftReportDetailResult> reportDetails)
     {
@@ -105,6 +108,7 @@ public partial class DailyClosureService
                 declared.Amount,
                 expectedAmountBsS,
                 exchangeRate,
+                tolerances,
                 expected.ExpectedAmountUsd));
         }
     }
@@ -116,6 +120,7 @@ public partial class DailyClosureService
         HashSet<int> existingMethodIds,
         Dictionary<int, PaymentMethod> methodEntities,
         decimal exchangeRate,
+        ClosureToleranceSettings tolerances,
         string localCurrency)
     {
         foreach (var exp in expectedTotals)
@@ -178,6 +183,7 @@ public partial class DailyClosureService
                     declaredNative,
                     expectedAmountBsS,
                     exchangeRate,
+                    tolerances,
                     exp.ExpectedAmountUsd));
             }
         }

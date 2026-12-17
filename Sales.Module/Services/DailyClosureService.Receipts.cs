@@ -32,7 +32,9 @@ public partial class DailyClosureService
         bool isBlind = false,
         MoneyDisplayFormat format = MoneyDisplayFormat.Venezuelan,
         string localCurrencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode,
-        TimeZoneInfo? timeZone = null)
+        TimeZoneInfo? timeZone = null,
+        decimal usdTolerance = ClosureTolerancePolicy.DefaultUsdTolerance,
+        decimal bsSTolerance = ClosureTolerancePolicy.DefaultBsSTolerance)
     {
         // 8.211-T4a (S10/F4a): rótulos con la moneda local del perfil (COP en Dual USD/COP);
         // el default conserva Bs.S para composiciones legacy sin perfil.
@@ -84,7 +86,7 @@ public partial class DailyClosureService
         }
         else
         {
-            string diffStatus = Math.Abs(closure.TotalDifferenceBsS) < 0.05m ? "Cuadrado" : (closure.TotalDifferenceBsS > 0 ? "Sobrante" : "Faltante");
+            string diffStatus = Math.Abs(closure.TotalDifferenceBsS) <= bsSTolerance ? "Cuadrado" : (closure.TotalDifferenceBsS > 0 ? "Sobrante" : "Faltante");
             sb.AppendLine("==========================================================================================");
             sb.AppendLine("                       COMPROBANTE DE CIERRE Y AUDITORÍA DE CAJA                          ");
             sb.AppendLine("==========================================================================================");
@@ -240,9 +242,24 @@ public partial class DailyClosureService
 
             string localCurrencyLabel = await ResolveClosureCurrencyLabelAsync(cancellationToken);
             TimeZoneInfo timeZone = await ResolveClosureTimeZoneAsync(cancellationToken);
+            var tolerances = await ClosureTolerancePolicy.ResolveAsync(_systemSettingsService, cancellationToken);
             closure = await EnrichMissingCashierIdentityAsync(closure, cancellationToken);
-            string txtContent = GenerateReceiptContent(closure, isBlind, format, localCurrencyLabel, timeZone);
-            byte[] pdfBytes = ClosurePdfGenerator.GeneratePdf(closure, isBlind, format, localCurrencyLabel, timeZone);
+            string txtContent = GenerateReceiptContent(
+                closure,
+                isBlind,
+                format,
+                localCurrencyLabel,
+                timeZone,
+                tolerances.UsdTolerance,
+                tolerances.BsSTolerance);
+            byte[] pdfBytes = ClosurePdfGenerator.GeneratePdf(
+                closure,
+                isBlind,
+                format,
+                localCurrencyLabel,
+                timeZone,
+                tolerances.UsdTolerance,
+                tolerances.BsSTolerance);
 
             string dateStamp = ConvertClosureDate(closure.ClosureDate, timeZone).ToString("yyyy-MM-dd_HH-mm-ss");
             string uniqueSuffix = Guid.NewGuid().ToString("N")[..8];

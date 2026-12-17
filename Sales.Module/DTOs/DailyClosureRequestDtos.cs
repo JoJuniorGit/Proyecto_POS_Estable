@@ -9,6 +9,11 @@ public class CreateClosureRequest
     public string? UserId { get; set; } = "Admin";
     public string? Observation { get; set; }
 
+    // Blind cashier two-step recount: explicit confirmation after a discrepancy and free-text
+    // observation (preferred over legacy Observation when non-whitespace).
+    public bool ConfirmDiscrepancy { get; set; }
+    public string? Notes { get; set; }
+
     /// <summary>
     /// Residual 8.187-8.188: conteo fisico USD opcional del cierre diario. Ausente/null conserva
     /// el comportamiento previo.

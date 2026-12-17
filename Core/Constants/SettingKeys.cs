@@ -7,6 +7,11 @@ public static class SettingKeys
     public const string CashAdvanceTransferCommissionPct = "CashAdvance.TransferCommissionPct";
     public const string CashAdvanceCashCommissionPct = "CashAdvance.CashCommissionPct";
 
+    // Blind daily closure per-currency tolerance settings (invariant decimal strings; invalid or
+    // negative values fall back to the defaults 0.05 USD / 5.00 Bs.S).
+    public const string DailyClosureToleranceUsd = "DailyClosureToleranceUsd";
+    public const string DailyClosureToleranceBsS = "DailyClosureToleranceBsS";
+
     // 8.184-T1 (S1): políticas globales de precios y redondeo. Storage: enum por NOMBRE
     // (Enum.TryParse + Enum.IsDefined) y bool ("True"/"False"); el lector resuelve defaults
     // ExactMath / ExactMath / true cuando la clave falta o es ilegible.

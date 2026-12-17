@@ -12,6 +12,8 @@ public sealed record DailyClosureCashierBreakdownDto
 {
     public int ClosureId { get; init; }
     public DateTime ClosureDate { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Observation { get; init; }
     public DateTime WindowStartUtc { get; init; }
     public DateTime WindowEndUtc { get; init; }
     public IReadOnlyList<CashierBreakdownUserDto> Users { get; init; } = [];

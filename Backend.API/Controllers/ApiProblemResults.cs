@@ -28,6 +28,20 @@ public static class ApiProblemResults
         return new ConflictObjectResult(pd);
     }
 
+    /// <summary>
+    /// S5: blind cashier recount required. The structured 409 body publishes only the neutral
+    /// code/flag/message contract: no expected amounts, details, totals, deltas or variance sign.
+    /// </summary>
+    public static ConflictObjectResult ApiBlindRecountRequired(this ControllerBase controller, string message)
+        => controller.ApiConflict(
+            message,
+            new System.Collections.Generic.Dictionary<string, object?>
+            {
+                ["code"] = "BLIND_RECOUNT_REQUIRED",
+                ["requiresRecount"] = true,
+                ["message"] = message
+            });
+
     public static ObjectResult ApiForbidden(this ControllerBase controller, string? message = null, string? detail = null)
         => new(ProblemDetails(controller, StatusCodes.Status403Forbidden, "Forbidden", message ?? "Acceso denegado.", detail))
         {

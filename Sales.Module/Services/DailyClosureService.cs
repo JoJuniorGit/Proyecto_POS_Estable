@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
+using Sales.Module.Exceptions;
 using Sales.Module.Interfaces;
 using System;
 using System.Collections.Generic;
@@ -169,6 +170,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var expectedByMethod = new Dictionary<int, decimal>();
         var expectedUsdByMethod = new Dictionary<int, decimal>();
         var methodsWithMissingNativeUsd = new HashSet<int>();
+        var methodsWithActivity = new HashSet<int>();
 
         // Cobros de venta por la FECHA REAL del pago: incluye apartados (OnHold) y ventas
         // completadas por igual. Filas legadas sin CreatedAt caen a la fecha de la venta para
@@ -195,6 +197,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
             foreach (var sp in salePaymentRows)
             {
+                methodsWithActivity.Add(sp.PaymentMethodId);
                 expectedByMethod[sp.PaymentMethodId] = expectedByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.AmountBsS;
                 expectedUsdByMethod[sp.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.Amount;
                 if (sp.Amount == 0m && sp.AmountBsS != 0m)
@@ -217,6 +220,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
             foreach (var sp in groupedSalePayments)
             {
+                methodsWithActivity.Add(sp.PaymentMethodId);
                 expectedByMethod[sp.PaymentMethodId] = expectedByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.AmountBsS;
                 expectedUsdByMethod[sp.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(sp.PaymentMethodId) + sp.AmountUsd;
             }
@@ -256,6 +260,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
             foreach (var creditPaymentRow in creditPaymentRows)
             {
+                methodsWithActivity.Add(creditPaymentRow.PaymentMethodId);
                 expectedByMethod[creditPaymentRow.PaymentMethodId] =
                     expectedByMethod.GetValueOrDefault(creditPaymentRow.PaymentMethodId) + creditPaymentRow.AmountBsS;
                 expectedUsdByMethod[creditPaymentRow.PaymentMethodId] =
@@ -280,6 +285,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
             foreach (var creditPaymentGroup in groupedCreditPayments)
             {
+                methodsWithActivity.Add(creditPaymentGroup.PaymentMethodId);
                 expectedByMethod[creditPaymentGroup.PaymentMethodId] =
                     expectedByMethod.GetValueOrDefault(creditPaymentGroup.PaymentMethodId) + creditPaymentGroup.AmountBsS;
                 expectedUsdByMethod[creditPaymentGroup.PaymentMethodId] =
@@ -314,6 +320,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
         foreach (var adv in nonCashAdvanceMovements)
         {
+            methodsWithActivity.Add(adv.PaymentMethodId);
             expectedByMethod[adv.PaymentMethodId] = expectedByMethod.GetValueOrDefault(adv.PaymentMethodId) + adv.AmountLocal;
             expectedUsdByMethod[adv.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(adv.PaymentMethodId) + adv.AmountUsd;
             if (adv.AmountUsd == 0m && adv.AmountLocal != 0m)
@@ -360,6 +367,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         bool unattributedMissingNativeUsd = false;
         foreach (var movement in ledgerMovements)
         {
+            int? activityMethodId = movement.PaymentMethodId ?? firstCashMethodId;
+            if (activityMethodId is int activityId)
+            {
+                methodsWithActivity.Add(activityId);
+            }
+
             if (movement.Source == CashTransactionSource.CreditPayment)
             {
                 continue;
@@ -413,6 +426,88 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             }
         }
 
+        // Actividad real del turno: cualquier fila del libro (aunque netee cero o sea electrónica)
+        // y cualquier apertura física con fondo en la sesión abierta de la ventana cuentan como
+        // movimiento para la metadata ciega; los métodos activos sin uso quedan fuera.
+        var cashTransactionActivityMethodIds = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(ct => ct.PaymentMethodId != null
+                && ct.TransactionTime >= startUtc
+                && ct.TransactionTime < endUtc)
+            .Select(ct => ct.PaymentMethodId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        methodsWithActivity.UnionWith(cashTransactionActivityMethodIds);
+
+        var openSessionsInWindow = await _context.CashDrawerSessions
+            .AsNoTracking()
+            .Where(session => session.Status == CashDrawerStatus.Open
+                && session.OpenedAt >= startUtc
+                && session.OpenedAt < endUtc)
+            .Select(session => new
+            {
+                session.Id,
+                session.OpeningBalanceLocal,
+                session.OpeningBalanceUsd
+            })
+            .ToListAsync(cancellationToken);
+        foreach (var openSession in openSessionsInWindow)
+        {
+            var sessionOpeningRows = await _context.CashDrawerSessionMethodBalances
+                .AsNoTracking()
+                .Where(balance => balance.CashDrawerSessionId == openSession.Id)
+                .Select(balance => new { balance.PaymentMethodId, balance.OpeningAmount })
+                .ToListAsync(cancellationToken);
+            if (sessionOpeningRows.Count > 0)
+            {
+                foreach (var row in sessionOpeningRows.Where(row => row.OpeningAmount > 0m))
+                {
+                    methodsWithActivity.Add(row.PaymentMethodId);
+                }
+            }
+            else
+            {
+                // Legacy session without per-method rows: mark the methods that would receive
+                // its opening headers under the same currency fallback used by blind closures.
+                var physicalMethods = allMethods.Where(method => method.IsCash).ToList();
+                if (ClosureTolerancePolicy.IsUsdCurrency(localCurrency))
+                {
+                    var usdMethod = physicalMethods.FirstOrDefault(method =>
+                        ClosureTolerancePolicy.IsUsdCurrency(
+                            PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name)));
+                    if (usdMethod is not null && openSession.OpeningBalanceLocal > 0m)
+                    {
+                        methodsWithActivity.Add(usdMethod.Id);
+                    }
+                }
+                else
+                {
+                    var localMethod = physicalMethods.FirstOrDefault(method =>
+                        !ClosureTolerancePolicy.IsUsdCurrency(
+                            PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name))
+                        && string.Equals(
+                            PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name),
+                            localCurrency,
+                            StringComparison.OrdinalIgnoreCase))
+                        ?? physicalMethods.FirstOrDefault(method =>
+                            !ClosureTolerancePolicy.IsUsdCurrency(
+                                PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name)));
+                    if (localMethod is not null && openSession.OpeningBalanceLocal > 0m)
+                    {
+                        methodsWithActivity.Add(localMethod.Id);
+                    }
+
+                    var usdMethod = physicalMethods.FirstOrDefault(method =>
+                        ClosureTolerancePolicy.IsUsdCurrency(
+                            PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name)));
+                    if (usdMethod is not null && openSession.OpeningBalanceUsd > 0m)
+                    {
+                        methodsWithActivity.Add(usdMethod.Id);
+                    }
+                }
+            }
+        }
+
         // Caja chica: cada gasto Active de la ventana se deduce UNA vez del método cash de su
         // moneda exacta (sin heurística del primer efectivo). Cancelados y su reversa netean cero
         // y no participan del esperado ni del renglón OPEX.
@@ -426,6 +521,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
         foreach (var pettyCashDeduction in ResolvePettyCashDeductions(pettyCashExpenses, allMethods, localCurrency))
         {
+            methodsWithActivity.Add(pettyCashDeduction.Key);
             expectedByMethod[pettyCashDeduction.Key] =
                 expectedByMethod.GetValueOrDefault(pettyCashDeduction.Key) - pettyCashDeduction.Value.AmountBsS;
             expectedUsdByMethod[pettyCashDeduction.Key] =
@@ -440,6 +536,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             .Where(p => p.IsActive
                 || expectedByMethod.ContainsKey(p.Id)
                 || expectedUsdByMethod.ContainsKey(p.Id)
+                || methodsWithActivity.Contains(p.Id)
                 || p.Id == firstCashMethodId)
             .ToList();
 
@@ -470,7 +567,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                     PaymentMethodName = method.Name,
                     ExpectedAmountBsS = expectedBsS,
                     ExpectedAmountUsd = nativeUsd,
-                    PaymentMethodCurrency = methodCurrency
+                    PaymentMethodCurrency = methodCurrency,
+                    IsCash = isCash,
+                    HasActivity = methodsWithActivity.Contains(method.Id)
                 };
             })
             .ToList();
@@ -1148,6 +1247,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         {
             ClosureId = closure.Id,
             ClosureDate = closure.ClosureDate,
+            Observation = closure.Observation,
             WindowStartUtc = startUtc,
             WindowEndUtc = effectiveEndUtc,
             Users = users,
@@ -1474,14 +1574,15 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         }
 
         // Model A (S2): the optional next-shift opening fund must be >= 0 when provided.
-        if (command.NextOpeningFundLocal is < 0m)
+        // Blind cashier overrides are ignored entirely so counted physical existences govern.
+        if (!command.IsBlindCashier && command.NextOpeningFundLocal is < 0m)
         {
             throw new ArgumentException(
                 "El fondo de apertura del turno siguiente no puede ser negativo.",
                 nameof(command));
         }
 
-        if (command.NextOpeningFundUsd is < 0m)
+        if (!command.IsBlindCashier && command.NextOpeningFundUsd is < 0m)
         {
             throw new ArgumentException(
                 "El fondo de apertura en USD del turno siguiente no puede ser negativo.",
@@ -1497,6 +1598,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 "La observación del cierre no puede exceder los 500 caracteres.",
                 nameof(command));
         }
+
+        var tolerances = await ClosureTolerancePolicy.ResolveAsync(_systemSettingsService, cancellationToken);
 
         IDbContextTransaction? transaction = await OpenSerializableTransactionAsync(cancellationToken);
 
@@ -1538,17 +1641,130 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 throw new InvalidOperationException(DuplicateClosureDateMessage);
             }
 
-            // Residual 8.187-8.188: el esperado USD se congela ANTES del rollover, desde el bucket
-            // fisico USD de la sesion que este cierre clausura. Se reutiliza el calculo canonico
-            // por moneda de la gaveta (PaymentMethodCurrencyResolver), sin heuristica de nombres.
-            // Sin conteo informado, o sin sesion activa, los tres campos quedan null y se conserva
-            // el contrato previo; nunca se inventa un esperado en cero.
+            var voidCutoffUtc = command.ClosureDateUtc < pettyCashWindowEndUtc
+                ? command.ClosureDateUtc
+                : pettyCashWindowEndUtc;
+            var expectedTotals = await GetExpectedTotalsForWindowAsync(
+                pettyCashWindowStartUtc,
+                pettyCashWindowEndUtc,
+                localCurrency,
+                cancellationToken,
+                voidCutoffUtc);
+            if (command.IsBlindCashier)
+            {
+                // S6: physical expected existence includes the active session's opening float for
+                // blind cashier closures only; Admin/Manager keep the legacy expected totals.
+                expectedTotals = await ApplyBlindOpeningFloatAsync(
+                    expectedTotals,
+                    pettyCashSessionId,
+                    localCurrency,
+                    resolvedRate.CalculationRate,
+                    cancellationToken);
+            }
+
+            var expectedById = expectedTotals.ToDictionary(e => e.PaymentMethodId);
+            var details = new List<ClosureDetail>();
+            var reportDetails = new List<ShiftReportDetailResult>();
+            var methodEntities = await _context.PaymentMethods
+                .AsNoTracking()
+                .Where(p => !p.IsDeleted)
+                .ToDictionaryAsync(p => p.Id, cancellationToken);
+
+            if (command.IsBlindCashier)
+            {
+                BuildBlindClosureDetails(
+                    command.Declarations,
+                    expectedTotals,
+                    expectedById,
+                    resolvedRate.CalculationRate,
+                    tolerances,
+                    details,
+                    reportDetails);
+
+                bool hasOutsidePhysicalVariance = reportDetails.Any(detail =>
+                    expectedById[detail.PaymentMethodId].IsCash
+                    && Math.Abs(detail.Difference) > tolerances.ForCurrency(detail.Currency));
+                if (hasOutsidePhysicalVariance)
+                {
+                    if (!command.ConfirmDiscrepancy)
+                    {
+                        throw new BlindRecountRequiredException();
+                    }
+
+                    if (string.IsNullOrWhiteSpace(normalizedObservation))
+                    {
+                        throw new ArgumentException(
+                            "Debe ingresar una observación explicando la diferencia antes de confirmar el cierre.");
+                    }
+                }
+            }
+            else
+            {
+                ValidateDeclaredMethods(command.Declarations, expectedById);
+
+                // 8.211-T3c4 (S7/F3c3d): las conversiones esperado/declarado usan la tasa de calculo
+                // (8dp en par manual); el snapshot 4dp solo se persiste.
+                BuildDeclaredDetails(
+                    command.Declarations,
+                    expectedById,
+                    resolvedRate.CalculationRate,
+                    tolerances,
+                    details,
+                    reportDetails);
+
+                var existingMethodIds = details.Select(d => d.PaymentMethodId).ToHashSet();
+                MergeMissingMethodsWithReport(
+                    details,
+                    reportDetails,
+                    expectedTotals,
+                    existingMethodIds,
+                    methodEntities,
+                    resolvedRate.CalculationRate,
+                    tolerances,
+                    localCurrency);
+            }
+
+            // Residual 8.187-8.188: USD expected/actual/difference fields. Admin/Manager keep the
+            // legacy optional USD count against the drawer bucket; a blind cashier omitting USD
+            // derives it from the declared physical USD methods so a single USD figure governs.
             decimal? actualClosingBalanceUsd = command.ActualClosingBalanceUsd is { } actualUsd
                 ? Math.Round(actualUsd, 4, MidpointRounding.AwayFromZero)
                 : null;
             decimal? expectedClosingBalanceUsd = null;
             decimal? differenceUsd = null;
-            if (actualClosingBalanceUsd.HasValue && pettyCashSessionId.HasValue)
+            if (command.IsBlindCashier)
+            {
+                var physicalUsdMethodIds = expectedById.Values
+                    .Where(expected =>
+                        expected.IsCash
+                        && ClosureTolerancePolicy.IsUsdCurrency(ResolveExpectedCurrency(expected)))
+                    .Select(expected => expected.PaymentMethodId)
+                    .ToHashSet();
+                if (physicalUsdMethodIds.Count > 0)
+                {
+                    if (!actualClosingBalanceUsd.HasValue)
+                    {
+                        decimal declaredPhysicalUsd = reportDetails
+                            .Where(detail => physicalUsdMethodIds.Contains(detail.PaymentMethodId))
+                            .Sum(detail => detail.DeclaredAmount);
+                        actualClosingBalanceUsd = Math.Round(declaredPhysicalUsd, 4, MidpointRounding.AwayFromZero);
+                    }
+
+                    decimal expectedPhysicalUsd = expectedById.Values
+                        .Where(expected => physicalUsdMethodIds.Contains(expected.PaymentMethodId))
+                        .Sum(expected => expected.ExpectedAmountUsd
+                            ?? PricingCalculator.ToUSD(expected.ExpectedAmountBsS, resolvedRate.CalculationRate, 4));
+                    expectedClosingBalanceUsd = Math.Round(expectedPhysicalUsd, 4, MidpointRounding.AwayFromZero);
+                    if (actualClosingBalanceUsd.HasValue)
+                    {
+                        differenceUsd = Math.Round(
+                            actualClosingBalanceUsd.Value - expectedClosingBalanceUsd.Value,
+                            4,
+                            MidpointRounding.AwayFromZero);
+                    }
+                }
+            }
+            else if (actualClosingBalanceUsd.HasValue && pettyCashSessionId.HasValue)
             {
                 decimal physicalUsd = await _cashDrawerService.GetPhysicalBalanceAsync(
                     pettyCashSessionId.Value,
@@ -1561,43 +1777,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                     MidpointRounding.AwayFromZero);
             }
 
-            var voidCutoffUtc = command.ClosureDateUtc < pettyCashWindowEndUtc
-                ? command.ClosureDateUtc
-                : pettyCashWindowEndUtc;
-            var expectedTotals = await GetExpectedTotalsForWindowAsync(
-                pettyCashWindowStartUtc,
-                pettyCashWindowEndUtc,
-                localCurrency,
-                cancellationToken,
-                voidCutoffUtc);
-            var expectedById = expectedTotals.ToDictionary(e => e.PaymentMethodId);
-
-            ValidateDeclaredMethods(command.Declarations, expectedById);
-
-            var details = new List<ClosureDetail>();
-            var reportDetails = new List<ShiftReportDetailResult>();
-            // 8.211-T3c4 (S7/F3c3d): las conversiones esperado/declarado usan la tasa de calculo
-            // (8dp en par manual); el snapshot 4dp solo se persiste.
-            BuildDeclaredDetails(command.Declarations, expectedById, resolvedRate.CalculationRate, details, reportDetails);
-
-            var existingMethodIds = details.Select(d => d.PaymentMethodId).ToHashSet();
-            var methodEntities = await _context.PaymentMethods
-                .AsNoTracking()
-                .Where(p => !p.IsDeleted)
-                .ToDictionaryAsync(p => p.Id, cancellationToken);
-
-            MergeMissingMethodsWithReport(
-                details,
-                reportDetails,
-                expectedTotals,
-                existingMethodIds,
-                methodEntities,
-                resolvedRate.CalculationRate,
-                localCurrency);
-
-            // Lote 20: el rollover recibe el arqueo declarado en la moneda nativa de cada método.
+            // Lote 20: el rollover recibe solo el arqueo declarado nativo de los métodos físicos.
             // Evita reconstruir el USD dividiendo por el snapshot de tasa y el faltante fantasma.
             var declaredNativeAmounts = reportDetails
+                .Where(detail =>
+                    expectedById.TryGetValue(detail.PaymentMethodId, out var expectedMethod)
+                    && expectedMethod is { IsCash: true })
                 .GroupBy(detail => detail.PaymentMethodId)
                 .ToDictionary(group => group.Key, group => group.First().DeclaredAmount);
 
@@ -1635,7 +1820,11 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 // el efectivo contado por método, liquidando el faltante/sobrante en esta sesión.
                 // Model A (S2): an explicit next-shift fund uses the dedicated overload; both
                 // null keeps the legacy 3-argument rollover (declared carry-over) untouched.
-                if (command.NextOpeningFundLocal.HasValue || command.NextOpeningFundUsd.HasValue)
+                // S6: blind cashier explicit opening-fund overrides are ignored so the next
+                // session always opens with the counted physical existences.
+                bool useExplicitOpeningFunds = !command.IsBlindCashier
+                    && (command.NextOpeningFundLocal.HasValue || command.NextOpeningFundUsd.HasValue);
+                if (useExplicitOpeningFunds)
                 {
                     await _cashDrawerService.RolloverSessionAfterClosureAsync(
                         resolvedRate.SnapshotRate,
@@ -1667,7 +1856,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 savedClosure.ElectronicRefunds ?? Array.Empty<ElectronicRefundClosureDto>(),
                 refundsSummary,
                 savedClosure.RefundsByMethod ?? refundsSummary.ByMethod,
-                savedClosure.RefundItems ?? refundsSummary.Items);
+                savedClosure.RefundItems ?? refundsSummary.Items,
+                savedClosure.Observation,
+                savedClosure.ElectronicChangeOutflows);
 
             // SRE-02a: el registro de idempotencia se persiste dentro de la MISMA transacción
             // Serializable que el cierre. Si el proceso cae antes del commit, no queda ni cierre

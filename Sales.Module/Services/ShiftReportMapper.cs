@@ -92,7 +92,9 @@ public static class ShiftReportMapper
 
     public static List<ShiftReportDetailDto> MapDetails(
         IReadOnlyList<ClosureDetailResponseDto> details,
-        decimal exchangeRate)
+        decimal exchangeRate,
+        decimal usdTolerance = ClosureTolerancePolicy.DefaultUsdTolerance,
+        decimal bsSTolerance = ClosureTolerancePolicy.DefaultBsSTolerance)
     {
         return details.Select(d =>
         {
@@ -108,7 +110,8 @@ public static class ShiftReportMapper
                 ? PricingCalculator.ToUSD(d.ActualAmountBsS, exchangeRate)
                 : d.ActualAmountBsS;
             decimal diff = declaredAmt - systemAmt;
-            string status = Math.Abs(diff) < 0.05m
+            decimal tolerance = new ClosureToleranceSettings(usdTolerance, bsSTolerance).ForCurrency(currency);
+            string status = Math.Abs(diff) <= tolerance
                 ? ClosureStatus.Balanced
                 : (diff > 0 ? ClosureStatus.Surplus : ClosureStatus.Shortage);
 

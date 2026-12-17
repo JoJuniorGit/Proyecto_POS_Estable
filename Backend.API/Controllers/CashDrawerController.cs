@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Core.DTOs;
 using Core.Interfaces;
+using Core.Helpers;
 using Backend.API.Attributes;
 using Backend.API.Services;
 
@@ -148,27 +149,36 @@ public class CashDrawerController : ControllerBase
             Transactions = null!
         };
 
-    // Model A (S3): live check via IUserService (same pattern as ProcessCashAdvanceAsync).
-    // A resolvable actor whose user row is missing/inactive fails closed; only an
-    // indeterminate legacy construction without an actor id keeps the role-attribute gate.
+    // Model A (S3) + S1 blind closure: manual drawer close is restricted to Admin/Manager (and
+    // claim-only Supervisor/recovery role). A live user row is authoritative and must be active
+    // Admin/Manager; Cashier is rejected even when CanCloseCashDrawer is true. Only an
+    // indeterminate legacy construction without a resolvable actor keeps the role-attribute gate.
     private async Task<bool> CanCloseCashDrawerLiveAsync(CancellationToken cancellationToken)
     {
-        string? actorId = _currentUserService.UserId
-            ?? User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
-            ?? User?.FindFirst("sub")?.Value;
+        var role = ClosureAuthorizationPolicy.Assess(User, _currentUserService.UserRole);
+        if (role.IsSupervisor)
+        {
+            return true;
+        }
+
+        if (role.HasRoleIdentity && !role.IsElevated)
+        {
+            return false;
+        }
+
+        string? actorId = ClosureAuthorizationPolicy.ResolveActorId(_currentUserService.UserId, User);
         if (!int.TryParse(actorId, out int authUserId))
         {
             return true;
         }
 
         var user = await _userService.GetUserAsync(authUserId, cancellationToken);
-        if (user is null)
+        if (user is null || !user.IsActive)
         {
             return false;
         }
 
-        return user.IsActive
-            && (user.Role == Core.Entities.UserRole.Admin || user.CanCloseCashDrawer);
+        return user.Role is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
     }
 
     private bool RequireLifecycleIdempotencyKey()
@@ -247,7 +257,7 @@ public class CashDrawerController : ControllerBase
     }
 
     [RequireSecurityStampValidation]
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [Authorize(Roles = ClosureAuthorizationPolicy.ManualCloseRoles)]
     [HttpPost("close")]
     public async Task<ActionResult<CashDrawerSessionResponseDto>> CloseSessionAsync([FromBody] CloseSessionRequest request, CancellationToken cancellationToken)
     {

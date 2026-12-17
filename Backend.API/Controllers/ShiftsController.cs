@@ -5,6 +5,8 @@ using Sales.Module.DTOs;
 using Sales.Module.Interfaces;
 using Sales.Module.Services;
 using Core.Interfaces;
+using Core.Helpers;
+using Sales.Module.Exceptions;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System;
@@ -24,6 +26,7 @@ public class ShiftsController : ControllerBase
     // Model A (S3): live close-permission lookups (optional so direct test constructions keep
     // compiling; DI and the request services always supply it in the real pipeline).
     private readonly IUserService? _userService;
+    private readonly ISystemSettingsService? _systemSettingsService;
     private readonly Backend.API.Services.IdempotencyRequestResolver _idempotencyResolver;
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
@@ -31,11 +34,13 @@ public class ShiftsController : ControllerBase
         IDailyClosureService dailyClosureService,
         ICurrentUserService currentUserService,
         IIdempotencyService? idempotencyService = null,
-        IUserService? userService = null)
+        IUserService? userService = null,
+        ISystemSettingsService? systemSettingsService = null)
     {
         _dailyClosureService = dailyClosureService;
         _currentUserService = currentUserService;
         _userService = userService;
+        _systemSettingsService = systemSettingsService;
         _idempotencyResolver = new Backend.API.Services.IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 
@@ -68,6 +73,108 @@ public class ShiftsController : ControllerBase
             && (user.Role == Core.Entities.UserRole.Admin || user.CanCloseDailySales);
     }
 
+    private IUserService? ResolveUserService()
+        => _userService
+            ?? HttpContext?.RequestServices?.GetService(typeof(IUserService)) as IUserService;
+
+    // S2: blind metadata remains accessible to Admin/Manager and to Cashier with a live active
+    // CanCloseDailySales grant. Known Cashier/Cajero roles must prove the live grant; Driver and
+    // other non-elevated roles are rejected. Indeterminate legacy constructions keep the role gate.
+    private async Task<bool> CanReadShiftPaymentMethodsLiveAsync(CancellationToken cancellationToken)
+    {
+        var role = ClosureAuthorizationPolicy.Assess(User, _currentUserService.UserRole);
+        if (role.IsSupervisor)
+        {
+            return true;
+        }
+
+        string? actorId = ClosureAuthorizationPolicy.ResolveActorId(_currentUserService.UserId, User);
+        bool hasActorId = int.TryParse(actorId, out int authUserId);
+        var userService = ResolveUserService();
+
+        if (role.HasRoleIdentity && !role.IsElevated)
+        {
+            if (!role.IsCashier)
+            {
+                return false;
+            }
+
+            // Legacy direct controller constructions without IUserService cannot prove the live
+            // grant; the real pipeline always resolves the active user and enforces it below.
+            if (!hasActorId || userService is null)
+            {
+                return true;
+            }
+
+            var user = await userService.GetUserAsync(authUserId, cancellationToken);
+            if (user is null || !user.IsActive)
+            {
+                return false;
+            }
+
+            if (user.Role is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager)
+            {
+                return true;
+            }
+
+            return user.Role == Core.Entities.UserRole.Cashier && user.CanCloseDailySales;
+        }
+
+        if (hasActorId && userService is not null)
+        {
+            var user = await userService.GetUserAsync(authUserId, cancellationToken);
+            if (user is null || !user.IsActive)
+            {
+                return false;
+            }
+
+            if (user.Role is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager)
+            {
+                return true;
+            }
+
+            return user.Role == Core.Entities.UserRole.Cashier && user.CanCloseDailySales;
+        }
+
+        return role.IsElevated || !role.HasRoleIdentity;
+    }
+
+    // S5/S6: server-side blind classification for /api/shifts/close (same rule as DailyClosure).
+    private async Task<bool> IsBlindCashierLiveAsync(CancellationToken cancellationToken)
+    {
+        var role = ClosureAuthorizationPolicy.Assess(User, _currentUserService.UserRole);
+        if (role.IsElevated)
+        {
+            return false;
+        }
+
+        string? actorId = ClosureAuthorizationPolicy.ResolveActorId(_currentUserService.UserId, User);
+        if (int.TryParse(actorId, out int authUserId))
+        {
+            var userService = ResolveUserService();
+            if (userService is not null)
+            {
+                var user = await userService.GetUserAsync(authUserId, cancellationToken);
+                if (user is not null)
+                {
+                    if (!user.IsActive)
+                    {
+                        return false;
+                    }
+
+                    if (user.Role is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager)
+                    {
+                        return false;
+                    }
+
+                    return user.Role == Core.Entities.UserRole.Cashier;
+                }
+            }
+        }
+
+        return role.IsCashier;
+    }
+
     [RequireSecurityStampValidation]
     [HttpPost("close")]
     public async Task<ActionResult> CloseShiftAsync([FromBody] CloseShiftRequest request, CancellationToken cancellationToken)
@@ -85,20 +192,25 @@ public class ShiftsController : ControllerBase
             return this.ApiForbidden("Acceso denegado: no tiene permisos para cerrar el turno.");
         }
 
-        if (request.NextOpeningFundLocal is < 0m || request.NextOpeningFundUsd is < 0m)
+        bool isBlindCashier = await IsBlindCashierLiveAsync(cancellationToken);
+
+        if (!isBlindCashier && (request.NextOpeningFundLocal is < 0m || request.NextOpeningFundUsd is < 0m))
         {
             return this.ApiBadRequest("El fondo de apertura del turno siguiente no puede ser negativo.");
         }
 
-        var duplicatedMethodIds = request.DeclaredAmounts
-            .GroupBy(d => d.PaymentMethodId)
-            .Where(g => g.Count() > 1)
-            .Select(g => g.Key)
-            .ToList();
-
-        if (duplicatedMethodIds.Count > 0)
+        if (!isBlindCashier)
         {
-            return this.ApiBadRequest($"El desglose contiene métodos de pago duplicados: {string.Join(", ", duplicatedMethodIds)}.");
+            var duplicatedMethodIds = request.DeclaredAmounts
+                .GroupBy(d => d.PaymentMethodId)
+                .Where(g => g.Count() > 1)
+                .Select(g => g.Key)
+                .ToList();
+
+            if (duplicatedMethodIds.Count > 0)
+            {
+                return this.ApiBadRequest($"El desglose contiene métodos de pago duplicados: {string.Join(", ", duplicatedMethodIds)}.");
+            }
         }
 
         const string requestPath = "/api/shifts/close";
@@ -121,13 +233,15 @@ public class ShiftsController : ControllerBase
             var command = new CreateClosureCommand(
                 ClosureDateUtc: DateTime.UtcNow,
                 UserId: userId ?? "Cajero",
-                Observation: "",
+                Observation: request.Notes,
                 Declarations: request.DeclaredAmounts
                     .Select(d => new DeclaredPaymentAmount(d.PaymentMethodId, d.Amount))
                     .ToList(),
                 ActualClosingBalanceUsd: request.ActualClosingBalanceUsd,
                 NextOpeningFundLocal: request.NextOpeningFundLocal,
-                NextOpeningFundUsd: request.NextOpeningFundUsd);
+                NextOpeningFundUsd: request.NextOpeningFundUsd,
+                ConfirmDiscrepancy: request.ConfirmDiscrepancy,
+                IsBlindCashier: isBlindCashier);
 
             // Post-cierre: el Reporte Z publica monto sistema y diferencia a cualquier rol.
             // El cierre ciego aplica solo al formulario previo (el servidor no expone esperados
@@ -163,6 +277,10 @@ public class ShiftsController : ControllerBase
             }
 
             return Ok(report);
+        }
+        catch (BlindRecountRequiredException ex)
+        {
+            return this.ApiBlindRecountRequired(ex.Message);
         }
         catch (ArgumentException ex)
         {
@@ -203,6 +321,8 @@ public class ShiftsController : ControllerBase
             RefundsSummary = refundsSummary,
             RefundsByMethod = result.RefundsByMethod ?? refundsSummary.ByMethod,
             RefundItems = result.RefundItems ?? refundsSummary.Items,
+            Observation = result.Observation,
+            ElectronicChangeOutflows = result.ElectronicChangeOutflows,
             Details = result.Details.Select(d => new ShiftReportDetailDto
             {
                 PaymentMethodId = d.PaymentMethodId,
@@ -236,24 +356,19 @@ public class ShiftsController : ControllerBase
     /// cierre sigue ciego y nunca recibe montos esperados.
     /// </summary>
     [HttpGet("current/payment-methods")]
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [Authorize(Roles = ClosureAuthorizationPolicy.ShiftPaymentMethodsRoles)]
     public async Task<ActionResult> GetCurrentPaymentMethodsAsync(CancellationToken cancellationToken)
     {
-        var totals = await _dailyClosureService.GetExpectedTotalsByPaymentMethodAsync(
+        if (!await CanReadShiftPaymentMethodsLiveAsync(cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar los métodos de pago del turno.");
+        }
+
+        var methods = await _dailyClosureService.GetBlindPaymentMethodsAsync(
             DateTime.UtcNow,
             cancellationToken);
 
-        var methods = totals
-            .Where(t => t.ExpectedAmountBsS != 0m || (t.ExpectedAmountUsd ?? 0m) != 0m)
-            .Select(t => new ShiftPaymentMethodDto
-            {
-                Id = t.PaymentMethodId,
-                Name = t.PaymentMethodName,
-                Currency = t.PaymentMethodCurrency
-            })
-            .ToList();
-
-        return Ok(methods);
+        return Ok(methods ?? new List<ShiftPaymentMethodDto>());
     }
 
     [HttpGet("{id}/report")]
@@ -324,7 +439,14 @@ public class ShiftsController : ControllerBase
             }
         }
 
-        var details = ShiftReportMapper.MapDetails(closure.Details, closure.ExchangeRate);
+        var settingsService = _systemSettingsService
+            ?? HttpContext?.RequestServices?.GetService(typeof(ISystemSettingsService)) as ISystemSettingsService;
+        var tolerances = await ClosureTolerancePolicy.ResolveAsync(settingsService, cancellationToken);
+        var details = ShiftReportMapper.MapDetails(
+            closure.Details,
+            closure.ExchangeRate,
+            tolerances.UsdTolerance,
+            tolerances.BsSTolerance);
 
         string cashierCedula = hasResolvedIdentity
             ? (resolvedCedula ?? "V-00000000")
@@ -346,6 +468,8 @@ public class ShiftsController : ControllerBase
             RefundsSummary = refundsSummary,
             RefundsByMethod = closure.RefundsByMethod ?? refundsSummary.ByMethod,
             RefundItems = closure.RefundItems ?? refundsSummary.Items,
+            Observation = closure.Observation,
+            ElectronicChangeOutflows = closure.ElectronicChangeOutflows,
             Details = details
         });
     }

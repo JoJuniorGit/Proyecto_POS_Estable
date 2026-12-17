@@ -14,7 +14,9 @@ public static class ClosurePdfGenerator
         bool isBlind = false,
         MoneyDisplayFormat format = MoneyDisplayFormat.Venezuelan,
         string localCurrencyLabel = ReceiptCurrencyFormatter.LegacyLocalCode,
-        TimeZoneInfo? timeZone = null)
+        TimeZoneInfo? timeZone = null,
+        decimal usdTolerance = ClosureTolerancePolicy.DefaultUsdTolerance,
+        decimal bsSTolerance = ClosureTolerancePolicy.DefaultBsSTolerance)
     {
         // 8.211-T4a (S10/F4a): el cierre rotula con la moneda local del perfil, no con Bs.S fijo.
         // El default conserva la presentación histórica para composiciones sin perfil.
@@ -49,7 +51,7 @@ public static class ClosurePdfGenerator
         contentSb.AppendLine("0.8 0.84 0.88 RG 1 w"); // Border
         contentSb.AppendLine("40 625 532 60 re S");
 
-        string generalStatus = Math.Abs(closure.TotalDifferenceBsS) < 0.05m ? "Cuadrado" : (closure.TotalDifferenceBsS > 0 ? "Sobrante" : "Faltante");
+        string generalStatus = Math.Abs(closure.TotalDifferenceBsS) <= bsSTolerance ? "Cuadrado" : (closure.TotalDifferenceBsS > 0 ? "Sobrante" : "Faltante");
 
         WriteTextLeft(contentSb, $"N° de Turno: #Z-{closure.Id}", 52, 667, "/F2 9 Tf", "0.2 0.25 0.33 rg");
         WriteTextLeft(contentSb, $"Cajero: {userName}", 52, 653, "/F2 9 Tf", "0.2 0.25 0.33 rg");
@@ -103,7 +105,10 @@ public static class ClosurePdfGenerator
             else
             {
                 decimal diff = detail.DifferenceBsS;
-                if (Math.Abs(diff) < 0.05m)
+                decimal rowTolerance = ClosureTolerancePolicy.IsUsdCurrency(currency)
+                    ? (closure.ExchangeRate > 0m ? usdTolerance * closure.ExchangeRate : usdTolerance)
+                    : bsSTolerance;
+                if (Math.Abs(diff) <= rowTolerance)
                 {
                     // 8.143: sin literal fijo — la diff balanceada sigue el ajuste activo.
                     diffValStr = MoneyFormat.Number(0m, format);
@@ -152,7 +157,7 @@ public static class ClosurePdfGenerator
         else
         {
             decimal totalDiff = closure.TotalDifferenceBsS;
-            if (Math.Abs(totalDiff) < 0.05m)
+            if (Math.Abs(totalDiff) <= bsSTolerance)
             {
                 // 8.143: sin literal fijo — la diff balanceada sigue el ajuste activo.
                 totalDiffStr = MoneyFormat.Number(0m, format);

@@ -16,24 +16,27 @@ using Xunit;
 namespace CommandCenter.Tests.Unit;
 
 /// <summary>
-/// El formulario web de cierre solo debe ofrecer los métodos con movimiento en el turno actual
-/// (mismo criterio que WPF: esperado distinto de cero). La respuesta publica únicamente
-/// identidad y moneda, nunca montos esperados, para preservar el cierre ciego previo.
+/// S2: blind metadata endpoint lists only methods with opening float or shift activity and
+/// publishes identity, currency, cash/activity flags, active rate and per-currency tolerances,
+/// never expected amounts.
 /// </summary>
 public class ShiftsControllerPaymentMethodsTests
 {
-    private static ExpectedTotalDto Total(
+    private static ShiftPaymentMethodDto Method(
         int id,
         string name,
         string currency,
-        decimal expectedBsS,
-        decimal? expectedUsd = null) => new()
+        bool isCash = false,
+        bool hasActivity = true) => new()
     {
-        PaymentMethodId = id,
-        PaymentMethodName = name,
-        PaymentMethodCurrency = currency,
-        ExpectedAmountBsS = expectedBsS,
-        ExpectedAmountUsd = expectedUsd
+        Id = id,
+        Name = name,
+        Currency = currency,
+        IsCash = isCash,
+        HasActivity = hasActivity,
+        ExchangeRate = 50m,
+        UsdTolerance = 0.05m,
+        BsSTolerance = 5.00m
     };
 
     private static ShiftsController CreateController(IDailyClosureService service, string role)
@@ -55,20 +58,19 @@ public class ShiftsControllerPaymentMethodsTests
     }
 
     [Fact]
-    public async Task GetCurrentPaymentMethodsAsync_OnlyMethodsWithMovement_ReturnsIdentityAndCurrency()
+    public async Task GetCurrentPaymentMethodsAsync_OnlyMethodsWithMovement_ReturnsBlindMetadataWithoutExpectedAmounts()
     {
         var service = new Mock<IDailyClosureService>();
-        service.Setup(s => s.GetExpectedTotalsByPaymentMethodAsync(
+        service.Setup(s => s.GetBlindPaymentMethodsAsync(
                 It.IsAny<DateTime>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ExpectedTotalDto>
+            .ReturnsAsync(new List<ShiftPaymentMethodDto>
             {
-                Total(1, "Efectivo Bs.S", "Bs.S", 500m),
-                Total(2, "Tarjeta (Punto de Venta)", "Bs.S", 0m),
-                Total(3, "Efectivo USD", "USD", 0m, 3m)
+                Method(1, "Efectivo Bs.S", "Bs.S", isCash: true),
+                Method(3, "Efectivo USD", "USD", isCash: true)
             });
 
-        var controller = CreateController(service.Object, "Cashier");
+        var controller = CreateController(service.Object, "Admin");
 
         var result = await controller.GetCurrentPaymentMethodsAsync(CancellationToken.None);
 
@@ -77,15 +79,32 @@ public class ShiftsControllerPaymentMethodsTests
         Assert.Equal(new[] { 1, 3 }, methods.Select(m => m.Id));
         Assert.Equal("Efectivo Bs.S", methods[0].Name);
         Assert.Equal("Bs.S", methods[0].Currency);
+        Assert.True(methods[0].IsCash);
+        Assert.True(methods[0].HasActivity);
+        Assert.Equal(50m, methods[0].ExchangeRate);
+        Assert.Equal(0.05m, methods[0].UsdTolerance);
+        Assert.Equal(5.00m, methods[0].BsSTolerance);
         Assert.Equal("USD", methods[1].Currency);
 
-        // Contrato de seguridad: el formulario previo nunca recibe montos esperados.
+        // Security contract: the blind form never receives expected amounts on the wire.
         var properties = typeof(ShiftPaymentMethodDto)
             .GetProperties()
             .Select(p => p.Name)
-            .OrderBy(name => name)
+            .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { "Currency", "Id", "Name" }, properties);
+        Assert.Equal(
+            new[]
+            {
+                "BsSTolerance",
+                "Currency",
+                "ExchangeRate",
+                "HasActivity",
+                "Id",
+                "IsCash",
+                "Name",
+                "UsdTolerance"
+            },
+            properties);
     }
 
     [Fact]
@@ -93,14 +112,14 @@ public class ShiftsControllerPaymentMethodsTests
     {
         using var cts = new CancellationTokenSource();
         var service = new Mock<IDailyClosureService>();
-        service.Setup(s => s.GetExpectedTotalsByPaymentMethodAsync(It.IsAny<DateTime>(), cts.Token))
-            .ReturnsAsync(new List<ExpectedTotalDto>());
+        service.Setup(s => s.GetBlindPaymentMethodsAsync(It.IsAny<DateTime>(), cts.Token))
+            .ReturnsAsync(new List<ShiftPaymentMethodDto>());
 
         var controller = CreateController(service.Object, "Admin");
 
         var result = await controller.GetCurrentPaymentMethodsAsync(cts.Token);
 
         Assert.IsType<OkObjectResult>(result);
-        service.Verify(s => s.GetExpectedTotalsByPaymentMethodAsync(It.IsAny<DateTime>(), cts.Token), Times.Once);
+        service.Verify(s => s.GetBlindPaymentMethodsAsync(It.IsAny<DateTime>(), cts.Token), Times.Once);
     }
 }

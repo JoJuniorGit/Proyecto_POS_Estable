@@ -226,12 +226,9 @@ public class ModelAClosurePermissionsAndBreakdownTests
     }
 
     [Fact]
-    public async Task CloseCashDrawer_WithDrawerGrantOnly_Succeeds()
+    public async Task CloseCashDrawer_CashierWithDrawerGrantOnly_Returns403AndNeverCloses()
     {
         var drawer = new Mock<ICashDrawerService>();
-        drawer.Setup(service => service.CloseSessionAsync(
-                It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 3, Status = CashDrawerStatus.Closed });
         var (controller, _) = CreateCashDrawerController(
             drawer,
             UserServiceReturning(UserWithFlags(UserRole.Cashier, canCloseCashDrawer: true, canCloseDailySales: false)).Object);
@@ -240,7 +237,9 @@ public class ModelAClosurePermissionsAndBreakdownTests
             new CloseSessionRequest { ActualClosingBalanceLocal = 500m, CurrentExchangeRate = 60m },
             CancellationToken.None);
 
-        Assert.IsType<OkObjectResult>(result.Result);
+        AssertForbidden(result);
+        drawer.Verify(service => service.CloseSessionAsync(
+            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -402,24 +401,31 @@ public class ModelAClosurePermissionsAndBreakdownTests
     }
 
     [Fact]
-    public async Task ExpectedTotals_WithoutDailyGrant_Returns403_AndWithGrant_ReturnsTotals()
+    public async Task ExpectedTotals_CashierWithGrant_Returns403_AndAdminManagerReturnTotals()
     {
         var deniedService = new Mock<IDailyClosureService>();
         var (deniedController, _) = CreateDailyClosureController(
             deniedService,
-            UserServiceReturning(UserWithFlags(UserRole.Cashier, canCloseCashDrawer: true, canCloseDailySales: false)).Object);
+            UserServiceReturning(UserWithFlags(UserRole.Cashier, canCloseCashDrawer: false, canCloseDailySales: true)).Object);
         var denied = await deniedController.GetExpectedTotalsAsync(new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc), CancellationToken.None);
         AssertForbidden(denied);
+        deniedService.Verify(
+            s => s.GetExpectedTotalsByPaymentMethodAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            Times.Never);
 
-        var allowedService = new Mock<IDailyClosureService>();
-        allowedService.Setup(s => s.GetExpectedTotalsByPaymentMethodAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<ExpectedTotalDto> { new() { PaymentMethodId = 1, PaymentMethodName = "Cash", ExpectedAmountBsS = 42m } });
-        var (allowedController, _) = CreateDailyClosureController(
-            allowedService,
-            UserServiceReturning(UserWithFlags(UserRole.Cashier, canCloseCashDrawer: false, canCloseDailySales: true)).Object);
-        var allowed = await allowedController.GetExpectedTotalsAsync(new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc), CancellationToken.None);
-        var ok = Assert.IsType<OkObjectResult>(allowed.Result);
-        Assert.NotNull(ok.Value);
+        foreach (var role in new[] { UserRole.Admin, UserRole.Manager })
+        {
+            var allowedService = new Mock<IDailyClosureService>();
+            allowedService.Setup(s => s.GetExpectedTotalsByPaymentMethodAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<ExpectedTotalDto> { new() { PaymentMethodId = 1, PaymentMethodName = "Cash", ExpectedAmountBsS = 42m } });
+            var (allowedController, _) = CreateDailyClosureController(
+                allowedService,
+                UserServiceReturning(UserWithFlags(role, canCloseCashDrawer: false, canCloseDailySales: false)).Object,
+                role);
+            var allowed = await allowedController.GetExpectedTotalsAsync(new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+            var ok = Assert.IsType<OkObjectResult>(allowed.Result);
+            Assert.NotNull(ok.Value);
+        }
     }
 
     [Fact]

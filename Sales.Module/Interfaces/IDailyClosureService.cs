@@ -27,6 +27,15 @@ public class ExpectedTotalDto
     /// fuera del servicio.
     /// </summary>
     public string PaymentMethodCurrency { get; set; } = string.Empty;
+
+    /// <summary>True when the payment method is a physical cash drawer method.</summary>
+    public bool IsCash { get; set; }
+
+    /// <summary>
+    /// True when the shift window has actual movement rows for the method (even if they net to
+    /// zero) or the active session has an opening float for it.
+    /// </summary>
+    public bool HasActivity { get; set; }
 }
 
 public sealed record CloseShiftResult(
@@ -51,7 +60,11 @@ public sealed record CloseShiftResult(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<RefundByMethodDto>? RefundsByMethod = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<RefundItemDto>? RefundItems = null)
+    IReadOnlyList<RefundItemDto>? RefundItems = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Observation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<ElectronicChangeClosureDto>? ElectronicChangeOutflows = null)
 {
     /// <summary>
     /// #2: resultado de la escritura best-effort de comprobantes. true = al menos un directorio
@@ -89,6 +102,11 @@ public interface IAtomicIdempotentClosureService
 public interface IDailyClosureService
 {
     Task<List<ExpectedTotalDto>> GetExpectedTotalsByPaymentMethodAsync(DateTime dateUtc, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Blind metadata for the shift form: only methods with shift activity or opening float,
+    /// never expected amounts.
+    /// </summary>
+    Task<List<ShiftPaymentMethodDto>> GetBlindPaymentMethodsAsync(DateTime dateUtc, CancellationToken cancellationToken = default);
     Task<DailyClosurePreviewDto> GetPreviewAsync(DateTime dateUtc, CancellationToken cancellationToken = default);
     Task<CloseShiftResult> CreateClosureFromCommandAsync(CreateClosureCommand command, CancellationToken cancellationToken);
     Task<DailyClosureResponseDto?> GetClosureAsync(int id, CancellationToken cancellationToken = default);
