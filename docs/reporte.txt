@@ -22659,3 +22659,24 @@ D1. Lane Postgres y Playwright E2E no ejecutados por esta compuerta; los logs de
 D2. Los modales Web de caja (CashIn/CashOut/CashAdvance) conservan la regla UI entera legacy via resolveCashAmountRules fuera del flujo checkout/vuelto; el backend sigue siendo la autoridad.
 D3. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a e4abde1 (commits de docs).
 D4. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXXV: RONDA 20 (automatizacion E2E del piloto: orquestador, seed, PDFs, backup-restore, Playwright mobile y harness FlaUI WPF; sin cambios de codigo productivo) (2026-12-17)
+
+A. ALCANCE
+A1. Orquestador y scripts (scripts/pilot-e2e): run-pilot-e2e.ps1 detecta IP LAN, valida DB_PASSWORD desde .env, usa base aislada commandcenter_pilot_e2e (+ commandcenter_pilot_restore_check), compila Release, resetea/siembra, levanta backend en LAN con forwarder y proxy TLS WPF, Vite, ejecuta bloques WPF/Web, PDFs y backup-restore, hace teardown y genera reporte. seed-pilot.mjs crea datos deterministas (tasa BCV 939,92; usuarios Admin/Cajero; metodos Efectivo Bs.S, Efectivo Bs.S Caja 2, Efectivo USD, Pago Movil con RequiresReference, Punto de Venta; fondo de turno; productos granel/custodia/.07/; cliente con credito y deuda previa). block4-pdfs.mjs descarga y audita 3 PDFs con render PNG; pdf_audit.py valida estructura/fechas es-VE/montos; block4-backup-restore.mjs dispara backup manual, compara filas y restaura/dropea bases temporales; build-report.mjs arma matriz/findings; lib.mjs y tcp-proxy.mjs dan utilidades y corte TCP de 10s.
+A2. Web piloto: playwright.pilot.config.js (movil 390x844, un worker, reportes JSON/HTML, artefactos bajo artifacts/pilot-e2e/web), e2e/pilot.global-setup.js, helpers/pilotEnv.js y pilot-counter-script.spec.js para bloques 2.1-2.4 (login/carga sin errores, dual USD<->Bs.S, vuelto con RequiresReference y sin tope, logout cross-tab/token/rate 0).
+A3. WPF piloto: tests/PilotUiAutomation (PilotUiAutomation.csproj con FlaUI/Npgsql/System.Drawing.Common/PDFtoImage/ProtectedData; Program, Infrastructure, WpfSession, PosActions, UiaHelpers y Scenarios) ejecuta bloques 1.1-1.7 (venta decimal, custodia, adelanto method-aware, devolucion con referencia, egreso por metodo sin saldo, cambio de sesion, extras de cliente/vuelto), 3.1 (caida de proxy 10s con hotkeys bloqueados) y 3.2 (Reporte Z y reinicio de contadores).
+A4. odd/tasks/pilot-e2e.md registra S1-S19, evidencia y resultado de la corrida: PASS=11, FAIL=4, MANUAL_HARDWARE=2; sin modificar codigo productivo (git diff vacio) ni commitear artefactos.
+
+B. ARCHIVOS
+B1. 34ffedb test(pilot-e2e): scripts/pilot-e2e/run-pilot-e2e.ps1, seed-pilot.mjs, block4-pdfs.mjs, pdf_audit.py, block4-backup-restore.mjs, build-report.mjs, lib.mjs, tcp-proxy.mjs; Web.Frontend/playwright.pilot.config.js, e2e/pilot.global-setup.js, e2e/helpers/pilotEnv.js, e2e/pilot-counter-script.spec.js.
+B2. c527fb9 test(pilot-e2e): tests/PilotUiAutomation/PilotUiAutomation.csproj, Program.cs, Infrastructure.cs, WpfSession.cs, PosActions.cs, UiaHelpers.cs, Scenarios.cs (bin/obj ignorados por .gitignore).
+B3. 5f1d1fa docs(process): odd/tasks/pilot-e2e.md. Los artefactos de evidencia (artifacts/pilot-e2e/**, __pycache__) no se commitean.
+
+C. GATE
+C1. Validacion estatica: node --check sobre los 10 archivos JS/MJS (scripts + Playwright) OK; Parser PowerShell sobre run-pilot-e2e.ps1 con 0 errores; python -m py_compile pdf_audit.py OK.
+C2. Sin cambios de codigo productivo: no se re-ejecutaron las suites .NET/Web en esta ronda. La corrida completa del harness registrada en odd/tasks/pilot-e2e.md L2-L4 reporta PASS=11, FAIL=4, MANUAL_HARDWARE=2.
+
+D. RESIDUAL
+D1. Hallazgos FAIL documentados sin parchear en odd/tasks/pilot-e2e.md L3: 1.7 WPF rechaza sobrepago USD  para venta de  con Monto Excedido (CheckoutViewModel.Payments.cs); 2.3 backend POST /complete devuelve 400 por RoundingAdjustment [Range(-1000,1000)] en Core/DTOs/SaleRequestDtos.cs:32; 2.4 logout no revoca el JWT anterior (AuthController.cs); 3.2 WPF Igualar todo copia esperado negativo de Pago Movil, fila USD declara en Bs.S y Devoluciones electronicas queda oculta tras cierre normal (POST sin electronicRefunds).
+D2. MANUAL_HARDWARE pendientes: impresion en impresora virtual/termica y reserva DHCP/IP estatica de router/UPS. Evidencia en artifacts/pilot-e2e (ignorada por git).
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
