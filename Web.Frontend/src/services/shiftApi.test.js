@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import { api } from './api.js';
 import {
   buildCloseShiftPayload,
+  closeShift,
   getCurrentShiftPaymentMethods,
   validateActualClosingBalanceUsd,
 } from './shiftApi.js';
@@ -51,6 +52,61 @@ describe('shiftApi - conteo USD del cierre diario', () => {
       assert.strictEqual(methods[0].id, 1);
     } finally {
       api.get = originalGet;
+    }
+  });
+
+  it('S5: carries confirmDiscrepancy and trimmed notes when requested on the confirmation object', () => {
+    const payload = buildCloseShiftPayload(
+      [{ paymentMethodId: 1, amount: 10 }],
+      0,
+      { nextOpeningFundLocal: null, nextOpeningFundUsd: null, confirmDiscrepancy: true, notes: '  Faltante verificado  ' }
+    );
+    assert.deepStrictEqual(payload, {
+      declaredAmounts: [{ paymentMethodId: 1, amount: 10 }],
+      actualClosingBalanceUsd: 0,
+      nextOpeningFundLocal: null,
+      nextOpeningFundUsd: null,
+      confirmDiscrepancy: true,
+      notes: 'Faltante verificado',
+    });
+
+    const cashierRecount = buildCloseShiftPayload(
+      [{ paymentMethodId: 1, amount: 10 }],
+      0,
+      { confirmDiscrepancy: true, notes: '   ' }
+    );
+    assert.deepStrictEqual(cashierRecount, {
+      declaredAmounts: [{ paymentMethodId: 1, amount: 10 }],
+      actualClosingBalanceUsd: 0,
+      confirmDiscrepancy: true,
+      notes: '',
+    });
+  });
+
+  it('S5: closeShift posts confirmation fields additively while legacy calls stay unchanged', async () => {
+    const originalPost = api.post;
+    const calls = [];
+    api.post = async (url, body, options) => {
+      calls.push({ url, body, options });
+      return { shiftId: 1 };
+    };
+    try {
+      await closeShift([{ paymentMethodId: 1, amount: 10 }], null, 'key-1', undefined, {
+        confirmDiscrepancy: true,
+        notes: ' Observación ',
+      });
+      assert.strictEqual(calls[0].url, '/api/shifts/close');
+      assert.deepStrictEqual(calls[0].body, {
+        declaredAmounts: [{ paymentMethodId: 1, amount: 10 }],
+        confirmDiscrepancy: true,
+        notes: 'Observación',
+      });
+      assert.strictEqual(calls[0].options.headers['Idempotency-Key'], 'key-1');
+
+      await closeShift([], '', 'key-2');
+      assert.deepStrictEqual(calls[1].body, { declaredAmounts: [] });
+    } finally {
+      api.post = originalPost;
     }
   });
 });

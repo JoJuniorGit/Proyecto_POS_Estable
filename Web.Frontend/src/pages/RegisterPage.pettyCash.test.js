@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import RegisterPage from './RegisterPage.jsx';
+import RegisterPage, { navigateToDailyClosure } from './RegisterPage.jsx';
 import { AuthProvider } from '../context/AuthContext';
 import { ExchangeRateProvider } from '../context/ExchangeRateContext';
 import { AuthorizationProvider } from '../components/authorization/AuthorizationProvider.jsx';
@@ -61,19 +61,35 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     assert.match(source, /Caja chica <span className="ent-tab-count">/);
   });
 
-  it('2. renders the register for a Cashier but not the session close action', () => {
+  it('2. renders the register for a Cashier with Cerrar turno instead of manual drawer close', () => {
     currentRole = 'Cashier';
     const html = renderPage();
 
     assert.match(html, /Ingreso de caja/);
     assert.match(html, /Acceso limitado/);
+    assert.match(html, /Cerrar turno/);
     assert.doesNotMatch(html, /Cerrar caja/);
+    assert.match(html, /data-testid="register-close-shift-action"/);
     // Model A correction: Manager/Cashier keep a direct path to register petty cash
     // without fetching the Admin-only list/balances.
     assert.match(html, /data-testid="register-petty-cash-action"/);
     assert.match(html, /Caja chica/);
     assert.match(source, /showPettyCash && !isAdmin/);
     assert.match(source, /setIsPettyCashExpenseOpen\(true\)/);
+    assert.match(source, /navigateToDailyClosure/);
+  });
+
+  it('2b. S1: Cashier Cerrar turno navigates directly to the unified closing view', () => {
+    const previousWindow = globalThis.window;
+    globalThis.window = { ...previousWindow, location: { hash: '' } };
+    try {
+      navigateToDailyClosure();
+      assert.strictEqual(globalThis.window.location.hash, 'closing');
+    } finally {
+      globalThis.window = previousWindow;
+    }
+    assert.match(source, /window\.location\.hash = 'closing'/);
+    assert.match(source, /navigateToDailyClosure/);
   });
 
   it('3. keeps the Driver out of the register view entirely', () => {
@@ -82,6 +98,7 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
 
     assert.match(html, /Acceso Denegado/);
     assert.doesNotMatch(html, /Cerrar caja/);
+    assert.doesNotMatch(html, /Cerrar turno/);
     assert.doesNotMatch(html, /Ingreso de caja/);
   });
 

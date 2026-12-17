@@ -6,7 +6,6 @@ import {
   getCurrentShiftPaymentMethods,
   getCurrentShiftReport,
   getDailyClosurePreview,
-  validateActualClosingBalanceUsd,
 } from '../services/shiftApi';
 import { useAuth } from '../context/AuthContext';
 import { useCurrencyFormat } from '../context/CurrencyFormatContext';
@@ -38,10 +37,12 @@ import {
   LogOut,
   Loader2,
   ShieldAlert,
-  FileText
+  FileText,
+  Info
 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import DailyClosureRefundsSection from '../components/register/DailyClosureRefundsSection.jsx';
+import DenominationCalculator from '../components/register/DenominationCalculator.jsx';
 
 /**
  * Bloque 5 (S2): en `Single` solo existen métodos de la moneda del perfil; declarar un método USD
@@ -83,6 +84,118 @@ export function normalizeDeclaredAmount(value) {
   return Number.isFinite(amount) && amount > 0 ? amount : 0;
 }
 
+export const BLIND_RECOUNT_REQUIRED_CODE = 'BLIND_RECOUNT_REQUIRED';
+export const BLIND_RECOUNT_REQUIRED_MESSAGE = 'Se detectó una diferencia en el conteo de efectivo. Verifica tus billetes y vuelve a confirmar.';
+export const DEFAULT_CLOSURE_TOLERANCE_USD = 0.05;
+export const DEFAULT_CLOSURE_TOLERANCE_LOCAL = 5;
+
+/**
+ * S5: recognizes the blind recount 409 contract before duplicate-close recovery can steal it.
+ * Only neutral server copy is returned; expected amounts/deltas never enter this path.
+ */
+export function resolveBlindRecountError(error) {
+  if (!error || Number(error.status) !== 409) return null;
+  const body = error.body && typeof error.body === 'object' ? error.body : null;
+  const code = error.code ?? body?.code ?? body?.Code ?? null;
+  const requiresRecount = error.requiresRecount === true
+    || body?.requiresRecount === true
+    || body?.RequiresRecount === true;
+  if (code !== BLIND_RECOUNT_REQUIRED_CODE && !requiresRecount) return null;
+
+  const bodyMessage = body?.message ?? body?.Message;
+  const candidateMessage = typeof error.message === 'string' ? error.message.trim() : '';
+  const isGenericHttpCopy = /^(conflict|error\s+409(?::.*)?)$/i.test(candidateMessage);
+  const serverMessage = typeof bodyMessage === 'string' && bodyMessage.trim().length > 0
+    ? bodyMessage.trim()
+    : (candidateMessage.length > 0 && !isGenericHttpCopy ? candidateMessage : '');
+  return {
+    code: code ?? BLIND_RECOUNT_REQUIRED_CODE,
+    message: serverMessage || BLIND_RECOUNT_REQUIRED_MESSAGE,
+  };
+}
+
+export function isBlindRecountRequiredError(error) {
+  return Boolean(resolveBlindRecountError(error));
+}
+
+/** S2/S3: active exchange rate comes from blind metadata; empty metadata yields 0. */
+export function resolveMetadataExchangeRate(methods) {
+  const list = Array.isArray(methods) ? methods : [];
+  for (const method of list) {
+    const rawRate = method?.exchangeRate ?? method?.ExchangeRate;
+    const rate = Number(rawRate);
+    if (Number.isFinite(rate) && rate > 0) return rate;
+  }
+  return 0;
+}
+
+/**
+ * S3: single USD figure derived from the physical USD method rows. Returns null when the
+ * Cashier has no visible physical USD method so the payload omits actualClosingBalanceUsd.
+ */
+export function derivePhysicalUsdTotal(methods, declaredAmounts = {}) {
+  const physical = Array.isArray(methods) ? methods : [];
+  const usdMethods = physical.filter((method) => method?.isCash !== false
+    && normalizeCurrencyCode(method?.currency) === 'USD');
+  if (usdMethods.length === 0) return null;
+  const total = usdMethods.reduce(
+    (sum, method) => sum + normalizeDeclaredAmount(declaredAmounts[method.id]),
+    0
+  );
+  return Math.round((total + Number.EPSILON) * 100) / 100;
+}
+
+function toFiniteNonNegative(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric >= 0 ? numeric : null;
+}
+
+/** S5/S7: tolerance metadata (when supplied) or per-currency defaults (USD 0.05, local 5.00). */
+export function resolveToleranceForCurrency(currency, tolerances = {}) {
+  const canonical = normalizeCurrencyCode(currency);
+  if (canonical === 'USD') {
+    return toFiniteNonNegative(tolerances?.usdTolerance) ?? DEFAULT_CLOSURE_TOLERANCE_USD;
+  }
+  return toFiniteNonNegative(tolerances?.bsSTolerance) ?? DEFAULT_CLOSURE_TOLERANCE_LOCAL;
+}
+
+export function extractClosureTolerances(methods) {
+  const list = Array.isArray(methods) ? methods : [];
+  for (const method of list) {
+    const usdTolerance = toFiniteNonNegative(method?.usdTolerance ?? method?.UsdTolerance);
+    const bsSTolerance = toFiniteNonNegative(method?.bsSTolerance ?? method?.BsSTolerance);
+    if (usdTolerance !== null || bsSTolerance !== null) {
+      return {
+        usdTolerance: usdTolerance ?? undefined,
+        bsSTolerance: bsSTolerance ?? undefined,
+      };
+    }
+  }
+  return {};
+}
+
+export function resolveDetailCurrency(detail, localCurrencyCode = null) {
+  return normalizeCurrencyCode(detail?.currency)
+    ?? normalizeCurrencyCode(detail?.paymentMethodCurrency)
+    ?? localCurrencyCode;
+}
+
+/** S7: prefers the server status and otherwise applies per-currency tolerance. */
+export function resolveClosureDetailStatus(detail, { localCurrencyCode = null, tolerances = null } = {}) {
+  const rawStatus = typeof detail?.status === 'string' ? detail.status.trim().toLowerCase() : '';
+  if (rawStatus === 'balanced' || rawStatus === 'cuadrado') return 'balanced';
+  if (rawStatus === 'surplus' || rawStatus === 'sobrante') return 'surplus';
+  if (rawStatus === 'shortage' || rawStatus === 'faltante') return 'shortage';
+
+  const currency = resolveDetailCurrency(detail, localCurrencyCode);
+  const tolerance = resolveToleranceForCurrency(currency, tolerances);
+  const numericDifference = Number(detail?.difference);
+  const difference = Number.isFinite(numericDifference) ? numericDifference : 0;
+  if (Math.abs(difference) <= tolerance) return 'balanced';
+  return difference > 0 ? 'surplus' : 'shortage';
+}
+
 /**
  * Blind pre-close only consumes refund audit fields from the Daily Closure preview; expected
  * totals never enter the form state or the UI.
@@ -119,6 +232,7 @@ function RegisterClosePageContent() {
   const usdCurrencyLabel = displayCurrencyCode('USD');
   const showUsdCount = isDual && profileIncludesCurrency(profile, 'USD');
   const role = normalizeRole(user?.role);
+  const isCashier = role === 'Cashier';
   const canReadAnyShiftReport = role === 'Admin' || role === 'Manager';
   // Model A (S3): Admin always; Manager/Cashier only with canCloseDailySales.
   const canSubmitDailyClose = canCloseDailySales(user);
@@ -132,8 +246,7 @@ function RegisterClosePageContent() {
   const [methods, setMethods] = useState([]);
   const [exchangeRate, setExchangeRate] = useState(0);
   const [declaredAmounts, setDeclaredAmounts] = useState({});
-  // Residual 8.187-8.188: conteo físico USD opcional (vacío = contrato previo sin arqueo USD).
-  const [actualClosingBalanceUsd, setActualClosingBalanceUsd] = useState('');
+  // S3: single USD figure derived from the physical USD method rows (no standalone state/input).
   // Model A (S2): optional next-shift opening fund as raw text so blank stays null.
   const [nextOpeningFundLocalText, setNextOpeningFundLocalText] = useState('');
   const [nextOpeningFundUsdText, setNextOpeningFundUsdText] = useState('');
@@ -141,6 +254,10 @@ function RegisterClosePageContent() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [previewRefunds, setPreviewRefunds] = useState(null);
+  // S5 blind recount: neutral notice + discrepancy observation.
+  const [recountRequired, setRecountRequired] = useState(false);
+  const [recountMessage, setRecountMessage] = useState('');
+  const [observation, setObservation] = useState('');
   const keyHolderRef = useRef(null);
   const submitLockRef = useRef(false);
   const baselineShiftIdRef = useRef(null);
@@ -151,6 +268,9 @@ function RegisterClosePageContent() {
   // Modal states
   const [isZeroConfirmOpen, setIsZeroConfirmOpen] = useState(false);
   const [isPreSendModalOpen, setIsPreSendModalOpen] = useState(false);
+  // Cashier explicit confirmations (count confirmation and all-zero alert).
+  const [zeroConfirmChecked, setZeroConfirmChecked] = useState(false);
+  const [countConfirmed, setCountConfirmed] = useState(false);
 
   // Post-close Z Report state
   const [zReport, setZReport] = useState(null);
@@ -164,38 +284,48 @@ function RegisterClosePageContent() {
     return normalizeCurrencyCode(method?.currency) ?? localCurrencyCode;
   }, [localCurrencyCode]);
 
-  // 1. Initial Fetch (Parallel API calls)
+  // 1. Initial Fetch. Cashier strictly uses blind metadata; Admin/Manager keep the legacy
+  // preview/refunds/rate calls and active-methods fallback.
   const loadInitialData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [methodsData, rateData, previewData] = await Promise.all([
-        // Solo métodos con movimientos en el turno actual (criterio WPF). Si el endpoint
-        // falla, se conserva el formulario completo con los métodos activos para no bloquear
-        // el cierre; el servidor sigue exigiendo declarar los electrónicos con esperado.
-        getCurrentShiftPaymentMethods().catch((err) => {
-          console.warn('[RegisterClosePage] No se pudieron obtener los métodos usados del turno; usando los activos:', err);
-          return getActivePaymentMethods();
-        }),
-        api.get('/api/exchange-rate/today').catch((err) => {
-          console.warn('[RegisterClosePage] No se pudo obtener tasa del día, usando fallback 0:', err);
-          return { Value: 0 };
-        }),
-        // Devoluciones del turno para la sección dedicada pre-cierre. Falla en silencio: el
-        // cierre ciego nunca se bloquea ni muestra totales esperados del preview.
-        getDailyClosurePreview(new Date().toISOString()).catch((err) => {
-          console.warn('[RegisterClosePage] No se pudo obtener la previsualización de devoluciones; continuando sin devoluciones:', err);
-          return null;
-        }),
-      ]);
+      let loadedMethods;
+      if (isCashier) {
+        loadedMethods = await getCurrentShiftPaymentMethods();
+        setMethods(Array.isArray(loadedMethods) ? loadedMethods : []);
+        setExchangeRate(resolveMetadataExchangeRate(loadedMethods));
+        setPreviewRefunds(null);
+      } else {
+        const [methodsData, rateData, previewData] = await Promise.all([
+          // Solo métodos con movimientos en el turno actual (criterio WPF). Si el endpoint
+          // falla, se conserva el formulario completo con los métodos activos para no bloquear
+          // el cierre; el servidor sigue exigiendo declarar los electrónicos con esperado.
+          getCurrentShiftPaymentMethods().catch((err) => {
+            console.warn('[RegisterClosePage] No se pudieron obtener los métodos usados del turno; usando los activos:', err);
+            return getActivePaymentMethods();
+          }),
+          api.get('/api/exchange-rate/today').catch((err) => {
+            console.warn('[RegisterClosePage] No se pudo obtener tasa del día, usando fallback 0:', err);
+            return { Value: 0 };
+          }),
+          // Devoluciones del turno para la sección dedicada pre-cierre. Falla en silencio: el
+          // cierre ciego nunca se bloquea ni muestra totales esperados del preview.
+          getDailyClosurePreview(new Date().toISOString()).catch((err) => {
+            console.warn('[RegisterClosePage] No se pudo obtener la previsualización de devoluciones; continuando sin devoluciones:', err);
+            return null;
+          }),
+        ]);
 
-      setMethods(methodsData || []);
-      setExchangeRate(rateData?.Value || rateData?.value || 0);
-      setPreviewRefunds(resolvePreviewRefunds(previewData));
+        loadedMethods = methodsData;
+        setMethods(methodsData || []);
+        setExchangeRate(rateData?.Value || rateData?.value || 0);
+        setPreviewRefunds(resolvePreviewRefunds(previewData));
+      }
 
       // Initialize declared amounts map
       const initialMap = {};
-      (methodsData || []).forEach((m) => {
+      (Array.isArray(loadedMethods) ? loadedMethods : []).forEach((m) => {
         initialMap[m.id] = 0;
       });
       setDeclaredAmounts(initialMap);
@@ -217,11 +347,13 @@ function RegisterClosePageContent() {
       }
     } catch (err) {
       console.error('[RegisterClosePage] Error cargando datos iniciales:', err);
-      setError('No se pudieron cargar los métodos de pago o la tasa del día.');
+      setError(isCashier
+        ? 'No se pudieron cargar los métodos de pago del turno.'
+        : 'No se pudieron cargar los métodos de pago o la tasa del día.');
     } finally {
       setLoading(false);
     }
-  }, [canReadAnyShiftReport]);
+  }, [canReadAnyShiftReport, isCashier]);
 
   useEffect(() => {
     loadInitialData();
@@ -243,11 +375,6 @@ function RegisterClosePageContent() {
     }));
   };
 
-  const handleUsdAmountChange = (numericValue) => {
-    keyHolderRef.current.reset();
-    setActualClosingBalanceUsd(numericValue);
-  };
-
   const handleNextOpeningFundLocalChange = (event) => {
     keyHolderRef.current.reset();
     setNextOpeningFundLocalText(
@@ -263,14 +390,26 @@ function RegisterClosePageContent() {
   };
 
   const visibleMethods = resolveVisibleMethods(methods, profile);
+  const cashierPhysicalMethods = isCashier
+    ? visibleMethods.filter((method) => method?.isCash === true)
+    : [];
+  const cashierElectronicMethods = isCashier
+    ? visibleMethods.filter((method) => method?.isCash === false)
+    : [];
+  // S3/S4: Cashier payload carries physical declarations only; the server reconciles
+  // electronic methods automatically at their gross incoming total.
+  const payloadDeclaredMethods = isCashier ? cashierPhysicalMethods : visibleMethods;
+  // S3: single USD figure derived from physical USD method rows for every role (no duplicate
+  // standalone input). Returns null when no physical USD method exists so the payload omits it.
+  const derivedPhysicalUsd = derivePhysicalUsdTotal(visibleMethods, declaredAmounts);
+  const actualClosingBalanceUsd = derivedPhysicalUsd;
+  const hasPhysicalUsdMethod = derivedPhysicalUsd !== null;
+  const metadataTolerances = isCashier ? extractClosureTolerances(visibleMethods) : {};
 
-  // Check if all declared amounts of the visible methods are zero
+  // Check if all declared amounts of the methods being declared are zero
   const isAllZeroes = () => {
-    return visibleMethods.every((method) => !declaredAmounts[method.id]);
+    return payloadDeclaredMethods.every((method) => !normalizeDeclaredAmount(declaredAmounts[method.id]));
   };
-
-  const hasUsdCount = actualClosingBalanceUsd !== '' && actualClosingBalanceUsd !== null
-    && actualClosingBalanceUsd !== undefined;
 
   // Step 1: Pre-submit trigger
   const handleProcessClick = (e) => {
@@ -282,32 +421,31 @@ function RegisterClosePageContent() {
       return;
     }
 
-    const usdError = validateActualClosingBalanceUsd(actualClosingBalanceUsd);
-    if (usdError) {
-      setError(usdError);
-      return;
-    }
-
-    const fundError = validateNextOpeningFunds({
-      nextOpeningFundLocal: nextOpeningFundLocalText,
-      nextOpeningFundUsd: nextOpeningFundUsdText,
-      localCurrencyLabel: displayCurrencyCode(localCurrencyCode),
-      usdCurrencyLabel,
-    });
-    if (fundError) {
-      setError(fundError);
-      return;
+    if (!isCashier) {
+      const fundError = validateNextOpeningFunds({
+        nextOpeningFundLocal: nextOpeningFundLocalText,
+        nextOpeningFundUsd: nextOpeningFundUsdText,
+        localCurrencyLabel: displayCurrencyCode(localCurrencyCode),
+        usdCurrencyLabel,
+      });
+      if (fundError) {
+        setError(fundError);
+        return;
+      }
     }
 
     if (isAllZeroes()) {
+      setZeroConfirmChecked(false);
       setIsZeroConfirmOpen(true);
     } else {
+      setCountConfirmed(false);
       setIsPreSendModalOpen(true);
     }
   };
 
   const handleConfirmZeroes = () => {
     setIsZeroConfirmOpen(false);
+    setCountConfirmed(false);
     setIsPreSendModalOpen(true);
   };
 
@@ -326,25 +464,34 @@ function RegisterClosePageContent() {
       setError(null);
 
       // Build payload in native currency per method (no currency field — server classifies via resolver).
-      // Hidden rows (e.g. USD in Single) never travel.
-      const payloadAmounts = visibleMethods.map((m) => ({
+      // Hidden rows (e.g. USD in Single) never travel. Cashier sends physical rows only.
+      const payloadAmounts = payloadDeclaredMethods.map((m) => ({
         paymentMethodId: m.id,
         paymentMethodName: m.name,
         amount: normalizeDeclaredAmount(declaredAmounts[m.id]),
       }));
+      const includeConfirmation = recountRequired === true;
+      const notesValue = includeConfirmation ? observation.trim() : '';
       const nextOpeningFunds = {
-        nextOpeningFundLocal: nextOpeningFundLocalText.trim() === ''
-          ? null
-          : amountToCents(nextOpeningFundLocalText) / 100,
-        nextOpeningFundUsd: nextOpeningFundUsdText.trim() === ''
-          ? null
-          : amountToCents(nextOpeningFundUsdText, { mode: 'decimal' }) / 100,
+        nextOpeningFundLocal: isCashier
+          ? undefined
+          : (nextOpeningFundLocalText.trim() === ''
+            ? null
+            : amountToCents(nextOpeningFundLocalText) / 100),
+        nextOpeningFundUsd: isCashier
+          ? undefined
+          : (nextOpeningFundUsdText.trim() === ''
+            ? null
+            : amountToCents(nextOpeningFundUsdText, { mode: 'decimal' }) / 100),
+        ...(includeConfirmation ? { confirmDiscrepancy: true, notes: notesValue } : {}),
       };
       const attemptSignature = JSON.stringify({
         declaredAmounts: payloadAmounts,
         actualClosingBalanceUsd: actualClosingBalanceUsd === '' ? null : actualClosingBalanceUsd,
-        nextOpeningFundLocal: nextOpeningFunds.nextOpeningFundLocal,
-        nextOpeningFundUsd: nextOpeningFunds.nextOpeningFundUsd,
+        nextOpeningFundLocal: nextOpeningFunds.nextOpeningFundLocal ?? null,
+        nextOpeningFundUsd: nextOpeningFunds.nextOpeningFundUsd ?? null,
+        confirmDiscrepancy: includeConfirmation,
+        notes: notesValue,
       });
       const idempotencyKey = keyHolderRef.current.getKey(attemptSignature);
 
@@ -352,9 +499,21 @@ function RegisterClosePageContent() {
         const report = await closeShift(payloadAmounts, actualClosingBalanceUsd, idempotencyKey, nextOpeningFunds);
         keyHolderRef.current.reset();
         setZReport(report);
+        setRecountRequired(false);
+        setRecountMessage('');
+        setObservation('');
       } catch (err) {
         console.error('[RegisterClosePage] Error enviando cierre:', err);
         const msg = err.message || '';
+
+        // S5: blind recount 409 is not a duplicate close; it must be handled before recovery.
+        const blindRecount = resolveBlindRecountError(err);
+        if (blindRecount) {
+          setRecountRequired(true);
+          setRecountMessage(blindRecount.message);
+          setError(null);
+          return;
+        }
 
         // 13A.3 / S13: recuperar SOLO ante un cierre duplicado inequívoco y validando que el
         // reporte corresponda a hoy, al usuario en sesión y a un cierre posterior al baseline.
@@ -368,6 +527,9 @@ function RegisterClosePageContent() {
             })) {
               keyHolderRef.current.reset();
               setZReport(recovered);
+              setRecountRequired(false);
+              setRecountMessage('');
+              setObservation('');
               setRecoveryNotice('El turno actual ya había sido cerrado. Se ha recuperado el Reporte Z oficial.');
               return;
             }
@@ -376,7 +538,8 @@ function RegisterClosePageContent() {
           }
         }
 
-        // Network / Timeout error: keep form intact for retry
+        // Network / Timeout error: keep form intact for retry. Server 400 messages (for example
+        // a missing discrepancy observation) surface verbatim while recount state stays active.
         setError(msg || 'Ocurrió un error al enviar el cierre de caja. Los montos ingresados se mantienen para reintentar.');
       } finally {
         setIsSubmitting(false);
@@ -395,6 +558,19 @@ function RegisterClosePageContent() {
   // If Z Report is ready (Successful close or recovery), render Report Z View
   if (zReport) {
     const reportDetails = filterUsedClosureDetails(zReport.details);
+    const statusTextByKey = { balanced: 'Cuadrado', surplus: 'Sobrante', shortage: 'Faltante' };
+    const statusBadgeClassByKey = { balanced: 'badge-outline', surplus: 'badge-success', shortage: 'badge-danger' };
+    const diffClassByKey = { balanced: 'rcl-diff-balanced', surplus: 'rcl-diff-surplus', shortage: 'rcl-diff-shortage' };
+    const electronicChangeOutflows = Array.isArray(zReport.electronicChangeOutflows)
+      ? zReport.electronicChangeOutflows
+      : (Array.isArray(zReport.ElectronicChangeOutflows) ? zReport.ElectronicChangeOutflows : []);
+    const rawObservation = zReport.observation ?? zReport.Observation;
+    const closureObservation = typeof rawObservation === 'string' ? rawObservation.trim() : '';
+    const formatOutflowDate = (value) => {
+      if (!value) return '—';
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('es-VE');
+    };
     return (
       <div className="register-close-container printable-area rcl-zreport-container">
         {recoveryNotice && (
@@ -466,8 +642,7 @@ function RegisterClosePageContent() {
                 <div className="flex-between flex-align-center text-sm">
                   <span className="text-muted">Diferencia {usdCurrencyLabel}:</span>
                   <span
-                    className="font-mono font-bold"
-                    style={{ color: zReport.differenceUsd < 0 ? 'var(--danger)' : 'var(--success)' }}
+                    className={`font-mono font-bold ${zReport.differenceUsd < 0 ? 'rcl-diff-shortage' : 'rcl-diff-balanced'}`}
                   >
                     {zReport.differenceUsd > 0 ? '+' : ''}{formatCurrencyAmount(zReport.differenceUsd, 'USD')}
                   </span>
@@ -479,16 +654,18 @@ function RegisterClosePageContent() {
           {/* Vista de Tarjetas Responsivas para Móvil (Reporte Z) */}
           <div className="zreport-mobile-cards-view mb-4">
             {(reportDetails).map((d, idx) => {
-              const isSurplus = d.difference > 0.05;
-              const isShortage = d.difference < -0.05;
-              const statusText = isSurplus ? 'Sobrante' : isShortage ? 'Faltante' : 'Cuadrado';
-              const statusBadgeClass = isSurplus ? 'badge-success' : isShortage ? 'badge-danger' : 'badge-outline';
-              const diffColor = isSurplus ? 'var(--success)' : isShortage ? 'var(--danger)' : 'var(--success)';
-              const currency = normalizeCurrencyCode(d.currency) ?? localCurrencyCode;
+              const statusKey = resolveClosureDetailStatus(d, {
+                localCurrencyCode,
+                tolerances: metadataTolerances,
+              });
+              const statusText = statusTextByKey[statusKey];
+              const statusBadgeClass = statusBadgeClassByKey[statusKey];
+              const diffClass = diffClassByKey[statusKey];
+              const currency = resolveDetailCurrency(d, localCurrencyCode);
               const formatVal = (val) => formatCurrencyAmount(val, currency);
 
               return (
-                <div key={idx} className="zreport-mobile-card p-3.5 mb-3 border rounded-lg bg-surface rcl-zmobile-card">
+                <div key={d.paymentMethodId ?? idx} className="zreport-mobile-card p-3.5 mb-3 border rounded-lg bg-surface rcl-zmobile-card">
                   
                   {/* Encabezado de la tarjeta: Nombre a la izquierda, Badge de moneda a su lado */}
                   <div className="flex-between flex-align-center mb-3 pb-2 border-bottom">
@@ -498,7 +675,7 @@ function RegisterClosePageContent() {
                         {displayCurrencyCode(currency)}
                       </span>
                     </div>
-                    <span className={`badge ${statusBadgeClass} text-xs font-bold px-2.5 py-1`}>
+                    <span className={`badge ${statusBadgeClass} text-xs font-bold px-2.5 py-1 rcl-status-badge`} data-status={statusKey}>
                       {statusText}
                     </span>
                   </div>
@@ -517,7 +694,7 @@ function RegisterClosePageContent() {
 
                     <div className="flex-between flex-align-center pt-2 border-top mt-1">
                       <span className="text-muted font-medium text-xs">Diferencia:</span>
-                      <span className="font-mono font-bold text-sm" style={{ color: diffColor }}>
+                      <span className={`font-mono font-bold text-sm ${diffClass}`}>
                         {formatVal(d.difference)}
                       </span>
                     </div>
@@ -538,24 +715,23 @@ function RegisterClosePageContent() {
                   <th className="text-right text-nowrap rcl-th-pad-right">Monto Declarado</th>
                   <th className="text-right text-nowrap rcl-th-pad-right">Monto Sistema</th>
                   <th className="text-right text-nowrap rcl-th-pad-right">Diferencia</th>
+                  <th className="text-center text-nowrap">Estado</th>
                 </tr>
               </thead>
               <tbody>
                 {(reportDetails).map((d, idx) => {
-                  const isSurplus = d.difference > 0.05;
-                  const isShortage = d.difference < -0.05;
-
-                  const diffColor = isSurplus
-                    ? 'var(--success)'
-                    : isShortage
-                    ? 'var(--danger)'
-                    : 'var(--success)';
-
-                  const currency = normalizeCurrencyCode(d.currency) ?? localCurrencyCode;
+                  const statusKey = resolveClosureDetailStatus(d, {
+                    localCurrencyCode,
+                    tolerances: metadataTolerances,
+                  });
+                  const statusText = statusTextByKey[statusKey];
+                  const statusBadgeClass = statusBadgeClassByKey[statusKey];
+                  const diffClass = diffClassByKey[statusKey];
+                  const currency = resolveDetailCurrency(d, localCurrencyCode);
                   const formatVal = (val) => formatCurrencyAmount(val, currency);
 
                   return (
-                    <tr key={idx}>
+                    <tr key={d.paymentMethodId ?? idx}>
                       <td className="font-bold text-nowrap">{d.paymentMethodName}</td>
                       <td className="text-center text-nowrap">
                         <span className={`register-currency-badge ${currency === 'USD' ? 'currency-badge-usd' : 'currency-badge-bss'}`}>
@@ -564,8 +740,13 @@ function RegisterClosePageContent() {
                       </td>
                       <td className="text-right font-mono text-nowrap rcl-th-pad-right">{formatVal(d.declaredAmount)}</td>
                       <td className="text-right font-mono text-muted text-nowrap rcl-th-pad-right">{formatVal(d.systemAmount)}</td>
-                      <td className="text-right font-mono font-bold text-nowrap rcl-th-pad-right" style={{ color: diffColor }}>
+                      <td className={`text-right font-mono font-bold text-nowrap rcl-th-pad-right ${diffClass}`}>
                         {formatVal(d.difference)}
+                      </td>
+                      <td className="text-center text-nowrap">
+                        <span className={`badge ${statusBadgeClass} text-xs font-bold rcl-status-badge`} data-status={statusKey}>
+                          {statusText}
+                        </span>
                       </td>
                     </tr>
                   );
@@ -573,6 +754,67 @@ function RegisterClosePageContent() {
               </tbody>
             </table>
           </div>
+
+          {/* S4/S7: electronic change outflows remain separated from physical change already
+              reflected in the Efectivo rows. */}
+          {electronicChangeOutflows.length > 0 && (
+            <section className="rcl-outflows-card border rounded p-3 mb-4" aria-label="Vueltos entregados">
+              <div className="flex-between flex-align-center mb-2 flex-wrap gap-2">
+                <h3 className="font-bold text-sm rcl-reset-margin">Vueltos entregados / Vueltos electrónicos</h3>
+              </div>
+              <p className="text-muted text-xs mb-3">
+                Los vueltos físicos ya están reflejados en las filas de Efectivo. Los vueltos electrónicos se detallan aquí para la conciliación bancaria.
+              </p>
+              <div className="overflow-x-auto custom-scrollbar">
+                <table className="cart-table rcl-outflows-table">
+                  <thead>
+                    <tr>
+                      <th className="text-nowrap">Venta / Factura</th>
+                      <th className="text-nowrap">Fecha / Hora</th>
+                      <th className="text-nowrap">Método</th>
+                      <th className="text-center text-nowrap">Moneda</th>
+                      <th className="text-nowrap">Referencia</th>
+                      <th className="text-right text-nowrap rcl-th-pad-right">Monto</th>
+                      <th className="text-nowrap">Cajero</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {electronicChangeOutflows.map((outflow, idx) => {
+                      const currency = normalizeCurrencyCode(outflow?.currencyCode) ?? localCurrencyCode;
+                      const nativeAmount = currency === 'USD'
+                        ? (outflow?.amountUsd ?? outflow?.amount ?? 0)
+                        : (outflow?.amountBsS ?? outflow?.amount ?? 0);
+                      const invoiceNumber = outflow?.invoiceNumber;
+                      const saleId = outflow?.saleId;
+                      const saleInvoiceLabel = [
+                        invoiceNumber !== null && invoiceNumber !== undefined
+                          ? `Factura N° ${String(invoiceNumber).padStart(6, '0')}`
+                          : null,
+                        saleId !== null && saleId !== undefined ? `Venta #${saleId}` : null,
+                      ].filter(Boolean).join(' · ') || '—';
+                      return (
+                        <tr key={`${saleId ?? 'sale'}-${outflow?.referenceNumber ?? idx}`}>
+                          <td className="font-mono text-nowrap">{saleInvoiceLabel}</td>
+                          <td className="font-mono text-nowrap">{formatOutflowDate(outflow?.createdAtUtc ?? outflow?.createdAt)}</td>
+                          <td className="text-nowrap">{outflow?.paymentMethodName ?? outflow?.methodName ?? '—'}</td>
+                          <td className="text-center text-nowrap">
+                            <span className={`register-currency-badge ${currency === 'USD' ? 'currency-badge-usd' : 'currency-badge-bss'}`}>
+                              {displayCurrencyCode(currency)}
+                            </span>
+                          </td>
+                          <td className="font-mono text-nowrap">{outflow?.referenceNumber ?? '—'}</td>
+                          <td className="text-right font-mono font-bold text-nowrap rcl-th-pad-right">
+                            {formatCurrencyAmount(nativeAmount, currency)}
+                          </td>
+                          <td className="text-nowrap">{outflow?.cashierName ?? '—'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           {/* Dedicated Devoluciones / Reembolsos audit section (physical + electronic),
               fed by the ShiftReportDto refunds fields with legacy electronicRefunds fallback.
@@ -583,6 +825,13 @@ function RegisterClosePageContent() {
             refundItems={zReport.refundItems}
             electronicRefunds={zReport.electronicRefunds}
           />
+
+          {closureObservation && (
+            <div className="rcl-observation-card border rounded p-3 mb-4" data-testid="closure-observation">
+              <div className="font-bold text-sm mb-1">Observación del cierre</div>
+              <p className="text-sm rcl-reset-margin rcl-observation-text">{closureObservation}</p>
+            </div>
+          )}
 
           {/* Model A (S4): Admin-only per-user breakdown of this closure. */}
           {role === 'Admin' && (
@@ -676,11 +925,25 @@ function RegisterClosePageContent() {
       {/* ── Requisito 1, 2, 3 & 4: Formulario de Declaración con Islas Independientes y Foco Resaltado ── */}
       <div className="card mb-4 p-3.5 sm:p-4">
         <h3 className="card-title mb-2 text-base font-bold flex-align-center gap-2">
-          Declaración de Dinero Físico por Método de Pago
+          {isCashier ? 'Efectivo físico en gaveta' : 'Declaración de Dinero Físico por Método de Pago'}
         </h3>
         <p className="text-muted text-xs sm:text-sm mb-4">
-          Ingrese el dinero físico o montos acumulados por cada método de pago según la moneda nativa correspondiente.
+          {isCashier
+            ? 'Registre el efectivo físico contado en gaveta por cada método con fondo inicial o actividad en el turno. Los cobros electrónicos se consolidan automáticamente.'
+            : 'Ingrese el dinero físico o montos acumulados por cada método de pago según la moneda nativa correspondiente.'}
         </p>
+
+        {recountRequired && (
+          <div
+            className="alert alert-warning mb-4 flex-align-center gap-2 text-sm p-3 rcl-recount-banner"
+            role="alert"
+            aria-live="assertive"
+            data-testid="blind-recount-banner"
+          >
+            <AlertTriangle size={20} className="flex-shrink-0" />
+            <span>{recountMessage || BLIND_RECOUNT_REQUIRED_MESSAGE}</span>
+          </div>
+        )}
 
         {loading ? (
           <div className="p-5 text-center text-muted">
@@ -689,7 +952,106 @@ function RegisterClosePageContent() {
           </div>
         ) : (
           <form onSubmit={handleProcessClick}>
-            
+
+            {isCashier ? (
+              <>
+                <div className="mb-4 flex-col gap-3">
+                  {visibleMethods.length === 0 && (
+                    <div className="p-4 text-center text-muted border border-dashed rounded">
+                      No hay métodos de pago con movimientos en el turno actual.
+                    </div>
+                  )}
+                  {visibleMethods.length > 0 && cashierPhysicalMethods.length === 0 && (
+                    <div className="p-4 text-center text-muted border border-dashed rounded">
+                      No hay métodos de efectivo físico para declarar en el turno actual.
+                    </div>
+                  )}
+                  {cashierPhysicalMethods.map((method) => {
+                    const currency = getMethodCurrency(method);
+                    const currencyLabel = displayCurrencyCode(currency);
+                    const currencyPrefix = symbolFor(currency) || currencyLabel;
+
+                    return (
+                      <div key={method.id} className="rcl-physical-method-block">
+                        <div className="register-close-method-card">
+                          <div className="register-close-method-info">
+                            <div className="font-bold flex-align-center gap-2 text-sm sm:text-base flex-wrap">
+                              <span>{method.name}</span>
+                              <span className={`register-currency-badge ${currency === 'USD' ? 'currency-badge-usd' : 'currency-badge-bss'}`}>
+                                {currencyLabel}
+                              </span>
+                              <span className={`rcl-method-activity${method.hasActivity === true ? '' : ' is-quiet'}`}>
+                                {method.hasActivity === true ? 'Con actividad en el turno' : 'Fondo inicial'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="register-close-method-input-wrapper">
+                            <div className="rcl-amount-input w-full max-w-[220px] min-w-0 overflow-hidden rounded-lg border">
+                              <span className="rcl-amount-prefix" aria-hidden="true">{currencyPrefix}</span>
+                              <AtmAmountInput
+                                className="input-field rcl-amount-field"
+                                value={declaredAmounts[method.id] !== undefined ? declaredAmounts[method.id] : ''}
+                                onChange={(numericVal) => handleAmountChange(method.id, numericVal)}
+                                currency={currency}
+                                placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
+                                aria-label={`Monto declarado en ${currencyLabel}`}
+                                disabled={isSubmitting || !canSubmitDailyClose}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <DenominationCalculator
+                          currency={currency}
+                          onApply={(total) => handleAmountChange(method.id, total)}
+                          disabled={isSubmitting || !canSubmitDailyClose}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {hasPhysicalUsdMethod && (
+                  <div className="rcl-derived-usd-summary mb-4" data-testid="derived-physical-usd">
+                    <span>Efectivo físico {usdCurrencyLabel} declarado:</span>
+                    <strong className="font-mono font-bold">{formatCurrencyAmount(derivedPhysicalUsd ?? 0, 'USD')}</strong>
+                  </div>
+                )}
+
+                {cashierElectronicMethods.length > 0 && (
+                  <div className="rcl-electronic-section mb-4" data-testid="cashier-electronic-methods">
+                    <h4 className="card-title mb-2 text-sm font-bold">Cobros electrónicos</h4>
+                    <div className="alert alert-info rcl-electronic-note flex-align-start gap-2 text-sm p-3 mb-3">
+                      <Info size={18} className="flex-shrink-0" />
+                      <span>
+                        Los cobros electrónicos se consolidan automáticamente en bruto en el Reporte Z, separados de las devoluciones y de los vueltos electrónicos para la conciliación del administrador. No es necesario restar montos mentalmente.
+                      </span>
+                    </div>
+                    <div className="rcl-electronic-rows">
+                      {cashierElectronicMethods.map((method) => {
+                        const currency = getMethodCurrency(method);
+                        const currencyLabel = displayCurrencyCode(currency);
+                        return (
+                          <div key={method.id} className="register-close-method-card rcl-electronic-row">
+                            <div className="register-close-method-info">
+                              <div className="font-bold flex-align-center gap-2 text-sm sm:text-base flex-wrap">
+                                <span>{method.name}</span>
+                                <span className={`register-currency-badge ${currency === 'USD' ? 'currency-badge-usd' : 'currency-badge-bss'}`}>
+                                  {currencyLabel}
+                                </span>
+                                <span className="rcl-method-activity">Consolidación automática (bruto)</span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+            <>
             {/* Requisito 1: Islas independientes con separación de 12px entre métodos */}
             <div className="mb-4 flex-col gap-3">
               {visibleMethods.length === 0 && (
@@ -735,36 +1097,12 @@ function RegisterClosePageContent() {
               })}
             </div>
 
-            {/* Residual 8.187-8.188: arqueo físico USD opcional e independiente del desglose por método.
-                El backend exige ambos conceptos: payloadAmounts alimenta el rollover de gaveta y
-                actualClosingBalanceUsd el arqueo físico vs. esperado. En Single no hay segunda gaveta. */}
-            {showUsdCount && (
-              <div className="register-close-method-card mb-4">
-                <div className="register-close-method-info">
-                  <div className="font-bold flex-align-center gap-2 text-sm sm:text-base">
-                    <span>Arqueo físico {usdCurrencyLabel} (conteo independiente)</span>
-                    <span className="register-currency-badge currency-badge-usd">{usdCurrencyLabel}</span>
-                  </div>
-                  <p className="text-muted text-xs mt-1 mb-0">
-                    Conteo físico independiente del monto declarado en los métodos de pago.
-                  </p>
-                  <p className="text-muted text-xs mt-1 mb-0">
-                    Opcional: si se deja vacío se conserva el cierre sin arqueo USD.
-                  </p>
-                </div>
-                <div className="register-close-method-input-wrapper">
-                  <div className="rcl-amount-input w-full max-w-[220px] min-w-0 overflow-hidden rounded-lg border">
-                    <span className="rcl-amount-prefix" aria-hidden="true">{symbolFor('USD') || usdCurrencyLabel}</span>
-                    <AtmAmountInput
-                      className="input-field rcl-amount-field"
-                      value={actualClosingBalanceUsd}
-                      onChange={(numericVal) => handleUsdAmountChange(numericVal)}
-                      currency="USD"
-                      placeholder={currencyFormat === 'Venezuelan' ? '0,00' : '0.00'}
-                      aria-label={`Arqueo físico en ${usdCurrencyLabel}`}
-                    />
-                  </div>
-                </div>
+            {/* S3: no standalone duplicate USD input; the single USD figure is derived from the
+                physical USD method row(s) above. Admin/Manager keep manager opening funds. */}
+            {hasPhysicalUsdMethod && (
+              <div className="rcl-derived-usd-summary mb-4" data-testid="derived-physical-usd">
+                <span>Efectivo físico {usdCurrencyLabel} declarado (derivado):</span>
+                <strong className="font-mono font-bold">{formatCurrencyAmount(derivedPhysicalUsd ?? 0, 'USD')}</strong>
               </div>
             )}
 
@@ -831,6 +1169,29 @@ function RegisterClosePageContent() {
                 </div>
               </div>
             )}
+            </>
+            )}
+
+            {recountRequired && (
+              <div className="rcl-observation-field mb-4">
+                <label htmlFor="closure-difference-observation" className="rcl-field-label">
+                  Observación de diferencia
+                </label>
+                <textarea
+                  id="closure-difference-observation"
+                  className="rcl-observation-textarea"
+                  value={observation}
+                  onChange={(event) => setObservation(event.target.value)}
+                  maxLength={500}
+                  rows={3}
+                  aria-label="Observación de diferencia"
+                  placeholder="Explique la diferencia detectada en el conteo de efectivo"
+                />
+                <p className="text-muted text-xs mt-1 mb-0">
+                  Obligatoria si la diferencia continúa fuera de tolerancia. Si corrigió el conteo y queda dentro de tolerancia, puede dejarla vacía.
+                </p>
+              </div>
+            )}
 
             <button
               type="submit"
@@ -873,13 +1234,32 @@ function RegisterClosePageContent() {
           <AlertTriangle size={48} className="color-warning mb-3 mx-auto" />
           <h4 className="font-bold mb-2 text-base sm:text-lg">¿Está seguro de que no hay dinero físico para ningún método de pago?</h4>
           <p className="text-muted text-xs sm:text-sm mb-4">
-            Ha dejado todos los campos de métodos de pago en 0,00. Si confirma, se registrará la declaración en cero para este cierre de turno.
+            {isCashier
+              ? 'Ha dejado el efectivo físico en 0,00 para todos los métodos. Si confirma, se registrará la declaración en cero para este cierre de turno.'
+              : 'Ha dejado todos los campos de métodos de pago en 0,00. Si confirma, se registrará la declaración en cero para este cierre de turno.'}
           </p>
+          {isCashier && (
+            <label className="rcl-confirm-check" htmlFor="cashier-zero-confirm">
+              <input
+                id="cashier-zero-confirm"
+                type="checkbox"
+                checked={zeroConfirmChecked}
+                onChange={(event) => setZeroConfirmChecked(Boolean(event.target.checked))}
+                aria-label="Confirmo que no hay efectivo físico en gaveta"
+              />
+              <span>Confirmo que no hay efectivo físico en gaveta (todos los montos en 0,00).</span>
+            </label>
+          )}
           <div className="flex-center gap-2 flex-wrap">
             <button type="button" className="btn btn-outline" onClick={() => setIsZeroConfirmOpen(false)}>
               Revisar Montos
             </button>
-            <button type="button" className="btn btn-primary" onClick={handleConfirmZeroes}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleConfirmZeroes}
+              disabled={isCashier && !zeroConfirmChecked}
+            >
               Sí, Continuar
             </button>
           </div>
@@ -895,7 +1275,9 @@ function RegisterClosePageContent() {
       >
         <div className="p-2">
           <p className="text-muted text-xs sm:text-sm mb-3">
-            Verifique la lista de montos contados físicamente antes de enviar. El sistema procesará el arqueo de forma segura.
+            {isCashier
+              ? 'Verifique las existencias físicas declaradas antes de enviar. El sistema procesará el arqueo de forma segura.'
+              : 'Verifique la lista de montos contados físicamente antes de enviar. El sistema procesará el arqueo de forma segura.'}
           </p>
 
           <div className="overflow-x-auto border rounded mb-4 custom-scrollbar">
@@ -908,7 +1290,7 @@ function RegisterClosePageContent() {
                 </tr>
               </thead>
               <tbody>
-                {visibleMethods.map((m) => {
+                {(isCashier ? cashierPhysicalMethods : visibleMethods).map((m) => {
                   const curr = getMethodCurrency(m);
                   const amt = declaredAmounts[m.id] || 0;
                   return (
@@ -929,14 +1311,14 @@ function RegisterClosePageContent() {
             </table>
           </div>
 
-          {showUsdCount && hasUsdCount && (
+          {hasPhysicalUsdMethod && (
             <div className="flex-between flex-align-center text-sm mb-3 p-2 rounded border">
-              <span className="text-muted">Arqueo físico {usdCurrencyLabel} (conteo independiente):</span>
-              <span className="font-mono font-bold">{formatCurrencyAmount(Number(actualClosingBalanceUsd) || 0, 'USD')}</span>
+              <span className="text-muted">Efectivo físico {usdCurrencyLabel} declarado (derivado):</span>
+              <span className="font-mono font-bold">{formatCurrencyAmount(derivedPhysicalUsd ?? 0, 'USD')}</span>
             </div>
           )}
 
-          {(nextOpeningFundLocalText.trim() !== '' || nextOpeningFundUsdText.trim() !== '') && (
+          {!isCashier && (nextOpeningFundLocalText.trim() !== '' || nextOpeningFundUsdText.trim() !== '') && (
             <div className="flex-between flex-align-center text-sm mb-3 p-2 rounded border">
               <span className="text-muted">Fondo inicial siguiente turno:</span>
               <span className="font-mono font-bold">
@@ -950,6 +1332,19 @@ function RegisterClosePageContent() {
             </div>
           )}
 
+          {isCashier && (
+            <label className="rcl-confirm-check" htmlFor="cashier-count-confirm">
+              <input
+                id="cashier-count-confirm"
+                type="checkbox"
+                checked={countConfirmed}
+                onChange={(event) => setCountConfirmed(Boolean(event.target.checked))}
+                aria-label="Confirmo que estos son los montos contados físicamente en gaveta"
+              />
+              <span>Confirmo que estos son los montos contados físicamente en gaveta.</span>
+            </label>
+          )}
+
           <div className="flex-center gap-2 flex-wrap pt-2 border-top">
             <button type="button" className="btn btn-outline" onClick={() => setIsPreSendModalOpen(false)} disabled={isSubmitting}>
               Cancelar
@@ -958,7 +1353,7 @@ function RegisterClosePageContent() {
               type="button"
               className="btn btn-primary flex-align-center gap-2"
               onClick={handleFinalSubmit}
-              disabled={isSubmitting || !canSubmitDailyClose}
+              disabled={isSubmitting || !canSubmitDailyClose || (isCashier && !countConfirmed)}
             >
               {isSubmitting ? (
                 <>

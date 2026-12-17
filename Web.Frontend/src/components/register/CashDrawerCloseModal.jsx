@@ -75,10 +75,11 @@ export default function CashDrawerCloseModal({
     idempotencyHolderRef.current = createIdempotentAttemptHolder();
   }
 
-  // Model A (S3): Admin always; others only with canCloseCashDrawer. The legacy
-  // `role` prop (bare string) carries no flags, so string roles other than Admin deny.
+  // S1: manual drawer close is Admin/Manager only. Cashier is denied defensively here even
+  // when a stale profile carries canCloseCashDrawer; Cashier closes via Daily Closure.
   const closeUser = user ?? (role ? { role } : null);
-  const isAllowed = canCloseCashDrawerSession(closeUser);
+  const closeRole = normalizeRole(closeUser?.role);
+  const isAllowed = closeRole !== 'Cashier' && canCloseCashDrawerSession(closeUser);
   // Model A (S1): theoretical balances stay Admin-only even for a flagged closer.
   const isAdmin = normalizeRole(closeUser?.role) === 'Admin';
   const hasTheoreticalUsd = expectedCashUsd !== null && expectedCashUsd !== undefined;

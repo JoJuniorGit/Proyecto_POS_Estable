@@ -28,4 +28,11 @@ describe('RegisterClosePage - conteo USD opcional', () => {
     assert.match(source, /expectedClosingBalanceUsd/);
     assert.match(source, /differenceUsd/);
   });
+
+  it('S3: removes the duplicate standalone USD input and derives actualClosingBalanceUsd from physical USD rows', () => {
+    assert.match(source, /const actualClosingBalanceUsd = derivedPhysicalUsd/);
+    assert.match(source, /derivePhysicalUsdTotal/);
+    assert.doesNotMatch(source, /usdCountText/);
+    assert.doesNotMatch(source, /conteo independiente/);
+  });
 });

@@ -30,8 +30,15 @@ function normalizeNextOpeningFund(value) {
  * intacto el contrato previo (retrocompatible con cierres sin arqueo USD).
  * Model A (S2): `nextOpeningFunds` is optional for legacy callers; when supplied,
  * blank funds travel as null and an explicit 0 stays 0.
+ * S5 blind recount: `confirmDiscrepancy` and `notes` travel when supplied either in the
+ * optional confirmation options or carried on the nextOpeningFunds object.
  */
-export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd, nextOpeningFunds) {
+export function buildCloseShiftPayload(
+  declaredAmounts,
+  actualClosingBalanceUsd,
+  nextOpeningFunds,
+  confirmationOptions = undefined
+) {
   const payload = { declaredAmounts };
 
   if (validateActualClosingBalanceUsd(actualClosingBalanceUsd) === null
@@ -41,9 +48,28 @@ export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd,
     payload.actualClosingBalanceUsd = Number(actualClosingBalanceUsd);
   }
 
-  if (nextOpeningFunds !== undefined && nextOpeningFunds !== null) {
+  const hasOpeningFundKeys = nextOpeningFunds !== undefined
+    && nextOpeningFunds !== null
+    && (nextOpeningFunds.nextOpeningFundLocal !== undefined
+      || nextOpeningFunds.nextOpeningFundUsd !== undefined);
+  if (hasOpeningFundKeys) {
     payload.nextOpeningFundLocal = normalizeNextOpeningFund(nextOpeningFunds.nextOpeningFundLocal);
     payload.nextOpeningFundUsd = normalizeNextOpeningFund(nextOpeningFunds.nextOpeningFundUsd);
+  }
+
+  const confirmationSource = confirmationOptions && typeof confirmationOptions === 'object'
+    ? confirmationOptions
+    : (nextOpeningFunds && typeof nextOpeningFunds === 'object' ? nextOpeningFunds : null);
+  if (confirmationSource) {
+    const notesProvided = confirmationSource.notes !== undefined && confirmationSource.notes !== null;
+    if (confirmationSource.confirmDiscrepancy === true) {
+      payload.confirmDiscrepancy = true;
+    }
+    if (confirmationSource.confirmDiscrepancy === true || notesProvided) {
+      payload.notes = typeof confirmationSource.notes === 'string'
+        ? confirmationSource.notes.trim()
+        : String(confirmationSource.notes ?? '').trim();
+    }
   }
 
   return payload;
@@ -54,17 +80,26 @@ export function buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd,
  * estrictamente en la moneda nativa de cada método de pago.
  * 13A.3 / S13: la Idempotency-Key permite recuperar el mismo Reporte Z (X-Cache-Lookup: HIT)
  * sin duplicar el cierre cuando la respuesta se pierde en la red.
+ * S5: `confirmationOptions` is optional; legacy callers keep the previous signature.
  * @param {Array<{paymentMethodId: number, amount: number}>} declaredAmounts
  * @param {number|string|null|undefined} actualClosingBalanceUsd conteo USD opcional
  * @param {string|null} [idempotencyKey]
+ * @param {{ nextOpeningFundLocal?: number|null, nextOpeningFundUsd?: number|null, confirmDiscrepancy?: boolean, notes?: string }} [nextOpeningFunds]
+ * @param {{ confirmDiscrepancy?: boolean, notes?: string }} [confirmationOptions]
  */
 export async function closeShift(
   declaredAmounts,
   actualClosingBalanceUsd,
   idempotencyKey = null,
-  nextOpeningFunds = undefined
+  nextOpeningFunds = undefined,
+  confirmationOptions = undefined
 ) {
-  const payload = buildCloseShiftPayload(declaredAmounts, actualClosingBalanceUsd, nextOpeningFunds);
+  const payload = buildCloseShiftPayload(
+    declaredAmounts,
+    actualClosingBalanceUsd,
+    nextOpeningFunds,
+    confirmationOptions
+  );
   const options = idempotencyKey
     ? { headers: { 'Idempotency-Key': idempotencyKey } }
     : {};
@@ -79,8 +114,9 @@ export async function getCurrentShiftReport() {
 }
 
 /**
- * Métodos de pago con movimientos en el turno actual. La respuesta solo trae identidad y
- * moneda: el formulario previo al cierre nunca recibe montos esperados (cierre ciego).
+ * Blind metadata of payment methods with opening float or shift activity: identity, currency,
+ * isCash/hasActivity, active exchange rate and tolerances. The pre-close form never receives
+ * expected amounts (blind closure).
  */
 export async function getCurrentShiftPaymentMethods() {
   return await api.get('/api/shifts/current/payment-methods');

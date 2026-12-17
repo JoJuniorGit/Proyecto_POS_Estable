@@ -1,0 +1,92 @@
+/* DenominationCalculator — UI-only expander attached to each Cashier physical row. */
+
+.denom-calc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.denom-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.denom-toggle:hover:not(:disabled) {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+
+.denom-toggle:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.denom-toggle:disabled {
+  opacity: 0.6;
+}
+
+.denom-panel {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-primary);
+}
+
+.denom-note {
+  margin: 0 0 10px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.denom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px 12px;
+}
+
+.denom-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.denom-item-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.denom-qty {
+  width: 64px;
+  min-width: 64px;
+  height: 32px;
+  padding: 0 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.denom-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+}
+
+.denom-total strong {
+  font-variant-numeric: tabular-nums;
+}

@@ -104,6 +104,11 @@ export function DailyClosureCashierBreakdownView({
       <h3 id="daily-closure-breakdown-title" className="font-bold text-sm mb-2">
         Desglose por Usuario y Total General de Tienda
       </h3>
+      {typeof breakdown.observation === 'string' && breakdown.observation.trim().length > 0 && (
+        <div className="alert alert-warning text-sm p-2 mb-2" data-testid="daily-closure-breakdown-observation">
+          <strong>Observación de diferencia:</strong> {breakdown.observation}
+        </div>
+      )}
       <div className="overflow-x-auto border rounded custom-scrollbar">
         <table className="cart-table">
           <thead>

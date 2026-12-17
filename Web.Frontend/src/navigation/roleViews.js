@@ -60,7 +60,7 @@ function resolveUserRole(userOrRole) {
 }
 
 /**
- * Model A (S3): per-user close permissions. Admin always closes, Driver never;
+ * Model A (S3): daily-sales close permissions. Admin always closes, Driver never;
  * Manager/Cashier close only when the server profile grants the specific flag.
  * Accepts a user profile object or a bare role string (no flags => non-Admin denied).
  */
@@ -71,8 +71,13 @@ function canCloseWithFlag(userOrRole, flagKey) {
   return typeof userOrRole === 'object' && Boolean(userOrRole[flagKey]);
 }
 
+/**
+ * S1: manual cash drawer session close is Admin/Manager only. Cashier uses the unified blind
+ * Daily Closure flow and is denied even when the profile carries canCloseCashDrawer.
+ */
 export function canCloseCashDrawerSession(userOrRole) {
-  return canCloseWithFlag(userOrRole, 'canCloseCashDrawer');
+  const role = resolveUserRole(userOrRole);
+  return role === 'Admin' || role === 'Manager';
 }
 
 export function canCloseDailySales(userOrRole) {

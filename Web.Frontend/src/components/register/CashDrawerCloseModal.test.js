@@ -132,4 +132,23 @@ describe('CashDrawerCloseModal [T5]', () => {
     assert.match(source, /blurFormat\(usdText, setUsdText, \{ mode: 'decimal' \}\)/);
     assert.match(source, /blurFormat\(localText, setLocalText\)/);
   });
+
+  it('8. S1: denies Cashier defensively even with canCloseCashDrawer and allows Manager', () => {
+    const cashierHtml = render({
+      role: 'Cashier',
+      user: { role: 'Cashier', canCloseCashDrawer: true },
+    });
+    assert.match(cashierHtml, /No tienes permiso para cerrar la sesión de caja/);
+    assert.doesNotMatch(cashierHtml, /Efectivo Bs\.S contado/);
+    assert.doesNotMatch(cashierHtml, /Confirmar cierre/);
+
+    const managerHtml = render({
+      role: 'Manager',
+      user: { role: 'Manager', canCloseCashDrawer: false },
+    });
+    assert.match(managerHtml, /Efectivo Bs\.S contado \*/);
+    assert.match(managerHtml, /Confirmar cierre/);
+    assert.doesNotMatch(managerHtml, /EFECTIVO ESPERADO/);
+    assert.match(source, /closeRole !== 'Cashier'/);
+  });
 });

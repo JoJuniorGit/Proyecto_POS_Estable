@@ -144,25 +144,27 @@ describe('roleViews role→view matrix [8.130]', () => {
     assert.deepStrictEqual(resolveAccessibleView('Driver', 'settings'), { allowed: false, view: 'pickups' });
   });
 
-  it('Model A S3: close permissions are per-user flags, Admin always, Driver never', () => {
-    // Admin: always both, even with flags false/absent; numeric role 3 too.
+  it('S1: manual drawer close is Admin/Manager only; daily close keeps per-user flags', () => {
+    // Manual drawer close: Admin and Manager always; Cashier denied even with the legacy flag.
     assert.strictEqual(canCloseCashDrawerSession('Admin'), true);
-    assert.strictEqual(canCloseDailySales('Admin'), true);
+    assert.strictEqual(canCloseCashDrawerSession('Manager'), true);
     assert.strictEqual(canCloseCashDrawerSession({ role: 'Admin', canCloseCashDrawer: false }), true);
-    assert.strictEqual(canCloseDailySales({ role: 3 }), true);
-    // Manager without flags: neither close. Bare role strings carry no flags.
-    assert.strictEqual(canCloseCashDrawerSession('Manager'), false);
-    assert.strictEqual(canCloseDailySales({ role: 'Manager' }), false);
-    // Independent flags per user.
-    assert.strictEqual(canCloseCashDrawerSession({ role: 'Manager', canCloseCashDrawer: true }), true);
-    assert.strictEqual(canCloseDailySales({ role: 'Manager', canCloseCashDrawer: true }), false);
-    assert.strictEqual(canCloseDailySales({ role: 'Cashier', canCloseDailySales: true }), true);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Manager' }), true);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Manager', canCloseCashDrawer: false }), true);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 2 }), true);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Cashier', canCloseCashDrawer: true }), false);
     assert.strictEqual(canCloseCashDrawerSession({ role: 'Cashier', canCloseDailySales: true }), false);
-    assert.strictEqual(canCloseCashDrawerSession({ role: 2, canCloseCashDrawer: true }), true);
-    // Driver: never, even if a payload carries the flags.
     assert.strictEqual(canCloseCashDrawerSession({ role: 'Driver', canCloseCashDrawer: true }), false);
-    assert.strictEqual(canCloseDailySales({ role: 'Driver', canCloseDailySales: true }), false);
     assert.strictEqual(canCloseCashDrawerSession(null), false);
+    // Daily closure keeps Model A per-user flags: Admin always, Cashier/Manager only with flag.
+    assert.strictEqual(canCloseDailySales('Admin'), true);
+    assert.strictEqual(canCloseDailySales({ role: 3 }), true);
+    assert.strictEqual(canCloseDailySales({ role: 'Manager' }), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Manager', canCloseCashDrawer: true }), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Manager', canCloseDailySales: true }), true);
+    assert.strictEqual(canCloseDailySales({ role: 'Cashier', canCloseDailySales: true }), true);
+    assert.strictEqual(canCloseDailySales({ role: 'Cashier', canCloseCashDrawer: true }), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Driver', canCloseDailySales: true }), false);
     assert.strictEqual(canCloseDailySales(undefined), false);
   });
 

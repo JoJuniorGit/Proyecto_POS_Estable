@@ -197,3 +197,154 @@
   opacity: 1;
   box-shadow: none;
 }
+
+/* ══════════════════════════════════════════════════════════
+   S1/S3/S4/S5/S7 — Cierre ciego de caja (Cashier)
+   ══════════════════════════════════════════════════════════ */
+
+.rcl-physical-method-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rcl-method-activity {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  background-color: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rcl-method-activity.is-quiet {
+  color: var(--text-muted);
+}
+
+.rcl-derived-usd-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.rcl-derived-usd-summary strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.rcl-electronic-section {
+  padding-top: 4px;
+}
+
+.rcl-electronic-note {
+  margin-bottom: 12px;
+}
+
+.rcl-electronic-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rcl-electronic-row {
+  align-items: flex-start;
+}
+
+.rcl-recount-banner {
+  align-items: flex-start;
+}
+
+.rcl-field-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.rcl-observation-textarea {
+  width: 100%;
+  min-height: 80px;
+  resize: vertical;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.rcl-confirm-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rcl-confirm-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  accent-color: var(--accent-primary);
+}
+
+.rcl-diff-balanced {
+  color: var(--success);
+}
+
+.rcl-diff-surplus {
+  color: var(--warning);
+}
+
+.rcl-diff-shortage {
+  color: var(--danger);
+}
+
+.rcl-status-badge {
+  font-variant-numeric: tabular-nums;
+}
+
+.rcl-outflows-card {
+  border-radius: var(--radius-sm);
+}
+
+.rcl-outflows-table {
+  width: 100%;
+  min-width: 760px;
+  font-size: 0.85rem;
+}
+
+.rcl-observation-card {
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-primary);
+}
+
+.rcl-observation-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+@media (max-width: 640px) {
+  .rcl-derived-usd-summary {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+}

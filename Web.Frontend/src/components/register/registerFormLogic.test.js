@@ -28,26 +28,25 @@ import {
 import { PettyCashCurrency, PettyCashStatus } from '../../services/pettyCashApi';
 
 describe('registerFormLogic — roles de la vista de caja', () => {
-  it('1. caja chica es Admin/Manager/Cashier; el cierre exige flag por usuario (Model A S3)', () => {
+  it('1. caja chica es Admin/Manager/Cashier; cierre de caja Admin/Manager y cierre diario con flag', () => {
     assert.strictEqual(canUsePettyCash('Admin'), true);
     assert.strictEqual(canUsePettyCash('Manager'), true);
     assert.strictEqual(canUsePettyCash('Cashier'), true);
     assert.strictEqual(canUsePettyCash('Driver'), false);
     assert.strictEqual(canUsePettyCash(null), false);
 
-    // Admin always closes; a bare role string carries no per-user flags.
+    // S1: manual cash drawer close is Admin/Manager only; Cashier is denied even with the flag.
     assert.strictEqual(canCloseCashDrawerSession('Admin'), true);
-    assert.strictEqual(canCloseCashDrawerSession('Manager'), false);
+    assert.strictEqual(canCloseCashDrawerSession('Manager'), true);
     assert.strictEqual(canCloseCashDrawerSession('Cashier'), false);
     assert.strictEqual(canCloseCashDrawerSession('Driver'), false);
     assert.strictEqual(canCloseCashDrawerSession({ role: 'Admin', canCloseCashDrawer: false }), true);
-    // Manager without flags cannot close drawer or daily sales.
-    assert.strictEqual(canCloseCashDrawerSession({ role: 'Manager' }), false);
-    assert.strictEqual(canCloseDailySales({ role: 'Manager' }), false);
-    // Per-user flags are independent: drawer only / daily only.
-    assert.strictEqual(canCloseCashDrawerSession({ role: 'Cashier', canCloseCashDrawer: true }), true);
-    assert.strictEqual(canCloseDailySales({ role: 'Cashier', canCloseCashDrawer: true }), false);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Manager' }), true);
+    assert.strictEqual(canCloseCashDrawerSession({ role: 'Cashier', canCloseCashDrawer: true }), false);
     assert.strictEqual(canCloseCashDrawerSession({ role: 'Cashier', canCloseDailySales: true }), false);
+    // Daily sales close keeps per-user flags (Admin always, Manager/Cashier with the flag).
+    assert.strictEqual(canCloseDailySales({ role: 'Manager' }), false);
+    assert.strictEqual(canCloseDailySales({ role: 'Cashier', canCloseCashDrawer: true }), false);
     assert.strictEqual(canCloseDailySales({ role: 'Cashier', canCloseDailySales: true }), true);
     assert.strictEqual(canCloseDailySales({ role: 'Manager', canCloseDailySales: true }), true);
     // Driver never closes, even with a flag present in the profile payload.

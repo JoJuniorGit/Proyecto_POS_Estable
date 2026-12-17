@@ -46,6 +46,12 @@ import RoleGuard from '../navigation/RoleGuard';
 import { normalizeRole } from '../navigation/roleViews';
 import { CashTransactionSource, getSourceLabel, matchesSourceFilter } from '../constants/cashTransactionSource';
 
+export function navigateToDailyClosure() {
+  if (typeof window !== 'undefined' && window.location) {
+    window.location.hash = 'closing';
+  }
+}
+
 export default function RegisterPage() {
   return (
     <RoleGuard view="register" message="No tienes permisos para ver el registro de caja.">
@@ -66,13 +72,15 @@ function RegisterPageContent() {
   const { isDual, label: localCurrencyLabel } = resolveLocalCurrencyProfile(profile);
   const primaryCurrencyLabel = displayCurrencyCode(primaryCurrencyCode);
 
-  const isAdmin = normalizeRole(user?.role) === 'Admin';
-  // Model A (S1/S3): balances, cash cards, movements and the petty-cash list are
-  // Admin-only; closing the drawer follows the per-user canCloseCashDrawer flag.
-  // The petty expense/cancel modals keep their roles, but no list is fetched.
   const role = normalizeRole(user?.role);
+  const isAdmin = role === 'Admin';
+  const isCashier = role === 'Cashier';
+  // Model A (S1/S3): balances, cash cards, movements and the petty-cash list are
+  // Admin-only; manual drawer close is Admin/Manager-only (S1: Cashier closes the
+  // shift through the unified blind Daily Closure view). The petty expense/cancel
+  // modals keep their roles, but no list is fetched.
   const showPettyCash = canUsePettyCash(role);
-  const showCloseCashDrawer = canCloseCashDrawerSession(user);
+  const showCloseCashDrawer = !isCashier && canCloseCashDrawerSession(user);
   const canViewTheoreticalBalance = role === 'Admin';
 
   const [session, setSession] = useState(null);
@@ -409,6 +417,19 @@ function RegisterPageContent() {
                 : 'Arqueo y cierre de la sesión de caja'}
             >
               <Lock size={18} /> Cerrar caja
+            </button>
+          )}
+
+          {isCashier && (
+            <button
+              type="button"
+              className="btn btn-outline flex-align-center justify-content-center gap-2 register-action-btn"
+              onClick={navigateToDailyClosure}
+              disabled={!session}
+              title="Cerrar turno (cierre ciego de caja)"
+              data-testid="register-close-shift-action"
+            >
+              <Lock size={18} /> Cerrar turno
             </button>
           )}
         </div>

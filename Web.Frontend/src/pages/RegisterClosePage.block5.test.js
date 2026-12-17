@@ -97,12 +97,13 @@ describe('RegisterClosePage — Bloque 5 (S1-S3)', () => {
     assert.deepStrictEqual(dual.map((method) => method.id), [1, 2]);
   });
 
-  it('S2: el payload usa solo métodos visibles, sin currency y conserva actualClosingBalanceUsd', () => {
+  it('S2: el payload usa solo métodos declarables (físicos en Cashier), sin currency y conserva actualClosingBalanceUsd', () => {
     const payloadSection = source.match(/const payloadAmounts[\s\S]*?(?=\n\s*try)/);
     assert.ok(payloadSection, 'payloadAmounts must exist');
 
     const payload = payloadSection[0];
-    assert.match(payload, /visibleMethods\.map/);
+    assert.match(source, /payloadDeclaredMethods = isCashier \? cashierPhysicalMethods : visibleMethods/);
+    assert.match(payload, /payloadDeclaredMethods\.map/);
     assert.match(payload, /paymentMethodId/);
     assert.match(payload, /paymentMethodName/);
     assert.match(payload, /amount/);
@@ -138,11 +139,11 @@ describe('RegisterClosePage — Bloque 5 (S1-S3)', () => {
     assert.match(source, /filterUsedClosureDetails/);
   });
 
-  it('S2: rotula el arqueo físico como conteo independiente con la nota exacta', () => {
-    assert.match(source, /Arqueo físico \{usdCurrencyLabel\}/);
-    assert.match(source, /conteo independiente/);
-    assert.match(source, /independiente del monto declarado/);
-    assert.match(source, /Opcional: si se deja vacío se conserva el cierre sin arqueo USD\./);
+  it('S3: elimina el conteo USD independiente y deriva el único monto USD de las filas físicas', () => {
+    assert.match(source, /Efectivo físico \{usdCurrencyLabel\} declarado/);
+    assert.match(source, /derivePhysicalUsdTotal/);
+    assert.doesNotMatch(source, /conteo independiente/);
+    assert.doesNotMatch(source, /usdCountText/);
   });
 
   it('S1/S3: input compuesto, cifras tabulares, tarjetas planas y CTA violeta de página', () => {

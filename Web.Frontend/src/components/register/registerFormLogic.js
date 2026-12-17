@@ -30,8 +30,8 @@ export function canUsePettyCash(role) {
   return PETTY_CASH_ROLES.includes(role);
 }
 
-// Model A (S3): Admin always; Manager/Cashier only with their per-user flag.
-// Accepts a user profile object or a bare role string (no flags => denied).
+// S1: manual drawer close is Admin/Manager only; Cashier is routed to Daily Closure.
+// Daily sales close keeps Model A per-user flags (see canCloseDailySales below).
 export function canCloseCashDrawerSession(userOrRole) {
   return canCloseCashDrawerSessionForUser(userOrRole);
 }
