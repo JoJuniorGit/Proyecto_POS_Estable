@@ -75,7 +75,8 @@ public partial class SalesController
                 resolved.Key,
                 resolved.PayloadHash,
                 HttpContext?.RequestAborted ?? default,
-                GetActorUserId());
+                GetActorUserId(),
+                request.ChangeLegs);
 
             if (Response?.Headers != null)
             {

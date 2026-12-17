@@ -487,7 +487,7 @@ public sealed class Lote4FinancialSecurityPostgresTests
         };
 
         await Assert.ThrowsAsync<ArgumentException>(() => returnService.ExecuteReturnAsync(sale.Id, BuildReq(new ReturnExchangePaymentRequest { PaymentMethodId = 3, Amount = 15m, AmountLocal = 400m }), admin.Id));
-        await Assert.ThrowsAsync<ArgumentException>(() => returnService.ExecuteReturnAsync(sale.Id, BuildReq(new ReturnExchangePaymentRequest { PaymentMethodId = 2, Amount = 0m, AmountLocal = 750.25m }), admin.Id));
+        await Assert.ThrowsAsync<ArgumentException>(() => returnService.ExecuteReturnAsync(sale.Id, BuildReq(new ReturnExchangePaymentRequest { PaymentMethodId = 2, Amount = 16m, AmountLocal = 750m }), admin.Id));
         await Assert.ThrowsAsync<ArgumentException>(() => returnService.ExecuteReturnAsync(sale.Id, BuildReq(new ReturnExchangePaymentRequest { PaymentMethodId = copMethod.Id, Amount = 15m, AmountLocal = 750m }), admin.Id));
 
         await using var verifyDb = database.CreateSalesDbContext();

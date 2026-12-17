@@ -38,9 +38,10 @@ public class ResidualRemediationLote26Tests
                 It.IsAny<string?>(),
                 It.IsAny<byte[]?>(),
                 It.IsAny<CancellationToken>(),
-                It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (_, _, payments, _, _, _, _, _, _) => capturedPayments = payments)
+                It.IsAny<int?>(),
+                It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()))
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?, IReadOnlyList<CheckoutChangeLegRequest>?>(
+                (_, _, payments, _, _, _, _, _, _, _) => capturedPayments = payments)
             .ReturnsAsync(321);
 
         var controller = CreateSalesController(mockSalesService);
@@ -69,9 +70,10 @@ public class ResidualRemediationLote26Tests
                 It.IsAny<string?>(),
                 It.IsAny<byte[]?>(),
                 It.IsAny<CancellationToken>(),
-                It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (_, _, payments, _, _, _, _, _, _) => capturedPayments = payments)
+                It.IsAny<int?>(),
+                It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()))
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?, IReadOnlyList<CheckoutChangeLegRequest>?>(
+                (_, _, payments, _, _, _, _, _, _, _) => capturedPayments = payments)
             .ReturnsAsync(321);
 
         var controller = CreateSalesController(mockSalesService);
@@ -102,7 +104,8 @@ public class ResidualRemediationLote26Tests
                 It.IsAny<string?>(),
                 It.IsAny<byte[]?>(),
                 It.IsAny<CancellationToken>(),
-                It.IsAny<int?>()))
+                It.IsAny<int?>(),
+                It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()))
             .ThrowsAsync(new InvalidOperationException("No se puede completar la venta sin pagos registrados."));
 
         var controller = CreateSalesController(mockSalesService);

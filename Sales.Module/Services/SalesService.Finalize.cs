@@ -146,7 +146,7 @@ public partial class SalesService
         foreach (var changeTx in _context.CashTransactions.Local
             .Where(t => t.SaleId == sale.Id && t.Description == changeMarker))
         {
-            changeTx.Description = $"Vuelto Factura N° {sale.InvoiceNumber.Value}";
+            changeTx.Description = $"Vuelto — Venta POS — Factura N° {sale.InvoiceNumber.Value}";
         }
 
         foreach (var creditMove in _context.CustomerCreditMovements.Local

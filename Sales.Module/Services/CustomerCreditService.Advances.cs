@@ -106,6 +106,8 @@ public partial class CustomerCreditService
                     throw new ArgumentException($"Método de pago inválido o inactivo (ID {request.PaymentMethodId}).");
                 }
 
+                paymentReference = PaymentValidationHelper.NormalizeAndValidateReference(method, paymentReference);
+
                 var ctx = await ResolveProfileContextAsync(cancellationToken);
                 string methodRawCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name);
                 string pocketCurrency = NormalizeRequestedPocketCurrency(methodRawCurrency, ctx);
@@ -199,7 +201,8 @@ public partial class CustomerCreditService
                     Description = $"Anticipo {receiptNumber} - {customer.Name}",
                     TransactionTime = nowUtc,
                     PaymentMethodId = method.Id,
-                    CurrencyCode = drawerCurrencyCode
+                    CurrencyCode = drawerCurrencyCode,
+                    ReferenceNumber = paymentReference
                 };
                 _context.CashTransactions.Add(cashTx);
 
@@ -419,6 +422,11 @@ public partial class CustomerCreditService
                     throw new InvalidOperationException($"El anticipo {lot.ReceiptNumber} ya se encuentra vencido.");
                 }
 
+                // Non-retroactive: a void reverses an existing lot; it must not fail because the
+                // method was later toggled to RequiresReference=true. Preserve the stored optional
+                // reference normalized (trim; null when blank) without requiring a new one.
+                string? normalizedVoidReference = PaymentReferenceRules.Normalize(lot.PaymentReference);
+
                 var ctx = await ResolveProfileContextAsync(cancellationToken);
                 var activeLots = await LockActivePocketLotsAsync(lot.CustomerId, lot.Currency, nowUtc, cancellationToken);
                 decimal balanceBefore = Math.Round(activeLots.Sum(l => l.RemainingAmount), 2, MidpointRounding.AwayFromZero);
@@ -482,7 +490,8 @@ public partial class CustomerCreditService
                     Description = txDescription,
                     TransactionTime = nowUtc,
                     PaymentMethodId = lot.PaymentMethodId,
-                    CurrencyCode = drawerCurrencyCode
+                    CurrencyCode = drawerCurrencyCode,
+                    ReferenceNumber = normalizedVoidReference
                 };
                 _context.CashTransactions.Add(voidCashTx);
 
@@ -571,6 +580,7 @@ public partial class CustomerCreditService
 
         string reason = NormalizeRequired(request.Reason, 500, "El motivo del retiro es obligatorio (mínimo 5 caracteres).", minLength: 5);
         string? idempotencyKey = NormalizeOptional(request.IdempotencyKey, 100, "La clave de idempotencia excede los 100 caracteres.");
+        string? requestReference = NormalizeOptional(request.ReferenceNumber, 100, "La referencia del retiro excede los 100 caracteres.");
 
         int attempt = 0;
         var strategy = _context.Database.CreateExecutionStrategy();
@@ -717,6 +727,15 @@ public partial class CustomerCreditService
                     pocketCurrency,
                     cancellationToken);
 
+                // El método físico que egresa efectivo también puede exigir referencia; se
+                // normaliza y valida contra RequiresReference y se persiste recortada en la gaveta.
+                var dispensedMethod = await _context.PaymentMethods
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(m => m.Id == cashMethodId, cancellationToken);
+                string? normalizedRefundReference = PaymentValidationHelper.NormalizeAndValidateReference(
+                    dispensedMethod,
+                    requestReference);
+
                 // S2 (#9): validate the chosen physical method's own balance. The currency
                 // aggregate is only the legacy fallback for sessions without per-method rows.
                 var methodBalances = await _cashDrawerService.GetPhysicalMethodBalancesAsync(openSession.Id, cancellationToken);
@@ -761,7 +780,8 @@ public partial class CustomerCreditService
                     Description = $"Devolución de Anticipo ({ResolveDisplayCurrencySymbol(pocketCurrency, ctx)}) - {customer.Name}",
                     TransactionTime = nowUtc,
                     PaymentMethodId = cashMethodId,
-                    CurrencyCode = drawerCurrencyCode
+                    CurrencyCode = drawerCurrencyCode,
+                    ReferenceNumber = normalizedRefundReference
                 };
                 _context.CashTransactions.Add(cashTx);
 

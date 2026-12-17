@@ -18,8 +18,7 @@ namespace CommandCenter.Tests.Unit;
 /// 8.185-T5 (S4/S5): el checkout cobra el precio de venta EFECTIVO publicado por el carrito.
 /// El total mostrado sale del total efectivo del preview del servidor (T3), las patas USD/Bs.S
 /// de cada pago viajan consistentes a la tasa anclada (una derivada de la otra) y la validación
-/// es dual-dominio como el gate del servidor; el redondeo de céntimos residuales (RoundToCash)
-/// se conserva intacto.
+/// es dual-dominio como el gate del servidor; los montos físicos conservan 2 decimales (S1).
 /// </summary>
 public class CheckoutUxEffectivePricePaymentsTests
 {
@@ -225,7 +224,7 @@ public class CheckoutUxEffectivePricePaymentsTests
     }
 
     [Fact]
-    public async Task SetAmountToRemainingBalance_KeepsRoundToCashResidual_ForCashMethod()
+    public async Task SetAmountToRemainingBalance_KeepsDecimalResidual_ForCashAndDigitalMethods()
     {
         var salesService = new Mock<ISalesService>();
         salesService
@@ -236,10 +235,10 @@ public class CheckoutUxEffectivePricePaymentsTests
         var vm = CreateViewModel(salesService);
         await AwaitPreviewAsync(vm);
 
-        // Efectivo: redondeo de céntimos residuales a entero (comportamiento previo intacto).
+        // S1: efectivo conserva los centavos del saldo efectivo (sin coerción entera).
         vm.SelectedMethod = CashMethod;
-        Assert.Equal(73m, CheckoutViewModel.ParseAmount(vm.AmountBsSText));
-        Assert.Equal(2.00m, vm.AmountUsdPreview);
+        Assert.Equal(73.49m, CheckoutViewModel.ParseAmount(vm.AmountBsSText));
+        Assert.Equal(2.01m, vm.AmountUsdPreview);
 
         // Digital: conserva los centavos del saldo efectivo sin redondeo de caja.
         vm.SelectedMethod = DigitalMethod;

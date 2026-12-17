@@ -31,7 +31,8 @@ public partial class CashAdvanceCoordinator
         decimal ReceivedCommissionUsd,
         decimal ReceivedTotal,
         decimal TotalUsd,
-        decimal ExchangeRate);
+        decimal ExchangeRate,
+        string? ReferenceNumber);
 
     private async Task<CashAdvanceResultDto> ProcessMethodAwareAsync(
         int sessionId,
@@ -46,7 +47,8 @@ public partial class CashAdvanceCoordinator
         CashAdvanceIdempotency? idempotency,
         int? dispensedCashPaymentMethodId,
         decimal? dispensedAmount,
-        int? receivedPaymentMethodId)
+        int? receivedPaymentMethodId,
+        string? referenceNumber)
     {
         var commissionPercentage = await ResolveCommissionPercentageAsync(isTransfer, cancellationToken);
         var activeUserName = !string.IsNullOrWhiteSpace(userName) ? userName : "Usuario";
@@ -58,6 +60,7 @@ public partial class CashAdvanceCoordinator
             dispensedAmount,
             exchangeRate,
             commissionPercentage,
+            referenceNumber,
             cancellationToken);
 
         var result = await _context.Database.CreateExecutionStrategy().ExecuteAsync<object?, CashAdvanceResultDto?>(
@@ -175,13 +178,14 @@ public partial class CashAdvanceCoordinator
                 }
             }
 
-            SaleDto? createdSale = await _salesService.CreateCashAdvanceSaleAsync(
+            SaleDto? createdSale = await CreateCashAdvanceSaleForAdvanceAsync(
                 requestedAmountLocal: sides.DispensedAmount,
                 commissionAmountLocal: sides.ReceivedCommission,
                 paymentMethodId: sides.ReceivedMethodId,
                 paymentMethodName: sides.ReceivedMethodName,
                 isTransfer: isTransfer,
                 exchangeRate: sides.ExchangeRate,
+                referenceNumber: sides.ReferenceNumber,
                 cashierId: cashierId,
                 userName: activeUserName,
                 existingTransaction: dbTransaction,
@@ -193,7 +197,7 @@ public partial class CashAdvanceCoordinator
                 receivedCurrencyCode: sides.ReceivedCurrency,
                 receivedCommissionUsd: sides.ReceivedCommissionUsd);
 
-            var expenseTx = await _cashDrawerService.AddTransactionAsync(
+            var expenseTx = await AddAdvanceTransactionAsync(
                 sessionId: sessionId,
                 type: CashTransactionType.Expense,
                 source: CashTransactionSource.CashAdvance,
@@ -204,10 +208,11 @@ public partial class CashAdvanceCoordinator
                 referenceId: createdSale?.Id,
                 isPhysicalCash: true,
                 paymentMethodId: sides.DispensedMethodId,
+                referenceNumber: sides.ReferenceNumber,
                 cancellationToken: cancellationToken,
                 resolvedCurrencyCode: sides.DispensedCurrency);
 
-            var incomeTx = await _cashDrawerService.AddTransactionAsync(
+            var incomeTx = await AddAdvanceTransactionAsync(
                 sessionId: sessionId,
                 type: CashTransactionType.Income,
                 source: CashTransactionSource.CashAdvance,
@@ -218,6 +223,7 @@ public partial class CashAdvanceCoordinator
                 referenceId: createdSale?.Id,
                 isPhysicalCash: false,
                 paymentMethodId: sides.ReceivedMethodId,
+                referenceNumber: sides.ReferenceNumber,
                 cancellationToken: cancellationToken,
                 resolvedCurrencyCode: sides.ReceivedCurrency);
 
@@ -305,6 +311,7 @@ public partial class CashAdvanceCoordinator
         decimal? dispensedAmount,
         decimal exchangeRate,
         decimal commissionPercentage,
+        string? referenceNumber,
         CancellationToken cancellationToken)
     {
         var profile = await ResolveProfileOrNullAsync(cancellationToken);
@@ -372,6 +379,9 @@ public partial class CashAdvanceCoordinator
 
         string dispensedCurrency = NormalizeCurrency(dispensed)
             ?? throw new ArgumentException("La moneda del método dispensador no es válida.", nameof(dispensedCashPaymentMethodId));
+
+        string? normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(receiver, referenceNumber);
+        normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(dispensed, normalizedReference);
 
         decimal amount = dispensedAmount ?? requestedAmountLocal;
         if (amount <= 0m)
@@ -448,7 +458,8 @@ public partial class CashAdvanceCoordinator
             commissionUsd,
             receivedTotal,
             totalUsd,
-            rate);
+            rate,
+            normalizedReference);
     }
 
     private async Task<Core.DTOs.MonetaryProfileDto?> ResolveProfileOrNullAsync(CancellationToken cancellationToken)

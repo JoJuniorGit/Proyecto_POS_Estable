@@ -18,7 +18,7 @@ using Xunit;
 namespace CommandCenter.Tests;
 
 // 8.29-A05: abonos atómicos por lote. Un lote se valida ANTES de persistir: si CUALQUIER
-// abono falla (monto, límite acumulado, efectivo fraccionado, lote vacío o > 50), NINGUNO
+// abono falla (monto, límite acumulado, lote vacío o > 50), NINGUNO
 // se persiste (todo o nada), porque todos los abonos comparten una única transacción.
 public class BatchPaymentTests
 {
@@ -155,7 +155,7 @@ public class BatchPaymentTests
     }
 
     [Fact]
-    public async Task AddPaymentsBatchToHoldSale_EfectivoFraccionadoNoPersisteNinguno()
+    public async Task AddPaymentsBatchToHoldSale_EfectivoFraccionadoPersiste()
     {
         using var salesDb = NewSalesDb();
         var service = await CreateServiceWithHeldSaleAsync(10m);
@@ -164,15 +164,17 @@ public class BatchPaymentTests
         salesDb.ChangeTracker.Clear();
         var held = await salesDb.Sales.FirstAsync(s => s.Status == SaleStatus.OnHold);
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            service.AddPaymentsBatchToHoldSaleAsync(held.Id, new List<AddPaymentRequestDto>
-            {
-                new() { PaymentMethodId = 1, AmountUSD = 0m, AmountBsS = 10.50m, ExchangeRate = 50m }
-            }, actingUserId: TestActorId));
+        // Multi-leg Change (S1): el efectivo local acepta 2 decimales (10.50 Bs.S).
+        var result = await service.AddPaymentsBatchToHoldSaleAsync(held.Id, new List<AddPaymentRequestDto>
+        {
+            new() { PaymentMethodId = 1, AmountUSD = 0m, AmountBsS = 10.50m, ExchangeRate = 50m }
+        }, actingUserId: TestActorId);
 
+        Assert.Equal(0.21m, result.TotalPaidUSD);
         using var fresh = NewSalesDb();
         var reloaded = fresh.Sales.Include(s => s.Payments).First(s => s.Id == held.Id);
-        Assert.Empty(reloaded.Payments);
+        var savedPayment = Assert.Single(reloaded.Payments);
+        Assert.Equal(10.50m, savedPayment.AmountBsS);
     }
 
     // 8.185-T3 (S5): lote de abonos + cierre con política cash efectiva. El remanente USD (0.08)

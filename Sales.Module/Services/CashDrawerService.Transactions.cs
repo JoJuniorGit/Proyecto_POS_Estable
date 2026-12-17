@@ -9,7 +9,7 @@ namespace Sales.Module.Services;
 
 public partial class CashDrawerService
 {
-    public async Task<CashTransactionResponseDto> AddTransactionAsync(
+    public Task<CashTransactionResponseDto> AddTransactionAsync(
         int sessionId,
         CashTransactionType type,
         CashTransactionSource source,
@@ -23,6 +23,75 @@ public partial class CashDrawerService
         CancellationToken cancellationToken = default,
         CashTransactionIdempotency? idempotency = null,
         string? resolvedCurrencyCode = null)
+        => AddTransactionCoreAsync(
+            sessionId: sessionId,
+            type: type,
+            source: source,
+            amountLocal: amountLocal,
+            amountUsd: amountUsd,
+            exchangeRate: exchangeRate,
+            description: description,
+            referenceId: referenceId,
+            isPhysicalCash: isPhysicalCash,
+            paymentMethodId: paymentMethodId,
+            referenceNumber: null,
+            validateMethodReference: true,
+            cancellationToken: cancellationToken,
+            idempotency: idempotency,
+            resolvedCurrencyCode: resolvedCurrencyCode);
+
+    /// <summary>
+    /// Variante con referencia de pago para movimientos manuales de caja: normaliza/valida la
+    /// referencia contra PaymentMethod.RequiresReference y la persiste recortada en el movimiento.
+    /// </summary>
+    public Task<CashTransactionResponseDto> AddTransactionWithReferenceAsync(
+        int sessionId,
+        CashTransactionType type,
+        CashTransactionSource source,
+        decimal amountLocal,
+        decimal amountUsd,
+        decimal exchangeRate,
+        string description,
+        string? referenceNumber,
+        int? referenceId = null,
+        bool isPhysicalCash = true,
+        int? paymentMethodId = null,
+        CancellationToken cancellationToken = default,
+        CashTransactionIdempotency? idempotency = null,
+        string? resolvedCurrencyCode = null)
+        => AddTransactionCoreAsync(
+            sessionId: sessionId,
+            type: type,
+            source: source,
+            amountLocal: amountLocal,
+            amountUsd: amountUsd,
+            exchangeRate: exchangeRate,
+            description: description,
+            referenceId: referenceId,
+            isPhysicalCash: isPhysicalCash,
+            paymentMethodId: paymentMethodId,
+            referenceNumber: referenceNumber,
+            validateMethodReference: true,
+            cancellationToken: cancellationToken,
+            idempotency: idempotency,
+            resolvedCurrencyCode: resolvedCurrencyCode);
+
+    private async Task<CashTransactionResponseDto> AddTransactionCoreAsync(
+        int sessionId,
+        CashTransactionType type,
+        CashTransactionSource source,
+        decimal amountLocal,
+        decimal amountUsd,
+        decimal exchangeRate,
+        string description,
+        int? referenceId,
+        bool isPhysicalCash,
+        int? paymentMethodId,
+        string? referenceNumber,
+        bool validateMethodReference,
+        CancellationToken cancellationToken,
+        CashTransactionIdempotency? idempotency,
+        string? resolvedCurrencyCode)
     {
         if (amountLocal <= 0 && source != CashTransactionSource.Closing && source != CashTransactionSource.Opening)
         {
@@ -52,6 +121,18 @@ public partial class CashDrawerService
             paymentMethodId = await ResolveDefaultPhysicalPaymentMethodIdAsync(
                 movementCurrency,
                 cancellationToken);
+        }
+
+        string? normalizedReference = PaymentReferenceRules.Normalize(referenceNumber);
+        if (validateMethodReference && paymentMethodId is int methodIdForReference)
+        {
+            var referenceMethod = await _context.PaymentMethods
+                .AsNoTracking()
+                .FirstOrDefaultAsync(method => method.Id == methodIdForReference, cancellationToken);
+            if (referenceMethod is not null)
+            {
+                normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(referenceMethod, referenceNumber);
+            }
         }
 
         bool isInMemory = _context.Database.ProviderName?.Contains("InMemory", StringComparison.OrdinalIgnoreCase) == true;
@@ -177,7 +258,8 @@ public partial class CashDrawerService
                     SaleId = referenceId,
                     IsPhysicalCash = isPhysicalCash,
                     PaymentMethodId = paymentMethodId,
-                    CurrencyCode = currencyCode
+                    CurrencyCode = currencyCode,
+                    ReferenceNumber = normalizedReference
                 };
 
                 _context.CashTransactions.Add(transaction);
@@ -381,7 +463,8 @@ public partial class CashDrawerService
                 InvoiceNumber = t.Sale != null ? t.Sale.InvoiceNumber : null,
                 IsPhysicalCash = t.IsPhysicalCash,
                 PaymentMethodId = t.PaymentMethodId,
-                CurrencyCode = t.CurrencyCode
+                CurrencyCode = t.CurrencyCode,
+                ReferenceNumber = t.ReferenceNumber
             })
             .ToListAsync(cancellationToken);
     }
@@ -420,7 +503,8 @@ public partial class CashDrawerService
                 InvoiceNumber = t.Sale != null ? t.Sale.InvoiceNumber : null,
                 IsPhysicalCash = t.IsPhysicalCash,
                 PaymentMethodId = t.PaymentMethodId,
-                CurrencyCode = t.CurrencyCode
+                CurrencyCode = t.CurrencyCode,
+                ReferenceNumber = t.ReferenceNumber
             })
             .ToListAsync(cancellationToken);
 

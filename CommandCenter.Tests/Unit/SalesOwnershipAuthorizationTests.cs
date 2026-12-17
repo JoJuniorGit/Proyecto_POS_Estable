@@ -121,7 +121,7 @@ public class SalesOwnershipAuthorizationTests
         sales.Verify(s => s.CompleteSaleAsync(
             It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<PaymentInfo>>(),
             It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<byte[]?>(),
-            It.IsAny<CancellationToken>(), It.IsAny<int?>()), Times.Never);
+            It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()), Times.Never);
     }
 
     [Fact]

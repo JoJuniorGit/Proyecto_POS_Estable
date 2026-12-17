@@ -367,7 +367,7 @@ public sealed class Lote4FinancialSecurityUnitTests
     }
 
     [Fact]
-    public async Task Exchange_CardOrWalletOverpayment_AndCashOperationalCap_AreRejected()
+    public async Task Exchange_CardOrWalletOverpayment_IsRejected_AndLargeCashChangeIsAccepted()
     {
         using var harness = new FinancialHarness();
         var (prod1, prod2, customer, admin, _, _) = await harness.SeedCoreEntitiesAsync();
@@ -410,18 +410,22 @@ public sealed class Lote4FinancialSecurityUnitTests
             }), admin.Id));
         Assert.Contains("Saldo a Favor", walletEx.Message);
         Assert.Equal(2000m, (await harness.SalesDb.CustomerCreditLots.AsNoTracking().SingleAsync(l => l.Id == lot.Id)).RemainingAmount);
-
-        // Case 3: vuelto en efectivo supera el tope operacional ($100 USD && > TotalUSD $25)
-        var capEx = await Assert.ThrowsAsync<ArgumentException>(() =>
-            harness.ReturnService.ExecuteReturnAsync(originalSale.Id, BuildExchangeRequest(new ReturnExchangePaymentRequest
-            {
-                PaymentMethodId = 2,
-                Amount = 150m,
-                AmountLocal = 7500m // dif 750 -> vuelto 6750 Bs.S = $135 USD (> $100 && > $25)
-            }), admin.Id));
-        Assert.Contains("límites operacionales", capEx.Message);
-
         Assert.Equal(0, await harness.SalesDb.SalesReturns.CountAsync());
+
+        // Case 3: vuelto en efectivo por encima de $100 y del total ya no tiene tope arbitrario.
+        var result = await harness.ReturnService.ExecuteReturnAsync(originalSale.Id, BuildExchangeRequest(new ReturnExchangePaymentRequest
+        {
+            PaymentMethodId = 2,
+            Amount = 150m,
+            AmountLocal = 7500m // dif 750 -> vuelto 6750 Bs.S = $135 USD
+        }), admin.Id);
+        Assert.NotNull(result);
+
+        var changeTx = await harness.SalesDb.CashTransactions
+            .AsNoTracking()
+            .SingleAsync(t => t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment);
+        Assert.Equal(6750m, changeTx.AmountLocal);
+        Assert.Equal(1, await harness.SalesDb.SalesReturns.CountAsync());
     }
 
 
@@ -715,11 +719,11 @@ public sealed class Lote4FinancialSecurityUnitTests
     }
 
     // ------------------------------------------------------------------
-    // 5. Exchange payment validation (consistency, integer cash, profile)
+    // 5. Exchange payment validation (consistency, decimal cash, profile)
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task Exchange_ValidatesPaymentConsistency_IntegerVesCash_AndProfileCurrencies()
+    public async Task Exchange_ValidatesPaymentConsistency_DecimalVesCash_AndProfileCurrencies()
     {
         using var harness = new FinancialHarness();
         var (prod1, prod2, customer, admin, _, _) = await harness.SeedCoreEntitiesAsync();
@@ -750,16 +754,7 @@ public sealed class Lote4FinancialSecurityUnitTests
                 AmountLocal = 400m
             }), admin.Id));
 
-        // Case 2: Efectivo VES con decimales cuando AllowsFractionalLocalCash == false
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            harness.ReturnService.ExecuteReturnAsync(originalSale.Id, BuildRequest(new ReturnExchangePaymentRequest
-            {
-                PaymentMethodId = 2,
-                Amount = 0m,
-                AmountLocal = 750.50m
-            }), admin.Id));
-
-        // Case 3: Método fuera del perfil activo (COP en Dual USD/VES)
+        // Case 2: Método fuera del perfil activo (COP en Dual USD/VES)
         await Assert.ThrowsAsync<ArgumentException>(() =>
             harness.ReturnService.ExecuteReturnAsync(originalSale.Id, BuildRequest(new ReturnExchangePaymentRequest
             {
@@ -768,7 +763,7 @@ public sealed class Lote4FinancialSecurityUnitTests
                 AmountLocal = 750m
             }), admin.Id));
 
-        // Case 4: Billetera fuera del perfil activo (COP en Dual USD/VES)
+        // Case 3: Billetera fuera del perfil activo (COP en Dual USD/VES)
         await Assert.ThrowsAsync<ArgumentException>(() =>
             harness.ReturnService.ExecuteReturnAsync(originalSale.Id, BuildRequest(new ReturnExchangePaymentRequest
             {
@@ -777,8 +772,17 @@ public sealed class Lote4FinancialSecurityUnitTests
                 CustomerCreditCurrency = "COP"
             }), admin.Id));
 
+        // Case 4: Efectivo VES con decimales se acepta (regla de enteros eliminada).
+        var accepted = await harness.ReturnService.ExecuteReturnAsync(originalSale.Id, BuildRequest(new ReturnExchangePaymentRequest
+        {
+            PaymentMethodId = 2,
+            Amount = 0m,
+            AmountLocal = 750.50m
+        }), admin.Id);
+        Assert.NotNull(accepted);
+
         Assert.Equal(50000m, (await harness.SalesDb.CustomerCreditLots.AsNoTracking().SingleAsync(l => l.Id == copLot.Id)).RemainingAmount);
-        Assert.Equal(0, await harness.SalesDb.SalesReturns.CountAsync());
+        Assert.Equal(1, await harness.SalesDb.SalesReturns.CountAsync());
     }
 
     // ------------------------------------------------------------------

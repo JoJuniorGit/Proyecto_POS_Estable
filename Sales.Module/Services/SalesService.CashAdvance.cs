@@ -13,7 +13,7 @@ namespace Sales.Module.Services;
 
 public partial class SalesService
 {
-    public async Task<SaleDto> CreateCashAdvanceSaleAsync(
+    public Task<SaleDto> CreateCashAdvanceSaleAsync(
         decimal requestedAmountLocal,
         decimal commissionAmountLocal,
         int paymentMethodId,
@@ -30,6 +30,84 @@ public partial class SalesService
         decimal? receivedTotalUsd = null,
         string? receivedCurrencyCode = null,
         decimal? receivedCommissionUsd = null)
+        => CreateCashAdvanceSaleCoreAsync(
+            requestedAmountLocal: requestedAmountLocal,
+            commissionAmountLocal: commissionAmountLocal,
+            paymentMethodId: paymentMethodId,
+            paymentMethodName: paymentMethodName,
+            isTransfer: isTransfer,
+            exchangeRate: exchangeRate,
+            referenceNumber: null,
+            cashierId: cashierId,
+            userName: userName,
+            existingTransaction: existingTransaction,
+            cancellationToken: cancellationToken,
+            receivedPrincipal: receivedPrincipal,
+            receivedCommission: receivedCommission,
+            receivedTotal: receivedTotal,
+            receivedTotalUsd: receivedTotalUsd,
+            receivedCurrencyCode: receivedCurrencyCode,
+            receivedCommissionUsd: receivedCommissionUsd);
+
+    /// <summary>
+    /// Variante con referencia del cobro electrónico: valida/rescribe con
+    /// PaymentMethod.RequiresReference y persiste la referencia recortada en el SalePayment.
+    /// </summary>
+    public Task<SaleDto> CreateCashAdvanceSaleAsync(
+        decimal requestedAmountLocal,
+        decimal commissionAmountLocal,
+        int paymentMethodId,
+        string paymentMethodName,
+        bool isTransfer,
+        decimal exchangeRate,
+        string? referenceNumber,
+        int? cashierId = null,
+        string? userName = null,
+        IDbContextTransaction? existingTransaction = null,
+        System.Threading.CancellationToken cancellationToken = default,
+        decimal? receivedPrincipal = null,
+        decimal? receivedCommission = null,
+        decimal? receivedTotal = null,
+        decimal? receivedTotalUsd = null,
+        string? receivedCurrencyCode = null,
+        decimal? receivedCommissionUsd = null)
+        => CreateCashAdvanceSaleCoreAsync(
+            requestedAmountLocal: requestedAmountLocal,
+            commissionAmountLocal: commissionAmountLocal,
+            paymentMethodId: paymentMethodId,
+            paymentMethodName: paymentMethodName,
+            isTransfer: isTransfer,
+            exchangeRate: exchangeRate,
+            referenceNumber: referenceNumber,
+            cashierId: cashierId,
+            userName: userName,
+            existingTransaction: existingTransaction,
+            cancellationToken: cancellationToken,
+            receivedPrincipal: receivedPrincipal,
+            receivedCommission: receivedCommission,
+            receivedTotal: receivedTotal,
+            receivedTotalUsd: receivedTotalUsd,
+            receivedCurrencyCode: receivedCurrencyCode,
+            receivedCommissionUsd: receivedCommissionUsd);
+
+    private async Task<SaleDto> CreateCashAdvanceSaleCoreAsync(
+        decimal requestedAmountLocal,
+        decimal commissionAmountLocal,
+        int paymentMethodId,
+        string paymentMethodName,
+        bool isTransfer,
+        decimal exchangeRate,
+        string? referenceNumber,
+        int? cashierId,
+        string? userName,
+        IDbContextTransaction? existingTransaction,
+        System.Threading.CancellationToken cancellationToken,
+        decimal? receivedPrincipal,
+        decimal? receivedCommission,
+        decimal? receivedTotal,
+        decimal? receivedTotalUsd,
+        string? receivedCurrencyCode,
+        decimal? receivedCommissionUsd)
     {
         if (existingTransaction != null && _context.Database.ProviderName != null && !_context.Database.ProviderName.Contains("InMemory"))
         {
@@ -54,6 +132,8 @@ public partial class SalesService
         {
             EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, paymentMethod);
         }
+
+        string? normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(paymentMethod, referenceNumber);
 
         // 1. Obtener o auto-garantizar el ID del producto especial IsCashAdvance
         int productId = 1;
@@ -223,7 +303,7 @@ public partial class SalesService
             AmountBsS = totalChargedLocal,
             ExchangeRate = anchoredRate,
             CreatedAt = DateTime.UtcNow,
-            ReferenceNumber = $"ADELANTO-{DateTime.UtcNow:yyyyMMddHHmmss}",
+            ReferenceNumber = normalizedReference,
             CurrencyCode = currencyCode,
             OriginalAmount = ResolveOriginalAmount(totalChargedUSD, totalChargedLocal, currencyCode)
         };

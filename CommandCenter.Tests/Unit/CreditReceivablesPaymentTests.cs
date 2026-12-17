@@ -104,20 +104,22 @@ public class CreditReceivablesPaymentTests
     }
 
     [Theory]
-    [InlineData("Tarjeta (Punto de Venta)", true, false)]
-    [InlineData("Transferencia / Pago Móvil", false, true)]
-    [InlineData("Pago Movil", false, true)]
-    [InlineData("Efectivo", true, false)]
-    [InlineData("", true, false)]
-    public void ReferencePolicy_RequiresOnlyTransferOrPagoMovil(string name, bool globalFlag, bool expected)
+    [InlineData("Tarjeta (Punto de Venta)", true, true)]
+    [InlineData("Tarjeta (Punto de Venta)", false, false)]
+    [InlineData("Transferencia / Pago Móvil", false, false)]
+    [InlineData("Pago Movil", false, false)]
+    [InlineData("Efectivo", true, true)]
+    [InlineData("", true, true)]
+    [InlineData("", false, false)]
+    public void ReferencePolicy_RequiresReferenceOnlyWhenFlagIsSet(string name, bool requiresReferenceFlag, bool expected)
     {
-        var method = new PaymentMethodDto { Name = name, RequiresReference = globalFlag };
+        var method = new PaymentMethodDto { Name = name, RequiresReference = requiresReferenceFlag };
 
         Assert.Equal(expected, CreditPaymentReferencePolicy.RequiresReference(method));
     }
 
     [Fact]
-    public void CardMethod_DoesNotRequireReference_EvenWhenGlobalFlagIsSet()
+    public void CardMethod_RequiresReference_WhenFlagIsSet()
     {
         var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>());
         var card = new PaymentMethodDto
@@ -132,13 +134,17 @@ public class CreditReceivablesPaymentTests
 
         vm.SelectedMethod = card;
 
+        Assert.False(vm.CanConfirm);
+        Assert.Contains("obligatorio", vm.ReferencePlaceholder);
+        Assert.Contains("referencia", vm.ValidationMessage);
+        Assert.Contains("Tarjeta (Punto de Venta)", vm.ValidationMessage);
+
+        vm.Reference = "12345";
         Assert.True(vm.CanConfirm);
-        Assert.Contains("opcional", vm.ReferencePlaceholder);
-        Assert.DoesNotContain("referencia", vm.ValidationMessage ?? string.Empty);
     }
 
     [Fact]
-    public void TransferMethod_RequiresReference_EvenWhenGlobalFlagIsOff()
+    public void MethodNamedPagoMovil_WithFlagOff_DoesNotRequireReference()
     {
         var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>());
         var transfer = new PaymentMethodDto
@@ -153,8 +159,9 @@ public class CreditReceivablesPaymentTests
 
         vm.SelectedMethod = transfer;
 
-        Assert.False(vm.CanConfirm);
-        Assert.Contains("referencia", vm.ValidationMessage);
+        Assert.True(vm.CanConfirm);
+        Assert.Contains("opcional", vm.ReferencePlaceholder);
+        Assert.Null(vm.ValidationMessage);
     }
 
     [Fact]
@@ -337,6 +344,23 @@ public class CreditReceivablesPaymentTests
 
         dialog.Verify(d => d.ShowWarning("Abono CxC", It.Is<string>(m => m.Contains("factura"))), Times.Once);
         sales.Verify(s => s.RegisterCreditPaymentAsync(It.IsAny<CreditPaymentRequestClientDto>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public void ReferencePolicy_RejectsReferencesShorterThanFiveDigits()
+    {
+        var vm = Create(new Mock<ISalesService>(), new Mock<IDialogService>());
+        vm.SelectedMethod = vm.AvailableMethods.First(m => m.Id == 2);
+        vm.AmountText = "800.00";
+
+        vm.Reference = "1234";
+        Assert.False(vm.CanConfirm);
+        Assert.Contains("5", vm.ValidationMessage);
+        Assert.False(vm.CanAddCurrentMethodLine);
+
+        vm.Reference = "12345";
+        Assert.True(vm.CanConfirm);
+        Assert.Null(vm.ValidationMessage);
     }
 
     [Fact]

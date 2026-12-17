@@ -38,7 +38,6 @@ public partial class SalesService
         }
 
         string localCurrencyCode = ResolveLocalCurrencyCode(monetaryProfile);
-        bool allowsFractionalLocalCash = AllowsFractionalLocalCash(monetaryProfile);
         int holdAttempt = 0;
         Sale sale = null!;
 
@@ -124,7 +123,7 @@ public partial class SalesService
                         cancellationToken)
                     : new Dictionary<int, PaymentMethodFeeRuleContext>();
 
-                var resolvedCommercialInputs = new List<(AddPaymentRequestDto Request, PaymentMethod? Method, decimal Rate, decimal AmountUsd, decimal AmountBsS)>();
+                var resolvedCommercialInputs = new List<(AddPaymentRequestDto Request, PaymentMethod? Method, decimal Rate, decimal AmountUsd, decimal AmountBsS, string? ReferenceNumber)>();
                 var resolvedWalletInputs = new List<(AddPaymentRequestDto Request, decimal Rate, decimal AmountUsd, decimal AmountBsS)>();
 
                 var resolvedPayments = new List<ResolvedCheckoutPayment>();
@@ -176,19 +175,15 @@ public partial class SalesService
                         throw new ArgumentException($"Método de pago inválido o inactivo: PaymentMethodId={payment.PaymentMethodId}. Verifique la configuración de métodos de pago.");
                     }
 
+                    string? normalizedReference = PaymentReferenceRules.Normalize(payment.ReferenceNumber);
                     if (pMethodForValidation != null)
                     {
                         EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, pMethodForValidation);
+                        normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(pMethodForValidation, payment.ReferenceNumber);
                     }
 
-                    if (IsLocalCashMethod(pMethodForValidation, monetaryProfile)
-                        && !allowsFractionalLocalCash
-                        && resolvedAmountBsS % 1 != 0)
-                    {
-                        throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
-                    }
-
-                    resolvedCommercialInputs.Add((payment, pMethodForValidation, rate, resolvedAmountUsd, resolvedAmountBsS));
+                    // Multi-leg Change (S1): local cash accepts 2-decimal amounts (no integer-only rule).
+                    resolvedCommercialInputs.Add((payment, pMethodForValidation, rate, resolvedAmountUsd, resolvedAmountBsS, normalizedReference));
                     resolvedPayments.Add(new ResolvedCheckoutPayment(
                         PricingCalculator.RoundToDigital(resolvedAmountUsd),
                         PricingCalculator.RoundToDigital(resolvedAmountBsS),
@@ -269,7 +264,7 @@ public partial class SalesService
                 sale.CustomerCedula = customer.CedulaOrRif;
 
                 var addedCashIncomeTransactions = new List<CashTransaction>();
-                foreach (var (payment, pMethodForValidation, rate, resolvedAmountUsd, resolvedAmountBsS) in resolvedCommercialInputs)
+                foreach (var (payment, pMethodForValidation, rate, resolvedAmountUsd, resolvedAmountBsS, normalizedReference) in resolvedCommercialInputs)
                 {
                     var currencyCode = ResolvePaymentMethodCurrency(pMethodForValidation);
                     var paymentEntity = new SalePayment
@@ -279,7 +274,7 @@ public partial class SalesService
                         Amount = Math.Round(resolvedAmountUsd, 2, MidpointRounding.AwayFromZero),
                         AmountBsS = Math.Round(resolvedAmountBsS, 2, MidpointRounding.AwayFromZero),
                         ExchangeRate = rate,
-                        ReferenceNumber = payment.ReferenceNumber,
+                        ReferenceNumber = normalizedReference,
                         CreatedAt = DateTime.UtcNow,
                         CurrencyCode = currencyCode,
                         OriginalAmount = ResolveOriginalAmount(resolvedAmountUsd, resolvedAmountBsS, currencyCode)
@@ -314,7 +309,8 @@ public partial class SalesService
                             TransactionTime = DateTime.UtcNow,
                             SaleId = sale.Id,
                             PaymentMethodId = payment.PaymentMethodId,
-                            CurrencyCode = currencyCode
+                            CurrencyCode = currencyCode,
+                            ReferenceNumber = normalizedReference
                         };
                         _context.CashTransactions.Add(cashTx);
                         addedCashIncomeTransactions.Add(cashTx);
@@ -353,7 +349,7 @@ public partial class SalesService
                         Amount = Math.Round(creditUsd, 2, MidpointRounding.AwayFromZero),
                         AmountBsS = Math.Round(creditBsS, 2, MidpointRounding.AwayFromZero),
                         ExchangeRate = creditRate,
-                        ReferenceNumber = creditReq.ReferenceNumber,
+                        ReferenceNumber = PaymentReferenceRules.Normalize(creditReq.ReferenceNumber),
                         CreatedAt = DateTime.UtcNow,
                         CurrencyCode = creditCurrencyCode,
                         OriginalAmount = pocketDebit

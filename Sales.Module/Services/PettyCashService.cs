@@ -143,7 +143,6 @@ public class PettyCashService : IPettyCashService
 
         string concept = NormalizeRequired(request.Concept, 500, "El concepto del gasto de caja chica es obligatorio y no puede exceder 500 caracteres.");
         string beneficiary = NormalizeRequired(request.Beneficiary, 150, "El beneficiario o proveedor del gasto de caja chica es obligatorio y no puede exceder 150 caracteres.");
-        string referenceNumber = NormalizeRequired(request.ReferenceNumber, 100, "El número de referencia del comprobante es obligatorio y no puede exceder 100 caracteres.");
         string? idempotencyKey = NormalizeOptional(request.IdempotencyKey, 100, "La clave de idempotencia del gasto excede la longitud máxima permitida (100 caracteres).");
 
         if (actingUserId is null)
@@ -207,7 +206,16 @@ public class PettyCashService : IPettyCashService
                     return existingAfterLock;
                 }
 
-                int cashMethodId = await ResolveCashPaymentMethodIdAsync(request.Currency, drawerContext, cancellationToken);
+                PaymentMethod cashMethod = await ResolveCashPaymentMethodIdAsync(request.Currency, drawerContext, cancellationToken);
+                int cashMethodId = cashMethod.Id;
+                const string referenceLengthMessage = "El número de referencia del comprobante no puede exceder 100 caracteres.";
+                string? normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(cashMethod, request.ReferenceNumber);
+                if (normalizedReference is { Length: > 100 })
+                {
+                    throw new ArgumentException(referenceLengthMessage);
+                }
+                string referenceNumber = normalizedReference ?? string.Empty;
+
                 string drawerCurrencyCode = ResolveDrawerCurrencyCode(request.Currency, drawerContext);
 
                 decimal requiredAmount = request.Currency == PettyCashCurrency.Usd ? amountUsd : amountBsS;
@@ -326,7 +334,8 @@ public class PettyCashService : IPettyCashService
                     PettyCashExpense = expense,
                     // 8.211-T3c4 (S6/S7): la gaveta fisica del gasto es la moneda local real del
                     // perfil (COP en Dual USD/COP, Bs.S en Dual USD/VES), nunca un hardcode Bs.S.
-                    CurrencyCode = drawerCurrencyCode
+                    CurrencyCode = drawerCurrencyCode,
+                    ReferenceNumber = referenceNumber
                 };
 
                 _context.PettyCashExpenses.Add(expense);
@@ -970,7 +979,7 @@ public class PettyCashService : IPettyCashService
     /// del perfil (COP en Dual USD/COP, Bs.S en Dual USD/VES) y <c>Usd</c> solo se admite cuando
     /// USD pertenece al perfil. La comparación usa ISO canónico para tolerar VES/Bs.S persistidos.
     /// </summary>
-    private async Task<int> ResolveCashPaymentMethodIdAsync(
+    private async Task<PaymentMethod> ResolveCashPaymentMethodIdAsync(
         PettyCashCurrency currency,
         PettyCashDrawerContext context,
         CancellationToken cancellationToken)
@@ -985,8 +994,8 @@ public class PettyCashService : IPettyCashService
         var cashMethods = await _context.PaymentMethods
             .AsNoTracking()
             .Where(method => method.IsCash && method.IsActive && !method.IsDeleted)
-            .OrderBy(method => method.Id)
-            .Select(method => new { method.Id, method.Name, method.Currency })
+            .OrderBy(method => method.DisplayOrder)
+            .ThenBy(method => method.Id)
             .ToListAsync(cancellationToken);
 
         string expectedCurrency = isUsd
@@ -1004,7 +1013,7 @@ public class PettyCashService : IPettyCashService
                 : $"No existe un método de pago de efectivo en {expectedCurrency} configurado; registre el método antes de egresar efectivo de la gaveta.");
         }
 
-        return match.Id;
+        return match;
     }
 
     /// <summary>
@@ -1057,8 +1066,8 @@ public class PettyCashService : IPettyCashService
             return (original.PaymentMethodId, currencyCode);
         }
 
-        int methodId = await ResolveCashPaymentMethodIdAsync(expense.Currency, context, cancellationToken);
-        return (methodId, currencyCode);
+        PaymentMethod method = await ResolveCashPaymentMethodIdAsync(expense.Currency, context, cancellationToken);
+        return (method.Id, currencyCode);
     }
 
     private static PettyCashAuthorizationRequiredException BuildAuthorizationRequired(

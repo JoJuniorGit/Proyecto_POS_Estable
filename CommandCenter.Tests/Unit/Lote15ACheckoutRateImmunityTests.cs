@@ -378,8 +378,8 @@ public class Lote15ACheckoutRateImmunityTests
             actingUserId: 1);
         Assert.Equal(2, abono.Payments.Count);
 
-        // El efectivo local VES con centavos (365.50 Bs.S) sigue bloqueado bajo Dual USD/VES.
-        await Assert.ThrowsAsync<ArgumentException>(() => salesService.AddPaymentToHoldSaleAsync(
+        // Multi-leg Change (S1): el efectivo local VES con centavos (365.50 Bs.S) también se acepta.
+        var withLocalCents = await salesService.AddPaymentToHoldSaleAsync(
             holdSale.Id,
             new AddPaymentRequestDto
             {
@@ -387,7 +387,8 @@ public class Lote15ACheckoutRateImmunityTests
                 AmountUSD = 0m,
                 AmountBsS = 365.50m
             },
-            actingUserId: 1));
+            actingUserId: 1);
+        Assert.Equal(3, withLocalCents.Payments.Count);
     }
 
     [Fact]

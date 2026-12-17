@@ -65,7 +65,8 @@ public partial class CashDrawerService
                 InvoiceNumber = t.Sale != null ? t.Sale.InvoiceNumber : null,
                 IsPhysicalCash = t.IsPhysicalCash,
                 PaymentMethodId = t.PaymentMethodId,
-                CurrencyCode = t.CurrencyCode
+                CurrencyCode = t.CurrencyCode,
+                ReferenceNumber = t.ReferenceNumber
             })
             .ToListAsync(cancellationToken);
 

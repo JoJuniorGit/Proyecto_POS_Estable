@@ -145,16 +145,29 @@ public class RegisterReturnMoneyRefundTests
         Assert.True(vm.ShowRefundReferenceInput);
         Assert.False(vm.CanConfirm);
         Assert.Contains("número de referencia", vm.ValidationMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Transferencia / Pago Móvil", vm.ValidationMessage);
+
+        vm.RefundReferenceNumber = "REF-123";
+        await WaitForPreviewAsync(vm);
+        Assert.True(vm.CanConfirm);
 
         vm.SelectedPayoutMethod = cash;
         Assert.False(vm.ShowRefundReferenceInput);
+        Assert.Equal(string.Empty, vm.RefundReferenceNumber);
+        Assert.True(vm.CanConfirm);
 
         vm.SelectedPayoutMethod = transfer;
-        vm.RefundReferenceNumber = "REF-2026-001";
+        Assert.Equal(string.Empty, vm.RefundReferenceNumber);
+        vm.RefundReferenceNumber = "1234";
+        Assert.False(vm.CanConfirm);
+        Assert.Contains("5", vm.ValidationMessage);
+        Assert.Contains("Transferencia / Pago Móvil", vm.ValidationMessage);
+
+        vm.RefundReferenceNumber = "12345";
         Assert.True(vm.CanConfirm);
         Assert.Equal(3, vm.RefundPayoutMethodId);
         Assert.Equal("Bs.S", vm.RefundCurrencyCode);
-        Assert.Equal("REF-2026-001", vm.RefundReferenceNumber);
+        Assert.Equal("12345", vm.RefundReferenceNumber);
     }
 
     [Fact]

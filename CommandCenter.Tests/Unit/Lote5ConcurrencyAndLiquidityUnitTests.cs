@@ -614,7 +614,7 @@ public sealed class Lote5ConcurrencyAndLiquidityUnitTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task HoldSale_RejectsElectronicOverpayment_AndAppliesCashChangeOperationalCap()
+    public async Task HoldSale_RejectsElectronicOverpayment_AndAcceptsLargeCashChangeWithoutCap()
     {
         using var harness = new Lote5Harness();
         var (prod, customer, admin) = await harness.SeedAsync(priceUsd: 10m); // 500 Bs.S
@@ -632,15 +632,18 @@ public sealed class Lote5ConcurrencyAndLiquidityUnitTests
             }));
         Assert.Contains("no pueden exceder", cardEx.Message);
 
-        // Vuelto en HoldSale supera $100 USD && > TotalUSD ($10) -> rechazado
-        var capEx = await Assert.ThrowsAsync<ArgumentException>(() =>
-            harness.SalesService.HoldSaleAsync(sCard.Id, new HoldSaleRequestDto
-            {
-                CustomerId = customer.Id,
-                ExchangeRate = DefaultRate,
-                InitialPayment = new AddPaymentRequestDto { PaymentMethodId = 2, AmountUSD = 150m, AmountBsS = 7500m, ExchangeRate = DefaultRate }
-            }));
-        Assert.Contains("límites operacionales", capEx.Message);
+        // Vuelto en HoldSale > $100 y > TotalUSD ($10) ya no tiene tope operacional.
+        var completed = await harness.SalesService.HoldSaleAsync(sCard.Id, new HoldSaleRequestDto
+        {
+            CustomerId = customer.Id,
+            ExchangeRate = DefaultRate,
+            InitialPayment = new AddPaymentRequestDto { PaymentMethodId = 2, AmountUSD = 150m, AmountBsS = 7500m, ExchangeRate = DefaultRate }
+        });
+        Assert.Equal("Completed", completed.Status);
+        var changeTx = await harness.SalesDb.CashTransactions
+            .AsNoTracking()
+            .SingleAsync(t => t.SaleId == sCard.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment);
+        Assert.Equal(7000m, changeTx.AmountLocal);
     }
 
     // ------------------------------------------------------------------

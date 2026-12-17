@@ -43,6 +43,7 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         decimal exchangeRate,
         decimal toleranceBsS)
     {
+        _ = saleTotalUsd;
         decimal roundedExcessBsS = PricingCalculator.RoundToDigital(excessBsS);
         if (roundedExcessBsS <= toleranceBsS)
         {
@@ -54,13 +55,8 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             throw new ArgumentException("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.");
         }
 
-        decimal changeBsS = roundedExcessBsS > cashPaidBsS ? cashPaidBsS : roundedExcessBsS;
+        decimal changeBsS = PricingCalculator.RoundToDigital(roundedExcessBsS > cashPaidBsS ? cashPaidBsS : roundedExcessBsS);
         decimal changeUsd = PricingCalculator.ToUSD(changeBsS, exchangeRate);
-        if (changeUsd > 100m && changeUsd > saleTotalUsd)
-        {
-            throw new ArgumentException($"El sobrepago o vuelto requerido (${changeUsd:F2} USD) excede los límites operacionales de seguridad.");
-        }
-
         return (changeUsd, changeBsS);
     }
 
@@ -180,6 +176,10 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         // 8.186-T3 (S2): el USD efectivo es el inverso del MISMO TotalBsS efectivo devuelto, con
         // la MISMA tasa del preview (garantía: EffectiveTotalUSD == round(TotalBsS / rate, 4));
         // el canónico queda como fallback y sigue rigiendo gates/contratos internos.
+        // Multi-leg Change (S4): preview exposes the configured toggle so clients skip the
+        // explicit Change modal only when the server would auto-deliver Bs.S change.
+        bool autoBsSChangeEnabled = await ResolveAutoBsSChangeEnabledAsync();
+
         return new CheckoutPreviewResponse
         {
             TotalUSD = totalUsd,
@@ -192,8 +192,21 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             RoundingAdjustment = roundingAdjustment,
             ChangeDueUSD = changeUsd,
             ChangeDueBsS = changeBsS,
-            IsFullyPaid = isFullyPaid
+            IsFullyPaid = isFullyPaid,
+            AutoBsSChangeEnabled = autoBsSChangeEnabled
         };
+    }
+
+    // Multi-leg Change (S4): missing/invalid setting defaults to true; null service keeps true.
+    private async Task<bool> ResolveAutoBsSChangeEnabledAsync()
+    {
+        if (_settingsService == null)
+        {
+            return true;
+        }
+
+        var value = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled);
+        return SalesService.ResolveAutoBsSChangeEnabledFrom(value);
     }
 
     /// <summary>

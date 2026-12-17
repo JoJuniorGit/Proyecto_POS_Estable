@@ -176,10 +176,10 @@ public class SalesServiceUnitTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        // Total USD = 50. Pago = 60 USD (sobrepago de 10 USD)
+        // Total USD = 50 / 2,500 Bs.S. Pago = 3,000 Bs.S (sobrepago de 500 Bs.S con vuelto automático local).
         var payments = new List<PaymentInfo>
         {
-            new PaymentInfo(1, 60m, 3000m, null)
+            new PaymentInfo(2, 0m, 3000m, null)
         };
 
         int invoiceNum = await service.CompleteSaleAsync(20, 50m, payments);

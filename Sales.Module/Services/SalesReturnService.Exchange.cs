@@ -261,10 +261,6 @@ public partial class SalesReturnService
 
         string monetaryMode = profile.IsDual ? "Dual" : "Single";
         string? secondaryIso = profile.IsDual ? profile.SecondaryCurrencyCode : null;
-        bool allowsFractionalLocalCash = PaymentValidationHelper.AllowsFractionalLocalCash(
-            profile.PrimaryCurrencyCode,
-            secondaryIso,
-            monetaryMode);
 
         // Pre-validación integral de pagos ANTES de consumir factura o debitar Saldo a Favor.
         decimal walletPaidBsS = 0m;
@@ -325,7 +321,7 @@ public partial class SalesReturnService
                     MethodCurrency: null,
                     AmountUsd: pocketLineUsd,
                     AmountLocal: pocketLineBsS,
-                    Reference: p.Reference));
+                    Reference: PaymentReferenceRules.Normalize(p.Reference)));
                 continue;
             }
 
@@ -339,13 +335,10 @@ public partial class SalesReturnService
                 secondaryIso,
                 monetaryMode,
                 pm);
+            string? normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(pm, p.Reference);
 
             string methodCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(pm.Currency, pm.Name);
             bool isLocalCashMethod = pm.IsCash && MonetaryRateResolver.IsSameCurrency(methodCurrency, profile.LocalPocketCode);
-            if (isLocalCashMethod && !allowsFractionalLocalCash && amountLocal % 1m != 0m)
-            {
-                throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
-            }
 
             if (pm.IsCash)
             {
@@ -371,7 +364,7 @@ public partial class SalesReturnService
                 MethodCurrency: methodCurrency,
                 AmountUsd: amountUsd,
                 AmountLocal: amountLocal,
-                Reference: p.Reference));
+                Reference: normalizedReference));
         }
 
         decimal toleranceBsS = 0.05m * effectiveRate;
@@ -408,11 +401,6 @@ public partial class SalesReturnService
             }
 
             changeUsd = PricingCalculator.ToUSD(changeBsS, effectiveRate);
-            if (changeUsd > 100m && changeUsd > exchangeSale.TotalUSD)
-            {
-                throw new ArgumentException($"El sobrepago o vuelto requerido (${changeUsd:F2} USD) excede los límites operacionales de seguridad.");
-            }
-
             needsCashDrawer = true;
         }
 
@@ -524,7 +512,8 @@ public partial class SalesReturnService
                     TransactionTime = DateTime.UtcNow,
                     SaleId = exchangeSale.Id,
                     PaymentMethodId = pm.Id,
-                    CurrencyCode = methodCurrency
+                    CurrencyCode = methodCurrency,
+                    ReferenceNumber = line.Reference
                 };
                 _context.CashTransactions.Add(cashTx);
                 addedExchangeCashTransactions.Add(cashTx);

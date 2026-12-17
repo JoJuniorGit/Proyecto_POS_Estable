@@ -72,6 +72,19 @@ public class SaleHistoryDto
     public List<SalesReturnSummaryDto> SalesReturns { get; set; } = new();
     public List<SaleItemHistoryDto> Items { get; set; } = new();
     public List<PaymentDetailDto> Payments { get; set; } = new();
+    public List<SaleChangeLegDto> ChangeLegs { get; set; } = new();
+    public decimal TotalChangeBsS { get; set; }
+    public decimal TotalChangeUSD { get; set; }
+}
+
+public class SaleChangeLegDto
+{
+    public string MethodName { get; set; } = string.Empty;
+    public string CurrencyCode { get; set; } = string.Empty;
+    public decimal AmountBsS { get; set; }
+    public decimal AmountUSD { get; set; }
+    public string? Reference { get; set; }
+    public bool IsCash { get; set; }
 }
 
 public class PaymentDetailDto

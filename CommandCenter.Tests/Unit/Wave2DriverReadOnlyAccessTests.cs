@@ -147,7 +147,7 @@ public class Wave2DriverReadOnlyAccessTests
             service => service.CompleteSaleAsync(
                 It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<PaymentInfo>>(),
                 It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<byte[]?>(),
-                It.IsAny<CancellationToken>(), It.IsAny<int?>()),
+                It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()),
             Times.Never);
     }
 }

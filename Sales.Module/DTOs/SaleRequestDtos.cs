@@ -34,6 +34,21 @@ public class CompleteSaleRequest
     public int? CashierId { get; set; }
     public bool IsPendingPickup { get; set; } = false;
     public IEnumerable<SalePaymentDto> Payments { get; set; } = new List<SalePaymentDto>();
+    public List<CheckoutChangeLegRequest>? ChangeLegs { get; set; }
+}
+
+/// <summary>
+/// One explicit change (vuelto) leg. <see cref="Amount"/> is expressed in the leg method's
+/// own currency (USD for a USD method, local for VES/other local methods); the optional
+/// cross-currency fields are only accepted when consistent with the closing rate.
+/// </summary>
+public class CheckoutChangeLegRequest
+{
+    public int PaymentMethodId { get; set; }
+    public decimal Amount { get; set; }
+    public decimal? AmountBsS { get; set; }
+    public decimal? AmountUSD { get; set; }
+    public string? ReferenceNumber { get; set; }
 }
 
 public class UpdateSaleCustomerRequest
@@ -67,6 +82,7 @@ public class CheckoutPreviewResponse
     public decimal ChangeDueUSD { get; set; }
     public decimal ChangeDueBsS { get; set; }
     public bool IsFullyPaid { get; set; }
+    public bool AutoBsSChangeEnabled { get; set; } = true;
 }
 
 public class ClaimSaleRequest

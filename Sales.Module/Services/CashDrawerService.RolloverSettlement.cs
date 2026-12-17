@@ -302,16 +302,21 @@ public partial class CashDrawerService
             : PricingCalculator.ToUSD(amount, currentExchangeRate, 4);
 
         string kind = difference > 0m ? "sobrante" : "faltante";
-        await AddTransactionAsync(
-            sessionId,
-            difference > 0m ? CashTransactionType.Income : CashTransactionType.Expense,
-            CashTransactionSource.ManualAdjustment,
-            amountLocal,
-            amountUsd,
-            currentExchangeRate,
-            $"Ajuste por arqueo (cierre #{closureId}, {kind}): sistema {MoneyFormat.N2(theoretical)} -> contado {MoneyFormat.N2(declared.Amount)} {declared.CurrencyCode}",
+        await AddTransactionCoreAsync(
+            sessionId: sessionId,
+            type: difference > 0m ? CashTransactionType.Income : CashTransactionType.Expense,
+            source: CashTransactionSource.ManualAdjustment,
+            amountLocal: amountLocal,
+            amountUsd: amountUsd,
+            exchangeRate: currentExchangeRate,
+            description: $"Ajuste por arqueo (cierre #{closureId}, {kind}): sistema {MoneyFormat.N2(theoretical)} -> contado {MoneyFormat.N2(declared.Amount)} {declared.CurrencyCode}",
+            referenceId: null,
+            isPhysicalCash: true,
             paymentMethodId: paymentMethodId,
+            referenceNumber: null,
+            validateMethodReference: false,
             cancellationToken: cancellationToken,
+            idempotency: null,
             resolvedCurrencyCode: declared.CurrencyCode);
     }
 }

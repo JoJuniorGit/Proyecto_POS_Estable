@@ -126,6 +126,10 @@ public static class TestDatabaseFactory
                     .Options;
                 using var templateContext = new SalesDbContext(templateOptions);
                 templateContext.Database.EnsureCreated();
+                // Test fixture parity with the InMemory/Postgres seeds: legacy HasData rows are
+                // converged to RequiresReference=false so only explicitly configured test methods
+                // exercise reference-required flows.
+                templateContext.Database.ExecuteSqlRaw("UPDATE \"PaymentMethods\" SET \"RequiresReference\" = 0");
                 _salesSqliteTemplate = template;
             }
 
@@ -181,8 +185,8 @@ public static class TestDatabaseFactory
             // nombre/tipo/moneda y actividad (IsActive/IsDeleted) para que una BD local sucia no
             // degrade el fixture en silencio; se omite si otro registro ya usa el nombre destino.
             await using var convergeCmd = new Npgsql.NpgsqlCommand(
-                "UPDATE \"PaymentMethods\" SET \"Name\" = @name, \"IsCash\" = @isCash, \"Currency\" = @currency, \"IsActive\" = true, \"IsDeleted\" = false " +
-                "WHERE \"Id\" = @id AND (\"Name\" <> @name OR \"IsCash\" <> @isCash OR \"Currency\" IS DISTINCT FROM @currency OR \"IsActive\" = false OR \"IsDeleted\" = true) " +
+                "UPDATE \"PaymentMethods\" SET \"Name\" = @name, \"IsCash\" = @isCash, \"Currency\" = @currency, \"IsActive\" = true, \"IsDeleted\" = false, \"RequiresReference\" = false " +
+                "WHERE \"Id\" = @id AND (\"Name\" <> @name OR \"IsCash\" <> @isCash OR \"Currency\" IS DISTINCT FROM @currency OR \"IsActive\" = false OR \"IsDeleted\" = true OR \"RequiresReference\" = true) " +
                 "AND NOT EXISTS (SELECT 1 FROM \"PaymentMethods\" p2 WHERE p2.\"Name\" = @name AND p2.\"Id\" <> @id)",
                 conn, tx);
             convergeCmd.Parameters.AddWithValue("@id", id);

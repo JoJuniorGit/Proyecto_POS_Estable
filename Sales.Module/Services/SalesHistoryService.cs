@@ -542,6 +542,38 @@ internal sealed class SalesHistoryService
             ApplyCreditFields(dto, receivable.Status, receivable.BalanceUSD, receivable.HistoricalRate);
         }
 
+        // Multi-leg Change (S6): change legs are the SalePayment Expense CashTransactions
+        // (explicit legs and legacy automatic single-leg change); gross Payments stay intact.
+        var changeTransactions = await _context.CashTransactions
+            .AsNoTracking()
+            .Include(t => t.PaymentMethod)
+            .Where(t => t.SaleId == sale.Id
+                && t.Type == CashTransactionType.Expense
+                && t.Source == CashTransactionSource.SalePayment)
+            .OrderBy(t => t.Id)
+            .ToListAsync(cancellationToken);
+
+        if (changeTransactions.Count > 0)
+        {
+            dto.ChangeLegs = changeTransactions
+                .Select(t => new SaleChangeLegDto
+                {
+                    MethodName = t.PaymentMethod?.Name
+                        ?? (t.PaymentMethodId.HasValue ? $"Método #{t.PaymentMethodId.Value}" : "Efectivo"),
+                    CurrencyCode = t.CurrencyCode
+                        ?? (t.PaymentMethod != null
+                            ? PaymentMethodCurrencyResolver.ResolveStoredOrName(t.PaymentMethod.Currency, t.PaymentMethod.Name)
+                            : PaymentMethodCurrencyResolver.LocalCurrency),
+                    AmountBsS = t.AmountLocal,
+                    AmountUSD = t.AmountUsd,
+                    Reference = t.ReferenceNumber,
+                    IsCash = t.PaymentMethod?.IsCash ?? t.IsPhysicalCash
+                })
+                .ToList();
+            dto.TotalChangeBsS = dto.ChangeLegs.Sum(leg => leg.AmountBsS);
+            dto.TotalChangeUSD = dto.ChangeLegs.Sum(leg => leg.AmountUSD);
+        }
+
         return dto;
     }
 

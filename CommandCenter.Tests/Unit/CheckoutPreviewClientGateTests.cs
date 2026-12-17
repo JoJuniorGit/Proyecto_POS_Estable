@@ -218,7 +218,7 @@ public class CheckoutPreviewClientGateTests
             .Setup(s => s.CompleteSaleAsync(
                 It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<SalePaymentDto>>(),
                 It.IsAny<decimal>(), It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(),
-                It.IsAny<System.Threading.CancellationToken>()))
+                It.IsAny<System.Threading.CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))
             .ReturnsAsync(77);
 
         var sale = new SaleDto { Id = 42, TotalUSD = 100m, AppliedRate = 50m, CustomerId = 1, CustomerName = "Maria Perez" };
@@ -231,7 +231,7 @@ public class CheckoutPreviewClientGateTests
 
         salesService.Verify(s => s.CompleteSaleAsync(
             42, 50m, It.IsAny<IEnumerable<SalePaymentDto>>(), 0.35m, null, false,
-            It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>()), Times.Once);
+            It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()), Times.Once);
     }
 
     [Fact]
@@ -243,7 +243,7 @@ public class CheckoutPreviewClientGateTests
             .Setup(s => s.CompleteSaleAsync(
                 It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<SalePaymentDto>>(),
                 It.IsAny<decimal>(), It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(),
-                It.IsAny<System.Threading.CancellationToken>()))
+                It.IsAny<System.Threading.CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))
             .ReturnsAsync(88);
 
         var sale = new SaleDto
@@ -286,7 +286,7 @@ public class CheckoutPreviewClientGateTests
         salesService.Verify(s => s.GetCheckoutPreviewAsync(42, 50m, It.IsAny<IEnumerable<SalePaymentDto>>()), Times.AtLeastOnce);
         salesService.Verify(s => s.CompleteSaleAsync(
             42, 50m, It.IsAny<IEnumerable<SalePaymentDto>>(), 0.35m, null, false,
-            It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>()), Times.Once);
+            It.IsAny<string?>(), It.IsAny<System.Threading.CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()), Times.Once);
     }
 
     [Fact]
@@ -402,9 +402,9 @@ public class CheckoutPreviewClientGateTests
             .Setup(s => s.CompleteSaleAsync(
                 It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<SalePaymentDto>>(),
                 It.IsAny<decimal>(), It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(),
-                It.IsAny<System.Threading.CancellationToken>()))
-            .Callback<int, decimal, IEnumerable<SalePaymentDto>, decimal, int?, bool, string?, System.Threading.CancellationToken>(
-                (_, _, payments, _, _, _, _, _) => completedPayments = payments.ToList())
+                It.IsAny<System.Threading.CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))
+            .Callback<int, decimal, IEnumerable<SalePaymentDto>, decimal, int?, bool, string?, System.Threading.CancellationToken, IReadOnlyList<ChangeLegRequestDto>?>(
+                (_, _, payments, _, _, _, _, _, _) => completedPayments = payments.ToList())
             .ReturnsAsync(99);
 
         var localMethod = new PaymentMethodDto { Id = 10, Name = "Pago Móvil Bs.S", Currency = "VES", IsCash = false, IsActive = true };

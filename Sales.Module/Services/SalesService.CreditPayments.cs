@@ -321,7 +321,8 @@ public partial class SalesService
                                 Description = $"Abono CxC {customer.Name} (Cliente #{customer.Id})",
                                 TransactionTime = nowUtc,
                                 PaymentMethodId = paymentMethod.Id,
-                                CurrencyCode = currencyCode
+                                CurrencyCode = currencyCode,
+                                ReferenceNumber = tender.ReferenceNumber
                             };
                             _context.CashTransactions.Add(cashTransaction);
                         }
@@ -337,7 +338,7 @@ public partial class SalesService
                         PaymentMethodId = tender.PaymentMethodId,
                         CustomerCreditMovementId = primaryMovementId,
                         BatchId = batchId,
-                        ReferenceNumber = string.IsNullOrWhiteSpace(tender.ReferenceNumber) ? null : tender.ReferenceNumber.Trim(),
+                        ReferenceNumber = tender.ReferenceNumber,
                         ReceivedAtUtc = nowUtc,
                         IdempotencyKey = idx == 0 ? trimmedKey : null,
                         ReceivedByUserId = actingUserId ?? request.ReceivedByUserId,
@@ -884,7 +885,7 @@ public partial class SalesService
                     AmountUsd: lineUsd,
                     ExplicitLocalAmount: explicitLocal,
                     PocketDebitAmount: pocketDebit,
-                    ReferenceNumber: line.ReferenceNumber));
+                    ReferenceNumber: PaymentReferenceRules.Normalize(line.ReferenceNumber)));
             }
             else
             {
@@ -895,6 +896,7 @@ public partial class SalesService
                 }
 
                 EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, paymentMethod);
+                string? normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(paymentMethod, line.ReferenceNumber);
 
                 if (line.AmountUSD < 0m || line.AmountLocal < 0m || (line.AmountUSD > 0m && line.AmountLocal > 0m))
                 {
@@ -914,12 +916,7 @@ public partial class SalesService
                     throw new ArgumentException("El monto del abono debe ser mayor a cero (USD).");
                 }
 
-                decimal effectiveLocalCashAmount = explicitLocal ?? PricingCalculator.ToBsS(lineUsd, paymentRate);
-                if (IsLocalCashMethod(paymentMethod, monetaryProfile) && !AllowsFractionalLocalCash(monetaryProfile) && effectiveLocalCashAmount % 1 != 0)
-                {
-                    throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
-                }
-
+                // Multi-leg Change (S1): local cash accepts 2-decimal amounts (no integer-only rule).
                 resolved.Add(new ResolvedCreditTenderInput(
                     PaymentMethodId: paymentMethod.Id,
                     PaymentMethod: paymentMethod,
@@ -927,7 +924,7 @@ public partial class SalesService
                     AmountUsd: lineUsd,
                     ExplicitLocalAmount: explicitLocal,
                     PocketDebitAmount: null,
-                    ReferenceNumber: line.ReferenceNumber));
+                    ReferenceNumber: normalizedReference));
             }
         }
 

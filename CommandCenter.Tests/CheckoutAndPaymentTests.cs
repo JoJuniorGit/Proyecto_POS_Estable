@@ -149,7 +149,7 @@ public class CheckoutAndPaymentTests
     }
 
     [Fact]
-    public async Task Checkout_WithCashPaymentContainingCents_ThrowsValidationError()
+    public async Task Checkout_WithCashPaymentContainingCents_SavesSuccessfully()
     {
         using var context = GetInMemoryDbContext();
         var (service, _) = CreateSalesService(context);
@@ -169,14 +169,19 @@ public class CheckoutAndPaymentTests
         context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo", IsCash = true });
         await context.SaveChangesAsync();
 
-        // Efectivo con centavos (2500.50 Bs.S) debe ser rechazado por la API
+        // Multi-leg Change (S1): efectivo con centavos (2500.50 + 2499.50 Bs.S) se acepta.
         var payments = new List<PaymentInfo>
         {
-            new PaymentInfo(1, 50m, 2500.50m, null)
+            new PaymentInfo(1, 50m, 2500.50m, null),
+            new PaymentInfo(1, 50m, 2499.50m, null)
         };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.CompleteSaleAsync(sale.Id, 50m, payments));
-        Assert.Contains("solo acepta montos enteros", ex.Message);
+        int invoiceNum = await service.CompleteSaleAsync(sale.Id, 50m, payments);
+
+        var savedSale = await context.Sales.Include(s => s.Payments).FirstAsync(s => s.Id == sale.Id);
+        Assert.Equal(SaleStatus.Completed, savedSale.Status);
+        Assert.True(invoiceNum > 0);
+        Assert.Contains(savedSale.Payments, p => p.AmountBsS == 2500.50m);
     }
 
     [Fact]
@@ -219,7 +224,7 @@ public class CheckoutAndPaymentTests
     }
 
     [Fact]
-    public async Task AddPaymentToHoldSale_WithCashPaymentContainingCents_ThrowsValidationError()
+    public async Task AddPaymentToHoldSale_WithCashPaymentContainingCents_SavesSuccessfully()
     {
         using var context = GetInMemoryDbContext();
         var (service, _) = CreateSalesService(context);
@@ -250,8 +255,12 @@ public class CheckoutAndPaymentTests
             ExchangeRate = 50m
         };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.AddPaymentToHoldSaleAsync(sale.Id, request, actingUserId: TestActorId));
-        Assert.Contains("solo acepta montos enteros", ex.Message);
+        var result = await service.AddPaymentToHoldSaleAsync(sale.Id, request, actingUserId: TestActorId);
+
+        Assert.Equal("OnHold", result.Status);
+        var savedPayment = await context.SalePayments.AsNoTracking().SingleAsync(p => p.SaleId == sale.Id);
+        Assert.Equal(10.50m, savedPayment.AmountBsS);
+        Assert.Equal(0.21m, savedPayment.Amount);
     }
 
     [Fact]

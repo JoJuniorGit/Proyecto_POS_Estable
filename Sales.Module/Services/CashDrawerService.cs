@@ -166,6 +166,7 @@ public partial class CashDrawerService : ICashDrawerService
         InvoiceNumber = transaction.Sale?.InvoiceNumber,
         IsPhysicalCash = transaction.IsPhysicalCash,
         PaymentMethodId = transaction.PaymentMethodId,
-        CurrencyCode = transaction.CurrencyCode
+        CurrencyCode = transaction.CurrencyCode,
+        ReferenceNumber = transaction.ReferenceNumber
     };
 }

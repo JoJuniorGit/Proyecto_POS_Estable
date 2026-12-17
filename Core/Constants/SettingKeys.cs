@@ -34,6 +34,14 @@ public static class SettingKeys
         public const string AdvanceExpirationDays = "CustomerCredit.AdvanceExpirationDays";
     }
 
+    // Multi-leg Change (Vuelto): default true when missing/unparseable. When true and the
+    // sale's tenders are all local Bs.S, the checkout may auto-deliver physical Bs.S change
+    // without explicit ChangeLegs; otherwise explicit ChangeLegs are required.
+    public static class Checkout
+    {
+        public const string AutoBsSChangeEnabled = "Checkout.AutoBsSChangeEnabled";
+    }
+
     // Fase 2 (Devoluciones): plazo máximo en días desde emisión de la factura (0 = sin límite).
     public static class Returns
     {

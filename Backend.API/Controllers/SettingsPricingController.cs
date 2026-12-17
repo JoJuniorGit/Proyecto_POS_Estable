@@ -177,6 +177,43 @@ public class SettingsPricingController : ControllerBase
         return Ok(new AllowNegativeStockResponseDto { Allowed = request.Allowed });
     }
 
+    [HttpGet("auto-bss-change-enabled")]
+    [ProducesResponseType(typeof(AutoBsSChangeEnabledResponseDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AutoBsSChangeEnabledResponseDto>> GetAutoBsSChangeEnabledAsync(
+        CancellationToken cancellationToken = default)
+    {
+        _ = cancellationToken;
+        var value = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled);
+        var enabled = !bool.TryParse(value, out var parsed) || parsed;
+        return Ok(new AutoBsSChangeEnabledResponseDto { AutoBsSChangeEnabled = enabled });
+    }
+
+    [HttpPut("auto-bss-change-enabled")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(AutoBsSChangeEnabledResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<AutoBsSChangeEnabledResponseDto>> SetAutoBsSChangeEnabledAsync(
+        [FromBody] SetAutoBsSChangeEnabledRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        _ = cancellationToken;
+        if (!_currentUserService.CanMutateSettings)
+        {
+            return this.ApiForbidden("Su rol no tiene permisos para actualizar esta configuración.");
+        }
+
+        if (request is null)
+        {
+            return this.ApiBadRequest("La configuración de vuelto automático en Bs.S es obligatoria.");
+        }
+
+        await _settingsService.SetSettingAsync(
+            Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled,
+            request.AutoBsSChangeEnabled.ToString());
+        return Ok(new AutoBsSChangeEnabledResponseDto { AutoBsSChangeEnabled = request.AutoBsSChangeEnabled });
+    }
+
     [HttpGet("manual-price-override-roles")]
     public async Task<ActionResult<ManualPriceOverridePolicyDto>> GetManualPriceOverrideRolesAsync(CancellationToken cancellationToken = default)
     {
@@ -306,4 +343,14 @@ public class CurrencyFormatResponseDto
 public class AllowNegativeStockResponseDto
 {
     public bool Allowed { get; set; }
+}
+
+public class SetAutoBsSChangeEnabledRequest
+{
+    public bool AutoBsSChangeEnabled { get; set; } = true;
+}
+
+public class AutoBsSChangeEnabledResponseDto
+{
+    public bool AutoBsSChangeEnabled { get; set; } = true;
 }

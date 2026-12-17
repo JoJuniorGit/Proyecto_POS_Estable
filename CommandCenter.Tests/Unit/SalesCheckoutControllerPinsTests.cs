@@ -40,9 +40,9 @@ public class SalesCheckoutControllerPinsTests
         mock.Setup(s => s.CompleteSaleAsync(
                 It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<PaymentInfo>>(),
                 It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<byte[]?>(),
-                It.IsAny<CancellationToken>(), It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (_, _, payments, cashierId, _, _, _, _, _) => capture(cashierId, payments))
+                It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()))
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?, IReadOnlyList<CheckoutChangeLegRequest>?>(
+                (_, _, payments, cashierId, _, _, _, _, _, _) => capture(cashierId, payments))
             .ReturnsAsync(invoiceNumber);
         return mock;
     }
@@ -108,6 +108,6 @@ public class SalesCheckoutControllerPinsTests
         mockSales.Verify(s => s.CompleteSaleAsync(
             It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<PaymentInfo>>(),
             It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<byte[]?>(),
-            It.IsAny<CancellationToken>(), It.IsAny<int?>()), Times.Never);
+            It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()), Times.Never);
     }
 }

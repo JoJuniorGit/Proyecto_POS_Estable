@@ -321,6 +321,29 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             }
         }
 
+        // Multi-leg Change (S5): electronic change legs (IsPhysicalCash = false) net only
+        // against their own non-cash method. Physical expected cash stays physical.
+        var electronicChangeMovements = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(ct => !ct.IsPhysicalCash
+                && ct.Source == CashTransactionSource.SalePayment
+                && ct.Type == CashTransactionType.Expense
+                && ct.PaymentMethodId != null
+                && ct.TransactionTime >= startUtc
+                && ct.TransactionTime < endUtc)
+            .Select(ct => new { ct.AmountLocal, ct.AmountUsd, PaymentMethodId = ct.PaymentMethodId!.Value })
+            .ToListAsync(cancellationToken);
+
+        foreach (var change in electronicChangeMovements)
+        {
+            expectedByMethod[change.PaymentMethodId] = expectedByMethod.GetValueOrDefault(change.PaymentMethodId) - change.AmountLocal;
+            expectedUsdByMethod[change.PaymentMethodId] = expectedUsdByMethod.GetValueOrDefault(change.PaymentMethodId) - change.AmountUsd;
+            if (change.AmountUsd == 0m && change.AmountLocal != 0m)
+            {
+                methodsWithMissingNativeUsd.Add(change.PaymentMethodId);
+            }
+        }
+
         // Libro físico del turno. Solo aporta las fuentes que NO están ya representadas por los
         // cobros anteriores ni por la entidad de caja chica; de lo contrario el esperado se duplicaría:
         //   - SalePayment Income      -> ya sumado en SalePayments.
@@ -876,7 +899,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
 
                 bool isAdvance = movement.Source is CashTransactionSource.CustomerAdvance or CashTransactionSource.CustomerAdvanceVoid;
                 bool isElectronicRefund = movement.Source == CashTransactionSource.CreditRefund;
-                if (!isAdvance && !isElectronicRefund)
+                bool isElectronicChange = movement.Source == CashTransactionSource.SalePayment
+                    && movement.Type == CashTransactionType.Expense;
+                if (!isAdvance && !isElectronicRefund && !isElectronicChange)
                 {
                     continue;
                 }
@@ -1233,7 +1258,13 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
         var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
         var electronicRefunds = await BuildPersistedClosureElectronicRefundsAsync(closure, cancellationToken);
+        var electronicChangeOutflows = await BuildPersistedClosureElectronicChangeOutflowsAsync(closure, cancellationToken);
         var dto = ShiftReportMapper.MapClosure(closure, pettyCashSummary, creditSummary, electronicRefunds);
+        if (electronicChangeOutflows is { Count: > 0 })
+        {
+            dto = dto with { ElectronicChangeOutflows = electronicChangeOutflows };
+        }
+
         return await EnrichMissingCashierIdentityAsync(dto, cancellationToken);
     }
 
@@ -1754,12 +1785,19 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             pettyCashWindowStartUtc,
             pettyCashWindowEndUtc,
             cancellationToken);
+        var electronicChangeOutflows = await BuildElectronicChangeOutflowsAsync(
+            pettyCashWindowStartUtc,
+            pettyCashWindowEndUtc,
+            cancellationToken);
 
-        return ShiftReportMapper.MapClosure(
+        var dto = ShiftReportMapper.MapClosure(
             persisted,
             pettyCashSummary,
             creditSummary,
             electronicRefunds.Count > 0 ? electronicRefunds : null);
+        return electronicChangeOutflows.Count > 0
+            ? dto with { ElectronicChangeOutflows = electronicChangeOutflows }
+            : dto;
     }
 
     private async Task<(DateTime StartUtc, DateTime EffectiveEndUtc, bool EndInclusive)> ResolvePersistedClosureWindowAsync(
@@ -1800,6 +1838,56 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
         var refunds = await BuildElectronicRefundsAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
         return refunds.Count > 0 ? refunds : null;
+    }
+
+    private async Task<IReadOnlyList<ElectronicChangeClosureDto>?> BuildPersistedClosureElectronicChangeOutflowsAsync(
+        DailyClosure closure,
+        CancellationToken cancellationToken)
+    {
+        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
+        var outflows = await BuildElectronicChangeOutflowsAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
+        return outflows.Count > 0 ? outflows : null;
+    }
+
+    // Multi-leg Change (S5): dedicated electronic-change audit surface for the window. Rows
+    // are non-physical SalePayment expenses persisted by checkout's explicit ChangeLegs.
+    private async Task<IReadOnlyList<ElectronicChangeClosureDto>> BuildElectronicChangeOutflowsAsync(
+        DateTime startUtc,
+        DateTime endUtc,
+        CancellationToken cancellationToken,
+        bool endInclusive = false)
+    {
+        var transactions = await _context.CashTransactions
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(ct => ct.Sale)
+                .ThenInclude(sale => sale!.Cashier)
+            .Include(ct => ct.PaymentMethod)
+            .Where(ct => !ct.IsPhysicalCash
+                && ct.Source == CashTransactionSource.SalePayment
+                && ct.Type == CashTransactionType.Expense
+                && ct.SaleId != null
+                && ct.TransactionTime >= startUtc
+                && (endInclusive ? ct.TransactionTime <= endUtc : ct.TransactionTime < endUtc))
+            .OrderBy(ct => ct.TransactionTime)
+            .ThenBy(ct => ct.Id)
+            .ToListAsync(cancellationToken);
+
+        return transactions
+            .Select(ct => new ElectronicChangeClosureDto(
+                ct.SaleId!.Value,
+                ct.Sale?.InvoiceNumber,
+                ct.TransactionTime,
+                ct.PaymentMethod?.Name ?? (ct.PaymentMethodId.HasValue ? $"Método #{ct.PaymentMethodId.Value}" : "Desconocido"),
+                ct.CurrencyCode
+                    ?? (ct.PaymentMethod != null
+                        ? PaymentMethodCurrencyResolver.ResolveStoredOrName(ct.PaymentMethod.Currency, ct.PaymentMethod.Name)
+                        : PaymentMethodCurrencyResolver.LocalCurrency),
+                ct.ReferenceNumber,
+                ct.AmountUsd,
+                ct.AmountLocal,
+                ct.Sale?.Cashier?.Name ?? (ct.Sale?.CashierId is int cashierId ? $"Usuario #{cashierId}" : "Sistema")))
+            .ToList();
     }
 
     // Money Refund Wave 1 (2A): dedicated electronic-refunds audit surface for the window,

@@ -73,13 +73,13 @@ public class FinancialRobustnessTests
             Status = SaleStatus.Pending
         };
         context.Sales.Add(sale);
-        context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo USD", IsCash = true });
+        context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo Bs.S", IsCash = true, Currency = "Bs.S" });
         await context.SaveChangesAsync();
 
-        // Pago de 110 USD cuando la venta es de 100 USD (sobrepago / pago con vuelto)
+        // Pago de 5,500 Bs.S (sobrepago respecto al total de 5,000 Bs.S) con vuelto automático local.
         var payments = new List<PaymentInfo>
         {
-            new PaymentInfo(1, 110m, 5500m, null)
+            new PaymentInfo(1, 0m, 5500m, null)
         };
 
         int invoiceNum = await service.CompleteSaleAsync(sale.Id, 50m, payments);

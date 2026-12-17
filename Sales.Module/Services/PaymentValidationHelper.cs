@@ -12,6 +12,40 @@ internal static class PaymentValidationHelper
 {
     internal const decimal PaymentAmountConsistencyToleranceUsd = 0.01m;
 
+    /// <summary>
+    /// Normaliza la referencia (Trim; null si vacía) y aplica PaymentMethod.RequiresReference como
+    /// única fuente de verdad: si el método la exige, rechaza vacías y menores a 5 caracteres con
+    /// un mensaje en español que nombra el método. Si no la exige, preserva la referencia opcional
+    /// recortada para que el llamador la persista cuando su entidad lo permita.
+    /// </summary>
+    internal static string? NormalizeAndValidateReference(PaymentMethod? method, string? reference)
+    {
+        string? normalized = PaymentReferenceRules.Normalize(reference);
+        if (method is null || !method.RequiresReference)
+        {
+            return normalized;
+        }
+
+        if (normalized is null)
+        {
+            throw new ArgumentException($"El método de pago '{method.Name}' requiere un número de referencia.");
+        }
+
+        if (!PaymentReferenceRules.MeetsMinimumLength(normalized))
+        {
+            throw new ArgumentException(PaymentReferenceRules.MinimumLengthMessageFor(method.Name));
+        }
+
+        return normalized;
+    }
+
+    // Compatibilidad con validadores previos: ambos delegan en la regla única por RequiresReference.
+    internal static void EnsureMinimumReferenceIfProvided(PaymentMethod? method, string? reference)
+        => _ = NormalizeAndValidateReference(method, reference);
+
+    internal static void EnsureMinimumCreditPaymentReferenceIfProvided(PaymentMethod? method, string? reference)
+        => _ = NormalizeAndValidateReference(method, reference);
+
     internal static (decimal AmountUsd, decimal AmountBsS) ResolveConsistentPaymentAmounts(decimal amountUsd, decimal amountBsS, decimal rate)
     {
         if (amountUsd < 0m || amountBsS < 0m)
@@ -93,25 +127,5 @@ internal static class PaymentValidationHelper
             throw new ArgumentException(
                 $"{subjectLabel} usa la moneda {resolvedCurrency ?? currencyInput}, pero el perfil actual solo admite {primaryIso}{(isDual ? $" y {secondaryIso}" : string.Empty)}.");
         }
-    }
-
-    internal static bool AllowsFractionalLocalCash(
-        string primaryCurrencyCode,
-        string? secondaryCurrencyCode,
-        string monetaryMode)
-    {
-        if (string.Equals(monetaryMode, "Single", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (!string.Equals(monetaryMode, "Dual", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var secondary = CurrencyCodeNormalizer.NormalizeToIso(secondaryCurrencyCode);
-        return secondary is not null
-            && !string.Equals(secondary, "VES", StringComparison.Ordinal);
     }
 }

@@ -57,6 +57,12 @@ public class AddTransactionRequest
     public Sales.Module.Entities.CashTransactionSource Source { get; set; }
     public decimal ExchangeRate { get; set; }
     public string Description { get; set; } = string.Empty;
+
+    /// <summary>Opcional: método de pago de la gaveta; si se omite en movimientos físicos se usa el efectivo por defecto.</summary>
+    public int? PaymentMethodId { get; set; }
+
+    /// <summary>Opcional: referencia de pago; obligatoria cuando el método seleccionado tiene RequiresReference=true.</summary>
+    public string? ReferenceNumber { get; set; }
 }
 
 public class CashAdvanceRequest
@@ -79,6 +85,9 @@ public class CashAdvanceRequest
     public string PaymentMethodName { get; set; } = string.Empty;
     public bool IsTransfer { get; set; }
     public decimal ExchangeRate { get; set; }
+
+    /// <summary>Referencia del cobro electrónico o del método físico cuando RequiresReference=true.</summary>
+    public string? ReferenceNumber { get; set; }
 }
 
 /// <summary>

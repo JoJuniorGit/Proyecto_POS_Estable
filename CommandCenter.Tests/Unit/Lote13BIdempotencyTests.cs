@@ -125,9 +125,9 @@ public class Lote13BIdempotencyTests
 
         sales.Setup(s => s.CompleteSaleAsync(
                 sale.Id, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(),
-                It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns<int, decimal, IEnumerable<SalePaymentDto>, decimal, int?, bool, string?, CancellationToken>(
-                (_, _, _, _, _, _, key, _) =>
+                It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))
+            .Returns<int, decimal, IEnumerable<SalePaymentDto>, decimal, int?, bool, string?, CancellationToken, IReadOnlyList<ChangeLegRequestDto>?>(
+                (_, _, _, _, _, _, key, _, _) =>
                 {
                     keys.Add(key);
                     if (keys.Count == 1)
@@ -166,9 +166,9 @@ public class Lote13BIdempotencyTests
 
         sales.Setup(s => s.CompleteSaleAsync(
                 sale.Id, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(),
-                It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns<int, decimal, IEnumerable<SalePaymentDto>, decimal, int?, bool, string?, CancellationToken>(
-                async (_, _, _, _, _, _, _, cancellationToken) =>
+                It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))
+            .Returns<int, decimal, IEnumerable<SalePaymentDto>, decimal, int?, bool, string?, CancellationToken, IReadOnlyList<ChangeLegRequestDto>?>(
+                async (_, _, _, _, _, _, _, cancellationToken, _) =>
                 {
                     started.TrySetResult();
                     await Task.Delay(Timeout.Infinite, cancellationToken);
@@ -198,9 +198,9 @@ public class Lote13BIdempotencyTests
 
         sales.Setup(s => s.CompleteSaleAsync(
                 sale.Id, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(),
-                It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns<int, decimal, IEnumerable<SalePaymentDto>, decimal, int?, bool, string?, CancellationToken>(
-                (_, _, _, _, _, _, key, _) =>
+                It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))
+            .Returns<int, decimal, IEnumerable<SalePaymentDto>, decimal, int?, bool, string?, CancellationToken, IReadOnlyList<ChangeLegRequestDto>?>(
+                (_, _, _, _, _, _, key, _, _) =>
                 {
                     keys.Add(key);
                     if (keys.Count == 1)
@@ -299,7 +299,7 @@ public class Lote13BIdempotencyTests
         {
             sales.Setup(s => s.CompleteSaleAsync(
                     sale.Id, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(),
-                    It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                    It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))
                 .ThrowsAsync(new TaskCanceledException("timeout"));
             sales.Setup(s => s.GetSaleAsync(sale.Id))
                 .ReturnsAsync(new SaleDto
@@ -881,7 +881,7 @@ public class Lote13BIdempotencyTests
             });
         sales.Setup(s => s.CompleteSaleAsync(
                 sale.Id, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(),
-                It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))
             .ReturnsAsync(401);
 
         using var vm = new CheckoutViewModel(

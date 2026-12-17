@@ -97,17 +97,6 @@ public partial class SalesService
             method);
 
     /// <summary>
-    /// 8.211-T3c3c1 (S4/S5): local cash unit. Single always uses the primary currency; Dual uses
-    /// the normalized secondary (VES is presented as Bs.S). The legacy default (Dual USD/VES)
-    /// therefore keeps the historical integer cash rule.
-    /// </summary>
-    private static bool AllowsFractionalLocalCash(MonetaryProfileSnapshot profile)
-        => PaymentValidationHelper.AllowsFractionalLocalCash(
-            profile.PrimaryCurrencyCode,
-            profile.SecondaryCurrencyCode,
-            profile.MonetaryMode);
-
-    /// <summary>
     /// 8.211-T3c3c1 (S4): currency of the physical local drawer. Single uses the primary; Dual
     /// uses the normalized secondary (VES displays as Bs.S, other ISO codes as-is).
     /// </summary>
@@ -370,7 +359,8 @@ public partial class SalesService
         string? idempotencyKey = null,
         byte[]? idempotencyPayloadHash = null,
         System.Threading.CancellationToken cancellationToken = default,
-        int? actingUserId = null)
+        int? actingUserId = null,
+        IReadOnlyList<CheckoutChangeLegRequest>? changeLegs = null)
     {
         // 8.187-T2 (F2a): el cierre regular delega en el núcleo compartido SIN financiamiento.
         // Comportamiento observable intacto (mismo camino, mismos gates y mismos mensajes).
@@ -386,7 +376,8 @@ public partial class SalesService
             actingUserId,
             allowFinancedRemainder: false,
             idempotentRequestPath: null,
-            creditOverLimitAuthorized: false);
+            creditOverLimitAuthorized: false,
+            changeLegs: changeLegs);
     }
 
     /// <summary>
@@ -412,7 +403,9 @@ public partial class SalesService
         // la primera pasada del cierre a crédito (que debe señalar el sobregiro sin omitirlo).
         bool creditOverLimitAuthorized = false,
         // Lote 11 (S1): consumo del token CreditOverLimit dentro de la transaccion del cierre.
-        Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeCreditAuthorization = null)
+        Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeCreditAuthorization = null,
+        // Multi-leg Change (S2): explicit change distribution; credit-sale path passes null.
+        IReadOnlyList<CheckoutChangeLegRequest>? changeLegs = null)
     {
         var correlationId = Guid.NewGuid().ToString("N");
         _logger?.LogInformation("[TX_START] CorrelationId={CorrelationId}, SaleId={SaleId}, IsolationLevel=ReadCommitted", correlationId, saleId);
@@ -682,6 +675,7 @@ public partial class SalesService
                 sale,
                 monetaryProfile,
                 paymentMethodsDict,
+                changeLegs,
                 exchangeRate,
                 remainingBalanceBsS,
                 toleranceBsS,

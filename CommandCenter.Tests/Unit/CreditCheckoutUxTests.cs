@@ -420,12 +420,12 @@ public class CreditCheckoutUxTests
 
         sales.Setup(s => s.CompleteSaleAsync(
                 9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(), 9,
-                false, It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>()))
+                false, It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))
             .ReturnsAsync(77);
 
         await vm.FinalizeSaleCommand.ExecuteAsync(null);
 
-        sales.Verify(s => s.CompleteSaleAsync(9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(), 9, false, It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>()), Times.Once);
+        sales.Verify(s => s.CompleteSaleAsync(9, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(), 9, false, It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()), Times.Once);
         sales.Verify(s => s.CompleteCreditSaleAsync(It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<int?>(), It.IsAny<string?>(), It.Is<string?>(key => !string.IsNullOrWhiteSpace(key)), It.IsAny<CancellationToken>()), Times.Never);
         vm.Dispose();
     }

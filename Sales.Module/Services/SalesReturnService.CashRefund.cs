@@ -224,7 +224,7 @@ public partial class SalesReturnService
     // Physical route of the refund (legacy parity): last payment's cash method keeps its own
     // drawer when that currency belongs to the profile; otherwise the first active cash method
     // of the profile's local currency. Never settles a physical exit on an electronic method.
-    private async Task<(int MethodId, string MethodName, PettyCashCurrency Currency, string CurrencyCode)> ResolveCashRefundRouteAsync(
+    private async Task<(PaymentMethod Method, PettyCashCurrency Currency, string CurrencyCode)> ResolveCashRefundRouteAsync(
         int? lastPaymentMethodId,
         CancellationToken cancellationToken)
     {
@@ -242,7 +242,6 @@ public partial class SalesReturnService
             .AsNoTracking()
             .Where(method => method.IsCash && method.IsActive && !method.IsDeleted)
             .OrderBy(method => method.Id)
-            .Select(method => new { method.Id, method.Name, method.Currency })
             .ToListAsync(cancellationToken);
 
         bool IsInProfile(string code) => MonetaryRateResolver.IsSameCurrency(code, profile.PrimaryCurrencyCode)
@@ -262,12 +261,12 @@ public partial class SalesReturnService
                 {
                     if (includesUsd)
                     {
-                        return (lastPaymentMethod.Id, lastPaymentMethod.Name, PettyCashCurrency.Usd, PaymentMethodCurrencyResolver.Usd);
+                        return (lastPaymentMethod, PettyCashCurrency.Usd, PaymentMethodCurrencyResolver.Usd);
                     }
                 }
                 else if (IsInProfile(methodCurrency))
                 {
-                    return (lastPaymentMethod.Id, lastPaymentMethod.Name, PettyCashCurrency.BsS, methodCurrency);
+                    return (lastPaymentMethod, PettyCashCurrency.BsS, methodCurrency);
                 }
             }
         }
@@ -282,7 +281,7 @@ public partial class SalesReturnService
                 $"No existe un método de pago de efectivo en {localCurrency} configurado para asentar el reembolso de la devolución.");
         }
 
-        return (localCashMethod.Id, localCashMethod.Name, PettyCashCurrency.BsS, localCurrency);
+        return (localCashMethod, PettyCashCurrency.BsS, localCurrency);
     }
 
     // Money Refund Wave 1 (1A/4): authoritative payout-method validation. The selected method
@@ -332,18 +331,15 @@ public partial class SalesReturnService
                 $"La moneda del método de pago seleccionado ({currencyCode}) no corresponde al perfil monetario activo y no puede usarse para reembolsar la devolución.");
         }
 
-        string? referenceNumber = string.IsNullOrWhiteSpace(refundReferenceNumber)
-            ? null
-            : refundReferenceNumber.Trim();
+        string? referenceNumber = PaymentReferenceRules.Normalize(refundReferenceNumber);
         if (referenceNumber is { Length: > 100 })
         {
             throw new ArgumentException("La referencia del reembolso excede la longitud máxima permitida (100 caracteres).");
         }
 
-        if (requireReferenceWhenMethodRequires && method.RequiresReference && referenceNumber is null)
+        if (requireReferenceWhenMethodRequires)
         {
-            throw new ArgumentException(
-                $"La referencia del reembolso es obligatoria para el método de pago '{method.Name}'.");
+            referenceNumber = PaymentValidationHelper.NormalizeAndValidateReference(method, referenceNumber);
         }
 
         return new RefundPayoutSelection(
@@ -365,6 +361,7 @@ public partial class SalesReturnService
         SalesReturn salesReturn,
         CashRefundPlan plan,
         RefundPayoutSelection? selection,
+        string? legacyReferenceNumber,
         CancellationToken cancellationToken)
     {
         var activeSession = await _cashDrawerService.GetActiveSessionHeaderAsync(cancellationToken)
@@ -377,14 +374,17 @@ public partial class SalesReturnService
         PettyCashCurrency refundCurrency;
         if (selection is null)
         {
-            (int routeMethodId, string routeMethodName, PettyCashCurrency routeCurrency, string routeCurrencyCode) =
+            (PaymentMethod routeMethod, PettyCashCurrency routeCurrency, string routeCurrencyCode) =
                 await ResolveCashRefundRouteAsync(plan.LastPaymentMethodId, cancellationToken);
+            string? normalizedLegacyReference = PaymentValidationHelper.NormalizeAndValidateReference(
+                routeMethod,
+                legacyReferenceNumber);
             resolvedSelection = new RefundPayoutSelection(
-                routeMethodId,
-                routeMethodName,
+                routeMethod.Id,
+                routeMethod.Name,
                 routeCurrencyCode,
                 IsPhysicalCash: true,
-                ReferenceNumber: null);
+                ReferenceNumber: normalizedLegacyReference);
             refundCurrency = routeCurrency;
         }
         else
@@ -457,7 +457,7 @@ public partial class SalesReturnService
         CashRefundPlan plan,
         CancellationToken cancellationToken)
     {
-        var outcome = await CreateRefundPayoutAsync(sale, salesReturn, plan, selection: null, cancellationToken);
+        var outcome = await CreateRefundPayoutAsync(sale, salesReturn, plan, selection: null, legacyReferenceNumber: null, cancellationToken: cancellationToken);
         return outcome.Transaction;
     }
 

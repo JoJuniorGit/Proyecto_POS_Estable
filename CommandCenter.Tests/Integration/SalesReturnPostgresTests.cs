@@ -366,7 +366,8 @@ public sealed class SalesReturnPostgresTests
         {
             CustomerId = cust.Id,
             AmountUSD = 60m,
-            PaymentMethodId = pmId
+            PaymentMethodId = pmId,
+            ReferenceNumber = "REF-CXC-5"
         }))
         {
             using var payResp = await client.SendAsync(payReq);

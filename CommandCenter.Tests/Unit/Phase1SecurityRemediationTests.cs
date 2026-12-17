@@ -101,7 +101,8 @@ public class Phase1SecurityRemediationTests
             It.IsAny<string?>(),
             It.IsAny<byte[]?>(),
             It.IsAny<System.Threading.CancellationToken>(),
-            It.IsAny<int?>()), Times.Never);
+            It.IsAny<int?>(),
+            It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()), Times.Never);
     }
 
     [Fact]

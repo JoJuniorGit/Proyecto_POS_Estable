@@ -26,4 +26,8 @@ public sealed record CashTransactionResponseDto
     // el contrato dorado del arqueo legacy; las filas backfilleadas y nuevas siempre lo publican.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CurrencyCode { get; init; }
+
+    /// <summary>Referencia de pago recortada (opcional); omitida del JSON cuando es null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReferenceNumber { get; init; }
 }

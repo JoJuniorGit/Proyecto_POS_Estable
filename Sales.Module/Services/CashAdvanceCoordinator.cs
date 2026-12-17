@@ -58,7 +58,8 @@ public partial class CashAdvanceCoordinator
         CashAdvanceIdempotency? idempotency = null,
         int? dispensedCashPaymentMethodId = null,
         decimal? dispensedAmount = null,
-        int? receivedPaymentMethodId = null)
+        int? receivedPaymentMethodId = null,
+        string? referenceNumber = null)
     {
         // 8.212-WU3: the method-aware path is opt-in. Legacy callers keep the historical
         // single-local-drawer behavior even when WU1 method rows exist.
@@ -77,7 +78,8 @@ public partial class CashAdvanceCoordinator
                 idempotency,
                 dispensedCashPaymentMethodId,
                 dispensedAmount,
-                receivedPaymentMethodId);
+                receivedPaymentMethodId,
+                referenceNumber);
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(paymentMethodName);
@@ -96,9 +98,10 @@ public partial class CashAdvanceCoordinator
         }
 
         // 8.168 (SEC-04-RES): validar que el método de pago exista, esté activo y sea digital cuando el catálogo está poblado.
+        PaymentMethod? paymentMethod = null;
         if (paymentMethodId > 0 && await _context.PaymentMethods.AnyAsync(cancellationToken))
         {
-            var paymentMethod = await _context.PaymentMethods
+            paymentMethod = await _context.PaymentMethods
                 .AsNoTracking()
                 .FirstOrDefaultAsync(pm => pm.Id == paymentMethodId && pm.IsActive && !pm.IsDeleted, cancellationToken)
                 ?? throw new ArgumentException($"El método de pago con ID {paymentMethodId} no existe o se encuentra inactivo.", nameof(paymentMethodId));
@@ -108,6 +111,16 @@ public partial class CashAdvanceCoordinator
                 throw new ArgumentException("El adelanto de efectivo solo puede cobrarse mediante métodos de pago digitales (Punto de Venta o Transferencia).", nameof(paymentMethodId));
             }
         }
+
+        string? normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(paymentMethod, referenceNumber);
+
+        // S3 (#8): the legacy path carries only the electronic receiver; the physical outflow
+        // must debit the active physical cash method of the local drawer currency.
+        int expensePaymentMethodId = await ResolveLegacyPhysicalCashMethodIdAsync(paymentMethodId, cancellationToken);
+        var dispensedMethod = await _context.PaymentMethods
+            .AsNoTracking()
+            .FirstOrDefaultAsync(pm => pm.Id == expensePaymentMethodId, cancellationToken);
+        normalizedReference = PaymentValidationHelper.NormalizeAndValidateReference(dispensedMethod, normalizedReference);
 
         var availableCash = await _cashDrawerService.GetCurrentBalanceLocalAsync(sessionId, cancellationToken);
         var roundedRequested = Math.Round(requestedAmountLocal, 2, MidpointRounding.AwayFromZero);
@@ -132,6 +145,8 @@ public partial class CashAdvanceCoordinator
                 exchangeRate: exchangeRate,
                 cashierId: cashierId,
                 activeUserName: activeUserName,
+                expensePaymentMethodId: expensePaymentMethodId,
+                referenceNumber: normalizedReference,
                 cancellationToken: ct,
                 idempotency: idempotency),
             verifySucceeded: async (_, _, ct) =>
@@ -168,6 +183,8 @@ public partial class CashAdvanceCoordinator
         decimal exchangeRate,
         int? cashierId,
         string activeUserName,
+        int expensePaymentMethodId,
+        string? referenceNumber,
         CancellationToken cancellationToken,
         CashAdvanceIdempotency? idempotency)
     {
@@ -203,13 +220,14 @@ public partial class CashAdvanceCoordinator
             decimal totalChargedLocal = roundedRequested + commissionAmountLocal;
 
             decimal anchoredRate = exchangeRate;
-            SaleDto? createdSale = await _salesService.CreateCashAdvanceSaleAsync(
+            SaleDto? createdSale = await CreateCashAdvanceSaleForAdvanceAsync(
                 requestedAmountLocal: roundedRequested,
                 commissionAmountLocal: commissionAmountLocal,
                 paymentMethodId: paymentMethodId,
                 paymentMethodName: paymentMethodName,
                 isTransfer: isTransfer,
                 exchangeRate: exchangeRate,
+                referenceNumber: referenceNumber,
                 cashierId: cashierId,
                 userName: activeUserName,
                 existingTransaction: dbTransaction,
@@ -231,11 +249,7 @@ public partial class CashAdvanceCoordinator
                 anchoredRate = createdSale.AppliedRate;
             }
 
-            // S1 (#8): the legacy path carries only the electronic receiver; the physical outflow
-            // must debit the active physical cash method of the local drawer currency.
-            int expensePaymentMethodId = await ResolveLegacyPhysicalCashMethodIdAsync(paymentMethodId, cancellationToken);
-
-            var expenseTx = await _cashDrawerService.AddTransactionAsync(
+            var expenseTx = await AddAdvanceTransactionAsync(
                 sessionId: sessionId,
                 type: CashTransactionType.Expense,
                 source: CashTransactionSource.CashAdvance,
@@ -246,10 +260,11 @@ public partial class CashAdvanceCoordinator
                 referenceId: createdSale?.Id,
                 isPhysicalCash: true,
                 paymentMethodId: expensePaymentMethodId,
+                referenceNumber: referenceNumber,
                 cancellationToken: cancellationToken
             );
 
-            var incomeTx = await _cashDrawerService.AddTransactionAsync(
+            var incomeTx = await AddAdvanceTransactionAsync(
                 sessionId: sessionId,
                 type: CashTransactionType.Income,
                 source: CashTransactionSource.CashAdvance,
@@ -260,6 +275,7 @@ public partial class CashAdvanceCoordinator
                 referenceId: createdSale?.Id,
                 isPhysicalCash: false,
                 paymentMethodId: paymentMethodId,
+                referenceNumber: referenceNumber,
                 cancellationToken: cancellationToken
             );
 
@@ -323,6 +339,127 @@ public partial class CashAdvanceCoordinator
             }
             throw;
         }
+    }
+
+    private async Task<SaleDto?> CreateCashAdvanceSaleForAdvanceAsync(
+        decimal requestedAmountLocal,
+        decimal commissionAmountLocal,
+        int paymentMethodId,
+        string paymentMethodName,
+        bool isTransfer,
+        decimal exchangeRate,
+        string? referenceNumber,
+        int? cashierId,
+        string? userName,
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? existingTransaction,
+        CancellationToken cancellationToken,
+        decimal? receivedPrincipal = null,
+        decimal? receivedCommission = null,
+        decimal? receivedTotal = null,
+        decimal? receivedTotalUsd = null,
+        string? receivedCurrencyCode = null,
+        decimal? receivedCommissionUsd = null)
+    {
+        if (_salesService is SalesService concreteSalesService)
+        {
+            return await concreteSalesService.CreateCashAdvanceSaleAsync(
+                requestedAmountLocal: requestedAmountLocal,
+                commissionAmountLocal: commissionAmountLocal,
+                paymentMethodId: paymentMethodId,
+                paymentMethodName: paymentMethodName,
+                isTransfer: isTransfer,
+                exchangeRate: exchangeRate,
+                referenceNumber: referenceNumber,
+                cashierId: cashierId,
+                userName: userName,
+                existingTransaction: existingTransaction,
+                cancellationToken: cancellationToken,
+                receivedPrincipal: receivedPrincipal,
+                receivedCommission: receivedCommission,
+                receivedTotal: receivedTotal,
+                receivedTotalUsd: receivedTotalUsd,
+                receivedCurrencyCode: receivedCurrencyCode,
+                receivedCommissionUsd: receivedCommissionUsd);
+        }
+
+        return await _salesService.CreateCashAdvanceSaleAsync(
+            requestedAmountLocal: requestedAmountLocal,
+            commissionAmountLocal: commissionAmountLocal,
+            paymentMethodId: paymentMethodId,
+            paymentMethodName: paymentMethodName,
+            isTransfer: isTransfer,
+            exchangeRate: exchangeRate,
+            cashierId: cashierId,
+            userName: userName,
+            existingTransaction: existingTransaction,
+            cancellationToken: cancellationToken,
+            receivedPrincipal: receivedPrincipal,
+            receivedCommission: receivedCommission,
+            receivedTotal: receivedTotal,
+            receivedTotalUsd: receivedTotalUsd,
+            receivedCurrencyCode: receivedCurrencyCode,
+            receivedCommissionUsd: receivedCommissionUsd);
+    }
+
+    private Task<CashTransactionResponseDto> AddAdvanceTransactionAsync(
+        int sessionId,
+        CashTransactionType type,
+        CashTransactionSource source,
+        decimal amountLocal,
+        decimal amountUsd,
+        decimal exchangeRate,
+        string description,
+        int? referenceId,
+        bool isPhysicalCash,
+        int? paymentMethodId,
+        string? referenceNumber,
+        CancellationToken cancellationToken,
+        string? resolvedCurrencyCode = null)
+    {
+        if (_cashDrawerService is CashDrawerService concreteDrawer)
+        {
+            return concreteDrawer.AddTransactionWithReferenceAsync(
+                sessionId: sessionId,
+                type: type,
+                source: source,
+                amountLocal: amountLocal,
+                amountUsd: amountUsd,
+                exchangeRate: exchangeRate,
+                description: description,
+                referenceNumber: referenceNumber,
+                referenceId: referenceId,
+                isPhysicalCash: isPhysicalCash,
+                paymentMethodId: paymentMethodId,
+                cancellationToken: cancellationToken,
+                resolvedCurrencyCode: resolvedCurrencyCode);
+        }
+
+        return resolvedCurrencyCode is null
+            ? _cashDrawerService.AddTransactionAsync(
+                sessionId,
+                type,
+                source,
+                amountLocal,
+                amountUsd,
+                exchangeRate,
+                description,
+                referenceId,
+                isPhysicalCash,
+                paymentMethodId,
+                cancellationToken)
+            : _cashDrawerService.AddTransactionAsync(
+                sessionId,
+                type,
+                source,
+                amountLocal,
+                amountUsd,
+                exchangeRate,
+                description,
+                referenceId,
+                isPhysicalCash,
+                paymentMethodId,
+                cancellationToken,
+                resolvedCurrencyCode: resolvedCurrencyCode);
     }
 
     private async Task<int> ResolveLegacyPhysicalCashMethodIdAsync(

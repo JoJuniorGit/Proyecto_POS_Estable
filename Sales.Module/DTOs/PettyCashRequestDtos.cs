@@ -25,7 +25,7 @@ public class PettyCashExpenseRequest
     /// <summary>Beneficiario o proveedor (obligatorio, máximo 150 caracteres).</summary>
     public string? Beneficiary { get; set; }
 
-    /// <summary>Número de referencia del comprobante, recibo o factura (obligatorio, máximo 100).</summary>
+    /// <summary>Número de referencia del comprobante, recibo o factura (obligatorio cuando el método de caja tiene RequiresReference=true, máximo 100).</summary>
     public string? ReferenceNumber { get; set; }
 
     /// <summary>Clave de idempotencia del registro (opcional, máximo 100 caracteres).</summary>

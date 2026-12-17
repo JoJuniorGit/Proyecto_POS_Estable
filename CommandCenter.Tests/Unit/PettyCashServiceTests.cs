@@ -346,8 +346,6 @@ public class PettyCashServiceTests
         await Assert.ThrowsAsync<ArgumentException>(() => stack.Service.RegisterAsync(
             Request(beneficiary: " "), actingUserId: 1, actingRole: UserRole.Admin));
         await Assert.ThrowsAsync<ArgumentException>(() => stack.Service.RegisterAsync(
-            Request(reference: " "), actingUserId: 1, actingRole: UserRole.Admin));
-        await Assert.ThrowsAsync<ArgumentException>(() => stack.Service.RegisterAsync(
             Request(amount: 0m), actingUserId: 1, actingRole: UserRole.Admin));
         await Assert.ThrowsAsync<ArgumentException>(() => stack.Service.RegisterAsync(
             Request(amount: -1m), actingUserId: 1, actingRole: UserRole.Admin));

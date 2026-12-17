@@ -440,19 +440,35 @@ public class CashDrawerController : ControllerBase
                         dto => System.Text.Json.JsonSerializer.Serialize(MapLocalTime(dto, tz)))
                     : null;
 
-            var transaction = await _cashDrawerService.AddTransactionAsync(
-                request.SessionId,
-                request.Type,
-                request.Source,
-                request.AmountLocal,
-                amountUsd,
-                anchoredRate,
-                request.Description,
-                null,
-                true,
-                null,
-                cancellationToken,
-                transactionIdempotency);
+            var transaction = _cashDrawerService is Sales.Module.Services.CashDrawerService referenceAwareDrawer
+                && (request.PaymentMethodId.HasValue || request.ReferenceNumber is not null)
+                ? await referenceAwareDrawer.AddTransactionWithReferenceAsync(
+                    request.SessionId,
+                    request.Type,
+                    request.Source,
+                    request.AmountLocal,
+                    amountUsd,
+                    anchoredRate,
+                    request.Description,
+                    request.ReferenceNumber,
+                    referenceId: null,
+                    isPhysicalCash: true,
+                    paymentMethodId: request.PaymentMethodId,
+                    cancellationToken: cancellationToken,
+                    idempotency: transactionIdempotency)
+                : await _cashDrawerService.AddTransactionAsync(
+                    request.SessionId,
+                    request.Type,
+                    request.Source,
+                    request.AmountLocal,
+                    amountUsd,
+                    anchoredRate,
+                    request.Description,
+                    null,
+                    true,
+                    request.PaymentMethodId,
+                    cancellationToken,
+                    transactionIdempotency);
 
             var mapped = MapLocalTime(transaction, tz);
             await NotifyCashDrawerChangedAsync(request.SessionId, cancellationToken);
@@ -621,7 +637,8 @@ public class CashDrawerController : ControllerBase
                 advanceIdempotency,
                 dispensedCashPaymentMethodId: request.DispensedCashPaymentMethodId,
                 dispensedAmount: request.DispensedAmount,
-                receivedPaymentMethodId: request.ReceivedPaymentMethodId);
+                receivedPaymentMethodId: request.ReceivedPaymentMethodId,
+                referenceNumber: request.ReferenceNumber);
 
             result = MapCashAdvanceLocalTimes(result, tz);
             await NotifyCashDrawerChangedAsync(request.SessionId, cancellationToken);

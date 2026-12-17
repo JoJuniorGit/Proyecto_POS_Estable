@@ -369,9 +369,9 @@ public class Phase4SharedTransactionAndIdempotencyTests
         mockSalesService.Setup(s => s.GetSaleAuthMetadataAsync(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(("Pending", 1));
         mockSalesService.Setup(s => s.CompleteSaleAsync(
-            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<int?>(), false, "IDEMP-001", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (sId, rate, pay, cId, pick, k, h, ct, actorId) =>
+            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<int?>(), false, "IDEMP-001", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()))
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?, IReadOnlyList<CheckoutChangeLegRequest>?>(
+                (sId, rate, pay, cId, pick, k, h, ct, actorId, changeLegs) =>
                 {
                     if (!string.IsNullOrEmpty(k) && h != null)
                     {
@@ -431,7 +431,7 @@ public class Phase4SharedTransactionAndIdempotencyTests
 
         // El servicio de ventas solo fue llamado UNA vez
         mockSalesService.Verify(s => s.CompleteSaleAsync(
-            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<int?>(), false, "IDEMP-001", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()),
+            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<int?>(), false, "IDEMP-001", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()),
             Times.Once);
     }
 
@@ -445,9 +445,9 @@ public class Phase4SharedTransactionAndIdempotencyTests
         mockSalesService.Setup(s => s.GetSaleAuthMetadataAsync(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(("Pending", 1));
         mockSalesService.Setup(s => s.CompleteSaleAsync(
-            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<int?>(), false, "IDEMP-002", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>()))
-            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?>(
-                (sId, rate, pay, cId, pick, k, h, ct, actorId) =>
+            1, 45.0m, It.IsAny<IEnumerable<PaymentInfo>>(), It.IsAny<int?>(), false, "IDEMP-002", It.IsAny<byte[]>(), It.IsAny<CancellationToken>(), It.IsAny<int?>(), It.IsAny<IReadOnlyList<CheckoutChangeLegRequest>?>()))
+            .Callback<int, decimal, IEnumerable<PaymentInfo>, int?, bool, string?, byte[]?, CancellationToken, int?, IReadOnlyList<CheckoutChangeLegRequest>?>(
+                (sId, rate, pay, cId, pick, k, h, ct, actorId, changeLegs) =>
                 {
                     if (!string.IsNullOrEmpty(k) && h != null)
                     {

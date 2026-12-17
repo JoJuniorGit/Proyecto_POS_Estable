@@ -675,7 +675,7 @@ public partial class SalesReturnService
                     // transaction (persisted by the SaveChanges below, rolled back on failure).
                     // Both channels anchor the return to the open shift under the drawer lock.
                     var payoutOutcome = await CreateRefundPayoutAsync(
-                        sale, salesReturn, cashRefundPlan, refundPayoutSelection, cancellationToken);
+                        sale, salesReturn, cashRefundPlan, refundPayoutSelection, request.RefundReferenceNumber, cancellationToken: cancellationToken);
                     cashRefundTransaction = payoutOutcome.Transaction;
                     salesReturn.CashShiftId = payoutOutcome.SessionId;
                     salesReturn.RefundPayoutMethodId = payoutOutcome.Selection.MethodId;

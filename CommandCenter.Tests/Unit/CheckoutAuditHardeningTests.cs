@@ -207,7 +207,7 @@ public class CheckoutAuditHardeningTests
     }
 
     [Fact]
-    public async Task PreviewAndComplete_LargeCashOverpayment_BothRejectWithIdenticalArgumentException()
+    public async Task PreviewAndComplete_LargeCashOverpayment_NoArbitraryCapAndBothRecordSameChange()
     {
         var (context, salesService, previewService, inventory, _) = await CreateCheckoutHarnessAsync();
         using var db = context;
@@ -221,28 +221,32 @@ public class CheckoutAuditHardeningTests
         var sale = await salesService.StartSaleAsync(cashierId: 1);
         await salesService.AddItemAsync(sale.Id, 20, 1m, DefaultRate);
 
-        var previewEx = await Assert.ThrowsAsync<ArgumentException>(() =>
-            previewService.CalculatePreviewAsync(sale.Id, new CheckoutPreviewRequest
+        // Pago local Bs.S de 10,000.00 por una venta de 250.00 -> vuelto 9,750.00 Bs.S
+        // ($195 > $100 y > total): ya no existe el tope operacional arbitrario.
+        var preview = await previewService.CalculatePreviewAsync(sale.Id, new CheckoutPreviewRequest
+        {
+            ExchangeRate = DefaultRate,
+            Payments = new List<SalePaymentDto>
             {
-                ExchangeRate = DefaultRate,
-                Payments = new List<SalePaymentDto>
-                {
-                    new() { PaymentMethodId = 1, Amount = 200m, AmountBsS = 10000m }
-                }
-            }));
+                new() { PaymentMethodId = 2, Amount = 200m, AmountBsS = 10000m }
+            }
+        });
+        Assert.Equal(9750m, preview.ChangeDueBsS);
+        Assert.Equal(195m, preview.ChangeDueUSD);
 
-        var completeEx = await Assert.ThrowsAsync<ArgumentException>(() =>
-            salesService.CompleteSaleAsync(
-                sale.Id,
-                DefaultRate,
-                new[] { new PaymentInfo(1, 200m, 10000m, null) }));
+        int invoice = await salesService.CompleteSaleAsync(
+            sale.Id,
+            DefaultRate,
+            new[] { new PaymentInfo(2, 200m, 10000m, null) });
 
-        Assert.Contains("excede los límites operacionales de seguridad", previewEx.Message);
-        Assert.Equal(previewEx.Message, completeEx.Message);
-
+        Assert.True(invoice > 0);
+        var changeTx = await context.CashTransactions
+            .AsNoTracking()
+            .SingleAsync(t => t.SaleId == sale.Id && t.Type == CashTransactionType.Expense);
+        Assert.Equal(preview.ChangeDueBsS, changeTx.AmountLocal);
+        Assert.Equal(preview.ChangeDueUSD, changeTx.AmountUsd);
         var persisted = await context.Sales.AsNoTracking().SingleAsync(s => s.Id == sale.Id);
-        Assert.Equal(SaleStatus.Pending, persisted.Status);
-        Assert.Null(persisted.InvoiceNumber);
+        Assert.Equal(SaleStatus.Completed, persisted.Status);
     }
 
     [Fact]
@@ -360,7 +364,7 @@ public class CheckoutAuditHardeningTests
             ExchangeRate = DefaultRate,
             Payments = new List<SalePaymentDto>
             {
-                new() { PaymentMethodId = 1, Amount = 20m, AmountBsS = 1000m }
+                new() { PaymentMethodId = 2, Amount = 20m, AmountBsS = 1000m }
             }
         });
 
@@ -371,7 +375,7 @@ public class CheckoutAuditHardeningTests
         int invoice = await salesService.CompleteSaleAsync(
             sale.Id,
             DefaultRate,
-            new[] { new PaymentInfo(1, 20m, 1000m, null) });
+            new[] { new PaymentInfo(2, 20m, 1000m, null) });
 
         Assert.True(invoice > 0);
         var changeTx = await context.CashTransactions

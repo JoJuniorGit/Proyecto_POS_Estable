@@ -38,7 +38,6 @@ public partial class SalesService
         // PERF-06: Pre-validación de métodos de pago y carga de catálogo fuera de la transacción
         // y del advisory lock para reducir la ventana de contención sobre tablas de ventas/caja.
         var paymentMethodsDict = new Dictionary<int, PaymentMethod>();
-        bool allowsFractionalCash = AllowsFractionalLocalCash(monetaryProfile);
         bool hasCustomerCreditPayment = payments.Any(p => !string.IsNullOrWhiteSpace(p.CustomerCreditCurrency));
         if (payments.Count == 0)
         {
@@ -85,7 +84,7 @@ public partial class SalesService
                 continue;
             }
 
-            var (_, amountLocal) = ResolveConsistentPaymentAmounts(p.Amount, p.AmountLocal, exchangeRate);
+            _ = ResolveConsistentPaymentAmounts(p.Amount, p.AmountLocal, exchangeRate);
 
             paymentMethodsDict.TryGetValue(p.PaymentMethodId, out var paymentMethod);
 
@@ -98,14 +97,10 @@ public partial class SalesService
 
             // 8.211-T3c3b2 (S7/S8): el método debe pertenecer al perfil monetario activo.
             EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, paymentMethod);
+            PaymentValidationHelper.NormalizeAndValidateReference(paymentMethod, p.Reference);
 
-            // Validación de integridad: en Dual el efectivo local solo acepta montos enteros
-            // (política histórica Bs.S). Single usa la unidad menor de su moneda primaria;
-            // el efectivo en divisa extranjera (USD) no se bloquea por centavos de contravalor local.
-            if (IsLocalCashMethod(paymentMethod, monetaryProfile) && !allowsFractionalCash && amountLocal % 1 != 0)
-            {
-                throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
-            }
+            // Multi-leg Change (S1): all physical/electronic tender methods accept 2-decimal
+            // amounts; the legacy local-cash integer-only restriction is removed.
         }
 
         return new CheckoutPaymentPrevalidation(paymentMethodsDict, hasCustomerCreditPayment);
@@ -287,7 +282,7 @@ public partial class SalesService
                     Amount = effectiveUsd,
                     AmountBsS = effectiveLocal,
                     ExchangeRate = exchangeRate,
-                    ReferenceNumber = p.Reference,
+                    ReferenceNumber = PaymentReferenceRules.Normalize(p.Reference),
                     CreatedAt = DateTime.UtcNow,
                     CurrencyCode = creditCurrencyLabel,
                     OriginalAmount = pocketDebitAmount
@@ -309,7 +304,7 @@ public partial class SalesService
                 Amount = Math.Round(amountUsd, 2, MidpointRounding.AwayFromZero),
                 AmountBsS = Math.Round(amountLocal, 2, MidpointRounding.AwayFromZero),
                 ExchangeRate = exchangeRate,
-                ReferenceNumber = p.Reference,
+                ReferenceNumber = PaymentValidationHelper.NormalizeAndValidateReference(paymentMethod, p.Reference),
                 CreatedAt = DateTime.UtcNow,
                 CurrencyCode = currencyCode,
                 OriginalAmount = ResolveOriginalAmount(amountUsd, amountLocal, currencyCode)
@@ -346,7 +341,8 @@ public partial class SalesService
                     SaleId = sale.Id,
                     PaymentMethodId = p.PaymentMethodId,
                     // 8.211-T3b3 (S6): la moneda del ingreso fisico acompania al metodo.
-                    CurrencyCode = currencyCode
+                    CurrencyCode = currencyCode,
+                    ReferenceNumber = paymentEntity.ReferenceNumber
                 };
                 _context.CashTransactions.Add(cashTx);
                 addedCashIncomeTransactions.Add(cashTx);

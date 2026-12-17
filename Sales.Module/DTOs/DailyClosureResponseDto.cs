@@ -34,7 +34,11 @@ public sealed record DailyClosureResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? CashierName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? CashierCedula = null);
+    string? CashierCedula = null,
+    // Multi-leg Change (S5): non-physical change legs are reported separately from physical
+    // drawer cash. Null/omitted when the closure window has no electronic change outflows.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<ElectronicChangeClosureDto>? ElectronicChangeOutflows = null);
 
 /// <summary>
 /// Money Refund Wave 1 (2A): one electronic (non-physical-cash) refund payout of the closure
@@ -69,6 +73,28 @@ public sealed record ElectronicRefundClosureDto(
     public decimal Amount => string.Equals(RefundCurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)
         ? RefundedUsd
         : RefundedLocal;
+}
+
+public sealed record ElectronicChangeClosureDto(
+    int SaleId,
+    int? InvoiceNumber,
+    DateTime CreatedAt,
+    string PaymentMethodName,
+    string CurrencyCode,
+    string? ReferenceNumber,
+    decimal AmountUsd,
+    decimal AmountBsS,
+    string CashierName)
+{
+    public DateTime CreatedAtUtc => CreatedAt;
+
+    public string MethodName => PaymentMethodName;
+
+    public decimal AmountLocal => AmountBsS;
+
+    public decimal Amount => string.Equals(CurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)
+        ? AmountUsd
+        : AmountBsS;
 }
 
 public sealed record CustomerCreditClosureSummaryDto(

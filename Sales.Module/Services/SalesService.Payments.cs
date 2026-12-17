@@ -247,7 +247,7 @@ public partial class SalesService
                             Amount = Math.Round(input.AmountUsd, 2, MidpointRounding.AwayFromZero),
                             AmountBsS = Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero),
                             ExchangeRate = input.Rate,
-                            ReferenceNumber = request.ReferenceNumber,
+                            ReferenceNumber = PaymentReferenceRules.Normalize(request.ReferenceNumber),
                             CreatedAt = DateTime.UtcNow,
                             CurrencyCode = creditCurrencyCode,
                             OriginalAmount = pocketDebit
@@ -265,7 +265,7 @@ public partial class SalesService
                         Amount = Math.Round(input.AmountUsd, 2, MidpointRounding.AwayFromZero),
                         AmountBsS = Math.Round(input.AmountBsS, 2, MidpointRounding.AwayFromZero),
                         ExchangeRate = input.Rate,
-                        ReferenceNumber = request.ReferenceNumber,
+                        ReferenceNumber = PaymentReferenceRules.Normalize(request.ReferenceNumber),
                         CreatedAt = DateTime.UtcNow,
                         CurrencyCode = currencyCode,
                         OriginalAmount = ResolveOriginalAmount(input.AmountUsd, input.AmountBsS, currencyCode)
@@ -302,7 +302,8 @@ public partial class SalesService
                             SaleId = sale.Id,
                             PaymentMethodId = request.PaymentMethodId,
                             // 8.211-T3b3 (S6): snapshot de la moneda fisica del abono.
-                            CurrencyCode = currencyCode
+                            CurrencyCode = currencyCode,
+                            ReferenceNumber = paymentEntity.ReferenceNumber
                         };
                         _context.CashTransactions.Add(cashTx);
                     }
@@ -455,19 +456,10 @@ public partial class SalesService
         if (method != null)
         {
             EnsurePaymentMethodCurrencyMatchesProfile(monetaryProfile, method);
+            PaymentValidationHelper.NormalizeAndValidateReference(method, request.ReferenceNumber);
         }
 
-        // Validación de integridad: el efectivo VES solo acepta montos enteros (sin centavos).
-        // 8.211-T3c3c1 (S4/S5): Single y Dual con secundaria no-VES aceptan la unidad menor
-        // (montos fraccionarios); el legado Dual USD/VES conserva la regla histórica.
-        // Solo aplica al método de efectivo en moneda local (efectivo USD puede convertir a Bs.S fraccionarios).
-        if (IsLocalCashMethod(method, monetaryProfile)
-            && !AllowsFractionalLocalCash(monetaryProfile)
-            && resolvedAmountBsS % 1 != 0)
-        {
-            throw new ArgumentException("El método de pago en efectivo solo acepta montos enteros.");
-        }
-
+        // Multi-leg Change (S1): local cash accepts 2-decimal amounts (no integer-only rule).
         return new ComputedPaymentInput(rate, resolvedAmountUsd, resolvedAmountBsS, method);
     }
 
@@ -475,14 +467,6 @@ public partial class SalesService
 
     private static (decimal AmountUsd, decimal AmountBsS) ResolveConsistentPaymentAmounts(decimal amountUsd, decimal amountBsS, decimal rate)
         => PaymentValidationHelper.ResolveConsistentPaymentAmounts(amountUsd, amountBsS, rate);
-
-    private static bool IsLocalCashMethod(PaymentMethod? method, MonetaryProfileSnapshot monetaryProfile)
-        => method != null
-            && method.IsCash
-            && string.Equals(
-                ResolvePaymentMethodCurrency(method),
-                ResolveLocalDrawerCurrency(monetaryProfile),
-                StringComparison.Ordinal);
 
     // 8.211-T3b1 (S6/S8): moneda congelada del abono. La autoridad es la moneda PERSISTIDA del
     // método; el nombre solo se usa como fallback legacy; un método ausente cae a la moneda local.

@@ -214,6 +214,10 @@ public sealed class RefundCustomerAdvanceRequest
     /// <summary>Opcional: método físico de efectivo exacto de la gaveta en esa moneda.</summary>
     public int? DispensedCashPaymentMethodId { get; set; }
 
+    /// <summary>Opcional: referencia del método de pago; obligatoria cuando el método tiene RequiresReference=true.</summary>
+    [MaxLength(100)]
+    public string? ReferenceNumber { get; set; }
+
     [Required(ErrorMessage = "El motivo del retiro es obligatorio.")]
     [MinLength(5, ErrorMessage = "El motivo debe tener al menos 5 caracteres.")]
     [MaxLength(500)]

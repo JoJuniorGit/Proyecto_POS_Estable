@@ -570,24 +570,24 @@ public sealed class Lote1FinancialIntegrityUnitTests
     }
 
     [Fact]
-    public async Task P3_RegisterCreditPaymentAsync_FractionalLocalCashRejected_WhileUsdCashAllowed()
+    public async Task P3_RegisterCreditPaymentAsync_AcceptsFractionalLocalCash_AndUsdCash()
     {
         var (db, sales, customer) = await CreateCreditPaymentHarnessAsync();
         using var _ = db;
 
-        // Efectivo Bs.S (Id=2) con decimales en Dual VES -> rechazado.
-        var exCash = await Assert.ThrowsAsync<ArgumentException>(() =>
-            sales.RegisterCreditPaymentAsync(new CreditPaymentRequest
+        // Multi-leg Change (S1): efectivo Bs.S (Id=2) con decimales se acepta.
+        var fractional = await sales.RegisterCreditPaymentAsync(new CreditPaymentRequest
+        {
+            CustomerId = customer.Id,
+            Payments = new List<CreditPaymentMethodLineRequest>
             {
-                CustomerId = customer.Id,
-                Payments = new List<CreditPaymentMethodLineRequest>
-                {
-                    new() { PaymentMethodId = 2, AmountUSD = 2.01m, AmountLocal = 100.50m }
-                }
-            }));
-        Assert.Contains("enteros", exCash.Message);
+                new() { PaymentMethodId = 2, AmountUSD = 2.01m, AmountLocal = 100.50m }
+            }
+        });
+        Assert.Equal(2.01m, fractional.AmountUSD);
+        Assert.Equal(100.50m, fractional.AmountBsS);
 
-        // Efectivo USD (Id=1) NO dispara falso rechazo de enteros Bs.S.
+        // Efectivo USD (Id=1) sigue aceptándose sin falsos rechazos.
         var res = await sales.RegisterCreditPaymentAsync(new CreditPaymentRequest
         {
             CustomerId = customer.Id,

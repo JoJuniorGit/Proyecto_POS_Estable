@@ -1365,14 +1365,16 @@ public sealed class SalesReturnCashRefundTests
                 sale.Id,
                 CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId),
                 admin.Id, admin.Id));
-        Assert.Contains("referencia del reembolso es obligatoria", missing.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("requiere un número de referencia", missing.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Transferencia / Pago Móvil", missing.Message, StringComparison.Ordinal);
 
         var blank = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(
                 sale.Id,
                 CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "   "),
                 admin.Id, admin.Id));
-        Assert.Contains("referencia del reembolso es obligatoria", blank.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("requiere un número de referencia", blank.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Transferencia / Pago Móvil", blank.Message, StringComparison.Ordinal);
 
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));

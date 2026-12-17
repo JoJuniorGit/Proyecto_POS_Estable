@@ -78,7 +78,8 @@ public class CashDrawerRbacAndPaymentMethodsTests
         await vm.ProcessCashInCommand.ExecuteAsync(null);
 
         dialog.Verify(d => d.ShowError("Acceso Denegado", It.IsAny<string>()), Times.Once);
-        dialog.Verify(d => d.ShowCashTransactionDialogAsync(It.IsAny<string>()), Times.Never);
+        dialog.Verify(d => d.ShowCashTransactionDialogAsync(
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<int?>()), Times.Never);
     }
 
     [Fact]
@@ -92,20 +93,32 @@ public class CashDrawerRbacAndPaymentMethodsTests
         await vm.ProcessCashOutCommand.ExecuteAsync(null);
 
         dialog.Verify(d => d.ShowError("Acceso Denegado", It.IsAny<string>()), Times.Once);
-        dialog.Verify(d => d.ShowCashTransactionDialogAsync(It.IsAny<string>()), Times.Never);
+        dialog.Verify(d => d.ShowCashTransactionDialogAsync(
+            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<int?>()), Times.Never);
     }
 
     [Fact]
     public async Task ProcessCashIn_WithAdminSession_OpensCashTransactionDialog()
     {
         var (cash, rate, dialog, payments) = CreateMocks();
+        payments.Setup(p => p.GetActiveMethodsAsync()).ReturnsAsync(new List<PaymentMethodDto>()
+        {
+            new() { Id = 1, Name = "Efectivo", IsCash = true, IsActive = true, RequiresReference = false, Currency = "VES", DisplayOrder = 1 }
+        });
+        dialog.Setup(d => d.ShowCashTransactionDialogAsync(
+                It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<int?>()))
+            .ReturnsAsync((CashTransactionDialogResult?)null);
         using var vm = new CashDrawerViewModel(cash.Object, rate.Object, dialog.Object, payments.Object, CreateSession(UserRole.Admin));
         // Aislamiento del bus global compartido entre pruebas.
         WeakReferenceMessenger.Default.UnregisterAll(vm);
 
         await vm.ProcessCashInCommand.ExecuteAsync(null);
 
-        dialog.Verify(d => d.ShowCashTransactionDialogAsync("Cash In (Add Funds)"), Times.Once);
+        dialog.Verify(d => d.ShowCashTransactionDialogAsync(
+            "Cash In (Add Funds)",
+            "Efectivo",
+            false,
+            1), Times.Once);
         dialog.Verify(d => d.ShowError("Acceso Denegado", It.IsAny<string>()), Times.Never);
     }
 
