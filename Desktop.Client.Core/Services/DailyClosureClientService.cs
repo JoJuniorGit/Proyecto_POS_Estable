@@ -25,6 +25,21 @@ public class DailyClosureClientService : IDailyClosureClientService
         return await response.Content.ReadFromJsonAsync<List<ExpectedTotalDto>>() ?? new();
     }
 
+    public async Task<DailyClosurePreviewClientDto?> GetPreviewAsync(DateTime dateUtc, CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync(
+            $"api/dailyclosure/preview?dateUtc={dateUtc:O}",
+            cancellationToken);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<DailyClosurePreviewClientDto>(cancellationToken: cancellationToken);
+    }
+
     public async Task<DailyClosureDto?> GetClosureByDateAsync(DateTime date, CancellationToken cancellationToken = default)
     {
         var dateParam = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

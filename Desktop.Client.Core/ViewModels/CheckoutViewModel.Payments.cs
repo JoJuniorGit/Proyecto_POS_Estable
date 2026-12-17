@@ -60,7 +60,9 @@ public partial class CheckoutViewModel
         // suma una tolerancia local fija que podría aceptar un sobrepago real.
         bool exceedsUsd = displayAmountUsd > RemainingBalanceUsd;
         bool exceedsBsS = displayAmountBsS > RemainingBalanceLocal;
-        if (exceedsUsd && exceedsBsS)
+        // S3 (1.7): el efectivo físico (IsCash) puede sobrepagarse para calcular vuelto
+        // (p. ej. $10 sobre una venta de $1); los métodos electrónicos conservan el rechazo.
+        if (!SelectedMethod.IsCash && exceedsUsd && exceedsBsS)
         {
             ShowWarning("Monto Excedido", "El monto ingresado excede el saldo restante de la venta.");
             return;

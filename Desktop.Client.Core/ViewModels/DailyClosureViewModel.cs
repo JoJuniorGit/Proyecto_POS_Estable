@@ -24,13 +24,17 @@ public partial class ClosureDetailRow : ObservableObject
         string paymentMethodName,
         decimal expectedAmountBsS,
         Action onChanged,
-        string? currency = null)
+        string? currency = null,
+        decimal? expectedAmountUsd = null,
+        decimal exchangeRate = 0m)
     {
         _paymentMethodId = paymentMethodId;
         _paymentMethodName = paymentMethodName;
         _expectedAmountBsS = expectedAmountBsS;
         _onChanged = onChanged;
         Currency = currency;
+        ExpectedAmountUsd = expectedAmountUsd;
+        ExchangeRate = exchangeRate;
     }
 
     private int _paymentMethodId;
@@ -44,6 +48,24 @@ public partial class ClosureDetailRow : ObservableObject
 
     public bool IsUsd => string.Equals(Currency, "USD", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>S5: esperado nativo USD informado por el servidor para métodos USD.</summary>
+    public decimal? ExpectedAmountUsd { get; }
+
+    /// <summary>Tasa del preview (fallback LastCreatedClosure.ExchangeRate) para totales Bs.S.</summary>
+    public decimal ExchangeRate { get; }
+
+    /// <summary>
+    /// S5: esperado en la moneda NATIVA de la fila. USD usa ExpectedAmountUsd (nunca el Bs.S
+    /// equivalente); Bs.S conserva ExpectedAmountBsS.
+    /// </summary>
+    public decimal ExpectedAmountNative => IsUsd
+        ? (ExpectedAmountUsd ?? (ExchangeRate > 0m ? PricingCalculator.ToUSD(ExpectedAmountBsS, ExchangeRate) : 0m))
+        : ExpectedAmountBsS;
+
+    public string RowCurrencySymbol => IsUsd ? "$" : CurrencyDisplay.LocalCurrencySymbol;
+
+    public string ExpectedAmountDisplay => $"{RowCurrencySymbol} {CurrencyDisplay.Number(ExpectedAmountNative)}";
+
     private decimal _expectedAmountBsS;
     public decimal ExpectedAmountBsS
     {
@@ -52,6 +74,8 @@ public partial class ClosureDetailRow : ObservableObject
         {
             if (SetProperty(ref _expectedAmountBsS, value))
             {
+                OnPropertyChanged(nameof(ExpectedAmountNative));
+                OnPropertyChanged(nameof(ExpectedAmountDisplay));
                 NotifyDifferenceProperties();
                 _onChanged?.Invoke();
             }
@@ -59,12 +83,17 @@ public partial class ClosureDetailRow : ObservableObject
     }
 
     private decimal _actualAmountBsS;
+    /// <summary>
+    /// S5: monto declarado en la moneda NATIVA de la fila (USD nativo para métodos USD; Bs.S
+    /// para el resto). Es exactamente el valor que viaja al POST en ActualAmountBsS.
+    /// </summary>
     public decimal ActualAmountBsS
     {
         get => _actualAmountBsS;
         set
         {
-            if (SetProperty(ref _actualAmountBsS, value))
+            decimal normalized = value < 0m ? 0m : value;
+            if (SetProperty(ref _actualAmountBsS, normalized))
             {
                 NotifyDifferenceProperties();
                 _onChanged?.Invoke();
@@ -72,7 +101,12 @@ public partial class ClosureDetailRow : ObservableObject
         }
     }
 
-    public decimal DifferenceBsS => ActualAmountBsS - ExpectedAmountBsS;
+    /// <summary>S5: declarado convertido a Bs.S con la tasa del preview para totales y diferencia.</summary>
+    public decimal ActualAmountBsSEquivalent => IsUsd
+        ? ActualAmountBsS * ExchangeRate
+        : ActualAmountBsS;
+
+    public decimal DifferenceBsS => ActualAmountBsSEquivalent - ExpectedAmountBsS;
 
     public bool IsEmptyDifference => ExpectedAmountBsS == 0m && ActualAmountBsS == 0m;
 
@@ -112,6 +146,7 @@ public partial class ClosureDetailRow : ObservableObject
 
     private void NotifyDifferenceProperties()
     {
+        OnPropertyChanged(nameof(ActualAmountBsSEquivalent));
         OnPropertyChanged(nameof(DifferenceBsS));
         OnPropertyChanged(nameof(IsEmptyDifference));
         OnPropertyChanged(nameof(DifferenceColor));
@@ -134,6 +169,8 @@ public partial class ClosureDetailRow : ObservableObject
     // 8.143: re-notifica la diferencia formateada al cambiar el ajuste de moneda en caliente.
     public void NotifyCurrencyFormatChanged()
     {
+        OnPropertyChanged(nameof(RowCurrencySymbol));
+        OnPropertyChanged(nameof(ExpectedAmountDisplay));
         OnPropertyChanged(nameof(DifferenceDisplay));
     }
 }
@@ -417,7 +454,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     /// El metodo USD solo participa del cierre cuando tuvo cobros en la jornada. En ese caso
     /// el conteo fisico es obligatorio; sin actividad no se muestra ni se envia.
     /// </summary>
-    public bool HasUsdActivity => DetailRows.Any(row => row.IsUsd && row.ExpectedAmountBsS != 0m);
+    public bool HasUsdActivity => DetailRows.Any(row => row.IsUsd
+        && (row.ExpectedAmountBsS != 0m || (row.ExpectedAmountUsd ?? 0m) != 0m));
 
     public bool ShowUsdCount => !CurrencyDisplay.IsSingle && HasUsdActivity;
 
@@ -439,6 +477,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         };
 
         ElectronicRefunds.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasElectronicRefunds));
+        RefundMethodGroups.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasElectronicRefunds));
+        RefundItems.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasElectronicRefunds));
 
         // 8.143: refresco en vivo del formato de moneda para el cierre diario abierto.
         WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.CurrencyFormatChangedMessage>(this, (r, m) =>
@@ -459,6 +499,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         ResetClosureAttempt();
         DetailRows.Clear();
         SetElectronicRefunds(null);
+        RefundMethodGroups.Clear();
+        RefundItems.Clear();
         CashierBreakdownRows.Clear();
         UnattributedBreakdownRow = null;
         CashierBreakdown = null;
@@ -562,26 +604,15 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
 
     public ObservableCollection<ClosureDetailRow> DetailRows { get; } = new();
 
-    /// <summary>Wave 2 Money Refund: electronic refunds audit rows; empty keeps the section hidden.</summary>
-    public ObservableCollection<ElectronicRefundRowViewModel> ElectronicRefunds { get; } = new();
+    /// <summary>
+    /// S5 (3.2b/3.2c): dedicated refunds display; the card stays visible when any separated
+    /// refund data exists, including legacy electronicRefunds-only payloads.
+    /// </summary>
+    public bool HasElectronicRefunds => HasAnyRefundData;
 
-    public bool HasElectronicRefunds => ElectronicRefunds.Count > 0;
-
+    /// <summary>Legacy entry point: builds both the audit rows and the separated refunds view.</summary>
     public void SetElectronicRefunds(IEnumerable<ElectronicRefundClientDto>? records)
-    {
-        ElectronicRefunds.Clear();
-        if (records != null)
-        {
-            foreach (var record in records)
-            {
-                if (record != null)
-                {
-                    ElectronicRefunds.Add(new ElectronicRefundRowViewModel(record));
-                }
-            }
-        }
-        OnPropertyChanged(nameof(HasElectronicRefunds));
-    }
+        => ApplyRefundSnapshot(records, null, null, null, preserveExistingWhenEmpty: false);
 
     private bool _isBlindClosing;
     public bool IsBlindClosing
@@ -661,7 +692,12 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         {
             if (SetProperty(ref _lastCreatedClosure, value))
             {
-                SetElectronicRefunds(value?.ElectronicRefunds);
+                ApplyRefundSnapshot(
+                    value?.ElectronicRefunds,
+                    value?.RefundsSummary,
+                    value?.RefundsByMethod,
+                    value?.RefundItems,
+                    preserveExistingWhenEmpty: true);
                 OnPropertyChanged(nameof(HasUsdClosureResult));
                 OnPropertyChanged(nameof(ShowUsdReconciliation));
                 OnPropertyChanged(nameof(ExpectedClosingBalanceUsdDisplay));
@@ -907,8 +943,10 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
 
     private void RecalculateTotals()
     {
+        // S5: las tarjetas son Bs.S. El esperado usa el equivalente Bs.S del API; el declarado
+        // convierte la fila USD nativa con la tasa del preview (identico al servidor).
         TotalExpectedBsS = DetailRows.Sum(r => r.ExpectedAmountBsS);
-        TotalActualBsS = DetailRows.Sum(r => r.ActualAmountBsS);
+        TotalActualBsS = DetailRows.Sum(r => r.ActualAmountBsSEquivalent);
         TotalDifferenceBsS = TotalActualBsS - TotalExpectedBsS;
         OnPropertyChanged(nameof(DifferenceStatusLabel));
         OnPropertyChanged(nameof(DifferenceStatusColor));
@@ -936,7 +974,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
 
         foreach (var row in DetailRows)
         {
-            row.ActualAmountBsS = row.ExpectedAmountBsS;
+            // S5: copia el esperado NATIVO (USD para filas USD) y nunca propaga negativos.
+            row.ActualAmountBsS = Math.Max(0m, row.ExpectedAmountNative);
         }
 
         RecalculateTotals();
@@ -947,13 +986,15 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     {
         if (row is null || IsBlindClosing) return;
 
-        row.ActualAmountBsS = row.ExpectedAmountBsS;
+        row.ActualAmountBsS = Math.Max(0m, row.ExpectedAmountNative);
     }
 
     private void ClearForDeniedPermission()
     {
         DetailRows.Clear();
-        ElectronicRefunds.Clear();
+        SetElectronicRefunds(null);
+        RefundMethodGroups.Clear();
+        RefundItems.Clear();
         CashierBreakdownRows.Clear();
         UnattributedBreakdownRow = null;
         CashierBreakdown = null;
@@ -989,13 +1030,32 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         IsSaved = false;
         try
         {
+            // S4/S5: el preview es la fuente canonica (tasa + esperados + devoluciones). Si el
+            // servidor es legacy (endpoint ausente -> null) se conserva expected-totals.
+            var previewTask = _closureService.GetPreviewAsync(DateTime.UtcNow);
+            var preview = previewTask is null ? null : await previewTask;
+            List<ExpectedTotalDto> totals;
+            decimal exchangeRate;
+            if (preview != null)
+            {
+                exchangeRate = preview.ExchangeRate > 0m
+                    ? preview.ExchangeRate
+                    : (LastCreatedClosure?.ExchangeRate ?? 0m);
+                totals = (preview.ExpectedTotals ?? new System.Collections.Generic.List<ExpectedTotalDto>())
+                    .Where(t => t.ExpectedAmountBsS != 0m || (t.ExpectedAmountUsd ?? 0m) != 0m)
+                    .ToList();
+            }
+            else
+            {
+                exchangeRate = LastCreatedClosure?.ExchangeRate ?? 0m;
+                totals = (await _closureService.GetExpectedTotalsAsync(DateTime.UtcNow))
+                    .Where(t => t.ExpectedAmountBsS != 0m || (t.ExpectedAmountUsd ?? 0m) != 0m)
+                    .ToList();
+            }
+
             // Solo se declaran montos para los metodos empleados en la jornada. El endpoint
             // devuelve todos los metodos activos (incluidos los de esperado cero) para la
             // auditoria; la UI de arqueo se limita a los que tuvieron movimiento real.
-            var totals = (await _closureService.GetExpectedTotalsAsync(DateTime.UtcNow))
-                .Where(t => t.ExpectedAmountBsS != 0m)
-                .ToList();
-
             DetailRows.Clear();
             foreach (var t in totals)
             {
@@ -1004,7 +1064,9 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                     t.PaymentMethodName,
                     t.ExpectedAmountBsS,
                     RecalculateTotals,
-                    t.PaymentMethodCurrency));
+                    t.PaymentMethodCurrency,
+                    t.ExpectedAmountUsd,
+                    exchangeRate));
             }
 
             // El bloque USD solo existe si el metodo USD tuvo actividad en la jornada. Al
@@ -1015,6 +1077,18 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             }
 
             RecalculateTotals();
+
+            if (preview != null)
+            {
+                // Tras un cierre normal el preview del turno nuevo llega vacio: se conserva el
+                // snapshot de devoluciones del cierre recien creado.
+                ApplyRefundSnapshot(
+                    preview.ElectronicRefunds,
+                    preview.RefundsSummary,
+                    preview.RefundsByMethod,
+                    preview.RefundItems,
+                    preserveExistingWhenEmpty: LastCreatedClosure != null);
+            }
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized || ex.Message.Contains("401"))
         {
@@ -1035,6 +1109,16 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         }
     }
 
+    private static string FormatRowNativeAmount(ClosureDetailRow row, decimal amount)
+        => row.IsUsd
+            ? $"$ {CurrencyDisplay.Number(amount)}"
+            : CurrencyDisplay.FormatSecondary(amount);
+
+    private static string FormatRowExpectedAmount(ClosureDetailRow row)
+        => row.IsUsd
+            ? $"$ {CurrencyDisplay.Number(row.ExpectedAmountNative)}"
+            : CurrencyDisplay.FormatSecondary(row.ExpectedAmountBsS);
+
     private string BuildConfirmationMessage(decimal? actualClosingBalanceUsd)
     {
         var userName = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Usuario";
@@ -1051,7 +1135,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             sb.AppendLine("DESGLOSE DE MONTOS DECLARADOS:");
             foreach (var row in DetailRows)
             {
-                sb.AppendLine($"• {row.PaymentMethodName}: {CurrencyDisplay.FormatSecondary(row.ActualAmountBsS)}");
+                sb.AppendLine($"• {row.PaymentMethodName}: {FormatRowNativeAmount(row, row.ActualAmountBsS)}");
             }
             sb.AppendLine("-----------------------------------");
             sb.AppendLine($"TOTAL DECLARADO: {CurrencyDisplay.FormatSecondary(TotalActualBsS)}");
@@ -1079,8 +1163,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             {
                 var diffSign = row.DifferenceBsS >= 0 ? "+" : "";
                 sb.AppendLine($"• {row.PaymentMethodName}:");
-                sb.AppendLine($"    Esperado:  {CurrencyDisplay.FormatSecondary(row.ExpectedAmountBsS)}");
-                sb.AppendLine($"    Declarado: {CurrencyDisplay.FormatSecondary(row.ActualAmountBsS)}");
+                sb.AppendLine($"    Esperado:  {FormatRowExpectedAmount(row)}");
+                sb.AppendLine($"    Declarado: {FormatRowNativeAmount(row, row.ActualAmountBsS)}");
                 sb.AppendLine($"    Diferencia: {diffSign}{CurrencyDisplay.FormatSecondary(row.DifferenceBsS)}");
             }
             sb.AppendLine("-----------------------------------");
@@ -1182,7 +1266,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                 PaymentMethodId = r.PaymentMethodId,
                 PaymentMethodName = r.PaymentMethodName,
                 ExpectedAmountBsS = r.ExpectedAmountBsS,
-                ActualAmountBsS = r.ActualAmountBsS
+                // S5: el backend interpreta ActualAmountBsS como nativo (USD * tasa para USD).
+                ActualAmountBsS = Math.Max(0m, r.ActualAmountBsS)
             }).ToList()
         };
 
@@ -1332,7 +1417,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                 PaymentMethodId = r.PaymentMethodId,
                 PaymentMethodName = r.PaymentMethodName,
                 ExpectedAmountBsS = r.ExpectedAmountBsS,
-                ActualAmountBsS = r.ActualAmountBsS,
+                ActualAmountBsS = r.ActualAmountBsSEquivalent,
                 DifferenceBsS = r.DifferenceBsS
             }).ToList();
 

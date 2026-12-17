@@ -296,10 +296,22 @@ public class CashTransactionDto
         _ => Source.ToString()
     };
 
-    public string FormattedInvoiceNumber => InvoiceNumber.HasValue 
+    public string FormattedInvoiceNumber
+    {
+        get
+        {
+            // S3 (1.7): el vuelto debe quedar rotulado en movimientos de caja, no oculto tras la factura.
+            if (!string.IsNullOrWhiteSpace(Description)
+                && Description.Contains("Vuelto", StringComparison.OrdinalIgnoreCase))
+            {
+                return Description;
+            }
 
-        ? $"Factura N° {InvoiceNumber.Value}" 
-        : (!string.IsNullOrWhiteSpace(Description) ? Description : "-");
+            return InvoiceNumber.HasValue
+                ? $"Factura N° {InvoiceNumber.Value}"
+                : (!string.IsNullOrWhiteSpace(Description) ? Description : "-");
+        }
+    }
 
     // Bs.S para auditoría / visualización del cash register, sin depender de USD->Bs.S.
     public long AmountBsS => (long)System.Math.Round(AmountLocal, 0, System.MidpointRounding.AwayFromZero);

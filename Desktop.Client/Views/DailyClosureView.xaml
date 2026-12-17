@@ -588,7 +588,7 @@
                                            VerticalAlignment="Center"
                                            HorizontalAlignment="Left"/>
                                 <TextBlock Grid.Column="1"
-                                           Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='ESPERADO ({0})'}"
+                                           Text="ESPERADO"
                                            FontSize="10.5"
                                            FontWeight="Bold"
                                            Foreground="#64748B"
@@ -596,7 +596,7 @@
                                            VerticalAlignment="Center"
                                            Visibility="{Binding DataContext.IsBlindClosing, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InverseBoolToVis}}"/>
                                 <TextBlock Grid.Column="2"
-                                           Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol, StringFormat='DECLARADO ({0})'}"
+                                           Text="DECLARADO"
                                            FontSize="10.5"
                                            FontWeight="Bold"
                                            Foreground="#64748B"
@@ -654,7 +654,7 @@
                                                 </StackPanel>
 
                                                 <TextBlock Grid.Column="1"
-                                                           Text="{Binding ExpectedAmountBsS, Converter={StaticResource LocalNumberConverter}}"
+                                                           Text="{Binding ExpectedAmountDisplay}"
                                                            FontSize="13"
                                                            FontWeight="Medium"
                                                            Foreground="#334155"
@@ -668,7 +668,7 @@
                                                         Margin="16,0,0,0"
                                                         HorizontalAlignment="Stretch">
                                                     <Grid>
-                                                        <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=LocalCurrencySymbol}"
+                                                        <TextBlock Text="{Binding RowCurrencySymbol}"
                                                                    FontSize="11"
                                                                    FontWeight="SemiBold"
                                                                    Foreground="#94A3B8"
@@ -890,42 +890,110 @@
                     </Grid>
                 </Border>
 
-                <!-- Wave 2 Money Refund: electronic refunds audit (hidden when no records). -->
+                <!-- S5: Devoluciones / Reembolsos (preview, POST result and by-date reload). -->
                 <Border Style="{StaticResource DailyCardStyle}" Margin="0,16,0,0" Padding="0"
                         Visibility="{Binding HasElectronicRefunds, Converter={StaticResource BoolToVis}}"
                         AutomationProperties.AutomationId="DailyClosure_ElectronicRefundsSection">
                     <StackPanel>
                         <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
                             <StackPanel>
-                                <TextBlock Text="Devoluciones electrónicas"
+                                <TextBlock Text="Devoluciones / Reembolsos"
+                                           AutomationProperties.AutomationId="DailyClosure_RefundsTitle"
                                            FontSize="14" FontWeight="SemiBold" Foreground="#0F172A"/>
-                                <TextBlock Text="Reembolsos por transferencia / pago móvil registrados en el turno; no afectan el efectivo físico en caja."
+                                <TextBlock Text="Reembolsos y devoluciones del turno: efectivo físico y medios electrónicos, separados de los ingresos por método."
                                            FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
-                        <ItemsControl ItemsSource="{Binding ElectronicRefunds}" Focusable="False">
+
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                                    <StackPanel>
+                                        <TextBlock Text="TOTAL DEVUELTO" FontSize="9.5" FontWeight="Bold" Foreground="#64748B"/>
+                                        <TextBlock Text="{Binding TotalRefundsBsSDisplay}"
+                                                   AutomationProperties.AutomationId="DailyClosure_RefundsTotalBsSText"
+                                                   FontSize="13" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text="{Binding TotalRefundsUsdDisplay}" FontSize="11" Foreground="#475569" Typography.NumeralAlignment="Tabular"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                                    <StackPanel>
+                                        <TextBlock Text="EFECTIVO FÍSICO" FontSize="9.5" FontWeight="Bold" Foreground="#64748B"/>
+                                        <TextBlock Text="{Binding PhysicalRefundsBsSDisplay}" FontSize="13" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text="{Binding PhysicalRefundsUsdDisplay}" FontSize="11" Foreground="#475569" Typography.NumeralAlignment="Tabular"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8">
+                                    <StackPanel>
+                                        <TextBlock Text="ELECTRÓNICO" FontSize="9.5" FontWeight="Bold" Foreground="#64748B"/>
+                                        <TextBlock Text="{Binding ElectronicRefundsBsSDisplay}" FontSize="13" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text="{Binding ElectronicRefundsUsdDisplay}" FontSize="11" Foreground="#475569" Typography.NumeralAlignment="Tabular"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <Border Padding="24,10,24,6">
+                            <TextBlock Text="TOTALES POR MÉTODO Y MONEDA" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding RefundMethodGroups}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#FFFFFF" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="24,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="160"/>
+                                                <ColumnDefinition Width="130"/>
+                                                <ColumnDefinition Width="220"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding PaymentMethodName}" FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            <Border Grid.Column="1" Background="#F1F5F9" CornerRadius="4" Padding="6,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding ClassDisplay}" FontSize="10.5" FontWeight="SemiBold" Foreground="#475569"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="2" Text="{Binding CountDisplay}" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding AmountDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" TextAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,1" Padding="24,10,24,6">
+                            <TextBlock Text="DETALLE DE DEVOLUCIONES" FontSize="10.5" FontWeight="Bold" Foreground="#64748B"/>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding RefundItems}" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Background="#FFFFFF" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="24,10">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="120"/>
-                                                <ColumnDefinition Width="150"/>
-                                                <ColumnDefinition Width="130"/>
+                                                <ColumnDefinition Width="110"/>
+                                                <ColumnDefinition Width="125"/>
+                                                <ColumnDefinition Width="110"/>
                                                 <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="140"/>
                                                 <ColumnDefinition Width="130"/>
-                                                <ColumnDefinition Width="140"/>
-                                                <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="170"/>
+                                                <ColumnDefinition Width="105"/>
+                                                <ColumnDefinition Width="110"/>
+                                                <ColumnDefinition Width="125"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="{Binding ReturnNumber}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding InvoiceDisplay}" FontSize="12" Foreground="#334155" Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Grid.Column="2" Text="{Binding DateDisplay}" FontSize="12" Foreground="#334155" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding DateDisplay}" FontSize="11.5" Foreground="#334155" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding InvoiceDisplay}" FontSize="11.5" Foreground="#334155" Typography.NumeralAlignment="Tabular"/>
                                             <TextBlock Grid.Column="3" Text="{Binding PaymentMethodName}" FontSize="12" Foreground="#334155" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Grid.Column="4" Text="{Binding ReferenceDisplay}" FontSize="12" Foreground="#334155" Typography.NumeralAlignment="Tabular"/>
                                             <TextBlock Grid.Column="5" Text="{Binding AmountDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A" TextAlignment="Right" Typography.NumeralAlignment="Tabular"/>
-                                            <TextBlock Grid.Column="6" Text="{Binding CashierName}" FontSize="12" Foreground="#334155" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Grid.Column="7" Text="{Binding AuthorizerDisplay}" FontSize="12" Foreground="#334155" Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                            <Border Grid.Column="6" Background="#F1F5F9" CornerRadius="4" Padding="5,2" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding ClassTag}" FontSize="10" FontWeight="SemiBold" Foreground="#475569"/>
+                                            </Border>
+                                            <TextBlock Grid.Column="7" Text="{Binding CashierName}" FontSize="11.5" Foreground="#334155" Margin="8,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="8" Text="{Binding AuthorizerDisplay}" FontSize="11.5" Foreground="#334155" Margin="8,0,0,0" TextTrimming="CharacterEllipsis"/>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>

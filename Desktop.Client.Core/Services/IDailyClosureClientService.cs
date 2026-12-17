@@ -11,8 +11,75 @@ public class ExpectedTotalDto
     public string PaymentMethodName { get; set; } = string.Empty;
     public decimal ExpectedAmountBsS { get; set; }
 
+    /// <summary>Saldo esperado nativo USD de métodos denominados en USD (contrato de cierre).</summary>
+    public decimal? ExpectedAmountUsd { get; set; }
+
     /// <summary>Moneda persistida del método; permite distinguir la actividad USD del cierre.</summary>
     public string? PaymentMethodCurrency { get; set; }
+}
+
+/// <summary>
+/// S5 (3.2b): one payment-method slice of the separated refunds summary
+/// ("refundsSummary.byMethod" on preview/closure responses).
+/// </summary>
+public class DailyClosureRefundByMethodClientDto
+{
+    public int? PaymentMethodId { get; set; }
+    public string PaymentMethodName { get; set; } = string.Empty;
+    public string? CurrencyCode { get; set; }
+    public bool IsPhysicalCash { get; set; }
+    public bool IsElectronic { get; set; }
+    public int Count { get; set; }
+    public decimal TotalBsS { get; set; }
+    public decimal TotalUsd { get; set; }
+}
+
+/// <summary>S5 (3.2b): one itemized refund row ("refundsSummary.items" / "refundItems").</summary>
+public class DailyClosureRefundItemClientDto
+{
+    public int ReturnId { get; set; }
+    public string ReturnNumber { get; set; } = string.Empty;
+    public int SaleId { get; set; }
+    public int? InvoiceNumber { get; set; }
+    public DateTime? CreatedAtUtc { get; set; }
+    public int? PaymentMethodId { get; set; }
+    public string PaymentMethodName { get; set; } = string.Empty;
+    public string? CurrencyCode { get; set; }
+    public bool IsPhysicalCash { get; set; }
+    public string? ReferenceNumber { get; set; }
+    public decimal AmountBsS { get; set; }
+    public decimal AmountUsd { get; set; }
+    public string? CashierName { get; set; }
+    public string? AuthorizedByUserName { get; set; }
+}
+
+/// <summary>S5 (3.2b): separated refunds totals by class plus grouped/itemized rows.</summary>
+public class DailyClosureRefundsSummaryClientDto
+{
+    public decimal TotalRefundsBsS { get; set; }
+    public decimal TotalRefundsUsd { get; set; }
+    public decimal PhysicalRefundsBsS { get; set; }
+    public decimal PhysicalRefundsUsd { get; set; }
+    public decimal ElectronicRefundsBsS { get; set; }
+    public decimal ElectronicRefundsUsd { get; set; }
+    public List<DailyClosureRefundByMethodClientDto> ByMethod { get; set; } = new();
+    public List<DailyClosureRefundItemClientDto> Items { get; set; } = new();
+}
+
+/// <summary>
+/// S4/S5: preview response of GET /api/dailyclosure/preview. Returns expected incoming totals,
+/// the exchange rate used by the closure and the dedicated refunds snapshot (legacy
+/// electronicRefunds kept alongside refundsSummary/refundsByMethod/refundItems).
+/// </summary>
+public class DailyClosurePreviewClientDto
+{
+    public DateTime DateUtc { get; set; }
+    public decimal ExchangeRate { get; set; }
+    public List<ExpectedTotalDto> ExpectedTotals { get; set; } = new();
+    public List<ElectronicRefundClientDto> ElectronicRefunds { get; set; } = new();
+    public DailyClosureRefundsSummaryClientDto? RefundsSummary { get; set; }
+    public List<DailyClosureRefundByMethodClientDto> RefundsByMethod { get; set; } = new();
+    public List<DailyClosureRefundItemClientDto> RefundItems { get; set; } = new();
 }
 
 public class DailyClosureDto
@@ -48,6 +115,19 @@ public class DailyClosureDto
     public bool? ReceiptSaved { get; set; }
 
     public List<ClosureDetailDto> Details { get; set; } = new();
+
+    /// <summary>
+    /// S4/S5: dedicated refunds snapshot (POST CloseShiftResult and GET by-date both publish it).
+    /// Null on historical payloads; the legacy ElectronicRefunds list still renders.
+    /// </summary>
+    public DailyClosureRefundsSummaryClientDto? RefundsSummary { get; set; }
+
+    public List<DailyClosureRefundByMethodClientDto> RefundsByMethod { get; set; } = new();
+
+    public List<DailyClosureRefundItemClientDto> RefundItems { get; set; } = new();
+
+    /// <summary>Tasa anclada del cierre; fallback de conversión USD→Bs.S en el cliente.</summary>
+    public decimal ExchangeRate { get; set; }
 
     /// <summary>
     /// Wave 2 Money Refund: electronic refunds of the shift (assumed Wave 1 JSON property
@@ -161,6 +241,13 @@ public class DailyClosureCashierBreakdownClientDto
 public interface IDailyClosureClientService
 {
     Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc);
+
+    /// <summary>
+    /// S4/S5: preview with exchange rate, expected incoming totals and refunds snapshot.
+    /// Null only for legacy servers without the preview endpoint (callers fall back to expected-totals).
+    /// </summary>
+    Task<DailyClosurePreviewClientDto?> GetPreviewAsync(DateTime dateUtc, CancellationToken cancellationToken = default);
+
     Task<DailyClosureDto?> GetClosureByDateAsync(DateTime date, CancellationToken cancellationToken = default);
     Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request, string? idempotencyKey = null);
 
