@@ -13,7 +13,8 @@ public partial class InventoryService
 {
     public async Task<List<Core.DTOs.ProductQuickInfoDto>> GetSuggestionsAsync(string filter, bool activeOnly, System.Threading.CancellationToken token, int? categoryId = null)
     {
-        IQueryable<Product> query = _context.Products.AsNoTracking();
+        // System cash-advance product must stay invisible in POS search and suggestions.
+        IQueryable<Product> query = _context.Products.AsNoTracking().Where(p => !p.IsCashAdvance);
 
         // 8.185-T2 (S1/S2): default global de efectivo leído una vez; la regla de cada ítem se
         // resuelve en memoria (override ?? default), sin costo ni consultas por artículo.
@@ -143,7 +144,8 @@ public partial class InventoryService
     public async Task<Core.DTOs.PagedResultDto<Core.DTOs.ProductDto>> GetProductsPagedAsync(string? filter, int page, int pageSize, string? statusFilter = null, string? sortBy = null, bool isDescending = false, System.Threading.CancellationToken token = default, int? categoryId = null)
     {
         page = Math.Clamp(page, 1, 100_000);
-        IQueryable<Product> query = _context.Products.AsNoTracking();
+        // System cash-advance product must stay invisible in the user-facing catalog.
+        IQueryable<Product> query = _context.Products.AsNoTracking().Where(p => !p.IsCashAdvance);
 
         // 8.179-T1 (S4): categoryId se agrega AL FINAL de la firma para no romper llamadas
         // posicionales existentes; filtra por la categoría y todas sus descendientes.

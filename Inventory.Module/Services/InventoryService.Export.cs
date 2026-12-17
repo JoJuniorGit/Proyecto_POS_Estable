@@ -19,7 +19,8 @@ public partial class InventoryService
     public async Task<byte[]> ExportProductsAsync(string format, bool activeOnly, string? filter = null, CancellationToken cancellationToken = default)
     {
         EnsureCatalogMutationPermission();
-        var query = _context.Products.AsNoTracking();
+        // System cash-advance product must stay invisible in user catalog exports.
+        var query = _context.Products.AsNoTracking().Where(p => !p.IsCashAdvance);
 
         if (activeOnly)
         {

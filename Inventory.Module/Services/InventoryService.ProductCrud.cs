@@ -170,10 +170,28 @@ public partial class InventoryService : IProductManagementService
     // System-internal provisioning (e.g. the cash-advance infrastructure product) must not require the acting user's catalog permission.
     public async Task<int> CreateSystemProductAsync(CreateSystemProductRequest request, System.Threading.CancellationToken cancellationToken = default)
     {
+        var normalizedSku = SkuNormalizer.Normalize(request.SKU);
+
+        // System provisioning is idempotent: if the reserved cash-advance SKU already exists
+        // (for example after it was edited/deactivated in the catalog), reconcile its system
+        // flags instead of failing with a duplicate-SKU exception.
+        if (request.IsCashAdvance)
+        {
+            var existing = await _context.Products
+                .FirstOrDefaultAsync(p => p.SKU == normalizedSku && !p.IsDeleted, cancellationToken);
+            if (existing is not null)
+            {
+                RepairCashAdvanceSystemProduct(existing, request.Name, normalizedSku);
+                await _context.SaveChangesAsync(cancellationToken);
+                InvalidateProductSkuCache(existing.SKU);
+                return existing.Id;
+            }
+        }
+
         var product = new Product
         {
             Name = request.Name,
-            SKU = request.SKU,
+            SKU = normalizedSku,
             Description = request.Description ?? string.Empty,
             PriceRetailUSD = request.PriceRetailUSD,
             PriceUSD = request.PriceRetailUSD,
@@ -184,6 +202,23 @@ public partial class InventoryService : IProductManagementService
 
         var created = await CreateProductCoreAsync(product, cancellationToken);
         return created.Id;
+    }
+
+    private static void RepairCashAdvanceSystemProduct(Product product, string fallbackName, string normalizedSku)
+    {
+        product.SKU = normalizedSku;
+        if (string.IsNullOrWhiteSpace(product.Name))
+        {
+            product.Name = fallbackName;
+        }
+
+        product.IsDeleted = false;
+        product.IsActive = true;
+        product.IsCashAdvance = true;
+        product.IsGroupHeader = false;
+        product.ParentProductId = null;
+        product.GroupKey = null;
+        ApplyCashAdvanceProductRules(product);
     }
 
     private async Task<Product> CreateProductCoreAsync(Product product, System.Threading.CancellationToken cancellationToken)

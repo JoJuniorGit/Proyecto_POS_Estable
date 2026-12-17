@@ -459,4 +459,54 @@ public class InventoryServiceUnitTests
         Assert.Equal("10021", result.SKU);
         Assert.Equal("Producto Activo QuickCheck", result.Name);
     }
+
+    [Fact]
+    public async Task UserFacingCatalogAndSearch_ExcludeCashAdvance_ButInternalResolutionKeepsIt()
+    {
+        var (service, context, _) = CreateService();
+
+        context.Products.AddRange(
+            new Product
+            {
+                SKU = "ADV-001",
+                Name = "Adelanto de Efectivo",
+                PriceRetailUSD = 0m,
+                IsCashAdvance = true,
+                IsActive = true,
+                IsDeleted = false
+            },
+            new Product
+            {
+                SKU = "CAFE-01",
+                Name = "Cafe molido",
+                PriceRetailUSD = 2m,
+                PriceUSD = 2m,
+                IsCashAdvance = false,
+                IsActive = true,
+                IsDeleted = false
+            });
+        await context.SaveChangesAsync();
+
+        var paged = await service.GetProductsPagedAsync(null, 1, 10);
+        var visible = Assert.Single(paged.Items);
+        Assert.Equal("CAFE-01", visible.SKU);
+        Assert.Equal(1, paged.TotalCount);
+
+        var exportedCsv = System.Text.Encoding.UTF8.GetString(
+            await service.ExportProductsAsync("csv", activeOnly: false));
+        Assert.Contains("CAFE-01", exportedCsv);
+        Assert.DoesNotContain("ADV-001", exportedCsv);
+
+        Assert.Empty(await service.GetSuggestionsAsync("ADV-001", activeOnly: true, System.Threading.CancellationToken.None));
+        Assert.Empty(await service.GetSuggestionsAsync("Adelanto", activeOnly: true, System.Threading.CancellationToken.None));
+        Assert.DoesNotContain(
+            await service.GetSuggestionsAsync(string.Empty, activeOnly: true, System.Threading.CancellationToken.None),
+            p => p.IsCashAdvance);
+        Assert.Null(await service.GetProductQuickInfoAsync("ADV-001", useCache: false));
+
+        var internalAdvance = await service.GetCashAdvanceProductAsync();
+        Assert.NotNull(internalAdvance);
+        Assert.Equal("Adelanto de Efectivo", internalAdvance!.Name);
+        Assert.True(internalAdvance.IsCashAdvance);
+    }
 }

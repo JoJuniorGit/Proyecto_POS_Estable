@@ -594,6 +594,59 @@ public class CashAdvanceTests
         Assert.Contains("no tiene permisos para modificar el catálogo", directEx.Message);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task CreateCashAdvanceSale_WhenReservedAdvanceSkuExistsInInconsistentState_RepairsAndSucceeds(
+        bool existingIsCashAdvance,
+        bool existingIsActive)
+    {
+        using var salesContext = GetInMemoryDbContext();
+        using var inventoryContext = GetInMemoryInventoryDbContext();
+        inventoryContext.ExchangeRateHistory.Add(new ExchangeRateHistory
+        {
+            Date = Core.Helpers.TimeZoneHelper.GetVenezuelaDate(),
+            Rate = 50m,
+            UpdatedAt = DateTime.UtcNow
+        });
+        inventoryContext.Products.Add(new Product
+        {
+            SKU = "ADV-001",
+            Name = "Adelanto de Efectivo",
+            IsCashAdvance = existingIsCashAdvance,
+            IsActive = existingIsActive,
+            IsDeleted = false,
+            StockQuantity = 25m,
+            LowStockThreshold = 5m
+        });
+        await inventoryContext.SaveChangesAsync();
+
+        var inventoryService = new InventoryService(inventoryContext, new MockCurrentUserService { UserRole = UserRole.Cashier });
+        var salesService = new SalesService(
+            salesContext,
+            inventoryService,
+            new Mock<IDomainEventDispatcher>().Object,
+            new Mock<ICashDrawerService>().Object,
+            new Mock<ISystemSettingsService>().Object);
+
+        var sale = await salesService.CreateCashAdvanceSaleAsync(
+            requestedAmountLocal: 1000m,
+            commissionAmountLocal: 70m,
+            paymentMethodId: 2,
+            paymentMethodName: "Transferencia",
+            isTransfer: true,
+            exchangeRate: 50m);
+
+        Assert.NotNull(sale);
+        var repaired = Assert.Single(inventoryContext.Products.Where(p => p.SKU == "ADV-001"));
+        Assert.True(repaired.IsCashAdvance);
+        Assert.True(repaired.IsActive);
+        Assert.Equal(0m, repaired.StockQuantity);
+        Assert.Equal(0m, repaired.LowStockThreshold);
+        var saleItem = await salesContext.SaleItems.SingleAsync(si => si.SaleId == sale.Id);
+        Assert.Equal(repaired.Id, saleItem.ProductId);
+    }
+
     [Fact]
     public async Task CreateSystemProduct_CashAdvanceWithSentinelStock_ForcesZeroStockAndStaysSilentInStockMovements()
     {

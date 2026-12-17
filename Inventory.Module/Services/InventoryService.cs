@@ -389,7 +389,7 @@ public partial class InventoryService : IInventoryService
         var defaultCashRule = await ResolveDefaultCashRoundingRuleAsync();
         var dto = await _context.Products
             .AsNoTracking()
-            .Where(p => p.SKU == normalized && !p.IsDeleted)
+            .Where(p => p.SKU == normalized && !p.IsDeleted && !p.IsCashAdvance)
             .Select(p => new Core.DTOs.ProductQuickInfoDto
             {
                 Id = p.Id,
