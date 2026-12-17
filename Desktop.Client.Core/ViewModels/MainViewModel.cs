@@ -181,6 +181,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             main.NavigateToPos();
             main._posViewModel.EnterExchangeModeAsync(m.Context).SafeFireAndForget("MainViewModel.StartExchange");
         });
+
+        // S1: Cashier "Cerrar turno" in Cash Drawer routes to the unified blind Daily Closure view.
+        WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.NavigateToDailyClosureMessage>(this, (r, m) =>
+        {
+            ((MainViewModel)r).NavigateToDailyClosure();
+        });
     }
 
     private T? ResolveViewModel<T>(ref T? field) where T : class

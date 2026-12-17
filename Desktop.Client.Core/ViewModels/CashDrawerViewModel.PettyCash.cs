@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Desktop.Client.Helpers;
 using Desktop.Client.Services;
 
@@ -48,9 +49,27 @@ public partial class CashDrawerViewModel
     public bool CanUsePettyCash => IsSessionActive
         && (_userSession?.IsAdmin == true || _userSession?.IsManager == true || _userSession?.IsCashier == true);
 
-    /// <summary>Model A (S3): el cierre de la sesión de caja exige el permiso por usuario (Admin siempre).</summary>
+    /// <summary>
+    /// Model A (S3) + S1: manual drawer/session close is restricted to Admin/Manager with an
+    /// active session; Cashier is never allowed even if a stale CanCloseCashDrawer flag is true.
+    /// Legacy null-session direct constructions keep the previous behavior.
+    /// </summary>
     public bool CanCloseCashDrawer => IsSessionActive
-        && (_userSession == null || _userSession.CanCloseCashDrawer);
+        && (_userSession == null
+            || _userSession.IsAdmin
+            || _userSession.IsManager);
+
+    /// <summary>S1: Cashier's active session exposes the unified blind "Cerrar turno" action.</summary>
+    public bool CanStartBlindShiftClose => IsSessionActive && _userSession?.IsCashier == true;
+
+    /// <summary>S1: single visible close action; Cashier routes to Daily Closure, others use the manual dialog.</summary>
+    public bool ShowCloseCashDrawerAction => CanCloseCashDrawer || CanStartBlindShiftClose;
+
+    public string CloseCashDrawerActionLabel => _userSession?.IsCashier == true ? "Cerrar turno" : "Cerrar caja";
+
+    public string CloseCashDrawerActionToolTip => _userSession?.IsCashier == true
+        ? "Abrir el cierre de turno a ciegas en Cierre Diario"
+        : "Arqueo y cierre de la sesión de caja (Administrador/Gerente)";
 
     /// <summary>Model A (S2): fallback headless del fondo inicial siguiente turno (la fuente real es el resultado del diálogo; vacío = legacy).</summary>
     [ObservableProperty]
@@ -343,6 +362,19 @@ public partial class CashDrawerViewModel
     [RelayCommand]
     private async Task CloseCashDrawerAsync()
     {
+        // S1: Cashier never opens the manual close dialog or calls /api/cashdrawer/close; its
+        // close action routes to the unified blind Daily Closure flow instead.
+        if (_userSession?.IsCashier == true)
+        {
+            if (!CanStartBlindShiftClose)
+            {
+                return;
+            }
+
+            WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.NavigateToDailyClosureMessage());
+            return;
+        }
+
         if (ActiveSession is null || _dialogService is null) return;
 
         if (!CanCloseCashDrawer)

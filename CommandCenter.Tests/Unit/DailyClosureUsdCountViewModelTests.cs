@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Core.DTOs;
 using Core.Entities;
@@ -226,21 +227,41 @@ public class DailyClosureUsdCountViewModelTests
     public async Task UsdReconciliation_Cashier_StaysBlindEvenIfServerReturnsValues()
     {
         _closureService
+            .Setup(s => s.GetCurrentShiftPaymentMethodsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<ShiftPaymentMethodClientDto>
+            {
+                new()
+                {
+                    Id = 1,
+                    Name = "Efectivo USD",
+                    Currency = "USD",
+                    IsCash = true,
+                    HasActivity = true,
+                    ExchangeRate = 50m
+                }
+            });
+        _closureService
             .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
             .ReturnsAsync(CreateUsdResult());
 
         var vm = CreateViewModel(UserRole.Cashier);
         await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
-        vm.DetailRows[0].ActualAmountBsS = 500m;
-        vm.ActualClosingBalanceUsdText = "13.25";
+        vm.DetailRows[0].ActualAmountBsS = 13.25m;
 
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
         Assert.True(vm.IsBlindClosing);
+        Assert.True(vm.IsCashierBlindClosure);
+        Assert.False(vm.ShowUsdCount);
         Assert.False(vm.CanViewUsdExpected);
         Assert.False(vm.ShowUsdReconciliation);
         Assert.Equal("—", vm.ExpectedClosingBalanceUsdDisplay);
         Assert.Equal("—", vm.DifferenceUsdDisplay);
+        _closureService.Verify(s => s.CreateClosureAsync(
+            It.Is<CreateClosureRequest>(request => request.ActualClosingBalanceUsd == 13.25m),
+            It.IsAny<string?>()), Times.Once);
+        _closureService.Verify(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()), Times.Never);
+        _closureService.Verify(s => s.GetPreviewAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,6 +17,73 @@ public class ExpectedTotalDto
 
     /// <summary>Moneda persistida del método; permite distinguir la actividad USD del cierre.</summary>
     public string? PaymentMethodCurrency { get; set; }
+
+    /// <summary>True for physical cash methods; false for electronic methods. Defaults to legacy physical cash.</summary>
+    public bool IsCash { get; set; } = true;
+}
+
+/// <summary>
+/// S2/S3: blind shift metadata from GET /api/shifts/current/payment-methods. The server sends
+/// only methods with opening float or shift activity and never publishes expected amounts.
+/// </summary>
+public class ShiftPaymentMethodClientDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Currency { get; set; } = string.Empty;
+    public bool IsCash { get; set; } = true;
+    public bool HasActivity { get; set; }
+    public decimal ExchangeRate { get; set; }
+    public decimal UsdTolerance { get; set; }
+    public decimal BsSTolerance { get; set; }
+}
+
+/// <summary>
+/// S4/S7: one electronic change payout from the shift ("electronicChangeOutflows"). Backend
+/// serializes both record names and computed aliases; both spellings bind to this shape.
+/// </summary>
+public class ElectronicChangeOutflowClientDto
+{
+    public int SaleId { get; set; }
+    public int? InvoiceNumber { get; set; }
+
+    public DateTime? CreatedAt { get; set; }
+    public DateTime? CreatedAtUtc
+    {
+        get => CreatedAt;
+        set
+        {
+            if (value.HasValue)
+            {
+                CreatedAt = value;
+            }
+        }
+    }
+
+    public string PaymentMethodName { get; set; } = string.Empty;
+    public string? MethodName
+    {
+        get => PaymentMethodName;
+        set
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                PaymentMethodName = value;
+            }
+        }
+    }
+
+    public string? CurrencyCode { get; set; }
+    public string? ReferenceNumber { get; set; }
+    public decimal AmountUsd { get; set; }
+    public decimal AmountBsS { get; set; }
+    public string? CashierName { get; set; }
+
+    public decimal AmountLocal => AmountBsS;
+
+    public decimal Amount => string.Equals(CurrencyCode, "USD", StringComparison.OrdinalIgnoreCase)
+        ? AmountUsd
+        : AmountBsS;
 }
 
 /// <summary>
@@ -134,6 +202,9 @@ public class DailyClosureDto
     /// "electronicRefunds"). Null/empty on today's backend keeps the audit section hidden.
     /// </summary>
     public List<ElectronicRefundClientDto> ElectronicRefunds { get; set; } = new();
+
+    /// <summary>S4/S7: non-physical change payouts ("electronicChangeOutflows") of the shift.</summary>
+    public List<ElectronicChangeOutflowClientDto> ElectronicChangeOutflows { get; set; } = new();
 }
 
 public class ClosureDetailDto
@@ -144,6 +215,16 @@ public class ClosureDetailDto
     public decimal ExpectedAmountBsS { get; set; }
     public decimal ActualAmountBsS { get; set; }
     public decimal DifferenceBsS { get; set; }
+
+    /// <summary>Native report rows returned by POST CloseShiftResult (S7 Reporte Z).</summary>
+    public string? Currency { get; set; }
+    public decimal DeclaredAmount { get; set; }
+    public decimal SystemAmount { get; set; }
+    public decimal Difference { get; set; }
+    public string? Status { get; set; }
+
+    /// <summary>Persisted method currency echoed by by-date detail rows (legacy Bs.S amounts).</summary>
+    public string? PaymentMethodCurrency { get; set; }
 }
 
 public class CreateClosureRequest
@@ -162,6 +243,14 @@ public class CreateClosureRequest
 
     public decimal? NextOpeningFundUsd { get; set; }
 
+    /// <summary>S5: blind cashier's second confirmation after a recount-required 409.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ConfirmDiscrepancy { get; set; }
+
+    /// <summary>S5: mandatory discrepancy observation when the difference persists outside tolerance.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Notes { get; set; }
+
     public List<CreateClosureDetailRequest> Details { get; set; } = new();
 }
 
@@ -177,6 +266,24 @@ public class CreateClosureDetailRequest
 public sealed class DailyClosureConflictException : InvalidOperationException
 {
     public DailyClosureConflictException(string message) : base(message) { }
+}
+
+/// <summary>
+/// S5: blind cashier count is outside tolerance. The form must stay editable and re-confirm
+/// (never revealing expected amounts or deltas before the recount).
+/// </summary>
+public sealed class BlindRecountRequiredException : InvalidOperationException
+{
+    public const string DefaultMessage =
+        "Se detectó una diferencia en el conteo de efectivo. Verifica tus billetes y vuelve a confirmar.";
+
+    public BlindRecountRequiredException(string? message = null, bool requiresRecount = true)
+        : base(string.IsNullOrWhiteSpace(message) ? DefaultMessage : message)
+    {
+        RequiresRecount = requiresRecount;
+    }
+
+    public bool RequiresRecount { get; }
 }
 
 /// <summary>Model A (S4): one payment-method slice of a cashier breakdown row.</summary>
@@ -233,6 +340,7 @@ public class DailyClosureCashierBreakdownClientDto
     public DateTime ClosureDate { get; set; }
     public DateTime WindowStartUtc { get; set; }
     public DateTime WindowEndUtc { get; set; }
+    public string? Observation { get; set; }
     public List<DailyClosureCashierBreakdownUserClientDto> Users { get; set; } = new();
     public DailyClosureCashierBreakdownUserClientDto? Unattributed { get; set; }
     public DailyClosureCashierBreakdownTotalsClientDto? StoreGrandTotal { get; set; }
@@ -240,6 +348,12 @@ public class DailyClosureCashierBreakdownClientDto
 
 public interface IDailyClosureClientService
 {
+    /// <summary>
+    /// S2/S3: blind shift metadata (methods with opening float or activity, never expected amounts).
+    /// Cashier Daily Closure uses this endpoint exclusively.
+    /// </summary>
+    Task<List<ShiftPaymentMethodClientDto>> GetCurrentShiftPaymentMethodsAsync(CancellationToken cancellationToken = default);
+
     Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc);
 
     /// <summary>

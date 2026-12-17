@@ -294,6 +294,36 @@
                     </StackPanel>
                 </Border>
 
+                <!-- S5: Blind cashier recount warning; never reveals expected values/deltas. -->
+                <Border Background="#FEF2F2"
+                        BorderBrush="#FECACA"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14,10"
+                        Margin="0,0,0,16"
+                        AutomationProperties.AutomationId="DailyClosure_BlindRecountBanner"
+                        Visibility="{Binding IsRecountRequired, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="AlertCircleOutline"
+                                                 Width="18" Height="18"
+                                                 Foreground="#B91C1C"
+                                                 VerticalAlignment="Center"/>
+                        <StackPanel Margin="10,0,0,0">
+                            <TextBlock Text="{Binding BlindRecountMessage}"
+                                       AutomationProperties.AutomationId="DailyClosure_BlindRecountMessage"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#991B1B"
+                                       TextWrapping="Wrap"/>
+                            <TextBlock Text="Verifica tus billetes y vuelve a confirmar. Si la diferencia continúa, escribe la observación de diferencia antes de confirmar."
+                                       FontSize="11.5"
+                                       Foreground="#B91C1C"
+                                       TextWrapping="Wrap"
+                                       Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- KPI row: three direct cards, no wrapper container -->
                 <Grid Margin="0,0,0,16"
                       Visibility="{Binding IsBlindClosing, Converter={StaticResource InverseBoolToVis}}">
@@ -500,7 +530,14 @@
                                            FontSize="12.5"
                                            Foreground="#64748B"
                                            TextWrapping="Wrap"
-                                           Margin="0,4,0,0"/>
+                                           Margin="0,4,0,0"
+                                           Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource InverseBoolToVis}}"/>
+                                <TextBlock Text="Cuenta y declara únicamente el efectivo físico en gaveta. Los medios electrónicos se consolidan automáticamente brutos en el Reporte Z."
+                                           FontSize="12.5"
+                                           Foreground="#64748B"
+                                           TextWrapping="Wrap"
+                                           Margin="0,4,0,0"
+                                           Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource BoolToVis}}"/>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -529,7 +566,14 @@
                                     <TextBlock Text="Métodos de pago"
                                                FontSize="14"
                                                FontWeight="SemiBold"
-                                               Foreground="#0F172A"/>
+                                               Foreground="#0F172A"
+                                               Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource InverseBoolToVis}}"/>
+                                    <TextBlock Text="Efectivo físico en gaveta"
+                                               AutomationProperties.AutomationId="DailyClosure_PhysicalCashTitle"
+                                               FontSize="14"
+                                               FontWeight="SemiBold"
+                                               Foreground="#0F172A"
+                                               Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource BoolToVis}}"/>
                                     <TextBlock Text="Esperado, declarado y diferencia por método de pago."
                                                FontSize="11.5"
                                                Foreground="#64748B"
@@ -539,7 +583,13 @@
                                                FontSize="11.5"
                                                Foreground="#64748B"
                                                Margin="0,2,0,0"
-                                               Visibility="{Binding IsBlindClosing, Converter={StaticResource BoolToVis}}"/>
+                                               Visibility="{Binding ShowLegacyBlindSubtitle, Converter={StaticResource BoolToVis}}"/>
+                                    <TextBlock Text="Declara únicamente las existencias físicas contadas. Los medios electrónicos se muestran como informativos y se consolidan automáticamente brutos en el Reporte Z."
+                                               FontSize="11.5"
+                                               Foreground="#64748B"
+                                               Margin="0,2,0,0"
+                                               TextWrapping="Wrap"
+                                               Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource BoolToVis}}"/>
                                 </StackPanel>
 
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -570,7 +620,8 @@
                             </Grid>
                         </Border>
 
-                        <Border Grid.Row="1" Background="#F8FAFC" Height="38">
+                        <Border Grid.Row="1" Background="#F8FAFC" Height="38"
+                                Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource InverseBoolToVis}}">
                             <Grid Margin="24,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" MinWidth="240"/>
@@ -615,7 +666,8 @@
                                            Visibility="{Binding DataContext.IsBlindClosing, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InverseBoolToVis}}"/>
                             </Grid>
                         </Border>
-                        <Grid Grid.Row="2">
+                        <Grid Grid.Row="2"
+                              Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource InverseBoolToVis}}">
                             <ItemsControl ItemsSource="{Binding DetailRows}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -754,6 +806,201 @@
                             </Border>
                         </Grid>
 
+                        <!-- S3/S4: Cashier blind physical cash existences (electronic methods stay informational). -->
+                        <StackPanel Grid.Row="2"
+                                    Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource BoolToVis}}"
+                                    AutomationProperties.AutomationId="DailyClosure_PhysicalCashSection">
+                            <Border Background="#F8FAFC" Height="38" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1"
+                                    AutomationProperties.AutomationId="DailyClosure_PhysicalCashHeader">
+                                <Grid Margin="24,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" MinWidth="240"/>
+                                        <ColumnDefinition Width="220"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="MÉTODO DE EFECTIVO FÍSICO"
+                                               FontSize="10.5" FontWeight="Bold" Foreground="#64748B"
+                                               VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                                    <TextBlock Grid.Column="1" Text="EXISTENCIA FÍSICA DECLARADA"
+                                               FontSize="10.5" FontWeight="Bold" Foreground="#64748B"
+                                               TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                </Grid>
+                            </Border>
+
+                            <Border Padding="20,18" Background="#FFFFFF"
+                                    Visibility="{Binding HasPhysicalCashRows, Converter={StaticResource InverseBoolToVis}}">
+                                <TextBlock Text="No hay métodos de efectivo físico con saldo inicial o actividad en el turno."
+                                           FontSize="12" Foreground="#64748B" HorizontalAlignment="Center"/>
+                            </Border>
+
+                            <ItemsControl ItemsSource="{Binding PhysicalCashRows}"
+                                          AutomationProperties.AutomationId="DailyClosure_PhysicalCashRows"
+                                          Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,10">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" MinWidth="240"/>
+                                                        <ColumnDefinition Width="220"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Border Width="30" Height="30" CornerRadius="8" Background="#F5F3FF" Margin="0,0,9,0">
+                                                            <materialDesign:PackIcon Kind="WalletOutline"
+                                                                                     Width="16" Height="16"
+                                                                                     Foreground="#6D28D9"
+                                                                                     HorizontalAlignment="Center"
+                                                                                     VerticalAlignment="Center"/>
+                                                        </Border>
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding PaymentMethodName}"
+                                                                       FontSize="13" FontWeight="SemiBold" Foreground="#0F172A"
+                                                                       TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="Efectivo físico en gaveta"
+                                                                       FontSize="10.5" Foreground="#64748B" Margin="0,1,0,0"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+
+                                                    <Border Grid.Column="1"
+                                                            Style="{StaticResource DailyInputFrameStyle}"
+                                                            Margin="16,0,0,0"
+                                                            HorizontalAlignment="Stretch">
+                                                        <Grid>
+                                                            <TextBlock Text="{Binding RowCurrencySymbol}"
+                                                                       FontSize="11" FontWeight="SemiBold" Foreground="#94A3B8"
+                                                                       VerticalAlignment="Center" Margin="10,0,0,0"
+                                                                       IsHitTestVisible="False"/>
+                                                            <TextBox AutomationProperties.AutomationId="DailyClosure_PhysicalCashInput"
+                                                                     TextAlignment="Right"
+                                                                     BorderThickness="0"
+                                                                     Background="Transparent"
+                                                                     Padding="30,0,12,0" VerticalContentAlignment="Center"
+                                                                     FontWeight="Bold" FontSize="13" Foreground="#0F172A"
+                                                                     CaretBrush="#6D28D9" HorizontalAlignment="Stretch"
+                                                                     Typography.NumeralAlignment="Tabular"
+                                                                     GotKeyboardFocus="AmountInput_GotKeyboardFocus"
+                                                                     PreviewKeyDown="AmountInput_PreviewKeyDown">
+                                                                <i:Interaction.Behaviors>
+                                                                    <behaviors:NumericCalculatorBehavior Value="{Binding ActualAmountBsS, Mode=TwoWay}"/>
+                                                                </i:Interaction.Behaviors>
+                                                            </TextBox>
+                                                        </Grid>
+                                                    </Border>
+                                                </Grid>
+
+                                                <!-- S3: UI-only bill calculator; sums directly into the row declared amount. -->
+                                                <Expander Header="Calculadora de billetes"
+                                                          IsExpanded="False"
+                                                          Margin="0,8,0,0"
+                                                          AutomationProperties.AutomationId="DailyClosure_DenominationCalculator"
+                                                          Foreground="#475569"
+                                                          FontSize="11.5">
+                                                    <StackPanel Margin="0,6,0,0">
+                                                        <ItemsControl ItemsSource="{Binding DenominationCalculator.Denominations}" Focusable="False">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <WrapPanel Orientation="Horizontal"/>
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <StackPanel Orientation="Horizontal" Margin="0,0,14,6" VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding Label}"
+                                                                                   Width="78" VerticalAlignment="Center"
+                                                                                   FontSize="11.5" Foreground="#334155"/>
+                                                                        <Border Style="{StaticResource DailyInputFrameStyle}" Width="52" Height="28">
+                                                                            <TextBox Text="{Binding QuantityText, UpdateSourceTrigger=PropertyChanged}"
+                                                                                     MaxLength="3"
+                                                                                     TextAlignment="Right"
+                                                                                     BorderThickness="0"
+                                                                                     Background="Transparent"
+                                                                                     Padding="4,0"
+                                                                                     VerticalContentAlignment="Center"
+                                                                                     FontWeight="SemiBold"
+                                                                                     FontSize="12"
+                                                                                     Foreground="#0F172A"
+                                                                                     CaretBrush="#6D28D9"/>
+                                                                        </Border>
+                                                                    </StackPanel>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="#5B21B6">
+                                                            <Run Text="Total calculadora: "/>
+                                                            <Run Text="{Binding DenominationCalculator.TotalDisplay, Mode=OneWay}"/>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </Expander>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- S3: single derived physical USD total (read-only; no duplicate USD input). -->
+                            <Border Background="#EFF6FF"
+                                    BorderBrush="#BFDBFE"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="24,12"
+                                    Visibility="{Binding ShowDerivedPhysicalUsdTotal, Converter={StaticResource BoolToVis}}"
+                                    AutomationProperties.AutomationId="DailyClosure_DerivedPhysicalUsdTotalPanel">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="Efectivo físico USD (derivado del conteo)"
+                                                   FontSize="12.5" FontWeight="SemiBold" Foreground="#1D4ED8"/>
+                                        <TextBlock Text="Se deriva de la fila física en USD; no se captura un conteo USD independiente."
+                                                   FontSize="11" Foreground="#3B82F6" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding DerivedPhysicalUsdTotalDisplay}"
+                                               AutomationProperties.AutomationId="DailyClosure_DerivedPhysicalUsdTotalText"
+                                               FontSize="16" FontWeight="Bold" Foreground="#1D4ED8"
+                                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- S4: electronic methods are informational and auto-reconciled gross server-side. -->
+                            <Border Background="#F8FAFC"
+                                    BorderBrush="#E2E8F0"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="24,12"
+                                    Visibility="{Binding HasElectronicMethodRows, Converter={StaticResource BoolToVis}}"
+                                    AutomationProperties.AutomationId="DailyClosure_ElectronicMethodsSection">
+                                <StackPanel>
+                                    <TextBlock Text="Medios electrónicos (informativos)"
+                                               FontSize="12.5" FontWeight="SemiBold" Foreground="#334155"/>
+                                    <TextBlock Text="Los cobros electrónicos se consolidan automáticamente brutos en el Reporte Z, separados de devoluciones y vueltos electrónicos. No se declaran aquí."
+                                               FontSize="11" Foreground="#64748B" TextWrapping="Wrap" Margin="0,2,0,8"/>
+                                    <ItemsControl ItemsSource="{Binding ElectronicMethodRows}"
+                                                  AutomationProperties.AutomationId="DailyClosure_ElectronicMethodsRows"
+                                                  Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                                                        CornerRadius="6" Padding="10,6" Margin="0,0,0,6">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="{Binding PaymentMethodName}"
+                                                                   FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
+                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Grid.Column="1" Text="Informativo · no editable"
+                                                                   FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
                         <!-- Conteo USD: solo si el metodo USD tuvo cobros en la jornada -->
                         <Border Grid.Row="3"
                                 Background="#FFFFFF"
@@ -888,6 +1135,159 @@
                             </StackPanel>
                         </Border>
                     </Grid>
+                </Border>
+
+                <!-- S7: post-close Reporte Z (Declarado / Sistema / Diferencia + status). -->
+                <Border Style="{StaticResource DailyCardStyle}" Margin="0,16,0,0" Padding="0"
+                        Visibility="{Binding HasClosureReport, Converter={StaticResource BoolToVis}}"
+                        AutomationProperties.AutomationId="DailyClosure_ReportSection">
+                    <StackPanel>
+                        <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
+                            <StackPanel>
+                                <TextBlock Text="Reporte Z del cierre"
+                                           AutomationProperties.AutomationId="DailyClosure_ReportTitle"
+                                           FontSize="14" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                <TextBlock Text="Declarado / Sistema / Diferencia por método de pago según el resultado del cierre."
+                                           FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="130"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="MÉTODO" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="DECLARADO" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" TextAlignment="Right" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="SISTEMA" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" TextAlignment="Right" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="3" Text="DIFERENCIA" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" TextAlignment="Right" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="4" Text="ESTADO" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" TextAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding ClosureReportRows}"
+                                      AutomationProperties.AutomationId="DailyClosure_ReportRows"
+                                      Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#FFFFFF" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="24,10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="130"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding PaymentMethodName}"
+                                                           FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Currency}"
+                                                           FontSize="10.5" Foreground="#64748B"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding DeclaredDisplay}"
+                                                       FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
+                                                       TextAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding SystemDisplay}"
+                                                       FontSize="12" Foreground="#334155"
+                                                       TextAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding DifferenceDisplay}"
+                                                       FontSize="12" FontWeight="Bold" Foreground="{Binding StatusColor}"
+                                                       TextAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                            <Border Grid.Column="4" Background="{Binding StatusBadgeBackground}"
+                                                    CornerRadius="4" Padding="6,2" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding StatusDisplay}"
+                                                           FontSize="10.5" FontWeight="SemiBold"
+                                                           Foreground="{Binding StatusBadgeForeground}"/>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="24,10"
+                                Visibility="{Binding HasClosureObservation, Converter={StaticResource BoolToVis}}"
+                                AutomationProperties.AutomationId="DailyClosure_ClosureObservationPanel">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Observación:" FontSize="11.5" FontWeight="SemiBold" Foreground="#475569"/>
+                                <TextBlock Text="{Binding ClosureObservationDisplay}"
+                                           AutomationProperties.AutomationId="DailyClosure_ClosureObservationText"
+                                           FontSize="11.5" Foreground="#334155" Margin="6,0,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- S4/S7: Vueltos entregados / Vueltos electrónicos (separados de los cobros). -->
+                <Border Style="{StaticResource DailyCardStyle}" Margin="0,16,0,0" Padding="0"
+                        Visibility="{Binding HasElectronicChangeOutflows, Converter={StaticResource BoolToVis}}"
+                        AutomationProperties.AutomationId="DailyClosure_ElectronicChangeOutflowsSection">
+                    <StackPanel>
+                        <Border BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,14">
+                            <StackPanel>
+                                <TextBlock Text="Vueltos entregados / Vueltos electrónicos"
+                                           AutomationProperties.AutomationId="DailyClosure_ElectronicChangeOutflowsTitle"
+                                           FontSize="14" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                <TextBlock Text="Vueltos electrónicos entregados en el turno, separados de los cobros. El vuelto físico entregado ya está reflejado en los montos declarados de efectivo."
+                                           FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="120"/>
+                                    <ColumnDefinition Width="140"/>
+                                    <ColumnDefinition Width="130"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="MÉTODO" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="REFERENCIA" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="2" Text="FACTURA" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="3" Text="FECHA" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="4" Text="MONTO" FontSize="10.5" FontWeight="Bold" Foreground="#64748B" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding ElectronicChangeOutflowRows}"
+                                      AutomationProperties.AutomationId="DailyClosure_ElectronicChangeOutflowsRows"
+                                      Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="#FFFFFF" BorderBrush="#F1F5F9" BorderThickness="0,0,0,1" Padding="24,10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="120"/>
+                                                <ColumnDefinition Width="140"/>
+                                                <ColumnDefinition Width="130"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding PaymentMethodName}"
+                                                       FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding ReferenceDisplay}"
+                                                       FontSize="12" Foreground="#334155" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding InvoiceDisplay}"
+                                                       FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding DateDisplay}"
+                                                       FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding AmountDisplay}"
+                                                       FontSize="12" FontWeight="Bold" Foreground="#0F172A"
+                                                       TextAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                 </Border>
 
                 <!-- S5: Devoluciones / Reembolsos (preview, POST result and by-date reload). -->
@@ -1032,6 +1432,16 @@
                             </Grid>
                         </Border>
 
+                        <Border Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="0,0,0,1" Padding="24,10"
+                                Visibility="{Binding HasCashierBreakdownObservation, Converter={StaticResource BoolToVis}}"
+                                AutomationProperties.AutomationId="DailyClosure_CashierBreakdownObservation">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Observación:" FontSize="11.5" FontWeight="SemiBold" Foreground="#92400E"/>
+                                <TextBlock Text="{Binding CashierBreakdown.Observation}" FontSize="11.5" Foreground="#92400E"
+                                           Margin="6,0,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
                         <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,8"
                                 Visibility="{Binding HasCashierBreakdown, Converter={StaticResource BoolToVis}}">
                             <Grid>
@@ -1146,8 +1556,9 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Model A (S2): fondo inicial del siguiente turno -->
-                <Border Style="{StaticResource DailyCardStyle}" Margin="0,16,0,0" Padding="20">
+                <!-- Model A (S2): fondo inicial del siguiente turno (hidden/ignored for blind Cashier). -->
+                <Border Style="{StaticResource DailyCardStyle}" Margin="0,16,0,0" Padding="20"
+                        Visibility="{Binding ShowNextOpeningFunds, Converter={StaticResource BoolToVis}}">
                     <StackPanel>
                         <TextBlock Text="Fondo inicial siguiente turno" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A"/>
                         <TextBlock Text="Opcional: déjelo vacío para conservar el comportamiento anterior o ingrese 0 para abrir en cero."
@@ -1226,6 +1637,23 @@
                                            VerticalAlignment="Center"
                                            Typography.NumeralAlignment="Tabular"/>
                             </Grid>
+
+                            <!-- S5: required discrepancy observation notice while recount is active. -->
+                            <Border Background="#FEF2F2"
+                                    BorderBrush="#FECACA"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="10,7"
+                                    Margin="0,10,0,0"
+                                    Visibility="{Binding RequiresDiscrepancyNote, Converter={StaticResource BoolToVis}}"
+                                    AutomationProperties.AutomationId="DailyClosure_DiscrepancyObservationLabel">
+                                <StackPanel>
+                                    <TextBlock Text="Observación de diferencia"
+                                               FontSize="12" FontWeight="Bold" Foreground="#991B1B"/>
+                                    <TextBlock Text="Si la diferencia continúa fuera de tolerancia, debe explicar la diferencia aquí antes de confirmar."
+                                               FontSize="11" Foreground="#B91C1C" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
 
                             <Border Style="{StaticResource DailyObservationFrameStyle}" Margin="0,10,0,0">
                                 <Grid>

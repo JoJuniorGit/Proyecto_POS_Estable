@@ -271,7 +271,7 @@ public class ModelAWpfPermissionsAndBreakdownTests
     }
 
     [Fact]
-    public async Task CloseCashDrawer_CashierWithGrant_ForwardsNextOpeningFunds()
+    public async Task CloseCashDrawer_ManagerWithGrant_ForwardsNextOpeningFunds()
     {
         var cash = new Mock<ICashDrawerService>();
         cash.Setup(s => s.GetActiveSessionAsync())
@@ -286,7 +286,7 @@ public class ModelAWpfPermissionsAndBreakdownTests
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(r => r.CurrentRate).Returns(50m);
 
-        var vm = NewCashDrawerViewModel(cash, rate, dialog, Session(UserRole.Cashier, canCloseCashDrawer: true));
+        var vm = NewCashDrawerViewModel(cash, rate, dialog, Session(UserRole.Manager, canCloseCashDrawer: true));
         vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
         vm.NextOpeningFundLocalText = "100";
         vm.NextOpeningFundUsdText = "10";
@@ -315,7 +315,7 @@ public class ModelAWpfPermissionsAndBreakdownTests
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(r => r.CurrentRate).Returns(50m);
 
-        var vm = NewCashDrawerViewModel(cash, rate, dialog, Session(UserRole.Cashier, canCloseCashDrawer: true));
+        var vm = NewCashDrawerViewModel(cash, rate, dialog, Session(UserRole.Manager, canCloseCashDrawer: true));
         vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
         // Stale VM fallback texts must not win over (or double-send with) the dialog result.
         vm.NextOpeningFundLocalText = "100";
@@ -330,24 +330,27 @@ public class ModelAWpfPermissionsAndBreakdownTests
     }
 
     [Fact]
-    public async Task CloseCashDrawer_CashierWithoutGrant_BlockedWithPermissionMessage()
+    public async Task CloseCashDrawer_ManagerRole_UsesManualDialogAndClosesSession()
     {
         var cash = new Mock<ICashDrawerService>();
+        cash.Setup(s => s.GetActiveSessionAsync())
+            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open });
+        cash.Setup(s => s.CloseSessionAsync(700m, 50m, null, 3, null, null))
+            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
         var dialog = new Mock<IDialogService>();
+        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, null, false))
+            .ReturnsAsync(new CashDrawerCloseResult(700m, null));
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(r => r.CurrentRate).Returns(50m);
 
-        var vm = NewCashDrawerViewModel(cash, rate, dialog, Session(UserRole.Cashier));
+        var vm = NewCashDrawerViewModel(cash, rate, dialog, Session(UserRole.Manager));
         vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
 
         await vm.CloseCashDrawerCommand.ExecuteAsync(null);
 
-        dialog.Verify(d => d.ShowWarning("Cierre de Caja", It.Is<string>(m => m.Contains("permiso"))), Times.Once);
-        dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
-            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()), Times.Never);
-        cash.Verify(s => s.CloseSessionAsync(
-            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<int?>(),
-            It.IsAny<decimal?>(), It.IsAny<decimal?>()), Times.Never);
+        dialog.Verify(d => d.ShowWarning("Cierre de Caja", It.IsAny<string>()), Times.Never);
+        dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, null, false), Times.Once);
+        cash.Verify(s => s.CloseSessionAsync(700m, 50m, null, 3, null, null), Times.Once);
     }
 
     private static (DailyClosureViewModel Vm, Mock<IDailyClosureClientService> Closure, Mock<IDialogService> Dialog)
@@ -366,9 +369,9 @@ public class ModelAWpfPermissionsAndBreakdownTests
     }
 
     [Fact]
-    public async Task ConfirmClosure_CashierWithDailyGrant_ForwardsNextOpeningFunds()
+    public async Task ConfirmClosure_ManagerWithDailyGrant_ForwardsNextOpeningFunds()
     {
-        var (vm, closure, _) = NewDailyViewModel(Session(UserRole.Cashier, canCloseDailySales: true));
+        var (vm, closure, _) = NewDailyViewModel(Session(UserRole.Manager, canCloseDailySales: true));
         closure.Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
             .ReturnsAsync(new DailyClosureDto { Id = 9 });
 
@@ -392,6 +395,7 @@ public class ModelAWpfPermissionsAndBreakdownTests
         // Model A (S3 advisory): without the grant, LoadExpectedTotals skips the server call.
         await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
         closure.Verify(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()), Times.Never);
+        closure.Verify(s => s.GetCurrentShiftPaymentMethodsAsync(It.IsAny<CancellationToken>()), Times.Never);
         vm.DetailRows.Add(new ClosureDetailRow(1, "Efectivo", 500m, () => { }));
         vm.DetailRows[0].ActualAmountBsS = 500m;
 
@@ -418,6 +422,7 @@ public class ModelAWpfPermissionsAndBreakdownTests
         Assert.Equal(string.Empty, vm.NextOpeningFundLocalText);
         Assert.Equal(string.Empty, vm.NextOpeningFundUsdText);
         closure.Verify(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()), Times.Never);
+        closure.Verify(s => s.GetCurrentShiftPaymentMethodsAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Desktop.Client.Services;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -26,7 +27,8 @@ public partial class ClosureDetailRow : ObservableObject
         Action onChanged,
         string? currency = null,
         decimal? expectedAmountUsd = null,
-        decimal exchangeRate = 0m)
+        decimal exchangeRate = 0m,
+        bool isPhysicalCash = true)
     {
         _paymentMethodId = paymentMethodId;
         _paymentMethodName = paymentMethodName;
@@ -35,6 +37,8 @@ public partial class ClosureDetailRow : ObservableObject
         Currency = currency;
         ExpectedAmountUsd = expectedAmountUsd;
         ExchangeRate = exchangeRate;
+        IsPhysicalCash = isPhysicalCash;
+        DenominationCalculator = new DenominationCalculatorViewModel(currency, total => ActualAmountBsS = total);
     }
 
     private int _paymentMethodId;
@@ -45,6 +49,14 @@ public partial class ClosureDetailRow : ObservableObject
 
     /// <summary>Moneda persistida del método, para distinguir el arqueo USD.</summary>
     public string? Currency { get; }
+
+    /// <summary>S3: true for physical cash methods; electronic methods are informational only.</summary>
+    public bool IsPhysicalCash { get; }
+
+    public bool IsElectronic => !IsPhysicalCash;
+
+    /// <summary>S3: UI-only bill/coin counter that sums directly into this row's declared amount.</summary>
+    public DenominationCalculatorViewModel DenominationCalculator { get; }
 
     public bool IsUsd => string.Equals(Currency, "USD", StringComparison.OrdinalIgnoreCase);
 
@@ -299,6 +311,21 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     public bool CanToggleBlindClosing => UserSession?.IsAdmin == true;
 
     /// <summary>
+    /// S1/S3: Cashier blind closure mode (blind metadata + physical declarations only).
+    /// Legacy null session, Admin and Manager keep the existing closure path.
+    /// </summary>
+    public bool IsCashierBlindClosure => UserSession?.IsCashier == true;
+
+    public bool IsNonCashierClosure => !IsCashierBlindClosure;
+
+    /// <summary>S3/S6: next-opening fund overrides are hidden/ignored for blind Cashier only.</summary>
+    public bool ShowNextOpeningFunds => !IsCashierBlindClosure;
+
+    public bool ShowLegacyBlindSubtitle => IsBlindClosing && !IsCashierBlindClosure;
+
+    public bool ShowStandardMethodsSubtitle => !IsBlindClosing && !IsCashierBlindClosure;
+
+    /// <summary>
     /// Residual 8.187-8.188: el arqueo USD esperado/diferencia solo se muestra a supervisores,
     /// igual que el esperado Bs.S (blind closing 8.153). El cajero conserva el conteo ciego.
     /// </summary>
@@ -388,6 +415,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             if (SetProperty(ref _cashierBreakdown, value))
             {
                 OnPropertyChanged(nameof(HasCashierBreakdown));
+                OnPropertyChanged(nameof(HasCashierBreakdownObservation));
                 OnPropertyChanged(nameof(StoreGrandTotalLocalDisplay));
                 OnPropertyChanged(nameof(StoreGrandTotalUsdDisplay));
             }
@@ -395,6 +423,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     }
 
     public bool HasCashierBreakdown => CashierBreakdown != null;
+
+    public bool HasCashierBreakdownObservation => !string.IsNullOrWhiteSpace(CashierBreakdown?.Observation);
 
     public string StoreGrandTotalLocalDisplay => CashierBreakdown?.StoreGrandTotal is { } total
         ? CurrencyDisplay.FormatSecondary(total.NetExpectedLocal)
@@ -455,9 +485,61 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     /// el conteo fisico es obligatorio; sin actividad no se muestra ni se envia.
     /// </summary>
     public bool HasUsdActivity => DetailRows.Any(row => row.IsUsd
-        && (row.ExpectedAmountBsS != 0m || (row.ExpectedAmountUsd ?? 0m) != 0m));
+        && (IsCashierBlindClosure
+            || row.ExpectedAmountBsS != 0m
+            || (row.ExpectedAmountUsd ?? 0m) != 0m));
 
-    public bool ShowUsdCount => !CurrencyDisplay.IsSingle && HasUsdActivity;
+    /// <summary>S3: cashier blind never shows the standalone duplicate USD count input.</summary>
+    public bool ShowUsdCount => !IsCashierBlindClosure && !CurrencyDisplay.IsSingle && HasUsdActivity;
+
+    /// <summary>S3: declaration inputs are rendered only for physical cash rows.</summary>
+    public IEnumerable<ClosureDetailRow> PhysicalCashRows => DetailRows.Where(row => row.IsPhysicalCash);
+
+    public IEnumerable<ClosureDetailRow> ElectronicMethodRows => DetailRows.Where(row => row.IsElectronic);
+
+    public bool HasPhysicalCashRows => DetailRows.Any(row => row.IsPhysicalCash);
+
+    public bool HasElectronicMethodRows => DetailRows.Any(row => row.IsElectronic);
+
+    public bool HasPhysicalUsdRow => DetailRows.Any(row => row.IsPhysicalCash && row.IsUsd);
+
+    /// <summary>S3: single derived physical USD total = sum of physical USD rows' declared amounts.</summary>
+    public decimal DerivedPhysicalUsdTotal => DetailRows
+        .Where(row => row.IsPhysicalCash && row.IsUsd)
+        .Sum(row => row.ActualAmountBsS);
+
+    public string DerivedPhysicalUsdTotalDisplay => $"$ {CurrencyDisplay.Number(DerivedPhysicalUsdTotal)}";
+
+    public bool ShowDerivedPhysicalUsdTotal => IsCashierBlindClosure && HasPhysicalUsdRow;
+
+    private bool _isRecountRequired;
+    public bool IsRecountRequired
+    {
+        get => _isRecountRequired;
+        set
+        {
+            if (SetProperty(ref _isRecountRequired, value))
+            {
+                OnPropertyChanged(nameof(RequiresDiscrepancyNote));
+            }
+        }
+    }
+
+    /// <summary>S5: alias used by the discrepancy observation notice and tests.</summary>
+    public bool RequiresDiscrepancyNote => IsRecountRequired;
+
+    private string? _blindRecountMessage;
+    public string? BlindRecountMessage
+    {
+        get => _blindRecountMessage;
+        set => SetProperty(ref _blindRecountMessage, value);
+    }
+
+    private void ResetRecountState()
+    {
+        IsRecountRequired = false;
+        BlindRecountMessage = null;
+    }
 
     public DailyClosureViewModel(IDailyClosureClientService closureService, IDialogService dialogService, UserSession? userSession = null, IFilePickerDialog? filePicker = null)
     {
@@ -471,6 +553,20 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
 
         DetailRows.CollectionChanged += (_, _) =>
         {
+            OnPropertyChanged(nameof(PhysicalCashRows));
+            OnPropertyChanged(nameof(ElectronicMethodRows));
+            OnPropertyChanged(nameof(HasPhysicalCashRows));
+            OnPropertyChanged(nameof(HasElectronicMethodRows));
+            OnPropertyChanged(nameof(HasPhysicalUsdRow));
+            OnPropertyChanged(nameof(ShowDerivedPhysicalUsdTotal));
+            OnPropertyChanged(nameof(DerivedPhysicalUsdTotal));
+            OnPropertyChanged(nameof(DerivedPhysicalUsdTotalDisplay));
+            OnPropertyChanged(nameof(PaymentMethodCount));
+            OnPropertyChanged(nameof(DeclaredMethodCount));
+            OnPropertyChanged(nameof(DeclaredMethodsProgress));
+            OnPropertyChanged(nameof(DeclaredMethodsSummary));
+            OnPropertyChanged(nameof(CanEqualize));
+            OnPropertyChanged(nameof(IsEmptyStateVisible));
             OnPropertyChanged(nameof(CanConfirmClosure));
             ConfirmClosureCommand.NotifyCanExecuteChanged();
             NotifyExportStateChanged();
@@ -497,6 +593,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     public void ResetForLogout()
     {
         ResetClosureAttempt();
+        ResetRecountState();
         DetailRows.Clear();
         SetElectronicRefunds(null);
         RefundMethodGroups.Clear();
@@ -524,11 +621,29 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         SetBlindClosingForRole(UserSession?.IsCashier == true);
 
         OnPropertyChanged(nameof(IsDailyClosurePermissionDenied));
+        OnPropertyChanged(nameof(IsCashierBlindClosure));
+        OnPropertyChanged(nameof(IsNonCashierClosure));
+        OnPropertyChanged(nameof(ShowNextOpeningFunds));
+        OnPropertyChanged(nameof(ShowLegacyBlindSubtitle));
+        OnPropertyChanged(nameof(ShowStandardMethodsSubtitle));
         OnPropertyChanged(nameof(CanToggleBlindClosing));
         OnPropertyChanged(nameof(CanViewExpectedUsd));
         OnPropertyChanged(nameof(CanViewCashierBreakdown));
         OnPropertyChanged(nameof(CanViewUsdExpected));
         OnPropertyChanged(nameof(ShowUsdReconciliation));
+        OnPropertyChanged(nameof(ShowUsdCount));
+        OnPropertyChanged(nameof(ShowDerivedPhysicalUsdTotal));
+        OnPropertyChanged(nameof(DerivedPhysicalUsdTotal));
+        OnPropertyChanged(nameof(DerivedPhysicalUsdTotalDisplay));
+        OnPropertyChanged(nameof(HasPhysicalUsdRow));
+        OnPropertyChanged(nameof(PhysicalCashRows));
+        OnPropertyChanged(nameof(ElectronicMethodRows));
+        OnPropertyChanged(nameof(HasPhysicalCashRows));
+        OnPropertyChanged(nameof(HasElectronicMethodRows));
+        OnPropertyChanged(nameof(DeclaredMethodCount));
+        OnPropertyChanged(nameof(PaymentMethodCount));
+        OnPropertyChanged(nameof(DeclaredMethodsProgress));
+        OnPropertyChanged(nameof(DeclaredMethodsSummary));
         OnPropertyChanged(nameof(ExpectedClosingBalanceUsdDisplay));
         OnPropertyChanged(nameof(DifferenceUsdDisplay));
         OnPropertyChanged(nameof(CanConfirmClosure));
@@ -569,6 +684,10 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         OnPropertyChanged(nameof(ShowUsdReconciliation));
         OnPropertyChanged(nameof(ExpectedClosingBalanceUsdDisplay));
         OnPropertyChanged(nameof(DifferenceUsdDisplay));
+        OnPropertyChanged(nameof(ShowLegacyBlindSubtitle));
+        OnPropertyChanged(nameof(ShowStandardMethodsSubtitle));
+        OnPropertyChanged(nameof(HasUsdActivity));
+        OnPropertyChanged(nameof(ShowUsdCount));
         OnPropertyChanged(nameof(CanEqualize));
         OnPropertyChanged(nameof(CanConfirmClosure));
         ConfirmClosureCommand.NotifyCanExecuteChanged();
@@ -640,6 +759,10 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                 OnPropertyChanged(nameof(ShowUsdReconciliation));
                 OnPropertyChanged(nameof(ExpectedClosingBalanceUsdDisplay));
                 OnPropertyChanged(nameof(DifferenceUsdDisplay));
+                OnPropertyChanged(nameof(ShowLegacyBlindSubtitle));
+                OnPropertyChanged(nameof(ShowStandardMethodsSubtitle));
+                OnPropertyChanged(nameof(HasUsdActivity));
+                OnPropertyChanged(nameof(ShowUsdCount));
                 OnPropertyChanged(nameof(CanEqualize));
             }
         }
@@ -698,6 +821,11 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                     value?.RefundsByMethod,
                     value?.RefundItems,
                     preserveExistingWhenEmpty: true);
+                ApplyClosureResultSnapshot(value);
+                if (!string.IsNullOrWhiteSpace(value?.Observation))
+                {
+                    Observation = value!.Observation;
+                }
                 OnPropertyChanged(nameof(HasUsdClosureResult));
                 OnPropertyChanged(nameof(ShowUsdReconciliation));
                 OnPropertyChanged(nameof(ExpectedClosingBalanceUsdDisplay));
@@ -847,9 +975,13 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
 
     public bool CanEqualize => !IsBlindClosing && DetailRows.Count > 0;
 
-    public int PaymentMethodCount => DetailRows.Count;
+    public int PaymentMethodCount => IsCashierBlindClosure
+        ? DetailRows.Count(r => r.IsPhysicalCash)
+        : DetailRows.Count;
 
-    public int DeclaredMethodCount => DetailRows.Count(r => r.ActualAmountBsS != 0m);
+    public int DeclaredMethodCount => IsCashierBlindClosure
+        ? DetailRows.Count(r => r.IsPhysicalCash && r.ActualAmountBsS != 0m)
+        : DetailRows.Count(r => r.ActualAmountBsS != 0m);
 
     public double DeclaredMethodsProgress => PaymentMethodCount == 0
         ? 0d
@@ -925,7 +1057,10 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     }
 
     /// <summary>The command must never fire while loading, after a saved closure, with no rows, or without the per-user permission.</summary>
-    public bool CanConfirmClosure => HasDailyClosurePermission && !IsLoading && !IsSaved && DetailRows.Count > 0;
+    public bool CanConfirmClosure => HasDailyClosurePermission && !IsLoading && !IsSaved
+        && (IsCashierBlindClosure
+            ? DetailRows.Any(r => r.IsPhysicalCash)
+            : DetailRows.Count > 0);
 
     /// <summary>
     /// Permite exportar desde el cierre oficial devuelto por el servidor o desde el borrador
@@ -945,8 +1080,11 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     {
         // S5: las tarjetas son Bs.S. El esperado usa el equivalente Bs.S del API; el declarado
         // convierte la fila USD nativa con la tasa del preview (identico al servidor).
+        var declaredRows = IsCashierBlindClosure
+            ? DetailRows.Where(r => r.IsPhysicalCash)
+            : DetailRows;
         TotalExpectedBsS = DetailRows.Sum(r => r.ExpectedAmountBsS);
-        TotalActualBsS = DetailRows.Sum(r => r.ActualAmountBsSEquivalent);
+        TotalActualBsS = declaredRows.Sum(r => r.ActualAmountBsSEquivalent);
         TotalDifferenceBsS = TotalActualBsS - TotalExpectedBsS;
         OnPropertyChanged(nameof(DifferenceStatusLabel));
         OnPropertyChanged(nameof(DifferenceStatusColor));
@@ -965,6 +1103,14 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         OnPropertyChanged(nameof(CanEqualize));
         OnPropertyChanged(nameof(HasUsdActivity));
         OnPropertyChanged(nameof(ShowUsdCount));
+        OnPropertyChanged(nameof(PhysicalCashRows));
+        OnPropertyChanged(nameof(ElectronicMethodRows));
+        OnPropertyChanged(nameof(HasPhysicalCashRows));
+        OnPropertyChanged(nameof(HasElectronicMethodRows));
+        OnPropertyChanged(nameof(HasPhysicalUsdRow));
+        OnPropertyChanged(nameof(DerivedPhysicalUsdTotal));
+        OnPropertyChanged(nameof(DerivedPhysicalUsdTotalDisplay));
+        OnPropertyChanged(nameof(ShowDerivedPhysicalUsdTotal));
     }
 
     [RelayCommand]
@@ -1001,6 +1147,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         LastCreatedClosure = null;
         NextOpeningFundLocalText = string.Empty;
         NextOpeningFundUsdText = string.Empty;
+        ResetRecountState();
         IsSaved = false;
         OnPropertyChanged(nameof(IsDailyClosurePermissionDenied));
     }
@@ -1025,11 +1172,20 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         }
 
         ResetClosureAttempt();
+        ResetRecountState();
         HasConflictRecoveryFailure = false;
         IsLoading = true;
         IsSaved = false;
         try
         {
+            if (IsCashierBlindClosure)
+            {
+                // S2/S3: Cashier blind closure uses only the blind metadata endpoint; expected
+                // totals/preview are never requested and expected amounts never leak.
+                await LoadCashierBlindPaymentMethodsAsync();
+                return;
+            }
+
             // S4/S5: el preview es la fuente canonica (tasa + esperados + devoluciones). Si el
             // servidor es legacy (endpoint ausente -> null) se conserva expected-totals.
             var previewTask = _closureService.GetPreviewAsync(DateTime.UtcNow);
@@ -1066,7 +1222,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                     RecalculateTotals,
                     t.PaymentMethodCurrency,
                     t.ExpectedAmountUsd,
-                    exchangeRate));
+                    exchangeRate,
+                    t.IsCash));
             }
 
             // El bloque USD solo existe si el metodo USD tuvo actividad en la jornada. Al
@@ -1101,12 +1258,50 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         }
         catch (Exception ex)
         {
-            _dialogService.ShowError("Error", $"Error al cargar totales esperados: {ex.Message}");
+            _dialogService.ShowError(
+                "Error",
+                IsCashierBlindClosure
+                    ? $"Error al cargar métodos de pago del turno: {ex.Message}"
+                    : $"Error al cargar totales esperados: {ex.Message}");
         }
         finally
         {
             IsLoading = false;
         }
+    }
+
+    private async Task LoadCashierBlindPaymentMethodsAsync()
+    {
+        var methods = await _closureService.GetCurrentShiftPaymentMethodsAsync();
+        var list = (methods ?? new List<ShiftPaymentMethodClientDto>())
+            .Where(method => method != null)
+            .ToList();
+        decimal exchangeRate = list
+            .Select(method => method.ExchangeRate)
+            .FirstOrDefault(rate => rate > 0m);
+        if (exchangeRate <= 0m)
+        {
+            exchangeRate = LastCreatedClosure?.ExchangeRate ?? 0m;
+        }
+
+        DetailRows.Clear();
+        foreach (var method in list)
+        {
+            // Expected values stay zero on the client as well: the blind metadata endpoint
+            // never publishes them, so the form cannot expose or submit an expected figure.
+            DetailRows.Add(new ClosureDetailRow(
+                method.Id,
+                string.IsNullOrWhiteSpace(method.Name) ? "—" : method.Name,
+                0m,
+                RecalculateTotals,
+                method.Currency,
+                null,
+                exchangeRate,
+                method.IsCash));
+        }
+
+        ActualClosingBalanceUsdText = string.Empty;
+        RecalculateTotals();
     }
 
     private static string FormatRowNativeAmount(ClosureDetailRow row, decimal amount)
@@ -1124,9 +1319,46 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         var userName = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Usuario";
         var dateStr = LocalClosureNow().ToString("dd/MM/yyyy HH:mm");
 
-        if (IsBlindClosing)
+        if (IsCashierBlindClosure)
         {
-            // Cashier Mode (Blind) - ONLY DECLARED AMOUNTS
+            // S7: Cashier confirmation lists ONLY declared physical existences; never expected,
+            // system or difference amounts.
+            var physicalRows = DetailRows.Where(row => row.IsPhysicalCash).ToList();
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("=== RESUMEN DE ARQUEO A CIEGAS ===");
+            sb.AppendLine($"Fecha: {dateStr}");
+            sb.AppendLine($"Cajero: {userName}");
+            sb.AppendLine();
+            sb.AppendLine("EXISTENCIAS FÍSICAS DECLARADAS:");
+            foreach (var row in physicalRows)
+            {
+                sb.AppendLine($"• {row.PaymentMethodName}: {FormatRowNativeAmount(row, row.ActualAmountBsS)}");
+            }
+            sb.AppendLine("-----------------------------------");
+            sb.AppendLine($"TOTAL DECLARADO: {CurrencyDisplay.FormatSecondary(TotalActualBsS)}");
+            if (HasPhysicalUsdRow)
+            {
+                sb.AppendLine($"EFECTIVO USD DECLARADO: {DerivedPhysicalUsdTotalDisplay}");
+            }
+
+            bool allZero = physicalRows.Sum(row => row.ActualAmountBsS) == 0m;
+            if (allZero)
+            {
+                sb.AppendLine();
+                sb.AppendLine("ADVERTENCIA: TODOS LOS MONTOS DECLARADOS DE EFECTIVO FÍSICO SON CERO. Confirma que la gaveta realmente no contiene efectivo.");
+            }
+            if (!string.IsNullOrWhiteSpace(Observation))
+            {
+                sb.AppendLine($"Observaciones: {Observation}");
+            }
+            sb.AppendLine(allZero
+                ? "\n¿Confirma que desea registrar el cierre con existencias físicas en cero?"
+                : "\n¿Desea confirmar y registrar este arqueo a ciegas?");
+            return sb.ToString();
+        }
+        else if (IsBlindClosing)
+        {
+            // Admin manual blind mode - ONLY DECLARED AMOUNTS
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("=== RESUMEN DE ARQUEO A CIEGAS ===");
             sb.AppendLine($"Fecha: {dateStr}");
@@ -1234,7 +1466,21 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             return;
         }
 
-        if (!TryGetActualClosingBalanceUsd(out decimal? actualClosingBalanceUsd, out string? usdError))
+        if (IsCashierBlindClosure && !DetailRows.Any(r => r.IsPhysicalCash))
+        {
+            _dialogService.ShowWarning("Advertencia", "No hay métodos de efectivo físico para declarar en el cierre.");
+            return;
+        }
+
+        decimal? actualClosingBalanceUsd = null;
+        if (IsCashierBlindClosure)
+        {
+            // S3: single derived physical USD total; only sent when a physical USD method exists.
+            actualClosingBalanceUsd = HasPhysicalUsdRow
+                ? Math.Round(DerivedPhysicalUsdTotal, 4, MidpointRounding.AwayFromZero)
+                : null;
+        }
+        else if (!TryGetActualClosingBalanceUsd(out actualClosingBalanceUsd, out string? usdError))
         {
             _dialogService.ShowWarning(
                 "Advertencia",
@@ -1242,10 +1488,15 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             return;
         }
 
-        if (!TryGetNextOpeningFunds(out decimal? nextOpeningFundLocal, out decimal? nextOpeningFundUsd, out string? fundError))
+        decimal? nextOpeningFundLocal = null;
+        decimal? nextOpeningFundUsd = null;
+        if (!IsCashierBlindClosure)
         {
-            _dialogService.ShowWarning("Advertencia", fundError ?? "Ingrese un fondo inicial siguiente turno válido o déjelo vacío.");
-            return;
+            if (!TryGetNextOpeningFunds(out nextOpeningFundLocal, out nextOpeningFundUsd, out string? fundError))
+            {
+                _dialogService.ShowWarning("Advertencia", fundError ?? "Ingrese un fondo inicial siguiente turno válido o déjelo vacío.");
+                return;
+            }
         }
 
         string confirmMessage = BuildConfirmationMessage(actualClosingBalanceUsd);
@@ -1254,6 +1505,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         bool confirmed = _dialogService.ShowConfirm(dialogTitle, confirmMessage);
         if (!confirmed) return;
 
+        bool isRecountConfirmation = IsCashierBlindClosure && IsRecountRequired;
         var request = new Services.CreateClosureRequest
         {
             UserId = UserSession?.CurrentUser?.Name ?? UserSession?.CurrentUser?.Cedula ?? "Admin",
@@ -1261,18 +1513,22 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             ActualClosingBalanceUsd = actualClosingBalanceUsd,
             NextOpeningFundLocal = nextOpeningFundLocal,
             NextOpeningFundUsd = nextOpeningFundUsd,
-            Details = DetailRows.Select(r => new Services.CreateClosureDetailRequest
-            {
-                PaymentMethodId = r.PaymentMethodId,
-                PaymentMethodName = r.PaymentMethodName,
-                ExpectedAmountBsS = r.ExpectedAmountBsS,
-                // S5: el backend interpreta ActualAmountBsS como nativo (USD * tasa para USD).
-                ActualAmountBsS = Math.Max(0m, r.ActualAmountBsS)
-            }).ToList()
+            ConfirmDiscrepancy = isRecountConfirmation,
+            Notes = isRecountConfirmation ? Observation?.Trim() : null,
+            Details = (IsCashierBlindClosure ? DetailRows.Where(r => r.IsPhysicalCash) : DetailRows)
+                .Select(r => new Services.CreateClosureDetailRequest
+                {
+                    PaymentMethodId = r.PaymentMethodId,
+                    PaymentMethodName = r.PaymentMethodName,
+                    ExpectedAmountBsS = IsCashierBlindClosure ? 0m : r.ExpectedAmountBsS,
+                    // S5: el backend interpreta ActualAmountBsS como nativo (USD * tasa para USD).
+                    ActualAmountBsS = Math.Max(0m, r.ActualAmountBsS)
+                }).ToList()
         };
 
         // Signature excludes the frozen date/key: retrying the same declared payload replays the
         // exact closure (server hash includes ClosureDate); editing any amount rotates both.
+        // S5: recount confirmation/notes also rotate the attempt so Attempt 2 gets a fresh key.
         string signature = IdempotentAttemptSignature.Build(new
         {
             request.UserId,
@@ -1280,6 +1536,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             request.ActualClosingBalanceUsd,
             request.NextOpeningFundLocal,
             request.NextOpeningFundUsd,
+            request.ConfirmDiscrepancy,
+            request.Notes,
             Details = request.Details.Select(d => new
             {
                 d.PaymentMethodId,
@@ -1303,6 +1561,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         {
             HasConflictRecoveryFailure = false;
             LastCreatedClosure = await _closureService.CreateClosureAsync(request, idempotencyKey);
+            ResetRecountState();
             NextOpeningFundLocalText = string.Empty;
             NextOpeningFundUsdText = string.Empty;
             ResetClosureAttempt();
@@ -1317,6 +1576,14 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             await LoadExpectedTotalsAsync();
             IsSaved = true;
             await LoadCashierBreakdownAsync();
+        }
+        catch (BlindRecountRequiredException ex)
+        {
+            // S5: keep the form editable and re-confirm without revealing expected values.
+            IsRecountRequired = true;
+            BlindRecountMessage = string.IsNullOrWhiteSpace(ex.Message)
+                ? BlindRecountRequiredException.DefaultMessage
+                : ex.Message;
         }
         catch (DailyClosureConflictException ex)
         {
@@ -1339,6 +1606,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             {
                 HasConflictRecoveryFailure = false;
                 LastCreatedClosure = serverClosure;
+                ResetRecountState();
                 NextOpeningFundLocalText = string.Empty;
                 NextOpeningFundUsdText = string.Empty;
                 ResetClosureAttempt();
@@ -1424,6 +1692,19 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         decimal totalActualBsS = closure?.TotalActualBsS ?? TotalActualBsS;
         decimal totalExpectedBsS = closure?.TotalExpectedBsS ?? TotalExpectedBsS;
         decimal totalDifferenceBsS = closure?.TotalDifferenceBsS ?? TotalDifferenceBsS;
+        if (closure?.Details is { Count: > 0 }
+            && totalActualBsS == 0m
+            && totalExpectedBsS == 0m
+            && totalDifferenceBsS == 0m)
+        {
+            // POST CloseShiftResult publishes native report details only; derive Bs.S totals.
+            ComputeReceiptTotalsFromDetails(
+                closure.Details,
+                closure.ExchangeRate,
+                out totalExpectedBsS,
+                out totalActualBsS,
+                out totalDifferenceBsS);
+        }
         string? observation = closure != null ? closure.Observation : Observation;
 
         string receiptContent = BuildExportReceiptText(
@@ -1468,14 +1749,15 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         var dateStr = localTime.ToString("dd/MM/yyyy HH:mm:ss");
         var sb = new System.Text.StringBuilder();
 
+        int closureNumber = closure == null ? 0 : (closure.Id > 0 ? closure.Id : closure.ClosureId);
         if (IsBlindClosing)
         {
             sb.AppendLine("=========================================");
             sb.AppendLine("      COMPROBANTE DE ARQUEO A CIEGAS     ");
             sb.AppendLine("=========================================");
-            if (closure?.Id > 0)
+            if (closureNumber > 0)
             {
-                sb.AppendLine($"Cierre N°:  #{closure.Id}");
+                sb.AppendLine($"Cierre N°:  #{closureNumber}");
             }
             sb.AppendLine($"Fecha/Hora: {dateStr}");
             sb.AppendLine($"Cajero:     {userName}");
@@ -1487,7 +1769,8 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             sb.AppendLine("MÉTODOS DE PAGO DECLARADOS:");
             foreach (var row in details)
             {
-                sb.AppendLine($"  {row.PaymentMethodName,-22} {CurrencyDisplay.FormatSecondary(row.ActualAmountBsS),10}");
+                string declaredText = FormatDetailAmountForReceipt(row, GetDeclaredAmountForReceipt(row));
+                sb.AppendLine($"  {row.PaymentMethodName,-22} {declaredText,10}");
             }
             sb.AppendLine("-----------------------------------------");
             sb.AppendLine($"TOTAL DECLARADO:         {CurrencyDisplay.FormatSecondary(totalActualBsS),10}");
@@ -1506,9 +1789,9 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             sb.AppendLine("=========================================");
             sb.AppendLine(" COMPROBANTE DE CIERRE Y AUDITORÍA DE CAJA ");
             sb.AppendLine("=========================================");
-            if (closure?.Id > 0)
+            if (closureNumber > 0)
             {
-                sb.AppendLine($"Cierre N°:     #{closure.Id}");
+                sb.AppendLine($"Cierre N°:     #{closureNumber}");
             }
             sb.AppendLine($"Fecha/Hora:    {dateStr}");
             sb.AppendLine($"Administrador: {userName}");
@@ -1520,8 +1803,11 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             sb.AppendLine("DETALLE DE ARQUEO DE MÉTODOS DE PAGO:");
             foreach (var row in details)
             {
+                string declaredText = FormatDetailAmountForReceipt(row, GetDeclaredAmountForReceipt(row));
+                string expectedText = FormatDetailAmountForReceipt(row, GetSystemAmountForReceipt(row));
+                string differenceText = FormatDetailAmountForReceipt(row, GetDifferenceForReceipt(row));
                 sb.AppendLine($"  {row.PaymentMethodName}");
-                sb.AppendLine($"    Declarado: {CurrencyDisplay.FormatSecondary(row.ActualAmountBsS)} | Esperado: {CurrencyDisplay.FormatSecondary(row.ExpectedAmountBsS)} | Dif: {CurrencyDisplay.FormatSecondary(row.DifferenceBsS)}");
+                sb.AppendLine($"    Declarado: {declaredText} | Esperado: {expectedText} | Dif: {differenceText}");
             }
             sb.AppendLine("-----------------------------------------");
             sb.AppendLine($"TOTAL DECLARADO:  {CurrencyDisplay.FormatSecondary(totalActualBsS),10}");

@@ -46,6 +46,8 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
                 OnPropertyChanged(nameof(CanOpenCashDrawer));
                 OnPropertyChanged(nameof(CanUsePettyCash));
                 OnPropertyChanged(nameof(CanCloseCashDrawer));
+                OnPropertyChanged(nameof(CanStartBlindShiftClose));
+                OnPropertyChanged(nameof(ShowCloseCashDrawerAction));
                 if (value is null)
                 {
                     IsPettyCashPanelOpen = false;
@@ -1225,6 +1227,10 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         OnPropertyChanged(nameof(CanViewCashMovements));
         OnPropertyChanged(nameof(CanUsePettyCash));
         OnPropertyChanged(nameof(CanCloseCashDrawer));
+        OnPropertyChanged(nameof(CanStartBlindShiftClose));
+        OnPropertyChanged(nameof(ShowCloseCashDrawerAction));
+        OnPropertyChanged(nameof(CloseCashDrawerActionLabel));
+        OnPropertyChanged(nameof(CloseCashDrawerActionToolTip));
         OnPropertyChanged(nameof(CanOpenCashDrawer));
         OnPropertyChanged(nameof(IsSessionActive));
         OnPropertyChanged(nameof(IsSessionInactive));
