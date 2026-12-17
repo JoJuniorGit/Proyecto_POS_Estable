@@ -198,6 +198,7 @@ describe('CashOutModal — Manager submit with lean zero available (verifier S1)
   let root;
   let postCalls;
   let originalPost;
+  let originalGet;
 
   beforeEach(() => {
     prevDocument = globalThis.document;
@@ -226,10 +227,12 @@ describe('CashOutModal — Manager submit with lean zero available (verifier S1)
 
     postCalls = [];
     originalPost = api.post;
+    originalGet = api.get;
     api.post = async (url, body, options) => {
       postCalls.push({ url, body, options });
       return {};
     };
+    api.get = async () => [];
   });
 
   afterEach(async () => {
@@ -237,6 +240,7 @@ describe('CashOutModal — Manager submit with lean zero available (verifier S1)
       await act(async () => { root.unmount(); });
     }
     api.post = originalPost;
+    api.get = originalGet;
     globalThis.document = prevDocument;
     globalThis.window = prevWindow;
     globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;

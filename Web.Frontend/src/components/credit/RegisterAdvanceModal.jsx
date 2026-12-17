@@ -12,6 +12,10 @@ import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency';
 import { formatNumberEs } from '../../utils/formatters';
 import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
+import {
+  normalizePaymentReference,
+  validatePaymentReference,
+} from '../../utils/paymentReference';
 import { roundUsd } from '../../utils/money';
 import { hasGenericCustomerMarker } from '../../utils/customer';
 import { parseCreditAmount, resolveCreditPocketProfile } from './creditLogic';
@@ -200,6 +204,7 @@ export default function RegisterAdvanceModal({
     }
     if (!filteredMethods.some((m) => String(m.id) === String(methodId))) {
       setMethodId(String(filteredMethods[0].id));
+      setPaymentReference('');
     }
   }, [filteredMethods, methodId]);
 
@@ -227,17 +232,20 @@ export default function RegisterAdvanceModal({
   const expirationDays = Number(balances?.advanceExpirationDays || 0);
   const requiresReference = Boolean(selectedMethod?.requiresReference);
 
+  const referenceValidationError = useMemo(
+    () => validatePaymentReference(selectedMethod, paymentReference),
+    [selectedMethod, paymentReference]
+  );
+
   const validationError = useMemo(() => {
     if (!selectedCustomer || !isEligibleCustomer(selectedCustomer)) {
       return 'Seleccione un cliente registrado (no se permite Cliente General).';
     }
     if (!selectedMethod) return 'Seleccione el método de pago recibido.';
     if (parsedAmount <= 0) return 'Ingrese un monto mayor a cero.';
-    if (selectedMethod.requiresReference && !paymentReference.trim()) {
-      return `El método '${selectedMethod.name}' exige número de referencia.`;
-    }
+    if (referenceValidationError) return referenceValidationError;
     return null;
-  }, [selectedCustomer, selectedMethod, parsedAmount, paymentReference]);
+  }, [selectedCustomer, selectedMethod, parsedAmount, referenceValidationError]);
 
   const footerHint = parsedAmount <= 0
     ? 'Ingrese un monto mayor a cero'
@@ -280,7 +288,7 @@ export default function RegisterAdvanceModal({
           customerId: selectedCustomer.id,
           paymentMethodId: selectedMethod.id,
           amount: roundUsd(parsedAmount),
-          paymentReference: paymentReference.trim() || null,
+          paymentReference: normalizePaymentReference(paymentReference) || null,
           notes: notes.trim() || null,
         };
         const result = await submitRegisterAdvanceAttempt({
@@ -424,7 +432,12 @@ export default function RegisterAdvanceModal({
               id="register-advance-method"
               className="regmod-select"
               value={methodId}
-              onChange={(e) => setMethodId(e.target.value)}
+              onChange={(e) => {
+                setMethodId(e.target.value);
+                setPaymentReference('');
+                setError(null);
+                setSubmitAttempted(false);
+              }}
               disabled={isSubmitting}
             >
               {filteredMethods.map((m) => (
@@ -471,11 +484,20 @@ export default function RegisterAdvanceModal({
               type="text"
               maxLength={100}
               className="adv-input"
-              placeholder="N° comprobante o transferencia"
+              placeholder={requiresReference ? 'N° de referencia requerido (mín. 5)' : 'N° comprobante (opcional)'}
               value={paymentReference}
-              onChange={(e) => setPaymentReference(e.target.value)}
+              onChange={(e) => {
+                setPaymentReference(e.target.value);
+                if (error) setError(null);
+              }}
               disabled={isSubmitting}
+              aria-required={requiresReference ? 'true' : undefined}
             />
+            {requiresReference && referenceValidationError && (paymentReference.length > 0 || submitAttempted) && (
+              <small className="regmod-help" role="alert">
+                {referenceValidationError}
+              </small>
+            )}
           </div>
           <div className="regmod-field">
             <label className="regmod-field-label" htmlFor="register-advance-notes">

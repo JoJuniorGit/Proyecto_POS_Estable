@@ -1,5 +1,6 @@
 import { api } from './api';
 import { generateIdempotencyKey } from '../utils/idempotency.js';
+import { normalizePaymentReference } from '../utils/paymentReference';
 
 export const CUSTOMER_ADVANCE_REFUND_ACTION = 'CustomerAdvanceRefund';
 
@@ -104,6 +105,9 @@ export async function refundCustomerAdvanceCash(customerId, payload = {}, option
     headers['X-Authorization-Token'] = options.authorizationToken;
   }
 
+  const normalizedReference = normalizePaymentReference(
+    payload.paymentReference ?? payload.referenceNumber ?? payload.reference
+  );
   return await api.post(`/api/customer-credit/customers/${customerId}/refund`, {
     currency: payload.currency,
     amount: Number(payload.amount),
@@ -111,6 +115,7 @@ export async function refundCustomerAdvanceCash(customerId, payload = {}, option
       ? Number(payload.dispensedCashPaymentMethodId)
       : null,
     reason: (payload.reason || '').trim(),
+    ...(normalizedReference ? { referenceNumber: normalizedReference } : {}),
     idempotencyKey: key,
   }, { headers });
 }

@@ -1,0 +1,420 @@
+// Multi-leg Change (S1/S3/S4/S7): filtros de moneda del modal de vuelto, reparto multi-pierna
+// USD + Bs.S, referencias obligatorias, decimales sin tope artificial y disparo auto vs manual.
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { renderToString } from 'react-dom/server';
+import React from 'react';
+import ChangeDistributionModal, {
+  CHANGE_TOLERANCE_USD,
+  arePaymentsBsSOnly,
+  buildChangeLegsPayload,
+  convertChangeLegAmount,
+  filterChangeMethods,
+  parseChangeAmountText,
+  removeChangeLeg,
+  resolveChangeMethodCurrency,
+  resolveChangeToleranceBsS,
+  shouldOpenChangeDistribution,
+  suggestChangeAmountText,
+  summarizeChangeAssignment,
+  validateChangeLeg,
+} from './ChangeDistributionModal.jsx';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const source = fs.readFileSync(path.resolve(__dirname, 'ChangeDistributionModal.jsx'), 'utf-8');
+
+const METHODS = [
+  { id: 1, name: 'Efectivo Bs.S', isCash: true, currency: 'VES', isActive: true },
+  { id: 2, name: 'Pago Móvil', isCash: false, currency: 'Bs.S', requiresReference: true, isActive: true },
+  { id: 3, name: 'Efectivo USD', isCash: true, currency: 'USD', isActive: true },
+  { id: 4, name: 'Zelle', isCash: false, currency: 'USD', requiresReference: true, isActive: true },
+  { id: 5, name: 'Efectivo viejo USD', isCash: true, currency: 'USD', isActive: false },
+  { id: 6, name: 'Pago Móvil eliminado', isCash: false, currency: 'VES', isDeleted: true },
+];
+
+const CASH_VES = METHODS[0];
+const PAGO_MOVIL = METHODS[1];
+const CASH_USD = METHODS[2];
+
+function renderModal(overrides = {}) {
+  return renderToString(
+    <ChangeDistributionModal
+      isOpen
+      onClose={() => {}}
+      onConfirm={() => {}}
+      changeDueBsS={8460}
+      changeDueUsd={1}
+      exchangeRate={8460}
+      methods={METHODS}
+      payments={[{ methodId: 3, currency: 'USD', amountUsd: 10, amountBsS: 84600 }]}
+      localCurrencyCode="VES"
+      {...overrides}
+    />
+  ).replace(/<!-- -->/g, '');
+}
+
+describe('ChangeDistributionModal — currency filters (S3)', () => {
+  const bssOnlyPayments = [{ methodId: 1, currency: 'VES', amountBsS: 500, amountUsd: 10 }];
+  const mixedPayments = [
+    { methodId: 1, currency: 'VES', amountBsS: 500, amountUsd: 10 },
+    { methodId: 3, currency: 'USD', amountUsd: 5, amountBsS: 0 },
+  ];
+
+  it('1. Bs.S-only payments allow ONLY active local methods (cash + electronic, never USD)', () => {
+    assert.strictEqual(arePaymentsBsSOnly(bssOnlyPayments, 'VES', METHODS), true);
+    const methods = filterChangeMethods({ methods: METHODS, payments: bssOnlyPayments, localCurrencyCode: 'VES' });
+    assert.deepStrictEqual(methods.map((method) => method.id), [1, 2]);
+    assert.ok(methods.some((method) => method.name === 'Pago Móvil' && !method.isCash));
+    assert.ok(!methods.some((method) => resolveChangeMethodCurrency(method) === 'USD'));
+  });
+
+  it('2. USD or mixed payments allow ALL active USD and Bs.S methods (cash + electronic)', () => {
+    assert.strictEqual(arePaymentsBsSOnly(mixedPayments, 'VES', METHODS), false);
+    const methods = filterChangeMethods({ methods: METHODS, payments: mixedPayments, localCurrencyCode: 'VES' });
+    assert.deepStrictEqual(methods.map((method) => method.id), [1, 2, 3, 4]);
+  });
+
+  it('3. detects non-local tenders from explicit currency, method lookup and credit pocket', () => {
+    assert.strictEqual(arePaymentsBsSOnly([{ customerCreditCurrency: 'USD', amountUsd: 3 }], 'VES', METHODS), false);
+    assert.strictEqual(arePaymentsBsSOnly([{ methodId: 3, amountUsd: 5, amountBsS: 0 }], 'VES', METHODS), false);
+    assert.strictEqual(arePaymentsBsSOnly([{ methodId: 2, amountBsS: 100, amountUsd: 2 }], 'VES', METHODS), true);
+    assert.strictEqual(arePaymentsBsSOnly([{ currency: 'COP', amountBsS: 100 }], 'VES', []), false);
+  });
+
+  it('4. skips inactive or deleted methods even when their currency would be allowed', () => {
+    const methods = filterChangeMethods({
+      methods: METHODS,
+      paymentsAreBsSOnly: false,
+      localCurrencyCode: 'VES',
+    });
+    assert.ok(!methods.some((method) => method.id === 5 || method.id === 6));
+    assert.ok(methods.every((method) => method.isActive !== false && method.isDeleted !== true));
+  });
+});
+
+describe('ChangeDistributionModal — trigger decision (S4/S7)', () => {
+  it('1. auto enabled + Bs.S-only payments bypasses the modal', () => {
+    assert.strictEqual(
+      shouldOpenChangeDistribution({ hasChangeDue: true, autoEnabled: true, paymentsAreBsSOnly: true }),
+      false
+    );
+  });
+
+  it('2. USD/mixed payments always open the modal even with auto enabled', () => {
+    assert.strictEqual(
+      shouldOpenChangeDistribution({ hasChangeDue: true, autoEnabled: true, paymentsAreBsSOnly: false }),
+      true
+    );
+  });
+
+  it('3. auto disabled opens the modal for any payment currency', () => {
+    assert.strictEqual(
+      shouldOpenChangeDistribution({ hasChangeDue: true, autoEnabled: false, paymentsAreBsSOnly: true }),
+      true
+    );
+    assert.strictEqual(
+      shouldOpenChangeDistribution({ hasChangeDue: true, autoEnabled: false, paymentsAreBsSOnly: false }),
+      true
+    );
+  });
+
+  it('4. never opens when there is no change due', () => {
+    assert.strictEqual(
+      shouldOpenChangeDistribution({ hasChangeDue: false, autoEnabled: false, paymentsAreBsSOnly: false }),
+      false
+    );
+  });
+});
+
+describe('ChangeDistributionModal — decimals and no artificial cap (S1)', () => {
+  it('1. parses decimal input with comma or dot for local and USD amounts', () => {
+    assert.deepStrictEqual(parseChangeAmountText('15,01'), { parsedCents: 1501, amount: 15.01, isValid: true });
+    assert.deepStrictEqual(parseChangeAmountText('15.01'), { parsedCents: 1501, amount: 15.01, isValid: true });
+    assert.strictEqual(parseChangeAmountText('1.500', { isUsd: true }).amount, 1.5);
+    assert.strictEqual(parseChangeAmountText('12,50', { isUsd: true }).amount, 12.5);
+    assert.strictEqual(parseChangeAmountText('', { isUsd: true }).isValid, false);
+    assert.strictEqual(parseChangeAmountText('abc').isValid, false);
+    assert.strictEqual(parseChangeAmountText('0').isValid, false);
+  });
+
+  it('2. accepts 2-decimal physical cash tenders and converts each leg currency', () => {
+    const local = validateChangeLeg({
+      method: CASH_VES,
+      amountText: '15,01',
+      exchangeRate: 50,
+      remainingBsS: 100,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(local.valid, true);
+    assert.strictEqual(local.leg.amount, 15.01);
+    assert.strictEqual(local.leg.amountBsS, 15.01);
+    assert.strictEqual(local.leg.amountUsd, 0.3);
+    assert.strictEqual(local.leg.currencyCode, 'VES');
+
+    const usd = validateChangeLeg({
+      method: CASH_USD,
+      amountText: '5,50',
+      exchangeRate: 50,
+      remainingBsS: 1000,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(usd.valid, true);
+    assert.strictEqual(usd.leg.amount, 5.5);
+    assert.strictEqual(usd.leg.amountUsd, 5.5);
+    assert.strictEqual(usd.leg.amountBsS, 275);
+    assert.strictEqual(usd.leg.currencyCode, 'USD');
+
+    const converted = convertChangeLegAmount({ amount: 1, currencyCode: 'USD', exchangeRate: 8460 });
+    assert.strictEqual(converted.amountBsS, 8460);
+    assert.strictEqual(converted.amountUsd, 1);
+  });
+
+  it('3. $1 change at 8460 Bs.S per USD is allowed — no 1000 Bs.S cap', () => {
+    assert.strictEqual(CHANGE_TOLERANCE_USD, 0.05);
+    const legResult = validateChangeLeg({
+      method: CASH_VES,
+      amountText: '8460',
+      exchangeRate: 8460,
+      remainingBsS: 8460,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(legResult.valid, true);
+    assert.strictEqual(legResult.leg.amountBsS, 8460);
+
+    const summary = summarizeChangeAssignment({
+      changeDueBsS: 8460,
+      changeDueUsd: 1,
+      exchangeRate: 8460,
+      legs: [legResult.leg],
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(summary.remainingBsS, 0);
+    assert.strictEqual(summary.canConfirm, true);
+    assert.strictEqual(suggestChangeAmountText({ remainingBsS: 8460, currencyCode: 'VES', exchangeRate: 8460 }), '8460.00');
+    assert.strictEqual(suggestChangeAmountText({ remainingBsS: 8460, currencyCode: 'USD', exchangeRate: 8460 }), '1.00');
+
+    // $1 sale paid with $10 (change $9 = 76.140 Bs.S) is also accepted without any local cap.
+    const largeLeg = validateChangeLeg({
+      method: CASH_VES,
+      amountText: '76140',
+      exchangeRate: 8460,
+      remainingBsS: 76140,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(largeLeg.valid, true);
+    assert.strictEqual(largeLeg.leg.amountBsS, 76140);
+    const largeSummary = summarizeChangeAssignment({
+      changeDueBsS: 76140,
+      changeDueUsd: 9,
+      exchangeRate: 8460,
+      legs: [largeLeg.leg],
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(largeSummary.canConfirm, true);
+    assert.strictEqual(largeSummary.remainingBsS, 0);
+  });
+});
+
+describe('ChangeDistributionModal — multi-leg assignment, references and tolerance (S2/S7)', () => {
+  it('1. assigns mixed USD + Bs.S legs, removes one and builds the ordered payload', () => {
+    const usdLeg = validateChangeLeg({
+      method: CASH_USD,
+      amountText: '0,50',
+      exchangeRate: 8460,
+      remainingBsS: 8460,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(usdLeg.valid, true);
+
+    const firstSummary = summarizeChangeAssignment({
+      changeDueBsS: 8460,
+      changeDueUsd: 1,
+      exchangeRate: 8460,
+      legs: [{ ...usdLeg.leg, uid: 'leg-usd' }],
+    });
+    assert.strictEqual(firstSummary.assignedBsS, 4230);
+    assert.strictEqual(firstSummary.remainingBsS, 4230);
+    assert.strictEqual(firstSummary.canConfirm, false);
+
+    const localLeg = validateChangeLeg({
+      method: PAGO_MOVIL,
+      amountText: '4230',
+      reference: '  PM-12345  ',
+      exchangeRate: 8460,
+      remainingBsS: firstSummary.remainingBsS,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(localLeg.valid, true);
+    assert.strictEqual(localLeg.leg.referenceNumber, 'PM-12345');
+
+    const legs = [
+      { ...usdLeg.leg, uid: 'leg-usd' },
+      { ...localLeg.leg, uid: 'leg-local' },
+    ];
+    const fullSummary = summarizeChangeAssignment({
+      changeDueBsS: 8460,
+      changeDueUsd: 1,
+      exchangeRate: 8460,
+      legs,
+    });
+    assert.strictEqual(fullSummary.assignedBsS, 8460);
+    assert.strictEqual(fullSummary.remainingBsS, 0);
+    assert.strictEqual(fullSummary.canConfirm, true);
+
+    assert.deepStrictEqual(buildChangeLegsPayload(legs), [
+      { paymentMethodId: 3, amount: 0.5 },
+      { paymentMethodId: 2, amount: 4230, referenceNumber: 'PM-12345' },
+    ]);
+
+    const remainingAfterRemove = removeChangeLeg(legs, 'leg-usd');
+    assert.deepStrictEqual(remainingAfterRemove.map((leg) => leg.uid), ['leg-local']);
+    const afterRemoveSummary = summarizeChangeAssignment({
+      changeDueBsS: 8460,
+      changeDueUsd: 1,
+      exchangeRate: 8460,
+      legs: remainingAfterRemove,
+    });
+    assert.strictEqual(afterRemoveSummary.remainingBsS, 4230);
+    assert.strictEqual(afterRemoveSummary.canConfirm, false);
+  });
+
+  it('2. requires a valid trimmed reference strictly when requiresReference is true and clears it on switch', () => {
+    const missing = validateChangeLeg({
+      method: PAGO_MOVIL,
+      amountText: '100',
+      reference: '   ',
+      exchangeRate: 50,
+      remainingBsS: 500,
+    });
+    assert.strictEqual(missing.valid, false);
+    assert.match(missing.error, /Pago Móvil/);
+    assert.match(missing.error, /requiere un número de referencia/);
+
+    const short = validateChangeLeg({
+      method: PAGO_MOVIL,
+      amountText: '100',
+      reference: '1234',
+      exchangeRate: 50,
+      remainingBsS: 500,
+    });
+    assert.strictEqual(short.valid, false);
+    assert.match(short.error, /5 dígitos/);
+
+    const valid = validateChangeLeg({
+      method: PAGO_MOVIL,
+      amountText: '100',
+      reference: '  REF-123  ',
+      exchangeRate: 50,
+      remainingBsS: 500,
+    });
+    assert.strictEqual(valid.valid, true);
+    assert.strictEqual(valid.leg.referenceNumber, 'REF-123');
+
+    const optional = validateChangeLeg({
+      method: CASH_VES,
+      amountText: '100',
+      reference: '   ',
+      exchangeRate: 50,
+      remainingBsS: 500,
+    });
+    assert.strictEqual(optional.valid, true);
+    assert.strictEqual(optional.leg.referenceNumber, null);
+    assert.deepStrictEqual(buildChangeLegsPayload([optional.leg]), [{ paymentMethodId: 1, amount: 100 }]);
+    assert.strictEqual('referenceNumber' in buildChangeLegsPayload([optional.leg])[0], false);
+
+    assert.match(source, /const requiresReference = Boolean\(selectedMethod\?\.requiresReference\);/);
+    assert.match(source, /\{requiresReference && \(/);
+    assert.match(source, /setSelectedMethodId\(event\.target\.value\);\s*\n\s*setReference\(''\);\s*\n\s*setError\(null\);/);
+  });
+
+  it('3. confirms only within the 0.05 USD * rate tolerance and rejects over-assignment beyond it', () => {
+    assert.strictEqual(resolveChangeToleranceBsS(50), 2.5);
+    assert.strictEqual(resolveChangeToleranceBsS(8460), 423);
+    assert.strictEqual(resolveChangeToleranceBsS(0), 0.05);
+
+    const noLegs = summarizeChangeAssignment({
+      changeDueBsS: 500,
+      changeDueUsd: 10,
+      exchangeRate: 50,
+      legs: [],
+    });
+    assert.strictEqual(noLegs.canConfirm, false);
+    assert.strictEqual(noLegs.isUnderAssigned, true);
+
+    const within = summarizeChangeAssignment({
+      changeDueBsS: 500,
+      changeDueUsd: 10,
+      exchangeRate: 50,
+      legs: [{ paymentMethodId: 1, currencyCode: 'VES', amount: 498 }],
+    });
+    assert.strictEqual(within.remainingBsS, 2);
+    assert.strictEqual(within.withinTolerance, true);
+    assert.strictEqual(within.canConfirm, true);
+
+    const under = summarizeChangeAssignment({
+      changeDueBsS: 500,
+      changeDueUsd: 10,
+      exchangeRate: 50,
+      legs: [{ paymentMethodId: 1, currencyCode: 'VES', amount: 497 }],
+    });
+    assert.strictEqual(under.remainingBsS, 3);
+    assert.strictEqual(under.withinTolerance, false);
+    assert.strictEqual(under.canConfirm, false);
+
+    const overBeyond = validateChangeLeg({
+      method: CASH_VES,
+      amountText: '103',
+      exchangeRate: 50,
+      remainingBsS: 100,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(overBeyond.valid, false);
+    assert.match(overBeyond.error, /supera el vuelto restante/);
+
+    const overWithin = validateChangeLeg({
+      method: CASH_VES,
+      amountText: '102',
+      exchangeRate: 50,
+      remainingBsS: 100,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(overWithin.valid, true);
+  });
+});
+
+describe('ChangeDistributionModal — SSR render (S7)', () => {
+  it('1. shows metrics, filtered methods for a Bs.S-only sale and disables confirm without legs', () => {
+    const html = renderModal({
+      payments: [{ methodId: 1, currency: 'VES', amountBsS: 8460, amountUsd: 1 }],
+    });
+
+    assert.match(html, /role="dialog"/);
+    assert.match(html, /aria-modal="true"/);
+    assert.match(html, /Vuelto a entregar/);
+    assert.match(html, /Total vuelto/);
+    assert.match(html, /Asignado/);
+    assert.match(html, /Restante/);
+    assert.match(html, /Efectivo Bs\.S/);
+    assert.match(html, /Pago Móvil/);
+    assert.doesNotMatch(html, /Efectivo USD/);
+    assert.doesNotMatch(html, /Zelle/);
+    assert.match(html, /\+ Agregar/);
+    assert.match(html, /Cancelar/);
+    assert.match(html, /<button[^>]*chm-confirm-btn[^>]*disabled[^>]*>Confirmar vuelto y finalizar<\/button>/);
+    assert.match(source, /buildChangeLegsPayload\(legs\)/);
+  });
+
+  it('2. shows USD and Bs.S active methods for a USD/mixed sale', () => {
+    const html = renderModal();
+
+    assert.match(html, /Efectivo Bs\.S/);
+    assert.match(html, /Pago Móvil/);
+    assert.match(html, /Efectivo USD/);
+    assert.match(html, /Zelle/);
+    assert.doesNotMatch(html, /Efectivo viejo USD/);
+    assert.doesNotMatch(html, /Pago Móvil eliminado/);
+  });
+});

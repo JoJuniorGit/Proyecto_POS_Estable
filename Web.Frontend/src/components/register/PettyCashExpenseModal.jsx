@@ -4,6 +4,8 @@ import AtmAmountInput from '../ui/AtmAmountInput';
 import { ReceiptText, Loader2, AlertCircle, ShieldAlert } from 'lucide-react';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
+import { getActivePaymentMethods } from '../../services/paymentApi';
+import { normalizePaymentReference, validatePaymentReference } from '../../utils/paymentReference';
 import { useAuthorization } from '../authorization/AuthorizationProvider';
 import { createCheckoutKeyHolder } from '../../utils/idempotency';
 import {
@@ -19,6 +21,7 @@ import {
   computePettyCashEquivalent,
   isPettyCashExpenseDraftComplete,
   profileIncludesCurrency,
+  resolveDefaultPhysicalPaymentMethod,
   resolveLocalCurrencyProfile,
   validatePettyCashDraft,
 } from './registerFormLogic';
@@ -67,6 +70,7 @@ export default function PettyCashExpenseModal({
   const [concept, setConcept] = useState('');
   const [beneficiary, setBeneficiary] = useState('');
   const [referenceNumber, setReferenceNumber] = useState('');
+  const [activeMethods, setActiveMethods] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [authorizationMessage, setAuthorizationMessage] = useState('');
@@ -101,15 +105,41 @@ export default function PettyCashExpenseModal({
     }
   }, [showUsdOption, currency]);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    let cancelled = false;
+    getActivePaymentMethods()
+      .then((methods) => {
+        if (!cancelled) setActiveMethods(methods || []);
+      })
+      .catch(() => {
+        if (!cancelled) setActiveMethods([]);
+      });
+    return () => { cancelled = true; };
+  }, [isOpen]);
+
   const isUsd = currency === PettyCashCurrency.Usd;
   const hasRate = Number(exchangeRate) > 0;
   const equivalent = computePettyCashEquivalent({ currency, amount, exchangeRate });
+  const referenceMethod = resolveDefaultPhysicalPaymentMethod(
+    activeMethods,
+    isUsd ? 'USD' : localCurrencyCode
+  );
+  const referenceRequired = Boolean(referenceMethod?.requiresReference);
+  const paymentReferenceError = validatePaymentReference(referenceMethod, referenceNumber);
 
   const equivalentDisplay = !hasRate
     ? 'Configure la tasa de cambio vigente.'
     : (isUsd ? `≈ ${formatSecondary(equivalent.bsS)}` : `≈ ${formatPrimary(equivalent.usd)}`);
   const equivalentIsZero = !hasRate || !(isUsd ? equivalent.bsS : equivalent.usd);
-  const canSubmit = isPettyCashExpenseDraftComplete({ amount, category, concept, beneficiary, referenceNumber });
+  const canSubmit = isPettyCashExpenseDraftComplete({
+    amount,
+    category,
+    concept,
+    beneficiary,
+    referenceNumber,
+    referenceRequired,
+  }) && !paymentReferenceError;
 
   const ratePill = isDual && hasRate ? (
     <span className="modal-header-pill">
@@ -139,9 +169,17 @@ export default function PettyCashExpenseModal({
       concept,
       beneficiary,
       referenceNumber,
+      referenceRequired,
     });
     if (validation) {
-      setError(validation);
+      const referenceValidation = validation === 'Ingrese la referencia del comprobante.';
+      setError(referenceValidation && referenceRequired && paymentReferenceError
+        ? paymentReferenceError
+        : validation);
+      return;
+    }
+    if (paymentReferenceError) {
+      setError(paymentReferenceError);
       return;
     }
 
@@ -156,7 +194,7 @@ export default function PettyCashExpenseModal({
           category: Number(category),
           concept,
           beneficiary,
-          referenceNumber,
+          referenceNumber: normalizePaymentReference(referenceNumber),
         }, options),
         startWait,
         getIdempotencyKey: () => cashKeyHolderRef.current.getOrCreateKey(),
@@ -330,19 +368,30 @@ export default function PettyCashExpenseModal({
 
           <div className="pcm-field">
             <div className="pcm-label-row">
-              <label className="regmod-field-label" htmlFor="petty-cash-reference">Referencia del comprobante *</label>
+              <label className="regmod-field-label" htmlFor="petty-cash-reference">
+                Referencia del comprobante {referenceRequired ? '*' : '(opcional)'}
+              </label>
               <span className="pcm-counter">{referenceNumber.length} / 100</span>
             </div>
             <input
               id="petty-cash-reference"
               type="text"
               className="pcm-input"
-              placeholder="Ej. FAC-00123"
+              placeholder={referenceRequired ? 'N° de referencia requerido (mín. 5)' : 'Ej. FAC-00123 (opcional)'}
               maxLength={100}
               value={referenceNumber}
-              onChange={(e) => setReferenceNumber(e.target.value)}
+              onChange={(e) => {
+                setReferenceNumber(e.target.value);
+                if (error) setError('');
+              }}
               disabled={loading}
+              aria-required={referenceRequired ? 'true' : undefined}
             />
+            {referenceRequired && paymentReferenceError && (
+              <small className="regmod-help regmod-help--error" role="alert">
+                {paymentReferenceError}
+              </small>
+            )}
           </div>
         </div>
 

@@ -157,6 +157,7 @@ describe('Advance & Refund modals — stable idempotency keys across retries (#2
       amount: 1500,
       dispensedCashPaymentMethodId: 11,
       reason: 'Devolución en efectivo',
+      paymentReference: 'REF-9',
     };
 
     // Network failure (status 0) and 500 preserve the key

@@ -128,6 +128,28 @@ function methodCurrencyCode(method) {
 }
 
 /**
+ * Resolves the active physical payment method the cash drawer uses for the local currency,
+ * mirroring the backend's default-method selection for manual cash-in/out transactions.
+ */
+export function resolveDefaultPhysicalPaymentMethod(methods = [], localCurrencyCode = null) {
+  const rows = Array.isArray(methods) ? methods : [];
+  const target = normalizeCurrencyCode(localCurrencyCode);
+  if (!target) return null;
+  const matches = rows.filter((method) => {
+    if (!method || method.isActive === false || method.isDeleted === true || method.isCash !== true) return false;
+    const raw = typeof method.currency === 'string' ? method.currency.trim() : '';
+    const code = raw === '$' ? 'USD' : normalizeCurrencyCode(raw);
+    return code === target;
+  });
+  if (matches.length === 0) return null;
+  matches.sort((left, right) => (
+    (Number(left.displayOrder) || 0) - (Number(right.displayOrder) || 0)
+    || (Number(left.id) || 0) - (Number(right.id) || 0)
+  ));
+  return matches[0];
+}
+
+/**
  * Construye el resumen de existencia física por moneda. Incluye todas las monedas del perfil
  * (local primero) y cualquier moneda extra presente en los métodos; las ausentes quedan en 0.
  * @param {{ mode?: string, primaryCurrencyCode?: string, secondaryCurrencyCode?: string }} profile
@@ -307,7 +329,15 @@ export function computePettyCashEquivalent({ currency, amount, exchangeRate } = 
 
 /** Validación espejo del registro (S1): devuelve el primer error o null. */
 export function validatePettyCashDraft(draft = {}) {
-  const { exchangeRate, amount, category, concept, beneficiary, referenceNumber } = draft;
+  const {
+    exchangeRate,
+    amount,
+    category,
+    concept,
+    beneficiary,
+    referenceNumber,
+    referenceRequired = true,
+  } = draft;
 
   if (!(Number(exchangeRate) > 0)) return 'No hay una tasa de cambio vigente para valorar el gasto.';
   if (!(Number(amount) > 0)) return 'Ingrese un monto mayor a cero.';
@@ -326,7 +356,7 @@ export function validatePettyCashDraft(draft = {}) {
   if (beneficiaryText.length > 150) return 'El beneficiario no puede exceder 150 caracteres.';
 
   const referenceText = typeof referenceNumber === 'string' ? referenceNumber.trim() : '';
-  if (!referenceText) return 'Ingrese la referencia del comprobante.';
+  if (referenceRequired && !referenceText) return 'Ingrese la referencia del comprobante.';
   if (referenceText.length > 100) return 'La referencia no puede exceder 100 caracteres.';
 
   return null;
@@ -334,9 +364,17 @@ export function validatePettyCashDraft(draft = {}) {
 
 /**
  * Guard de presentación del CTA de caja chica (S3): misma categoría tipificada de
- * `validatePettyCashDraft` más los cuatro campos obligatorios no vacíos.
+ * `validatePettyCashDraft` y los campos obligatorios no vacíos; la referencia solo
+ * se exige cuando el método físico seleccionado tiene `requiresReference` activo.
  */
-export function isPettyCashExpenseDraftComplete({ amount, category, concept, beneficiary, referenceNumber } = {}) {
+export function isPettyCashExpenseDraftComplete({
+  amount,
+  category,
+  concept,
+  beneficiary,
+  referenceNumber,
+  referenceRequired = true,
+} = {}) {
   if (!(Number(amount) > 0)) return false;
 
   const categoryNumber = isBlank(category) ? Number.NaN : Number(category);
@@ -344,8 +382,9 @@ export function isPettyCashExpenseDraftComplete({ amount, category, concept, ben
     && PETTY_CASH_CATEGORY_OPTIONS.some((option) => option.value === categoryNumber);
   if (!categoryValid) return false;
 
-  return [concept, beneficiary, referenceNumber]
-    .every((value) => typeof value === 'string' && value.trim().length > 0);
+  const requiredValues = [concept, beneficiary];
+  if (referenceRequired) requiredValues.push(referenceNumber);
+  return requiredValues.every((value) => typeof value === 'string' && value.trim().length > 0);
 }
 
 /** Validación espejo de la anulación (S5): motivo obligatorio, máximo 500. */

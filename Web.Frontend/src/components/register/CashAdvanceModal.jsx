@@ -25,6 +25,7 @@ import {
   normalizeCurrencyCode,
 } from '../../utils/monetaryProfile';
 import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency.js';
+import { normalizePaymentReference, validatePaymentReference } from '../../utils/paymentReference';
 import { normalizeRole } from '../../navigation/roleViews';
 import './RegisterModals.css';
 
@@ -125,6 +126,12 @@ function clearFrozenCashAdvanceAttempt(holder) {
   if (holder) frozenCashAdvanceAttempts.delete(holder);
 }
 
+export function resolveCashAdvanceReferenceMethod(receiverMethod, dispensedMethod) {
+  if (receiverMethod?.requiresReference) return receiverMethod;
+  if (dispensedMethod?.requiresReference) return dispensedMethod;
+  return null;
+}
+
 export function buildCashAdvanceSignature({
   sessionId,
   cashierId = null,
@@ -137,6 +144,9 @@ export function buildCashAdvanceSignature({
   receivedPaymentMethodId = null,
   receiverCurrencyCode = null,
   amount,
+  reference = null,
+  paymentReference = null,
+  referenceNumber = null,
   notes = null,
 } = {}) {
   // Intención sin tasa viva: un tick BCV no debe rotar la clave ni duplicar el adelanto.
@@ -152,6 +162,7 @@ export function buildCashAdvanceSignature({
     paymentMethodId: Number(receivedPaymentMethodId ?? paymentMethodId) || 0,
     receiverCurrencyCode: normalizeCurrencyCode(receiverCurrencyCode) || null,
     amount: roundUsd(Number(amount) || 0),
+    paymentReference: normalizePaymentReference(reference ?? paymentReference ?? referenceNumber) || null,
     notes: typeof notes === 'string' && notes.trim() ? notes.trim() : null,
   });
 }
@@ -177,6 +188,7 @@ export async function submitCashAdvanceAttempt({
       paymentMethodId: payload?.receivedPaymentMethodId ?? payload?.paymentMethodId,
       receiverCurrencyCode: signatureParams.receiverCurrencyCode,
       amount: payload?.dispensedAmount ?? payload?.requestedAmountLocal,
+      paymentReference: signatureParams.paymentReference ?? payload?.paymentReference ?? payload?.referenceNumber ?? null,
       notes: signatureParams.notes ?? payload?.notes ?? null,
     });
     const idempotencyKey = holder.getKey(signature);
@@ -239,8 +251,10 @@ export default function CashAdvanceModal({
 
   const [amountBsS, setAmountBsS] = useState('');
   const [paymentMethods, setPaymentMethods] = useState([]);
+  const [activePaymentMethods, setActivePaymentMethods] = useState([]);
   const [selectedMethodId, setSelectedMethodId] = useState('');
   const [selectedDispensedMethodId, setSelectedDispensedMethodId] = useState('');
+  const [reference, setReference] = useState('');
   const [commissionPercentage, setCommissionPercentage] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -263,8 +277,10 @@ export default function CashAdvanceModal({
     getActivePaymentMethods()
       .then((methods) => {
         if (cancelled) return;
-        // Filter out physical cash
-        const electronic = (methods || []).filter(m => !m.isCash && m.name.toLowerCase() !== 'efectivo');
+        const active = (methods || []).filter(m => m.isActive !== false);
+        setActivePaymentMethods(active);
+        // Cash advances are charged through an active electronic payment method.
+        const electronic = active.filter(m => !m.isCash);
         setPaymentMethods(electronic);
         if (electronic.length > 0) {
           setSelectedMethodId((prev) => (prev && electronic.some(m => String(m.id) === String(prev)) ? prev : String(electronic[0].id)));
@@ -282,6 +298,7 @@ export default function CashAdvanceModal({
     if (!isOpen) {
       attemptHolderRef.current.reset();
       clearFrozenCashAdvanceAttempt(attemptHolderRef.current);
+      setReference('');
       return;
     }
     const methods = Array.isArray(physicalMethodBalances) ? physicalMethodBalances : [];
@@ -293,6 +310,7 @@ export default function CashAdvanceModal({
     attemptHolderRef.current.reset();
     clearFrozenCashAdvanceAttempt(attemptHolderRef.current);
     setAmountBsS('');
+    setReference('');
     setError('');
     setSuccessInfo(null);
     onClose();
@@ -307,6 +325,18 @@ export default function CashAdvanceModal({
   const physicalMethods = Array.isArray(physicalMethodBalances) ? physicalMethodBalances : [];
   const hasPhysicalMethods = physicalMethods.length > 0;
   const selectedDispensedMethod = resolveDispensedMethod(physicalMethods, selectedDispensedMethodId);
+  const dispensedMethodMetadata = activePaymentMethods.find(
+    (method) => String(method.id) === String(selectedDispensedMethod?.paymentMethodId)
+  ) || null;
+  const referencePayoutMethod = selectedDispensedMethod
+    ? {
+        ...selectedDispensedMethod,
+        requiresReference: dispensedMethodMetadata?.requiresReference ?? selectedDispensedMethod.requiresReference,
+      }
+    : null;
+  const referenceMethod = resolveCashAdvanceReferenceMethod(selectedMethod, referencePayoutMethod);
+  const referenceRequired = Boolean(referenceMethod);
+  const referenceError = validatePaymentReference(referenceMethod, reference);
   const dispensedCurrencyCode = resolveMethodCurrencyCode(selectedDispensedMethod, localCurrencyCode);
   const dispensedCurrencyLabel = selectedDispensedMethod?.currencyCode
     || selectedDispensedMethod?.currency
@@ -435,6 +465,13 @@ export default function CashAdvanceModal({
         return;
       }
 
+      const normalizedReference = normalizePaymentReference(reference);
+      const referenceValidationError = validatePaymentReference(referenceMethod, normalizedReference);
+      if (referenceValidationError) {
+        setError(referenceValidationError);
+        return;
+      }
+
       if (!hasResolvedCommission) {
         setError(COMMISSION_UNAVAILABLE_MESSAGE);
         return;
@@ -448,6 +485,7 @@ export default function CashAdvanceModal({
           paymentMethodId: selectedMethod.id,
           paymentMethodName: selectedMethod.name,
           isTransfer,
+          reference: normalizedReference,
           exchangeRate: effectiveExchangeRate,
           mode,
           cashierId: user?.id,
@@ -502,7 +540,7 @@ export default function CashAdvanceModal({
         type="submit"
         form="cash-advance-form"
         className="regmod-btn regmod-btn--primary"
-        disabled={loading || numRequested <= 0 || !hasResolvedCommission || !hasRate || (hasPhysicalMethods && !selectedDispensedMethod)}
+        disabled={loading || numRequested <= 0 || !hasResolvedCommission || !hasRate || (hasPhysicalMethods && !selectedDispensedMethod) || Boolean(referenceError)}
       >
         {loading && <Loader2 size={16} className="animate-spin" />}
         Procesar adelanto
@@ -569,7 +607,11 @@ export default function CashAdvanceModal({
                 id="cash-advance-dispensed-method"
                 className="regmod-select"
                 value={selectedDispensedMethodId}
-                onChange={(e) => setSelectedDispensedMethodId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedDispensedMethodId(e.target.value);
+                  setReference('');
+                  setError('');
+                }}
                 required
               >
                 {physicalMethods.map((method) => (
@@ -629,7 +671,11 @@ export default function CashAdvanceModal({
               id="cash-advance-charge-method"
               className="regmod-select"
               value={selectedMethodId}
-              onChange={(e) => setSelectedMethodId(e.target.value)}
+              onChange={(e) => {
+                setSelectedMethodId(e.target.value);
+                setReference('');
+                setError('');
+              }}
               required
             >
               {paymentMethods.map((m) => (
@@ -638,6 +684,33 @@ export default function CashAdvanceModal({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="regmod-field">
+            <label className="regmod-field-label" htmlFor="cash-advance-reference">
+              Referencia {referenceRequired ? '*' : '(opcional)'}
+            </label>
+            <div className="regmod-currency-field">
+              <input
+                id="cash-advance-reference"
+                type="text"
+                maxLength={100}
+                className="regmod-currency-input"
+                placeholder={referenceRequired ? 'N° de referencia requerido (mín. 5)' : 'N° de comprobante (opcional)'}
+                value={reference}
+                onChange={(e) => {
+                  setReference(e.target.value);
+                  if (error) setError('');
+                }}
+                disabled={loading}
+                aria-required={referenceRequired ? 'true' : undefined}
+              />
+            </div>
+            {referenceRequired && referenceError && (
+              <small className="regmod-help regmod-help--error" role="alert">
+                {referenceError}
+              </small>
+            )}
           </div>
 
           <div className="regmod-summary">

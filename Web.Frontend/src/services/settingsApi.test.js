@@ -4,10 +4,12 @@ import {
   CASH_ROUNDING_OPTIONS,
   USD_ROUNDING_OPTIONS,
   getAllowNegativeStock,
+  getAutoBsSChangeEnabled,
   getCashAdvanceCommission,
   getPricingPolicies,
   parseCommissionPct,
   setAllowNegativeStock,
+  setAutoBsSChangeEnabled,
   setCashAdvanceCommission,
   setPricingPolicies,
 } from './settingsApi.js';
@@ -123,5 +125,41 @@ describe('settingsApi', () => {
       CASH_ROUNDING_OPTIONS.map((option) => option.value),
       ['ExactMath', 'VesCashFriendlyInteger', 'VesCashFriendlyStep5', 'VesCashFriendlyStep10']
     );
+  });
+
+  it('8. reads the auto Bs.S change flag from its settings route and defaults to true', async () => {
+    global.fetch = async (url, config) => {
+      calls.push({ url: String(url), config });
+      return jsonResponse({ autoBsSChangeEnabled: false });
+    };
+
+    assert.strictEqual(await getAutoBsSChangeEnabled(), false);
+    assert.match(calls[0].url, /\/api\/settings\/auto-bss-change-enabled$/);
+    assert.strictEqual(calls[0].config.method, 'GET');
+
+    global.fetch = async (url, config) => {
+      calls.push({ url: String(url), config });
+      return jsonResponse({});
+    };
+    assert.strictEqual(await getAutoBsSChangeEnabled(), true);
+  });
+
+  it('9. writes the auto Bs.S change flag as { autoBsSChangeEnabled } and defaults to true', async () => {
+    global.fetch = async (url, config) => {
+      calls.push({ url: String(url), config });
+      return jsonResponse({ autoBsSChangeEnabled: false });
+    };
+
+    assert.strictEqual(await setAutoBsSChangeEnabled(false), false);
+    assert.strictEqual(calls[0].config.method, 'PUT');
+    assert.match(calls[0].url, /\/api\/settings\/auto-bss-change-enabled$/);
+    assert.deepStrictEqual(JSON.parse(calls[0].config.body), { autoBsSChangeEnabled: false });
+
+    global.fetch = async (url, config) => {
+      calls.push({ url: String(url), config });
+      return jsonResponse({});
+    };
+    assert.strictEqual(await setAutoBsSChangeEnabled(true), true);
+    assert.deepStrictEqual(JSON.parse(calls[1].config.body), { autoBsSChangeEnabled: true });
   });
 });

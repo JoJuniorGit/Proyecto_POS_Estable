@@ -219,6 +219,30 @@ describe('customerCreditApi — idempotency forwarding and fallback', () => {
     assert.strictEqual(calls[5].body.idempotencyKey, calls[5].headers['Idempotency-Key']);
   });
 
+  it('7b. refundCustomerAdvanceCash posts the trimmed referenceNumber and omits blank references', async () => {
+    const calls = mockOkJson({ ok: true });
+
+    await refundCustomerAdvanceCash(5, {
+      currency: 'COP',
+      amount: 500,
+      dispensedCashPaymentMethodId: 11,
+      reason: 'Devolución en efectivo',
+      referenceNumber: '  REF-77  ',
+    }, { idempotencyKey: 'adv-ref-ref-1' });
+    await refundCustomerAdvanceCash(5, {
+      currency: 'COP',
+      amount: 500,
+      dispensedCashPaymentMethodId: 11,
+      reason: 'Devolución en efectivo',
+      referenceNumber: '   ',
+    }, { idempotencyKey: 'adv-ref-ref-2' });
+
+    assert.strictEqual(calls[0].url, 'http://localhost:5000/api/customer-credit/customers/5/refund');
+    assert.strictEqual(calls[0].body.referenceNumber, 'REF-77');
+    assert.strictEqual(calls[0].headers['Idempotency-Key'], 'adv-ref-ref-1');
+    assert.ok(!('referenceNumber' in calls[1].body));
+  });
+
   it('8. isConfirmedClientRejection treats only 4xx as confirmed rejections', () => {
     assert.strictEqual(isConfirmedClientRejection(new ApiError('Bad', 400, null)), true);
     assert.strictEqual(isConfirmedClientRejection(new ApiError('Conflict', 409, null)), true);

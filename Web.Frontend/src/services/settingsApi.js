@@ -45,6 +45,20 @@ export async function setAllowNegativeStock(allowed, signal) {
   return data?.allowed === true;
 }
 
+export async function getAutoBsSChangeEnabled(signal) {
+  const data = await api.get('/api/settings/auto-bss-change-enabled', signal);
+  return data?.autoBsSChangeEnabled !== false;
+}
+
+export async function setAutoBsSChangeEnabled(enabled, signal) {
+  const data = await api.put(
+    '/api/settings/auto-bss-change-enabled',
+    { autoBsSChangeEnabled: Boolean(enabled) },
+    signal
+  );
+  return data?.autoBsSChangeEnabled !== false;
+}
+
 export async function getPricingPolicies(signal) {
   const data = await api.get('/api/settings/pricing-policies', signal);
   return {

@@ -114,6 +114,24 @@ describe('pettyCashApi — registro, anulación, listado y saldos', () => {
     });
   });
 
+  it('2b. register trims padded references and represents optional blank references as empty', async () => {
+    await registerPettyCashExpense(
+      {
+        currency: PettyCashCurrency.BsS,
+        amount: 10,
+        category: 2,
+        concept: 'Compra',
+        beneficiary: 'Proveedor',
+        referenceNumber: '   ',
+      },
+      { idempotencyKey: 'pk-blank' }
+    );
+
+    const body = JSON.parse(fetchCalls[0].config.body);
+    assert.strictEqual(body.referenceNumber, '');
+    assert.strictEqual(body.idempotencyKey, 'pk-blank');
+  });
+
   it('3. register sends X-Authorization-Token only when a token is supplied', async () => {
     await registerPettyCashExpense(
       { currency: 0, amount: 100, category: 5, concept: 'c', beneficiary: 'b', referenceNumber: 'r' },

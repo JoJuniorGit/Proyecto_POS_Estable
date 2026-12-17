@@ -10,6 +10,7 @@ import { useOptionalAuthorization } from '../authorization/AuthorizationProvider
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency';
+import { normalizePaymentReference, validatePaymentReference } from '../../utils/paymentReference';
 import { formatNumberEs } from '../../utils/formatters';
 import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import { roundUsd } from '../../utils/money';
@@ -46,12 +47,16 @@ export function matchesRefundCashMethod(method, targetCurrencyCode, fallbackLoca
 }
 
 export function buildAdvanceRefundSignature(customerId, payload = {}) {
+  const reference = normalizePaymentReference(
+    payload.paymentReference ?? payload.referenceNumber ?? payload.reference
+  );
   return JSON.stringify({
     kind: 'advance-cash-refund',
     customerId: Number(customerId) || 0,
     currency: normalizeCurrencyCode(payload.currency) || null,
     amount: roundUsd(Number(payload.amount) || 0),
     dispensedCashPaymentMethodId: Number(payload.dispensedCashPaymentMethodId) || null,
+    paymentReference: reference || null,
     reason: typeof payload.reason === 'string' ? payload.reason.trim() : '',
   });
 }
@@ -117,6 +122,7 @@ export default function AdvanceCashRefundModal({
   const [cashMethods, setCashMethods] = useState([]);
   const [cashMethodId, setCashMethodId] = useState('');
   const [amountText, setAmountText] = useState('');
+  const [reference, setReference] = useState('');
   const [reason, setReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
@@ -131,6 +137,7 @@ export default function AdvanceCashRefundModal({
     attemptHolderRef.current.reset();
     setCurrency(defaultCurrency);
     setAmountText('');
+    setReference('');
     setReason('');
     setError(null);
     setSubmitAttempted(false);
@@ -162,6 +169,7 @@ export default function AdvanceCashRefundModal({
     }
     if (!matchingMethods.some((m) => String(m.id) === String(cashMethodId))) {
       setCashMethodId(String(matchingMethods[0].id));
+      setReference('');
     }
   }, [matchingMethods, cashMethodId]);
 
@@ -175,6 +183,9 @@ export default function AdvanceCashRefundModal({
   const parsedAmount = Math.max(0, parseCreditAmount(amountText, currency));
   const projection = computeAdvanceRefundProjection(availableBalance, parsedAmount);
   const reasonCounter = getAdvanceRefundReasonCounter(reason);
+  const selectedCashMethod = matchingMethods.find((m) => String(m.id) === String(cashMethodId)) || null;
+  const referenceRequired = Boolean(selectedCashMethod?.requiresReference);
+  const referenceError = validatePaymentReference(selectedCashMethod, reference);
 
   const validationError = useMemo(() => {
     if (availableBalance <= 0) return 'Este bolsillo no posee saldo disponible para devolver.';
@@ -182,8 +193,9 @@ export default function AdvanceCashRefundModal({
     if (parsedAmount <= 0) return 'Ingrese el monto a devolver en efectivo.';
     if (parsedAmount > availableBalance + 0.001) return `El retiro supera el saldo disponible (${symbol} ${formatNumberEs(availableBalance)}).`;
     if (reason.trim().length < 5) return 'Ingrese un motivo obligatorio (mínimo 5 caracteres).';
+    if (referenceError) return referenceError;
     return null;
-  }, [availableBalance, cashMethodId, parsedAmount, symbol, reason]);
+  }, [availableBalance, cashMethodId, parsedAmount, symbol, reason, referenceError]);
 
   const footerHint = parsedAmount <= 0
     ? 'Ingrese el monto a devolver en efectivo'
@@ -209,11 +221,13 @@ export default function AdvanceCashRefundModal({
       setIsSubmitting(true);
       setError(null);
       try {
+        const normalizedReference = normalizePaymentReference(reference);
         const payload = {
           currency,
           amount: roundUsd(parsedAmount),
           dispensedCashPaymentMethodId: Number(cashMethodId),
           reason: reason.trim(),
+          ...(normalizedReference ? { referenceNumber: normalizedReference } : {}),
         };
         const outcome = await submitAdvanceCashRefundAttempt({
           holder: attemptHolderRef.current,
@@ -306,7 +320,11 @@ export default function AdvanceCashRefundModal({
               id="advance-refund-pocket"
               className="regmod-select"
               value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
+              onChange={(e) => {
+                setCurrency(e.target.value);
+                setReference('');
+                setError(null);
+              }}
               disabled={!creditPocket.isDual || isSubmitting}
             >
               {creditPocket.showsLocalPocket && (
@@ -330,7 +348,11 @@ export default function AdvanceCashRefundModal({
               id="advance-refund-cash-method"
               className="regmod-select"
               value={cashMethodId}
-              onChange={(e) => setCashMethodId(e.target.value)}
+              onChange={(e) => {
+                setCashMethodId(e.target.value);
+                setReference('');
+                setError(null);
+              }}
               disabled={isSubmitting}
             >
               {matchingMethods.map((m) => (
@@ -338,6 +360,31 @@ export default function AdvanceCashRefundModal({
               ))}
             </select>
           </div>
+        </div>
+
+        <div className="regmod-field">
+          <label className="regmod-field-label" htmlFor="advance-refund-reference">
+            Referencia {referenceRequired ? '*' : '(opcional)'}
+          </label>
+          <input
+            id="advance-refund-reference"
+            type="text"
+            maxLength={100}
+            className="adv-input"
+            placeholder={referenceRequired ? 'N° de referencia requerido (mín. 5)' : 'N° de comprobante (opcional)'}
+            value={reference}
+            onChange={(e) => {
+              setReference(e.target.value);
+              if (error) setError(null);
+            }}
+            disabled={isSubmitting}
+            aria-required={referenceRequired ? 'true' : undefined}
+          />
+          {referenceRequired && referenceError && (
+            <small className="regmod-help regmod-help--error" role="alert">
+              {referenceError}
+            </small>
+          )}
         </div>
 
         <div className="regmod-field">

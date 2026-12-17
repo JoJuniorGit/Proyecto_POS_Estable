@@ -244,17 +244,35 @@ describe('creditLogic — abono CxC (FIFO y facturas explícitas)', () => {
       validateCreditPaymentInput({ ...base, method: transfer, reference: '  ' }),
       /número de referencia/
     );
-    assert.strictEqual(validateCreditPaymentInput({ ...base, method: transfer, reference: 'REF-9' }), null);
+    assert.match(
+      validateCreditPaymentInput({ ...base, method: transfer, reference: '1234' }),
+      /5 dígitos/
+    );
+    assert.strictEqual(validateCreditPaymentInput({ ...base, method: transfer, reference: '12345' }), null);
+    assert.strictEqual(validateCreditPaymentInput({ ...base, method: transfer, reference: '  REF-9  ' }), null);
+    assert.match(
+      validateCreditPaymentInput({ ...base, method: transfer, reference: ' ' }),
+      /Transferencia/
+    );
   });
 
-  it('15b. requires the reference only for transfer or Pago Móvil, never for card', () => {
+  it('15b. requires the reference strictly from requiresReference, never from method names', () => {
     assert.strictEqual(requiresCreditPaymentReference(transfer), true);
-    assert.strictEqual(requiresCreditPaymentReference({ name: 'Pago Móvil' }), true);
-    assert.strictEqual(requiresCreditPaymentReference(card), false);
+    assert.strictEqual(requiresCreditPaymentReference(card), true);
+    assert.strictEqual(requiresCreditPaymentReference({ name: 'Pago Móvil' }), false);
+    assert.strictEqual(requiresCreditPaymentReference({ name: 'Transferencia', requiresReference: false }), false);
     assert.strictEqual(requiresCreditPaymentReference({ name: 'Efectivo' }), false);
-    assert.strictEqual(validateCreditPaymentInput({ ...base, method: card }), null);
+    assert.strictEqual(requiresCreditPaymentReference({ name: 'Tarjeta', requiresReference: false }), false);
+    assert.strictEqual(requiresCreditPaymentReference({ name: 'Efectivo', requiresReference: true }), true);
+
+    assert.strictEqual(validateCreditPaymentInput({ ...base, method: { name: 'Pago Móvil' } }), null);
+    assert.strictEqual(validateCreditPaymentInput({ ...base, method: card, reference: '  REF-123  ' }), null);
     assert.match(
-      validateCreditPaymentInput({ ...base, method: { name: 'Pago Movil' } }),
+      validateCreditPaymentInput({ ...base, method: { name: 'Pago Móvil', requiresReference: true } }),
+      /Pago Móvil/
+    );
+    assert.match(
+      validateCreditPaymentInput({ ...base, method: { name: 'Pago Movil', requiresReference: true } }),
       /número de referencia/
     );
   });

@@ -126,4 +126,29 @@ describe('cashDrawerApi - 8.212-WU5', () => {
       }, /tasa de cambio vigente/);
     }
   });
+
+  it('trims padded references and omits blank references from the advance payload', () => {
+    const padded = buildCashAdvancePayload({
+      sessionId: 1,
+      requestedAmountLocal: 100,
+      paymentMethodId: 2,
+      paymentMethodName: 'Pago Móvil',
+      isTransfer: false,
+      reference: '  REF-123  ',
+      exchangeRate: 50,
+    });
+    const blank = buildCashAdvancePayload({
+      sessionId: 1,
+      requestedAmountLocal: 100,
+      paymentMethodId: 2,
+      paymentMethodName: 'Pago Móvil',
+      isTransfer: false,
+      reference: '   ',
+      exchangeRate: 50,
+    });
+
+    assert.strictEqual(padded.referenceNumber, 'REF-123');
+    assert.ok(!('paymentReference' in padded));
+    assert.ok(!('referenceNumber' in blank));
+  });
 });

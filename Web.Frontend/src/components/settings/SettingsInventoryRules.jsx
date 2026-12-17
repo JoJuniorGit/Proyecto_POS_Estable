@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
-import { CalendarClock, Package, RotateCcw, ShieldAlert } from 'lucide-react';
-import { getAllowNegativeStock, setAllowNegativeStock } from '../../services/settingsApi';
+import { Banknote, CalendarClock, Package, RotateCcw, ShieldAlert } from 'lucide-react';
+import {
+  getAllowNegativeStock,
+  getAutoBsSChangeEnabled,
+  setAllowNegativeStock,
+  setAutoBsSChangeEnabled,
+} from '../../services/settingsApi';
 import { getAdvanceExpirationDays, setAdvanceExpirationDays } from '../../services/customerCreditApi';
 import { getReturnWindowDays, setReturnWindowDays } from '../../services/salesReturnApi';
 import './SettingsInventoryRules.css';
@@ -27,6 +32,8 @@ export function isDaysDirty(raw, savedValue) {
 export default function SettingsInventoryRules({ isAdmin, setMessage }) {
   const [allowNegativeStock, setAllowNegativeStockState] = useState(false);
   const [savingStock, setSavingStock] = useState(false);
+  const [autoBsSChangeEnabled, setAutoBsSChangeEnabledState] = useState(true);
+  const [savingAutoChange, setSavingAutoChange] = useState(false);
   const [advanceDays, setAdvanceDaysState] = useState('0');
   const [savedAdvanceDays, setSavedAdvanceDays] = useState(0);
   const [savingAdvance, setSavingAdvance] = useState(false);
@@ -40,6 +47,9 @@ export default function SettingsInventoryRules({ isAdmin, setMessage }) {
     const controller = new AbortController();
     getAllowNegativeStock(controller.signal)
       .then(setAllowNegativeStockState)
+      .catch(() => {});
+    getAutoBsSChangeEnabled(controller.signal)
+      .then(setAutoBsSChangeEnabledState)
       .catch(() => {});
     getAdvanceExpirationDays()
       .then((days) => {
@@ -77,6 +87,27 @@ export default function SettingsInventoryRules({ isAdmin, setMessage }) {
       setMessage?.({ type: 'danger', text: err?.message || 'No se pudo actualizar el control de existencias.' });
     } finally {
       setSavingStock(false);
+    }
+  };
+
+  const handleToggleAutoBsSChange = async (event) => {
+    const next = event.target.checked;
+    setAutoBsSChangeEnabledState(next);
+    setSavingAutoChange(true);
+    try {
+      const saved = await setAutoBsSChangeEnabled(next);
+      setAutoBsSChangeEnabledState(saved);
+      setMessage?.({
+        type: 'success',
+        text: saved
+          ? 'Vuelto automático para pagos en Bs.S habilitado: el sistema entregará el vuelto sin abrir el modal.'
+          : 'Vuelto automático para pagos en Bs.S deshabilitado: el modal de vuelto se abrirá siempre.',
+      });
+    } catch (err) {
+      setAutoBsSChangeEnabledState(!next);
+      setMessage?.({ type: 'danger', text: err?.message || 'No se pudo actualizar la automatización del vuelto.' });
+    } finally {
+      setSavingAutoChange(false);
     }
   };
 
@@ -174,6 +205,37 @@ export default function SettingsInventoryRules({ isAdmin, setMessage }) {
             <span>Aviso: el punto de venta permitirá facturar artículos sin stock disponible.</span>
           </p>
         )}
+      </section>
+
+      <section className="set-card">
+        <header className="set-card-head">
+          <span className="set-card-icon" aria-hidden="true">
+            <Banknote size={18} />
+          </span>
+          <div className="set-card-heading">
+            <h3 className="set-card-title">Automatización de Vuelto</h3>
+            <p className="set-card-subtitle">
+              Controla si el sistema entrega automáticamente el vuelto o si pide distribuir los métodos en cada cobro.
+            </p>
+          </div>
+          <div className="set-card-head-actions">
+            <span className="ent-pill">Autoguardado</span>
+          </div>
+        </header>
+
+        <label className="set-check-label">
+          <input
+            type="checkbox"
+            className="set-inv-checkbox"
+            checked={autoBsSChangeEnabled}
+            disabled={!isAdmin || savingAutoChange}
+            onChange={handleToggleAutoBsSChange}
+          />
+          <span>Automatizar vuelto para pagos en Bs.S</span>
+        </label>
+        <p className="ent-helper set-field-helper">
+          Los pagos que involucren USD siempre abrirán el modal de vuelto.
+        </p>
       </section>
 
       <section className="set-card">

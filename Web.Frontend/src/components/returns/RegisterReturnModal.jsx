@@ -19,6 +19,10 @@ import { getActivePaymentMethods } from '../../services/paymentApi';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { isUncertainRequestError } from '../../services/api';
 import { formatNumberEs } from '../../utils/formatters';
+import {
+  normalizePaymentReference,
+  validatePaymentReference,
+} from '../../utils/paymentReference';
 import { roundBs, roundUsd4 } from '../../utils/money';
 import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
 import {
@@ -81,15 +85,12 @@ export function filterRefundPayoutMethods(methods) {
 export function validateRefundPayout({ resolutionType, selectedMethod, referenceNumber } = {}) {
   if (Number(resolutionType) !== RETURN_RESOLUTION_TYPES.MoneyRefund) return null;
   if (!selectedMethod) return 'Seleccione un método de devolución de dinero.';
-  if (selectedMethod.requiresReference === true && !String(referenceNumber ?? '').trim()) {
-    return 'Ingrese el número de referencia de la devolución.';
-  }
-  return null;
+  return validatePaymentReference(selectedMethod, referenceNumber);
 }
 
 export function refundPayoutKind(method) {
   if (!method) return '';
-  return method.isCash ? 'Efectivo' : 'Transferencia / Pago Móvil';
+  return method.isCash ? 'Efectivo' : 'Método electrónico';
 }
 
 export function refundPayoutStatus(method) {
@@ -300,7 +301,7 @@ export default function RegisterReturnModal({
         ...(resolutionType === RETURN_RESOLUTION_TYPES.MoneyRefund
           ? {
               refundPayoutMethodId: refundPayoutMethodId ?? null,
-              refundReferenceNumber: refundReferenceNumber.trim() || null,
+              refundReferenceNumber: normalizePaymentReference(refundReferenceNumber) || null,
             }
           : {}),
       })
@@ -348,7 +349,7 @@ export default function RegisterReturnModal({
     (method) => method.id === refundPayoutMethodId
   ) || null;
   const isMoneyRefund = resolutionType === RETURN_RESOLUTION_TYPES.MoneyRefund;
-  const trimmedRefundReference = refundReferenceNumber.trim();
+  const trimmedRefundReference = normalizePaymentReference(refundReferenceNumber);
   const refundPreviewBsS = preview?.refundedLocal ?? preview?.eligibleCashRefundBsS ?? null;
   const refundPreviewUsd = preview?.refundedUsd ?? preview?.eligibleCashRefundUsd ?? null;
 
@@ -913,7 +914,14 @@ export default function RegisterReturnModal({
                     id={`${fieldId}-resolution`}
                     className="rr-input"
                     value={resolutionType}
-                    onChange={(e) => setResolutionType(Number(e.target.value))}
+                    onChange={(e) => {
+                      const nextResolution = Number(e.target.value);
+                      setResolutionType(nextResolution);
+                      if (nextResolution !== RETURN_RESOLUTION_TYPES.MoneyRefund) {
+                        setRefundReferenceNumber('');
+                      }
+                      setError(null);
+                    }}
                     disabled={submitting}
                     data-testid="return-resolution-select"
                   >
@@ -942,7 +950,11 @@ export default function RegisterReturnModal({
                       id={`${fieldId}-refund-payout`}
                       className="rr-input"
                       value={refundPayoutMethodId ?? ''}
-                      onChange={(e) => setRefundPayoutMethodId(e.target.value ? Number(e.target.value) : null)}
+                      onChange={(e) => {
+                        setRefundPayoutMethodId(e.target.value ? Number(e.target.value) : null);
+                        setRefundReferenceNumber('');
+                        setError(null);
+                      }}
                       disabled={submitting || inputsDisabled}
                       data-testid="refund-payout-method-select"
                     >
@@ -959,7 +971,7 @@ export default function RegisterReturnModal({
                       </span>
                     )}
                   </div>
-                  {selectedRefundPayoutMethod?.requiresReference === true && (
+                  {Boolean(selectedRefundPayoutMethod?.requiresReference) && (
                     <div className="rr-payout-field">
                       <label className="rr-field-label" htmlFor={`${fieldId}-refund-reference`}>
                         Número de referencia <span className="rr-required">*</span>

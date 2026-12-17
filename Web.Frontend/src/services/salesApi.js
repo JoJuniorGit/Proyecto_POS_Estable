@@ -179,17 +179,32 @@ export async function getPendingSalesPage({ limit = 200, offset = 0, search = ''
  * @param {Array} payments - [{ paymentMethodId, amount, amountLocal, referenceNumber }]
  * @param {number} roundingAdjustment
  * @param {number} [cashierId]
+ * @param {boolean} [isPendingPickup]
+ * @param {string} [idempotencyKey]
+ * @param {Array<{paymentMethodId: number, amount: number, referenceNumber?: string}>} [changeLegs]
+ *   Multi-leg change delivery; `amount` is expressed in each method's native currency.
  * @returns {Promise<number>} Número de factura
  */
-export async function completeSale(saleId, exchangeRate, payments, roundingAdjustment = 0, cashierId = null, isPendingPickup = false, idempotencyKey = null) {
+export async function completeSale(
+  saleId,
+  exchangeRate,
+  payments,
+  roundingAdjustment = 0,
+  cashierId = null,
+  isPendingPickup = false,
+  idempotencyKey = null,
+  changeLegs = null
+) {
   const key = idempotencyKey || generateIdempotencyKey('sale-complete');
-  return await api.post(`/api/sales/${saleId}/complete`, {
+  const payload = {
     exchangeRate,
     roundingAdjustment,
     cashierId,
     isPendingPickup,
     payments,
-  }, {
+    ...(Array.isArray(changeLegs) && changeLegs.length > 0 ? { changeLegs } : {}),
+  };
+  return await api.post(`/api/sales/${saleId}/complete`, payload, {
     headers: {
       'Idempotency-Key': key,
     },

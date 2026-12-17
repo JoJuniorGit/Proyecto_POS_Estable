@@ -13,11 +13,19 @@ function renderPanel() {
 }
 
 describe('18 configuración de inventario (S1-S3)', () => {
-  it('renderiza las tres tarjetas con badge de ícono', () => {
+  it('renderiza las cuatro tarjetas con badge de ícono', () => {
     const html = renderPanel();
 
-    assert.strictEqual((html.match(/class="set-card-icon"/g) || []).length, 3);
-    assert.match(html, /class="set-inv-checkbox"/);
+    assert.strictEqual((html.match(/class="set-card-icon"/g) || []).length, 4);
+    assert.strictEqual((html.match(/class="set-inv-checkbox"/g) || []).length, 2);
+  });
+
+  it('incluye el toggle de automatización de vuelto con su etiqueta y ayuda exactas', () => {
+    const html = renderPanel();
+
+    assert.match(html, /Automatizar vuelto para pagos en Bs\.S/);
+    assert.match(html, /Los pagos que involucren USD siempre abrirán el modal de vuelto\./);
+    assert.match(html, /Automatización de Vuelto/);
   });
 
   it('usa Autoguardado y el título de devoluciones sin (Días)', () => {

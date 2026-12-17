@@ -1,6 +1,10 @@
 import { formatUSD, parseAmount } from '../../utils/formatters';
 import { roundAwayFromZero, roundBs, roundUsd4 } from '../../utils/money';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
+import {
+  normalizePaymentReference,
+  validatePaymentReference,
+} from '../../utils/paymentReference';
 import { normalizeRole } from '../../navigation/roleViews';
 import { resolveLocalCurrencyProfile } from '../register/registerFormLogic';
 
@@ -251,29 +255,13 @@ export function formatDateVe(value) {
 }
 
 /**
- * Normaliza el nombre de un método de pago para comparar sin acentos, mayúsculas ni puntuación.
- * @param {unknown} name
- * @returns {string}
- */
-export function normalizeCreditPaymentMethodName(name) {
-  return String(name || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-/**
- * Regla del abono CxC: el comprobante sólo es obligatorio para transferencia o Pago Móvil.
- * El flag genérico `requiresReference` sigue gobernando otros flujos (checkout); acá se ignora
- * para no exigir referencia en tarjeta.
- * @param {{ name?: string } | null | undefined} method
+ * Regla del abono CxC: el comprobante es obligatorio exactamente cuando el método de pago
+ * seleccionado tiene `requiresReference` activo. El nombre del método nunca participa.
+ * @param {{ requiresReference?: boolean } | null | undefined} method
  * @returns {boolean}
  */
 export function requiresCreditPaymentReference(method) {
-  const normalized = normalizeCreditPaymentMethodName(method?.name);
-  return normalized.includes('transferencia') || normalized.includes('pago movil');
+  return Boolean(method?.requiresReference);
 }
 
 /**
@@ -356,7 +344,7 @@ export function creditPaymentAmountFromUsd(amountUsd, currencyCode, todayRate) {
 
 /**
  * Validación de forma del abono (mismas reglas/textos del modal WPF): monto > 0, comprobante
- * sólo para transferencia/Pago Móvil y tope contra el saldo abierto (FIFO) o las facturas
+ * según `requiresReference` del método y tope contra el saldo abierto (FIFO) o las facturas
  * seleccionadas (imputación explícita), con la tolerancia de polvo de 0.005 USD del servidor.
  * @returns {string|null} mensaje de bloqueo o null cuando es válido.
  */
@@ -377,9 +365,9 @@ export function validateCreditPaymentInput({
   if (!method) {
     return 'Seleccione el método de pago del abono.';
   }
-  const ref = typeof reference === 'string' ? reference.trim() : '';
-  if (requiresCreditPaymentReference(method) && ref.length === 0) {
-    return 'El método de pago seleccionado exige número de referencia.';
+  const referenceError = validatePaymentReference(method, normalizePaymentReference(reference));
+  if (referenceError) {
+    return referenceError;
   }
 
   if (isExplicitAllocation) {

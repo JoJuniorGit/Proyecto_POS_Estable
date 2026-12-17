@@ -233,4 +233,54 @@ describe('CheckoutModal preview gate [8.5-WEB1]', () => {
       referenceNumber: null,
     });
   });
+
+  it('14. physical cash decimal tenders are accepted and keep the native leg in the preview request', () => {
+    const dualUsdVes = {
+      mode: 'Dual',
+      primaryCurrencyCode: 'USD',
+      primaryCurrencySymbol: '$',
+      secondaryCurrencyCode: 'VES',
+      secondaryCurrencySymbol: 'Bs.S',
+    };
+    const cashMethod = { id: 1, name: 'Efectivo Bs.S', isCash: true, currency: 'VES' };
+    const entry = buildPaymentFormEntry({
+      selectedMethod: cashMethod,
+      parsedCents: 1501,
+      exchangeRate: 50,
+      profile: dualUsdVes,
+      uid: 'cash-dec-1',
+    });
+
+    assert.strictEqual(entry.amountBsS, 15.01);
+    assert.strictEqual(entry.currency, 'VES');
+
+    const previewRequest = buildCheckoutPreviewRequest({
+      saleId: 7,
+      exchangeRate: 50,
+      payments: [entry],
+      overrideSale: null,
+    });
+
+    assert.deepStrictEqual(previewRequest.payments, [
+      { paymentMethodId: 1, amount: 0, amountBsS: 15.01, amountLocal: 15.01, referenceNumber: null },
+    ]);
+  });
+
+  it('13. trims padded references and maps blank references to null before posting', () => {
+    const padded = mapCheckoutPaymentToPayload({
+      methodId: 2,
+      amountUsd: 0,
+      amountBsS: 500,
+      reference: '  REF-123  ',
+    });
+    const blank = mapCheckoutPaymentToPayload({
+      methodId: 2,
+      amountUsd: 0,
+      amountBsS: 500,
+      reference: '   ',
+    });
+
+    assert.strictEqual(padded.referenceNumber, 'REF-123');
+    assert.strictEqual(blank.referenceNumber, null);
+  });
 });

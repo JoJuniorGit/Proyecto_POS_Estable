@@ -101,13 +101,21 @@ describe('Money Refund — reference validation (S5/S7)', () => {
   const money = RETURN_RESOLUTION_TYPES.MoneyRefund;
 
   it('blocks when the selected method requires a reference and it is empty', () => {
-    const method = { id: 9, requiresReference: true };
+    const method = { id: 9, name: 'Pago Móvil', requiresReference: true };
     assert.match(
       validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '  ' }),
-      /referencia/i
+      /Pago Móvil/
+    );
+    assert.match(
+      validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '1234' }),
+      /5 dígitos/
     );
     assert.equal(
-      validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: 'REF-123' }),
+      validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '12345' }),
+      null
+    );
+    assert.equal(
+      validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '  REF-123  ' }),
       null
     );
   });
@@ -118,8 +126,20 @@ describe('Money Refund — reference validation (S5/S7)', () => {
       null
     );
     assert.equal(
-      validateRefundPayout({ resolutionType: money, selectedMethod: { requiresReference: false }, referenceNumber: '' }),
+      validateRefundPayout({ resolutionType: money, selectedMethod: { name: 'Pago Móvil', requiresReference: false }, referenceNumber: '' }),
       null
+    );
+    assert.equal(
+      validateRefundPayout({ resolutionType: money, selectedMethod: { name: 'Transferencia' }, referenceNumber: '   ' }),
+      null
+    );
+    assert.match(
+      validateRefundPayout({
+        resolutionType: money,
+        selectedMethod: { name: 'Efectivo', isCash: true, requiresReference: true },
+        referenceNumber: '',
+      }),
+      /Efectivo/
     );
   });
 
@@ -147,6 +167,12 @@ describe('Money Refund — preview payload (S5)', () => {
           refundReferenceNumber: 'REF-77',
         });
         await previewSalesReturn(9, { resolutionType: 0, items: [] });
+        await previewSalesReturn(9, {
+          resolutionType: RETURN_RESOLUTION_TYPES.MoneyRefund,
+          items: [],
+          refundPayoutMethodId: 9,
+          refundReferenceNumber: '  REF-77  ',
+        });
       }
     );
 
@@ -154,6 +180,7 @@ describe('Money Refund — preview payload (S5)', () => {
     assert.equal(bodies[0].refundReferenceNumber, 'REF-77');
     assert.ok(!('refundPayoutMethodId' in bodies[1]));
     assert.ok(!('refundReferenceNumber' in bodies[1]));
+    assert.equal(bodies[2].refundReferenceNumber, 'REF-77');
   });
 });
 

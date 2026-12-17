@@ -6,6 +6,10 @@ import { getActivePaymentMethods } from '../../services/paymentApi';
 import { isClaimConflictError } from '../../utils/resourceLock';
 import { createIdempotentAttemptHolder, makeUid } from '../../utils/idempotency.js';
 import {
+  normalizePaymentReference,
+  validatePaymentReference,
+} from '../../utils/paymentReference';
+import {
   creditPaymentAmountFromUsd,
   creditPaymentAmountToUsd,
   creditPaymentOriginTotals,
@@ -14,7 +18,6 @@ import {
   isReceivableOpen,
   parseCreditAmount,
   receivableBsSProyeccion,
-  requiresCreditPaymentReference,
   resolveCreditPaymentInputCurrency,
   resolveCreditPocketProfile,
   validateCreditPaymentInput,
@@ -254,7 +257,8 @@ export default function CreditPaymentModal({
 
   const inputLabel = isUsdInput ? primaryLabel : localLabel;
   const inputSymbol = isUsdInput ? (primarySymbol || primaryLabel) : (localSymbol || localLabel);
-  const referenceRequired = requiresCreditPaymentReference(selectedMethod);
+  const referenceRequired = Boolean(selectedMethod?.requiresReference);
+  const referenceValidationError = validatePaymentReference(selectedMethod, reference);
   const validationMessage = hasMixedLines
     ? (mixedTotalUSD <= 0
         ? 'Agregue al menos una línea de abono.'
@@ -306,6 +310,7 @@ export default function CreditPaymentModal({
     }
 
     setMethodId(nextMethodId);
+    setReference('');
     setSubmitError(null);
   };
 
@@ -363,8 +368,10 @@ export default function CreditPaymentModal({
   const handleAddMethodMixLine = () => {
     setSubmitError(null);
     if (!selectedMethod || singleAmountUSD <= 0) return;
-    if (referenceRequired && !reference.trim()) {
-      setSubmitError('El método seleccionado exige número de referencia.');
+    const normalizedReference = normalizePaymentReference(reference);
+    const referenceError = validatePaymentReference(selectedMethod, normalizedReference);
+    if (referenceError) {
+      setSubmitError(referenceError);
       return;
     }
     const lineLocal = singleLocalAmount;
@@ -380,7 +387,7 @@ export default function CreditPaymentModal({
       pocketDebit: 0,
       amountUSD: Math.abs(singleAmountUSD - mixedRemainingDueUSD) <= 0.005 ? mixedRemainingDueUSD : singleAmountUSD,
       amountLocal: lineLocal,
-      referenceNumber: reference.trim() || null,
+      referenceNumber: normalizedReference || null,
     }]);
     setAmountText(formatNumberEs(0));
     setReference('');
@@ -420,7 +427,7 @@ export default function CreditPaymentModal({
               amountUSD,
               amountLocal: isUsdInput ? 0 : singleLocalAmount,
               paymentMethodId: selectedMethod.id,
-              referenceNumber: reference.trim() || null,
+              referenceNumber: normalizePaymentReference(reference) || null,
               receivableIds: isExplicitAllocation ? selectedIds : [],
             };
         const idempotencyKey = attemptHolderRef.current.getKey(JSON.stringify({
@@ -780,22 +787,28 @@ export default function CreditPaymentModal({
                   id={`${uid}-reference`}
                   type="text"
                   maxLength={100}
-                  className="cxc-pay-input"
-                  placeholder={referenceRequired ? 'Ingrese el N° de referencia requerido' : 'Ej: transferencia, recibo o nota'}
+                  className={`cxc-pay-input${referenceRequired && referenceValidationError ? ' is-invalid' : ''}`}
+                  placeholder={referenceRequired ? 'Ingrese el N° de referencia requerido (mín. 5)' : 'Ej: transferencia, recibo o nota'}
                   value={reference}
                   onChange={(e) => {
                     setReference(e.target.value);
                     setSubmitError(null);
                   }}
                   disabled={isProcessing}
+                  aria-required={referenceRequired ? 'true' : undefined}
                 />
+                {referenceRequired && referenceValidationError && (
+                  <small className="cxc-pay-field-hint" role="alert">
+                    {referenceValidationError}
+                  </small>
+                )}
               </div>
 
               <div className="cxc-pay-mix-add-row">
                 <button
                   type="button"
                   className="ent-btn ent-btn-secondary ent-btn-sm cxc-pay-add-method"
-                  disabled={isProcessing || !selectedMethod || singleAmountUSD <= 0 || (referenceRequired && !reference.trim())}
+                  disabled={isProcessing || !selectedMethod || singleAmountUSD <= 0 || Boolean(referenceValidationError)}
                   onClick={handleAddMethodMixLine}
                 >
                   <Plus size={14} aria-hidden="true" /> Agregar método a pago mixto

@@ -4,13 +4,18 @@ import { amountToCents } from '../../utils/formatters';
 import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import { bsToUsd, resolveSuggestedPaymentAmount, roundBs, roundUsd } from '../../utils/money';
 import { makeUid } from '../../utils/idempotency.js';
+import {
+  normalizeOptionalPaymentReference,
+  normalizePaymentReference,
+  validatePaymentReference,
+} from '../../utils/paymentReference';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode, MONETARY_MODE_DUAL, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import './PaymentForm.css';
 
 /**
- * 8.211-T4b2b1 (S9): regla de efectivo del backend. El legacy Dual USD/VES exige enteros en
- * la moneda local; Single y Dual con secundaria no-VES aceptan la unidad menor.
+ * Legacy helper kept for the cash-drawer register modals. Checkout payments no longer apply an
+ * integer-only restriction (S1): every physical and electronic method accepts 2 decimals.
  * @param {{ mode?: string, secondaryCurrencyCode?: string | null }} profile
  * @returns {{ requiresIntegerCash: boolean, allowsFractionalCash: boolean }}
  */
@@ -24,25 +29,27 @@ export function resolveCashAmountRules({ mode, secondaryCurrencyCode } = {}) {
 }
 
 /**
- * 14B/S1: parseo y validación del monto capturado, compartidos por el render y el submit.
- * `requiresIntegerCash` conserva la regla del backend (Dual USD/VES solo enteros o .00) y
+ * 14B/S1 + Multi-leg Change S1: parseo y validación del monto capturado, compartidos por el
+ * render y el submit. Acepta 2 decimales en todos los métodos físicos y electrónicos;
  * `amountToCents` evita corromper formatos mixtos como "12.345,67".
  * @param {string} amountText
- * @param {{ isCashSelected?: boolean, requiresIntegerCash?: boolean }} rules
+ * @param {{ isUsd?: boolean }} rules
  * @returns {{ parsedCents: number, isValidNum: boolean, isIntegerOrZeroDecimal: boolean, isAmountValid: boolean, hasDecimalError: boolean }}
  */
-export function validatePaymentAmountText(amountText, { isCashSelected = false, requiresIntegerCash = false, isUsd = false } = {}) {
+export function validatePaymentAmountText(amountText, { isUsd = false } = {}) {
   const trimmedAmountText = String(amountText ?? '').trim();
   const parsedCents = amountToCents(trimmedAmountText, { mode: isUsd ? 'decimal' : 'local' });
   const hasInvalidFormat = trimmedAmountText === '' || /[^\d.,]/.test(trimmedAmountText);
   const isValidNum = !hasInvalidFormat && parsedCents > 0;
   const isIntegerOrZeroDecimal = isValidNum && (parsedCents % 100) === 0;
-  const isAmountValid = isCashSelected && requiresIntegerCash
-    ? (isValidNum && isIntegerOrZeroDecimal)
-    : isValidNum;
-  const hasDecimalError = isCashSelected && requiresIntegerCash && isValidNum && !isIntegerOrZeroDecimal;
 
-  return { parsedCents, isValidNum, isIntegerOrZeroDecimal, isAmountValid, hasDecimalError };
+  return {
+    parsedCents,
+    isValidNum,
+    isIntegerOrZeroDecimal,
+    isAmountValid: isValidNum,
+    hasDecimalError: false,
+  };
 }
 
 /**
@@ -109,7 +116,7 @@ export function buildPaymentFormEntry({
     currency: methodCurrencyCode,
     amountBsS,
     amountUsd,
-    reference: String(reference ?? '').trim() || null,
+    reference: normalizeOptionalPaymentReference(reference),
   };
 }
 
@@ -131,7 +138,6 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
     secondaryCurrencyCode,
     secondaryCurrencySymbol,
   };
-  const { requiresIntegerCash } = resolveCashAmountRules({ mode, secondaryCurrencyCode });
   // 8.211-T4b2b1 (S9): la equivalencia solo tiene sentido si el USD pertenece al perfil; en
   // Single la única moneda es la primaria y la línea se oculta por completo.
   const showUsdEquivalent = isDual && (primaryCurrencyCode === 'USD' || secondaryCurrencyCode === 'USD');
@@ -151,12 +157,12 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
 
   const selectedMethod = (methods || []).find((m) => m.id.toString() === selectedMethodId);
   const isCashSelected = !!selectedMethod?.isCash;
+  const requiresReference = Boolean(selectedMethod?.requiresReference);
   const {
     isUsdMethod,
     inputCurrencySymbol,
     equivalentCurrencyLabel,
   } = resolvePaymentMethodCurrencyMode(selectedMethod, profileSnapshot);
-  const requiresIntegerInput = !isUsdMethod && requiresIntegerCash;
   const isManuallyEditedRef = useRef(false);
 
   // Prellenar el monto al cambiar saldo restante o método de pago, sin sobreescribir edición manual (CLEAN-02)
@@ -169,10 +175,10 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
           : fallbackUsd;
         setAmountText(resolveSuggestedPaymentAmount(targetUsd, false));
       } else {
-        setAmountText(resolveSuggestedPaymentAmount(remainingBsS, isCashSelected));
+        setAmountText(resolveSuggestedPaymentAmount(remainingBsS, false));
       }
     }
-  }, [remainingBsS, remainingUsd, exchangeRate, isCashSelected, isUsdMethod, selectedMethodId]);
+  }, [remainingBsS, remainingUsd, exchangeRate, isUsdMethod, selectedMethodId]);
 
   // Parseo canónico (8.9-M18/S1): acepta separadores de miles y coma decimal sin corromper
   // formatos mixtos ("12.345,67"); el texto se conserva tal cual para no duplicar aritmética.
@@ -180,10 +186,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
     parsedCents,
     isValidNum,
     isAmountValid,
-    hasDecimalError,
   } = validatePaymentAmountText(amountText, {
-    isCashSelected,
-    requiresIntegerCash: requiresIntegerInput,
     isUsd: isUsdMethod,
   });
 
@@ -191,16 +194,12 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
   useEffect(() => {
     if (!inputRef.current) return;
 
-    if (hasDecimalError) {
-      inputRef.current.setCustomValidity(
-        'El pago en efectivo solo acepta números enteros o terminados en .00 (ej: 10 o 10.00). Montos con centavos como 15.01 no son permitidos.'
-      );
-    } else if (amountText && !isValidNum) {
+    if (amountText && !isValidNum) {
       inputRef.current.setCustomValidity('Ingrese un monto válido mayor a 0.');
     } else {
       inputRef.current.setCustomValidity('');
     }
-  }, [hasDecimalError, amountText, isValidNum, requiresIntegerInput]);
+  }, [amountText, isValidNum]);
 
   const finalAmount = parsedCents / 100;
   const usdPreview = bsToUsd(finalAmount, exchangeRate).toFixed(2);
@@ -217,8 +216,10 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
 
     if (!selectedMethod || !isAmountValid || finalAmount <= 0) return;
 
-    if (selectedMethod.requiresReference && !reference.trim()) {
-      setReferenceError(`El método de pago (${selectedMethod.name}) requiere un número de referencia.`);
+    const normalizedReference = normalizePaymentReference(reference);
+    const nextReferenceError = validatePaymentReference(selectedMethod, normalizedReference);
+    if (nextReferenceError) {
+      setReferenceError(nextReferenceError);
       refInputRef.current?.focus();
       return;
     }
@@ -227,7 +228,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
       selectedMethod,
       parsedCents,
       exchangeRate,
-      reference,
+      reference: normalizedReference,
       profile: profileSnapshot,
     }));
 
@@ -247,6 +248,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
           onChange={(e) => {
             isManuallyEditedRef.current = false;
             setSelectedMethodId(e.target.value);
+            setReference('');
             setReferenceError(null);
           }}
         >
@@ -261,7 +263,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
       <div className={`pf-amount-row${showUsdEquivalent ? ' pf-amount-row--two' : ''}`}>
         <div className="form-group">
           <label className="form-label" htmlFor="pf-amount">Monto ({inputCurrencySymbol})</label>
-          <div className={`pf-input-wrap${hasDecimalError ? ' is-invalid' : ''}`}>
+          <div className="pf-input-wrap">
             <span className="pf-prefix" aria-hidden="true">{inputCurrencySymbol}</span>
             <input
               id="pf-amount"
@@ -271,7 +273,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
               maxLength={isUsdMethod ? 15 : 18}
               data-autofocus=""
               className="pf-input"
-              placeholder={isCashSelected && requiresIntegerInput ? '10 o 10.00' : '0.00'}
+              placeholder="0.00"
               value={amountText}
               onChange={(e) => {
                 isManuallyEditedRef.current = true;
@@ -305,16 +307,12 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
       </div>
 
       {isCashSelected && (
-        <small className={`pf-hint${hasDecimalError ? ' pf-hint--error' : ''}`}>
-          {hasDecimalError
-            ? 'El pago en efectivo solo acepta números enteros (ej: 10 o 10.00). Montos con centavos como 15.01 no son permitidos.'
-            : requiresIntegerInput
-              ? 'Efectivo: solo enteros (ej: 10 o 10,00).'
-              : 'Efectivo: acepta centavos (ej: 15.01).'}
+        <small className="pf-hint">
+          Efectivo: acepta centavos (ej: 15.01).
         </small>
       )}
 
-      {selectedMethod?.requiresReference && (
+      {requiresReference && (
         <div className="form-group">
           <label className="form-label" htmlFor="pf-reference">Número de referencia *</label>
           <input
@@ -323,13 +321,14 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
             type="text"
             maxLength={100}
             className={`form-input ${referenceError ? 'is-invalid' : ''}`}
-            placeholder="N° de transacción / referencia"
+            placeholder="N° de transacción / referencia (mínimo 5 caracteres)"
             value={reference}
             onChange={(e) => {
               setReference(e.target.value);
               if (referenceError) setReferenceError(null);
             }}
             required
+            aria-required="true"
           />
           {referenceError && (
             <small className="pf-error-hint">

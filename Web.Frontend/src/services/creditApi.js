@@ -2,6 +2,7 @@ import { api } from './api';
 import { generateIdempotencyKey } from '../utils/idempotency.js';
 import { getClaimTerminalLabel } from '../utils/claimSession.js';
 import { AUTHORIZATION_ACTION_TYPES } from './authorizationHub.js';
+import { normalizePaymentReference } from '../utils/paymentReference';
 
 /**
  * 8.187-T5 (Paso 11/12, F4, S1-S7): cliente HTTP del crédito CxC en el POS web.
@@ -228,7 +229,7 @@ export async function registerCreditPayment(payment, idempotencyKey = null, { cl
     customerId: payment?.customerId,
     amountUSD: payment?.amountUSD,
     paymentMethodId: payment?.paymentMethodId ?? 0,
-    referenceNumber: payment?.referenceNumber ?? null,
+    referenceNumber: normalizePaymentReference(payment?.referenceNumber) || null,
     receivableIds,
     idempotencyKey: key,
   };
@@ -239,7 +240,11 @@ export async function registerCreditPayment(payment, idempotencyKey = null, { cl
     body.customerCreditCurrency = payment.customerCreditCurrency;
   }
   if (Array.isArray(payment?.payments) && payment.payments.length > 0) {
-    body.payments = payment.payments;
+    body.payments = payment.payments.map((line) => (
+      line && typeof line === 'object' && line.referenceNumber !== undefined
+        ? { ...line, referenceNumber: normalizePaymentReference(line.referenceNumber) || null }
+        : line
+    ));
   }
 
   return await api.post('/api/sales/credit-payments', body, {

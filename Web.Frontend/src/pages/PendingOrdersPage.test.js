@@ -51,4 +51,16 @@ describe('PendingOrdersPage partial-payment mapping [14B/S3]', () => {
   it('4. tolerates null payment lists', () => {
     assert.deepStrictEqual(buildPendingAbonoPayments(null, 10), []);
   });
+
+  it('5. trims padded references and maps blank references to null for deterministic partial payments', () => {
+    const [padded] = buildPendingAbonoPayments([
+      { paymentMethodId: 3, amountLocal: 99.5, referenceNumber: '  REF-123  ' },
+    ], 40);
+    const [blank] = buildPendingAbonoPayments([
+      { paymentMethodId: 3, amountLocal: 99.5, referenceNumber: '   ' },
+    ], 40);
+
+    assert.strictEqual(padded.referenceNumber, 'REF-123');
+    assert.strictEqual(blank.referenceNumber, null);
+  });
 });

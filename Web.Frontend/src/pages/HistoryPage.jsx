@@ -4,7 +4,7 @@ import { Search, Filter, Loader2, RefreshCw, CheckCircle, Clock, RotateCcw, XCir
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { formatNumberEs, formatDate, formatTime, effectiveTotalUsd } from '../utils/formatters';
-import { bsToUsd, usdToBs } from '../utils/money';
+import { bsToUsd, roundUsd, usdToBs } from '../utils/money';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { filterHistorySales, accumulateCashierNames, areSecondaryFiltersActive, applySecondaryFilterDrafts, filterCashierSuggestions } from '../utils/historyFilters';
@@ -113,6 +113,32 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
     };
   });
 
+  // S6: desglose persistido del vuelto. Los pagos de `detail.payments` siguen siendo el bruto
+  // recibido; el vuelto entregado se lista aparte con método, referencia e indicador físico/electrónico.
+  const changeLegsSource = Array.isArray(detail?.changeLegs)
+    ? detail.changeLegs
+    : (Array.isArray(sale?.changeLegs) ? sale.changeLegs : []);
+  const changeLegs = changeLegsSource.map((leg, index) => ({
+    id: index,
+    methodName: leg?.methodName || 'Método de pago',
+    currencyCode: leg?.currencyCode || 'VES',
+    amountBsS: Number(leg?.amountBsS) || 0,
+    amountUSD: Number(leg?.amountUSD ?? leg?.amountUsd) || 0,
+    reference: leg?.reference || leg?.referenceNumber || null,
+    isCash: Boolean(leg?.isCash),
+  }));
+  const legsTotalBsS = changeLegs.reduce((acc, leg) => acc + leg.amountBsS, 0);
+  const legsTotalUsd = changeLegs.reduce((acc, leg) => acc + leg.amountUSD, 0);
+  const totalChangeBsS = Number(detail?.totalChangeBsS ?? sale?.totalChangeBsS ?? legsTotalBsS) || 0;
+  const totalChangeUSD = Number(
+    detail?.totalChangeUSD ?? detail?.totalChangeUsd ?? sale?.totalChangeUSD ?? sale?.totalChangeUsd ?? legsTotalUsd
+  ) || 0;
+  const hasChangeBreakdown = changeLegs.length > 0 || totalChangeBsS > 0.009 || totalChangeUSD > 0.005;
+  const receivedTotalLocal = payments.reduce((acc, payment) => acc + payment.amountLocal, 0);
+  const receivedTotalPrimary = roundUsd(
+    payments.reduce((acc, payment) => acc + payment.amountPrimary, 0)
+  );
+
   const returns = Array.isArray(detail?.salesReturns) ? detail.salesReturns : [];
   const salesReturnsCount = Number(source.salesReturnsCount ?? sale?.salesReturnsCount ?? returns.length) || 0;
   const isFullyReturned = Boolean(source.isFullyReturned ?? sale?.isFullyReturned);
@@ -143,6 +169,12 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
     operatorName: detail?.cashierName || sale?.cashierName || 'Usuario Desconocido',
     items,
     payments,
+    changeLegs,
+    totalChangeBsS,
+    totalChangeUSD,
+    hasChangeBreakdown,
+    receivedTotalLocal,
+    receivedTotalPrimary,
     returns,
     rateLabel: 'Tasa aplicada',
     rateValue: rate,
@@ -154,6 +186,80 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
     loadingMessage: 'Cargando detalles de la factura...',
     errorMessage: errorMessage || null,
   };
+}
+
+/**
+ * S6: desglose persistido del vuelto en el detalle de una venta del historial. Solo se renderiza
+ * cuando la venta tiene piernas o totales de vuelto; las ventas sin vuelto conservan el detalle actual.
+ */
+export function HistoryChangeBreakdown({
+  detail,
+  isDual = false,
+  formatPrimary = (value) => String(value ?? 0),
+  formatSecondary = (value) => String(value ?? 0),
+}) {
+  if (!detail?.hasChangeBreakdown) return null;
+
+  const legs = Array.isArray(detail.changeLegs) ? detail.changeLegs : [];
+  return (
+    <section className="hist-change-breakdown" data-testid="history-change-breakdown" aria-label="Desglose de vuelto">
+      <div className="hist-change-row">
+        <span className="hist-change-label">Recibido</span>
+        <span className="hist-change-values">
+          <strong className="hist-change-value">{formatSecondary(detail.receivedTotalLocal || 0)}</strong>
+          {isDual && (
+            <span className="hist-change-sub">{formatPrimary(detail.receivedTotalPrimary || 0)}</span>
+          )}
+        </span>
+      </div>
+
+      <div className="hist-change-row hist-change-row--delivery">
+        <span className="hist-change-label">Vuelto entregado</span>
+        <div className="hist-change-legs">
+          {legs.map((leg) => (
+            <div key={leg.id} className="hist-change-leg">
+              <div className="hist-change-leg-main">
+                <span className="hist-change-leg-method">{leg.methodName}</span>
+                <span className="hist-change-leg-meta">
+                  <span className={`hist-change-leg-kind${leg.isCash ? ' is-cash' : ' is-electronic'}`}>
+                    {leg.isCash ? 'Efectivo' : 'Electrónico'}
+                  </span>
+                  {leg.reference && (
+                    <span className="hist-change-leg-ref">Ref: {leg.reference}</span>
+                  )}
+                </span>
+              </div>
+              <span className="hist-change-leg-amounts">
+                <strong>{formatSecondary(leg.amountBsS || 0)}</strong>
+                {isDual && (
+                  <span className="hist-change-sub">{formatPrimary(leg.amountUSD || 0)}</span>
+                )}
+              </span>
+            </div>
+          ))}
+          <div className="hist-change-leg hist-change-leg--total">
+            <span className="hist-change-leg-method">Total vuelto</span>
+            <span className="hist-change-leg-amounts">
+              <strong>{formatSecondary(detail.totalChangeBsS || 0)}</strong>
+              {isDual && (
+                <span className="hist-change-sub">{formatPrimary(detail.totalChangeUSD || 0)}</span>
+              )}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="hist-change-row">
+        <span className="hist-change-label">Total Factura</span>
+        <span className="hist-change-values">
+          <strong className="hist-change-value">{formatSecondary(detail.localTotal || 0)}</strong>
+          {isDual && (
+            <span className="hist-change-sub">{formatPrimary(detail.primaryTotal || 0)}</span>
+          )}
+        </span>
+      </div>
+    </section>
+  );
 }
 
 export default function HistoryPage() {
@@ -940,6 +1046,14 @@ const handlePageChange = (newPage) => {
           }
         }}
         onOpenReturnTicket={handleOpenReturnTicket}
+        lockBanner={detailModalModel?.hasChangeBreakdown ? (
+          <HistoryChangeBreakdown
+            detail={detailModalModel}
+            isDual={isDual}
+            formatPrimary={formatPrimary}
+            formatSecondary={formatSecondary}
+          />
+        ) : null}
         footerActions={detailSale && !isDriver && detailSale.status === 'Completed' && !detailSale.isFullyReturned ? (
           <button
             type="button"

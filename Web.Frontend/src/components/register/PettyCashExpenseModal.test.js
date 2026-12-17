@@ -51,6 +51,7 @@ describe('PettyCashExpenseModal [T5]', () => {
     assert.match(html, /Concepto del gasto/);
     assert.match(html, /Beneficiario o proveedor/);
     assert.match(html, /Referencia del comprobante/);
+    assert.match(html, /Referencia del comprobante[\s\S]{0,30}\(opcional\)/);
     assert.match(html, /0 \/ 500/);
     assert.match(html, /0 \/ 150/);
     assert.match(html, /0 \/ 100/);

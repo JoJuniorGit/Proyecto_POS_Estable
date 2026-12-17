@@ -1,11 +1,17 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Modal from '../ui/Modal';
 import { ArrowUpRight, Loader2, AlertCircle, AlertTriangle } from 'lucide-react';
 import { api } from '../../services/api';
+import { getActivePaymentMethods } from '../../services/paymentApi';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { createCheckoutKeyHolder } from '../../utils/idempotency';
+import { normalizePaymentReference, validatePaymentReference } from '../../utils/paymentReference';
 import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
-import { isCashTransactionDraftValid, resolveLocalCurrencyProfile } from './registerFormLogic';
+import {
+  isCashTransactionDraftValid,
+  resolveDefaultPhysicalPaymentMethod,
+  resolveLocalCurrencyProfile,
+} from './registerFormLogic';
 import { resolveCashAmountRules } from '../checkout/PaymentForm';
 import { sanitizeDecimalInput, sanitizeIntegerInput } from '../../utils/inputSanitizers';
 import { normalizeRole } from '../../navigation/roleViews';
@@ -14,10 +20,12 @@ import './CashFlowModals.css';
 
 export default function CashOutModal({ isOpen, onClose, sessionId, availableCashBsS, exchangeRate, user, onSuccess }) {
   const { profile, mode, secondaryCurrencyCode, formatSecondary } = useMonetaryProfile();
-  const { label: localCurrencyLabel, symbol: localCurrencySymbol } = resolveLocalCurrencyProfile(profile);
+  const { code: localCurrencyCode, label: localCurrencyLabel, symbol: localCurrencySymbol } = resolveLocalCurrencyProfile(profile);
   const { requiresIntegerCash } = resolveCashAmountRules({ mode, secondaryCurrencyCode });
   const [amountBsS, setAmountBsS] = useState('');
   const [reason, setReason] = useState('');
+  const [reference, setReference] = useState('');
+  const [defaultMethod, setDefaultMethod] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   // 8.149 (SRE-02): clave estable mientras dura el intento de transaccion; se resetea al
@@ -32,11 +40,27 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
   // Model A (S1, verifier): non-Admin lean payloads carry no balances, so the client
   // must not reject on them — the server validates liquidity. Admin guard unchanged.
   const isAdmin = normalizeRole(user?.role) === 'Admin';
+  const referenceRequired = Boolean(defaultMethod?.requiresReference);
+  const referenceError = validatePaymentReference(defaultMethod, reference);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    let cancelled = false;
+    getActivePaymentMethods()
+      .then((methods) => {
+        if (!cancelled) setDefaultMethod(resolveDefaultPhysicalPaymentMethod(methods, localCurrencyCode));
+      })
+      .catch(() => {
+        if (!cancelled) setDefaultMethod(null);
+      });
+    return () => { cancelled = true; };
+  }, [isOpen, localCurrencyCode]);
 
   const handleClose = () => {
     cashKeyHolderRef.current.reset();
     setAmountBsS('');
     setReason('');
+    setReference('');
     setError('');
     onClose();
   };
@@ -78,6 +102,13 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
       return;
     }
 
+    const normalizedReference = normalizePaymentReference(reference);
+    const referenceValidationError = validatePaymentReference(defaultMethod, normalizedReference);
+    if (referenceValidationError) {
+      setError(referenceValidationError);
+      return;
+    }
+
     const cleanReason = (reason.trim() || 'Retiro de Caja').slice(0, 40).trim();
     const userName = user?.name || user?.fullName || 'Admin';
     const formattedDescription = `${cleanReason} - ${userName}`;
@@ -90,7 +121,8 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
         type: 1, // Expense
         source: 6, // CashOut
         description: formattedDescription,
-        exchangeRate: effectiveExchangeRate
+        exchangeRate: effectiveExchangeRate,
+        ...(normalizedReference ? { referenceNumber: normalizedReference } : {}),
       }, {
         headers: {
           'Idempotency-Key': cashKeyHolderRef.current.getOrCreateKey(),
@@ -110,7 +142,9 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
   const charCount = reason.length;
   const auditUserName = user?.name || user?.fullName || 'Admin';
   const auditReason = (reason.trim() || 'Retiro de Caja').slice(0, 40);
-  const canSubmit = isCashTransactionDraftValid({ amountText: amountBsS, reason, requiresIntegerCash }) && hasRate;
+  const canSubmit = isCashTransactionDraftValid({ amountText: amountBsS, reason, requiresIntegerCash })
+    && hasRate
+    && !referenceError;
 
   return (
     <Modal
@@ -188,6 +222,30 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
               ? 'Solo números enteros sin decimales (ej. 10, 50, 100)'
               : 'Puede incluir centavos cuando la moneda local los admite (ej. 10,50)'}
           </p>
+        </div>
+
+        <div className="cf-field">
+          <label className="cf-label" htmlFor="cash-out-reference">
+            Referencia {referenceRequired ? '*' : '(opcional)'}
+          </label>
+          <input
+            id="cash-out-reference"
+            type="text"
+            className="cf-text-input"
+            placeholder={referenceRequired ? 'N° de referencia requerido (mín. 5)' : 'N° de comprobante (opcional)'}
+            maxLength={100}
+            value={reference}
+            onChange={(e) => {
+              setReference(e.target.value);
+              if (error) setError('');
+            }}
+            aria-required={referenceRequired ? 'true' : undefined}
+          />
+          {referenceRequired && referenceError && (
+            <small className="regmod-help regmod-help--error" role="alert">
+              {referenceError}
+            </small>
+          )}
         </div>
 
         <div className="cf-field">

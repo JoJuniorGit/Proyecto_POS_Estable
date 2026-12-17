@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
 import HistoryPage, {
+  HistoryChangeBreakdown,
   buildHistoryDetailModel,
   resolveHistoryCurrencyLabels,
   resolveHistorySaleStatus,
@@ -199,6 +200,105 @@ describe('HistoryPage — perfil monetario [8.211-T4b2b2a]', () => {
     const cashModel = buildHistoryDetailModel(sale, { ...sale, isCredit: false });
     assert.equal(cashModel.creditBadgeLabel, null);
     assert.equal(cashModel.creditStatusLabel, null);
+  });
+
+  it('11. projects persisted change legs and totals into the detail model and falls back when absent', () => {
+    const sale = {
+      id: 8,
+      invoiceNumber: 310,
+      date: '2026-12-10T15:00:00.000Z',
+      totalBsS: 900,
+      totalUSD: 9,
+      appliedRate: 100,
+      status: 'Completed',
+    };
+    const detail = {
+      ...sale,
+      payments: [{ methodName: 'Efectivo USD', amountBsS: 1000, reference: 'USD-1' }],
+      changeLegs: [
+        { methodName: 'Efectivo USD', currencyCode: 'USD', amountBsS: 50, amountUSD: 0.5, reference: 'CHG-USD', isCash: true },
+        { methodName: 'Pago Móvil', currencyCode: 'VES', amountBsS: 50, amountUSD: 0.5, reference: 'PM-12345', isCash: false },
+      ],
+      totalChangeBsS: 100,
+      totalChangeUSD: 1,
+    };
+
+    const model = buildHistoryDetailModel(sale, detail);
+
+    assert.strictEqual(model.hasChangeBreakdown, true);
+    assert.strictEqual(model.changeLegs.length, 2);
+    assert.strictEqual(model.changeLegs[0].methodName, 'Efectivo USD');
+    assert.strictEqual(model.changeLegs[0].isCash, true);
+    assert.strictEqual(model.changeLegs[0].amountUSD, 0.5);
+    assert.strictEqual(model.changeLegs[1].isCash, false);
+    assert.strictEqual(model.changeLegs[1].reference, 'PM-12345');
+    assert.strictEqual(model.totalChangeBsS, 100);
+    assert.strictEqual(model.totalChangeUSD, 1);
+    assert.strictEqual(model.receivedTotalLocal, 1000);
+    assert.strictEqual(model.receivedTotalPrimary, 10);
+    // Recibido conserva los pagos brutos existentes sin mezclar las piernas de vuelto.
+    assert.strictEqual(model.payments.length, 1);
+    assert.strictEqual(model.payments[0].amountLocal, 1000);
+
+    const noChange = buildHistoryDetailModel(sale, {
+      ...sale,
+      payments: [{ methodName: 'Efectivo', amountBsS: 900 }],
+    });
+    assert.strictEqual(noChange.hasChangeBreakdown, false);
+    assert.deepStrictEqual(noChange.changeLegs, []);
+    assert.strictEqual(noChange.totalChangeBsS, 0);
+    assert.strictEqual(noChange.totalChangeUSD, 0);
+    assert.strictEqual(
+      renderToString(<HistoryChangeBreakdown detail={noChange} />).replace(/<!-- -->/g, ''),
+      ''
+    );
+  });
+
+  it('12. renders Recibido, Vuelto entregado (method/reference/kind) and Total Factura in the breakdown', () => {
+    const sale = {
+      id: 8,
+      invoiceNumber: 310,
+      date: '2026-12-10T15:00:00.000Z',
+      totalBsS: 900,
+      totalUSD: 9,
+      appliedRate: 100,
+      status: 'Completed',
+    };
+    const detail = {
+      ...sale,
+      payments: [{ methodName: 'Efectivo USD', amountBsS: 1000, reference: 'USD-1' }],
+      changeLegs: [
+        { methodName: 'Efectivo USD', currencyCode: 'USD', amountBsS: 50, amountUSD: 0.5, reference: 'CHG-USD', isCash: true },
+        { methodName: 'Pago Móvil', currencyCode: 'VES', amountBsS: 50, amountUSD: 0.5, reference: 'PM-12345', isCash: false },
+      ],
+      totalChangeBsS: 100,
+      totalChangeUSD: 1,
+    };
+    const model = buildHistoryDetailModel(sale, detail);
+    const html = renderToString(
+      <HistoryChangeBreakdown
+        detail={model}
+        isDual
+        formatPrimary={(value) => `USD ${Number(value).toFixed(2)}`}
+        formatSecondary={(value) => `Bs.S ${Number(value).toFixed(2)}`}
+      />
+    ).replace(/<!-- -->/g, '');
+
+    assert.match(html, /Recibido/);
+    assert.match(html, /Vuelto entregado/);
+    assert.match(html, /Total Factura/);
+    assert.match(html, /Efectivo USD/);
+    assert.match(html, /Pago Móvil/);
+    assert.match(html, /CHG-USD/);
+    assert.match(html, /PM-12345/);
+    assert.match(html, /Efectivo/);
+    assert.match(html, /Electrónico/);
+    assert.match(html, /USD 10\.00/);
+    assert.match(html, /Bs\.S 1000\.00/);
+    assert.match(html, /Bs\.S 100\.00/);
+    assert.match(html, /Bs\.S 900\.00/);
+    assert.match(source, /lockBanner=\{detailModalModel\?\.hasChangeBreakdown \? \(/);
+    assert.match(source, /<HistoryChangeBreakdown/);
   });
 
   it('10. keeps the sale condition filter wired to the server and the compact credit pill', () => {

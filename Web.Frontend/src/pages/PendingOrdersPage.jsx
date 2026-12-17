@@ -22,6 +22,7 @@ import { useMediaQuery } from '../utils/useMediaQuery';
 import { getLockInfo } from '../utils/holdLock';
 import { createHoldOrderLockController } from '../utils/holdOrderLockController';
 import { generateIdempotencyKey } from '../utils/idempotency.js';
+import { normalizeOptionalPaymentReference } from '../utils/paymentReference';
 import { Search, Loader2, Clock, RefreshCw, Trash2, AlertTriangle, X, Pencil, CheckCircle2 } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 import './PendingOrdersPage.css';
@@ -128,7 +129,7 @@ export function buildPendingAbonoPayments(paymentList, exchangeRate) {
     amountUSD: p.amountUSD ?? p.amount ?? 0,
     amountBsS: p.amountBsS || p.amountLocal,
     exchangeRate,
-    referenceNumber: p.referenceNumber || null,
+    referenceNumber: normalizeOptionalPaymentReference(p.referenceNumber),
   }));
 }
 

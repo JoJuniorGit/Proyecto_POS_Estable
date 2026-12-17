@@ -12,6 +12,7 @@ import {
   validateNextOpeningFunds,
   requiresPettyCashCancellationAuthorization,
   computePettyCashEquivalent,
+  isPettyCashExpenseDraftComplete,
   validatePettyCashDraft,
   validatePettyCashCancelReason,
   validateCashDrawerCloseDraft,
@@ -133,6 +134,50 @@ describe('registerFormLogic — validaciones del registro (S1)', () => {
     assert.match(
       validatePettyCashDraft({ ...validDraft, referenceNumber: 'x'.repeat(101) }),
       /no puede exceder 100/
+    );
+    assert.match(
+      validatePettyCashDraft({ ...validDraft, referenceNumber: 'x'.repeat(101), referenceRequired: false }),
+      /no puede exceder 100/
+    );
+  });
+
+  it('8b. la referencia del comprobante solo se exige cuando referenceRequired es true', () => {
+    assert.strictEqual(
+      validatePettyCashDraft({ ...validDraft, referenceNumber: '', referenceRequired: false }),
+      null
+    );
+    assert.strictEqual(
+      validatePettyCashDraft({ ...validDraft, referenceNumber: '   ', referenceRequired: false }),
+      null
+    );
+    assert.match(
+      validatePettyCashDraft({ ...validDraft, referenceNumber: '   ', referenceRequired: true }),
+      /referencia del comprobante/
+    );
+    assert.match(
+      validatePettyCashDraft({ ...validDraft, referenceNumber: '' }),
+      /referencia del comprobante/
+    );
+    assert.strictEqual(
+      validatePettyCashDraft({ ...validDraft, referenceNumber: '  FAC-1  ', referenceRequired: false }),
+      null
+    );
+
+    assert.strictEqual(
+      isPettyCashExpenseDraftComplete({ ...validDraft, referenceNumber: '', referenceRequired: false }),
+      true
+    );
+    assert.strictEqual(
+      isPettyCashExpenseDraftComplete({ ...validDraft, referenceNumber: '   ', referenceRequired: false }),
+      true
+    );
+    assert.strictEqual(
+      isPettyCashExpenseDraftComplete({ ...validDraft, referenceNumber: '   ', referenceRequired: true }),
+      false
+    );
+    assert.strictEqual(
+      isPettyCashExpenseDraftComplete({ ...validDraft, referenceNumber: '' }),
+      false
     );
   });
 });

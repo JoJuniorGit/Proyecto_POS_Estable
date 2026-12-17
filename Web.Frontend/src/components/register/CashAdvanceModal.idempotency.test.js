@@ -212,6 +212,7 @@ describe('CashAdvanceModal — idempotency key & submitLockRef (#2)', () => {
       paymentMethodId: 3,
       receiverCurrencyCode: 'VES',
       amount: 100,
+      reference: 'REF-1',
       exchangeRate: 40,
       notes: 'Cliente VIP',
     };
@@ -225,6 +226,7 @@ describe('CashAdvanceModal — idempotency key & submitLockRef (#2)', () => {
     assert.strictEqual(holder.getKey(buildCashAdvanceSignature({ ...base, exchangeRate: 55 })), baseKey);
 
     const edits = [
+      ['reference', { reference: 'REF-2' }],
       ['sessionId', { sessionId: 2 }],
       ['cashierId', { cashierId: 9 }],
       ['userName', { userName: 'Otro Cajero' }],

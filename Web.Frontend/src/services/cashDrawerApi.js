@@ -1,5 +1,6 @@
 import { api } from './api';
 import { generateIdempotencyKey } from '../utils/idempotency.js';
+import { normalizePaymentReference } from '../utils/paymentReference';
 import { MONETARY_MODE_SINGLE } from '../utils/monetaryProfile';
 
 /**
@@ -21,6 +22,9 @@ export function buildCashAdvancePayload({
   paymentMethodId,
   paymentMethodName,
   isTransfer,
+  reference = null,
+  paymentReference = null,
+  referenceNumber = null,
   exchangeRate,
   mode,
   dispensedCashPaymentMethodId = null,
@@ -34,6 +38,7 @@ export function buildCashAdvancePayload({
     throw new Error('No hay una tasa de cambio vigente. Sincronice o configure la tasa antes de continuar.');
   }
 
+  const normalizedReference = normalizePaymentReference(reference ?? paymentReference ?? referenceNumber);
   const payload = {
     sessionId,
     requestedAmountLocal: Number(requestedAmountLocal) || 0,
@@ -44,6 +49,10 @@ export function buildCashAdvancePayload({
     cashierId,
     userName,
   };
+
+  if (normalizedReference) {
+    payload.referenceNumber = normalizedReference;
+  }
 
   if (dispensedCashPaymentMethodId !== null && dispensedCashPaymentMethodId !== undefined) {
     payload.dispensedCashPaymentMethodId = dispensedCashPaymentMethodId;

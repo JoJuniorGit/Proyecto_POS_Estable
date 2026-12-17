@@ -1,5 +1,6 @@
 import { api } from './api';
 import { generateIdempotencyKey } from '../utils/idempotency.js';
+import { normalizePaymentReference } from '../utils/paymentReference';
 
 export const SALES_RETURN_ACTION = 'SalesReturn';
 
@@ -39,7 +40,7 @@ export async function previewSalesReturn(saleId, payload = {}, signal) {
     body.refundPayoutMethodId = payload.refundPayoutMethodId;
   }
   if (payload.refundReferenceNumber != null) {
-    body.refundReferenceNumber = payload.refundReferenceNumber;
+    body.refundReferenceNumber = normalizePaymentReference(payload.refundReferenceNumber) || null;
   }
   return await api.post(`/api/sales-returns/sales/${saleId}/preview`, body, { signal });
 }
