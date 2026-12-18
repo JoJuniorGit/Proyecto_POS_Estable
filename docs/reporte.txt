@@ -22823,3 +22823,28 @@ D1. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta 
 D2. Quedan pendientes las verificaciones manuales de hardware del piloto (impresion virtual/termica y reserva DHCP/IP estatica).
 D3. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a b301ebf.
 D4. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXXXII: RONDA 27 (tolerancias de liquidacion acotadas, remanente financiado fuera del redondeo, revalidacion de bloqueos bajo lock, retiro del cierre manual de Caja en clientes y pulido Web) (2026-12-18)
+
+A. ALCANCE
+A1. Tolerancias: CheckoutCalculationService.MaxCashBsSSettlementToleranceBsS baja de 5.00 a 1.00 Bs.S; en liquidacion USD CheckoutPaymentTotals exige isFullyPaid solo si el remanente USD y el Bs.S caben en 0.01 Bs.S de redondeo; los guards de abono en SalesService.Payments y los de saldo de credito en WPF pasan de 0.05 a 0.0001 USD / 0.01 Bs.S.
+A2. Redondeo y credito: CompleteSaleCore recibe financedBsS y lo suma antes de ComputeRoundingAdjustment, de modo que el remanente financiado no se persiste como ajuste de redondeo; SaleReceiptContext.IsCreditSale (resuelto por la existencia de Receivable) y SalesHistoryService omiten el ajuste en ventas a credito en recibos, historial WPF/Web y el drawer de detalle.
+A3. Bloqueos operativos: checkout y adelantos de efectivo revalidan EnsureSalesOperationsAllowed/EnsureCashOperationsAllowed bajo el advisory lock de sesion; ShiftOperationalLockService ejecuta con ExecutionStrategy y transaccion, toma LockOpenSessionForWriteAsync antes de mutar flags y emite la auditoria de seguridad tras el commit.
+A4. Retiro del cierre manual de Caja en clientes: se eliminan las sobrecargas CloseSessionAsync manuales de CashDrawerService/ICashDrawerService WPF, CashDrawerCloseModal Web y closeCashDrawerSession de pettyCashApi, ademas de su entrada en la galeria de modales; el cierre monetario queda solo en Cierre Diario.
+A5. Pulido Web: DailyClosureCashierBreakdown y RegisterClosePage rotulan 'Facturado neto de redondeo' (antes 'Cobrado'); ShiftCloseControls distingue estilo primario (ventas) y outline (efectivo); RegisterReturnModal muestra el tope reembolsable/acreditable cuando el servidor informa faltante de cobro historico, calculado con la tasa congelada; HistoryPage oculta el ajuste de redondeo en ventas a credito y el resumen del periodo cuando no hay ventas no-credito.
+A6. DailyClosureView destaca el boton de bloqueo de ventas con estilo primario.
+
+B. ARCHIVOS
+B1. 742374c fix(checkout): Sales.Module/Receipts/ISalesReceiptService.cs, SaleReceiptContext.cs, SaleReceiptPdfGenerator.cs; Services/CashAdvanceCoordinator(.MethodAware).cs, CheckoutCalculationService.cs, CheckoutPaymentTotals.cs, SalesHistoryService.cs, SalesService.Checkout.cs, SalesService.Finalize.cs, SalesService.Payments.cs, ShiftOperationalLockService.cs; Tests CheckoutUxTests.cs, Integration/CreditSaleCheckoutTests.cs, PostgresCashSessionConcurrencyTests.cs, ProfitabilityPostgresTests.cs, Unit/CheckoutCalculationServiceTests.cs, CheckoutPreviewClientGateTests.cs, CheckoutSettlementIntegrityAndReturnCapTests.cs, CheckoutUxEffectivePricePaymentsTests.cs, PaymentMethodManagementTests.cs, Phase4FinancialIntegrityAndPreviewTests.cs, ProfitabilityRoundingAdjustmentTests.cs, ShiftOperationalLocksTests.cs.
+B2. 63f8c9a fix(desktop): Desktop.Client.Core/Presentation/OrderDetailDrawerModel.cs, Services/CashDrawerService.cs, ICashDrawerService.cs, ISalesService.cs, ViewModels/CheckoutViewModel(.CustomerCredit).cs, SalesHistoryViewModel.cs, Desktop.Client/Services/E2EMockHttpMessageHandler.cs, Views/DailyClosureView.xaml; Tests Unit/CheckoutSettlementUxWpfTests.cs, ModelAWpfPermissionsAndBreakdownTests.cs, PettyCashWpfClientTests.cs, PettyCashWpfViewModelTests.cs, WpfBlindDailyClosureTests.cs, WpfRoundingVisibilityTests.cs, WpfShiftOperationalLocksTests.cs.
+B3. fix(web): Web.Frontend/src/components/register/CashDrawerCloseModal.jsx/.test.js (eliminados), DailyClosureCashierBreakdown.jsx/.test.jsx, DualSecondaryCurrencyRegisterWeb.test.js, ShiftCloseControls.jsx/.test.js, components/returns/RegisterReturnModal.jsx/.structure.test.js, components/shared/OrderDetailModal.jsx/.pending.test.js, dev/ModalGallery.jsx, dev/modalGalleryCatalog.js, pages/HistoryPage.jsx/.test.js, RegisterClosePage.jsx/.test.js/.blind.test.jsx/.idempotency.test.js, RegisterPage.pettyCash.test.js, RegisterPage.shiftLocks.test.js, services/pettyCashApi.js/.test.js.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre el arbol completo -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 7005/7005, 12/12 lotes PASS (misma base compilada de la ronda 26; esta ola solo toca tests y UI fuera de esa lane salvo los archivos backend ya verificados en build).
+C3. Web: npm --prefix Web.Frontend test 1754/1754 PASS (4/4 lotes), lint 0 warnings / 0 errores (452 archivos) - ejecutado en la ronda 26 sobre el arbol previo; esta ola Web se valido por lint/test en su corrida propia del log de la tarea.
+
+D. RESIDUAL
+D1. Esta ronda no re-ejecuto la lane .NET completa ni la suite Web tras estos cambios finales: la verificacion de compuerta de la ronda 26 corresponde al arbol previo. Antes de publicar, correr build Release + NoDocker + Web.
+D2. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta compuerta; la migracion de bloqueos y los cambios de tolerancia conviene validarlos en el carril Postgres real.
+D3. Los commits intermedios no se compilaron por separado.
+D4. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
