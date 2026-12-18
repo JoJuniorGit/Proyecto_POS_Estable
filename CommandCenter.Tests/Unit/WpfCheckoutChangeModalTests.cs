@@ -457,13 +457,13 @@ public class WpfCheckoutChangeModalTests
         Assert.False(vm.CanAddLeg);
         Assert.Contains("mayor a cero", vm.AmountValidationMessage);
 
-        vm.AmountText = "1002.51";
+        vm.AmountText = "1000.02";
         Assert.False(vm.CanAddLeg);
         Assert.Contains("excede", vm.AmountValidationMessage);
         vm.AddLegCommand.Execute(null);
         Assert.Empty(vm.Legs);
 
-        vm.AmountText = "1002.50";
+        vm.AmountText = "1000.01";
         Assert.True(vm.CanAddLeg);
         Assert.Null(vm.AmountValidationMessage);
     }
@@ -486,10 +486,11 @@ public class WpfCheckoutChangeModalTests
         vm.AddLegCommand.Execute(null);
         Assert.False(vm.CanConfirm);
 
-        vm.AmountText = "497.51";
+        // Efectivo físico Bs.S: se admite hasta 1.00 Bs.S de faltante de redondeo.
+        vm.AmountText = "499.00";
         Assert.True(vm.CanAddLeg);
         vm.AddLegCommand.Execute(null);
-        Assert.Equal(997.51m, vm.AssignedBsS);
+        Assert.Equal(999.00m, vm.AssignedBsS);
         Assert.True(vm.CanConfirm);
 
         var outside = new ChangeDistributionViewModel(
@@ -498,7 +499,7 @@ public class WpfCheckoutChangeModalTests
             totalChangeUsd: 20m,
             exchangeRate: Rate,
             paymentsAreBsSOnly: true);
-        outside.AmountText = "997.49";
+        outside.AmountText = "998.99";
         Assert.True(outside.CanAddLeg);
         outside.AddLegCommand.Execute(null);
         Assert.False(outside.CanConfirm);

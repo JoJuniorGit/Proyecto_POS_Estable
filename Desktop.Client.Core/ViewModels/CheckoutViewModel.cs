@@ -178,8 +178,11 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         ? ComputeExchangeHasChange()
         : IsPreviewFresh && _preview is { ChangeDueBsS: > 0m };
     // 44-checkout: el estado verde exige una venta con total real y saldo cubierto; con
-    // total cero (o preview sin total utilizable) nunca se muestra "Cubierto".
-    public bool IsRemainingCovered => TotalAmountLocal > 0m && !HasChange && RemainingBalanceLocal <= 0.005m;
+    // total cero (o preview sin total utilizable) nunca se muestra "Cubierto". Una venta
+    // liquidada por el servidor con perdón físico Bs.S <= 1.00 también queda cubierta.
+    public bool IsRemainingCovered => TotalAmountLocal > 0m
+        && !HasChange
+        && (RemainingBalanceLocal <= 0.005m || (HasUsablePreviewTotal && _preview!.IsFullyPaid));
     public decimal ChangeDueLocal => IsExchangeMode
         ? ComputeExchangeChangeLocal()
         : (IsPreviewFresh ? _preview!.ChangeDueBsS : 0m);
@@ -191,6 +194,20 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     public string RemainingLabel => HasChange ? "VUELTO A ENTREGAR" : "RESTANTE";
 
     public decimal RoundingAdjustment => IsPreviewFresh ? _preview!.RoundingAdjustment : 0m;
+
+    /// <summary>
+    /// Ajuste real de redondeo de una venta liquidada (perdón físico Bs.S hasta -1.00 o centavos
+    /// retenidos). Reemplaza el aviso rojo de saldo impago junto al CTA habilitado.
+    /// </summary>
+    public bool HasCashRoundingAdjustment => IsPreviewFresh
+        && _preview!.IsFullyPaid
+        && !HasChange
+        && Math.Abs(_preview.RoundingAdjustment) >= 0.005m
+        && Math.Abs(_preview.RoundingAdjustment) <= ChangeDistributionViewModel.DefaultCashBsSSettlementToleranceBsS + 0.005m;
+
+    public string RoundingAdjustmentDisplay => HasCashRoundingAdjustment
+        ? $"Ajuste redondeo efectivo: {(RoundingAdjustment < 0m ? "-" : "+")}{CurrencyDisplay.FormatSecondary(Math.Abs(RoundingAdjustment))}"
+        : string.Empty;
 
     public ObservableCollection<CheckoutPaymentItem> Payments { get; } = new();
     public ObservableCollection<PaymentMethodDto> AvailableMethods { get; }
@@ -964,6 +981,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(RemainingOrChangeUsd));
         OnPropertyChanged(nameof(RemainingLabel));
         OnPropertyChanged(nameof(RoundingAdjustment));
+        OnPropertyChanged(nameof(HasCashRoundingAdjustment));
+        OnPropertyChanged(nameof(RoundingAdjustmentDisplay));
         OnPropertyChanged(nameof(TotalUsdEffective));
         OnPropertyChanged(nameof(RemainingUsdEffective));
         OnPropertyChanged(nameof(HasValidPayments));
@@ -1112,6 +1131,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(CanFinalize));
         OnPropertyChanged(nameof(CanCompleteCreditSale));
         OnPropertyChanged(nameof(RoundingAdjustment));
+        OnPropertyChanged(nameof(HasCashRoundingAdjustment));
+        OnPropertyChanged(nameof(RoundingAdjustmentDisplay));
         OnPropertyChanged(nameof(TotalAmountLocal));
         OnPropertyChanged(nameof(RemainingBalanceUsd));
         OnPropertyChanged(nameof(RemainingBalanceLocal));

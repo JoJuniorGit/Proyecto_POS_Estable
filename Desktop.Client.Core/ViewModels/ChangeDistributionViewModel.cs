@@ -20,19 +20,23 @@ public partial class ChangeDistributionViewModel : ObservableObject
 {
     public const string LocalCurrency = "VES";
     public const string UsdCurrency = "USD";
-    private const decimal ToleranceUsd = 0.05m;
+    public const decimal ExactToleranceBsS = 0.01m;
+    public const decimal ExactToleranceUsd = 0.01m;
+    public const decimal DefaultCashBsSSettlementToleranceBsS = 1.00m;
 
     public ChangeDistributionViewModel(
         IEnumerable<PaymentMethodDto> availableMethods,
         decimal totalChangeBsS,
         decimal totalChangeUsd,
         decimal exchangeRate,
-        bool paymentsAreBsSOnly)
+        bool paymentsAreBsSOnly,
+        decimal cashBsSSettlementToleranceBsS = DefaultCashBsSSettlementToleranceBsS)
     {
         ArgumentNullException.ThrowIfNull(availableMethods);
 
         PaymentsAreBsSOnly = paymentsAreBsSOnly;
         ExchangeRate = exchangeRate > 0m ? exchangeRate : 1m;
+        CashBsSSettlementToleranceBsS = Math.Max(0m, cashBsSSettlementToleranceBsS);
         TotalChangeBsS = PricingCalculator.RoundToDigital(Math.Max(0m, totalChangeBsS));
         TotalChangeUsd = totalChangeUsd > 0m
             ? PricingCalculator.RoundToDigital(totalChangeUsd)
@@ -75,7 +79,18 @@ public partial class ChangeDistributionViewModel : ObservableObject
 
     public bool HasNoAvailableMethods => Methods.Count == 0;
 
-    public decimal ToleranceBsS => ToleranceUsd * ExchangeRate;
+    public decimal CashBsSSettlementToleranceBsS { get; }
+
+    public decimal ToleranceBsS => ExactToleranceBsS;
+
+    public bool LegsAreOnlyPhysicalBsSCash => Legs.Count > 0
+        && Legs.All(leg => leg.IsCash && IsLocalCurrencyCode(leg.CurrencyCode));
+
+    public bool HasUsdLeg => Legs.Any(leg => IsUsdCurrencyCode(leg.CurrencyCode));
+
+    public decimal AllowedShortfallBsS => LegsAreOnlyPhysicalBsSCash
+        ? CashBsSSettlementToleranceBsS
+        : ExactToleranceBsS;
 
     public decimal AssignedBsS => PricingCalculator.RoundToDigital(Legs.Sum(leg => leg.AmountBsS));
 
@@ -191,9 +206,14 @@ public partial class ChangeDistributionViewModel : ObservableObject
                 return "Ingrese un monto mayor a cero.";
             }
 
-            decimal toleranceUsd = ExchangeRate > 0m ? ToleranceBsS / ExchangeRate : ToleranceUsd;
-            if (AssignedBsS + candidateBsS > TotalChangeBsS + ToleranceBsS
-                || AssignedUsd + candidateUsd > TotalChangeUsd + toleranceUsd)
+            if (IsUsdMethod(method))
+            {
+                if (AssignedUsd + candidateUsd > TotalChangeUsd + ExactToleranceUsd)
+                {
+                    return "El monto excede el vuelto restante.";
+                }
+            }
+            else if (AssignedBsS + candidateBsS > TotalChangeBsS + ExactToleranceBsS)
             {
                 return "El monto excede el vuelto restante.";
             }
@@ -221,9 +241,22 @@ public partial class ChangeDistributionViewModel : ObservableObject
                 return false;
             }
 
-            decimal toleranceUsd = ExchangeRate > 0m ? ToleranceBsS / ExchangeRate : ToleranceUsd;
-            return Math.Abs(AssignedBsS - TotalChangeBsS) <= ToleranceBsS
-                && Math.Abs(AssignedUsd - TotalChangeUsd) <= toleranceUsd;
+            if (LegsAreOnlyPhysicalBsSCash)
+            {
+                return AssignedBsS <= TotalChangeBsS + ExactToleranceBsS
+                    && AssignedBsS >= TotalChangeBsS - CashBsSSettlementToleranceBsS;
+            }
+
+            if (HasUsdLeg)
+            {
+                // USD change legs must match the USD change due within one cent; the local
+                // conversion may differ by at most the same cent of USD converted to Bs.S.
+                decimal crossCurrencyToleranceBsS = ExactToleranceUsd * ExchangeRate;
+                return Math.Abs(AssignedUsd - TotalChangeUsd) <= ExactToleranceUsd
+                    && Math.Abs(AssignedBsS - TotalChangeBsS) <= crossCurrencyToleranceBsS;
+            }
+
+            return Math.Abs(AssignedBsS - TotalChangeBsS) <= ExactToleranceBsS;
         }
     }
 
@@ -354,6 +387,9 @@ public partial class ChangeDistributionViewModel : ObservableObject
 
     private void NotifyLegsChanged()
     {
+        OnPropertyChanged(nameof(LegsAreOnlyPhysicalBsSCash));
+        OnPropertyChanged(nameof(HasUsdLeg));
+        OnPropertyChanged(nameof(AllowedShortfallBsS));
         OnPropertyChanged(nameof(AssignedBsS));
         OnPropertyChanged(nameof(AssignedUsd));
         OnPropertyChanged(nameof(AssignedBsSDisplay));

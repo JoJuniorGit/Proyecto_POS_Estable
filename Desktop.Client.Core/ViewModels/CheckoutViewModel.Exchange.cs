@@ -15,6 +15,8 @@ public partial class CheckoutViewModel
     private readonly PendingExchangeContext? _exchangeContext;
     private readonly ISalesReturnClientService? _salesReturnService;
     private static readonly TimeSpan ExchangeReconciliationClockSkew = TimeSpan.FromSeconds(5);
+    private const decimal ExchangeMinorToleranceLocal = 0.01m;
+    private const decimal ExchangeCashBsSToleranceLocal = 1.00m;
 
     public PendingExchangeContext? ExchangeContext => _exchangeContext;
     public bool IsExchangeMode => _exchangeContext != null;
@@ -70,7 +72,40 @@ public partial class CheckoutViewModel
     private decimal ComputeExchangeRemainingLocal()
     {
         decimal required = ExchangeNetDifferenceLocal;
-        return Math.Max(0m, PricingCalculator.RoundToDigital(required - PaidAmountLocal));
+        decimal remaining = Math.Max(0m, PricingCalculator.RoundToDigital(required - PaidAmountLocal));
+        if (remaining > 0m && IsExchangeMode && ComputeExchangeIsFullLiquidation())
+        {
+            // Perdón físico Bs.S aceptado por el servidor: no mostrar saldo rojo junto al CTA.
+            return 0m;
+        }
+
+        return remaining;
+    }
+
+    private decimal PhysicalBsSCashPaidLocal()
+    {
+        decimal total = 0m;
+        foreach (var payment in Payments)
+        {
+            if (payment.IsCustomerCredit || payment.AmountBsS <= 0m || !payment.IsCash)
+            {
+                continue;
+            }
+
+            var method = AvailableMethods.FirstOrDefault(m => m.Id == payment.Dto.PaymentMethodId);
+            if (method == null)
+            {
+                continue;
+            }
+
+            string currency = ChangeDistributionViewModel.ResolveMethodCurrencyCode(method, payment.MethodName);
+            if (ChangeDistributionViewModel.IsLocalCurrencyCode(currency))
+            {
+                total = PricingCalculator.RoundToDigital(total + payment.AmountBsS);
+            }
+        }
+
+        return total;
     }
 
     private decimal ComputeExchangeRemainingUsd()
@@ -92,7 +127,21 @@ public partial class CheckoutViewModel
         {
             return PaidAmountLocal <= 0.01m;
         }
-        return PaidAmountLocal + 0.01m >= ExchangeNetDifferenceLocal;
+
+        decimal shortfall = PricingCalculator.RoundToDigital(ExchangeNetDifferenceLocal - PaidAmountLocal);
+        if (shortfall <= 0m)
+        {
+            return true;
+        }
+
+        decimal physicalCashPaid = PhysicalBsSCashPaidLocal();
+        if (physicalCashPaid <= 0m)
+        {
+            // Sin efectivo físico Bs.S: solo el redondeo mínimo de un centavo.
+            return shortfall <= ExchangeMinorToleranceLocal;
+        }
+
+        return shortfall <= Math.Min(ExchangeCashBsSToleranceLocal, physicalCashPaid);
     }
 
     private async Task FinalizeExchangeSaleAsync()
