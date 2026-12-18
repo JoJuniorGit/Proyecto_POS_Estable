@@ -2,18 +2,18 @@
   "$schema": "https://opencode.ai/config.json",
   "agent": {
     "explore": {
-      "model": "opencode-go/muse-ember-1.1-free",
+      "model": "opencode-go/subq-savant-1.4-free",
       "variant": "max"
     },
     "general": {
-      "model": "opencode-go/muse-ember-1.1-free",
+      "model": "opencode-go/subq-savant-1.4-free",
       "variant": "max"
     },
     "gentle-ai-explore": {
       "description": "Read-only exploration and mapping for generic ODD work.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "bash": "deny",
         "edit": "deny",
@@ -27,7 +27,7 @@
       "description": "Read-only technical verification for generic ODD work.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "edit": "deny",
         "task": "deny",
@@ -40,7 +40,7 @@
       "description": "Scoped package-owned implementation writer for bounded ODD work. Edits code, runs focused tests, and returns review-ready evidence without committing.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "task": "deny"
       },
@@ -48,7 +48,7 @@
       "variant": "max"
     },
     "gentle-orchestrator": {
-      "model": "opencode-go/muse-ember-1.1-free",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "question": "allow",
         "task": {
@@ -79,7 +79,7 @@
       "description": "Judgment Day surgical fix agent for confirmed findings. Can edit code and run focused tests.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/muse-ember-1.1-free",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "task": "deny"
       },
@@ -90,7 +90,7 @@
       "description": "Judgment Day blind adversarial reviewer A. Read-only; reports findings and does not fix code.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/muse-ember-1.1-free",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "edit": "deny",
         "task": "deny",
@@ -103,7 +103,7 @@
       "description": "Judgment Day blind adversarial reviewer B. Read-only; independently reports findings and does not fix code.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/muse-ember-1.1-free",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "edit": "deny",
         "task": "deny",
@@ -116,7 +116,7 @@
       "description": "R2 Readability reviewer — naming, complexity, intention, maintainability, review size, and context clarity.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "bash": "deny",
         "edit": "deny",
@@ -130,7 +130,7 @@
       "description": "Read-only refuter for provider-issued review findings",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "edit": "deny",
         "task": "deny",
@@ -143,7 +143,7 @@
       "description": "R3 Reliability reviewer — behavior-first tests, coverage value, edge cases, determinism, contracts, and regressions.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "bash": "deny",
         "edit": "deny",
@@ -157,7 +157,7 @@
       "description": "R4 Resilience reviewer — fallbacks, retry/backoff, graceful degradation, observability, load, rollback, and SLO risks.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "bash": "deny",
         "edit": "deny",
@@ -171,7 +171,7 @@
       "description": "R1 Risk reviewer — security, privilege boundaries, data exposure, dependency risks, and merge-blocking vulnerabilities.",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "bash": "deny",
         "edit": "deny",
@@ -185,7 +185,7 @@
       "description": "Targeted read-only validator for provider-issued review checks",
       "hidden": true,
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/subq-savant-1.4-free",
       "permission": {
         "bash": {
           "*": "deny",
