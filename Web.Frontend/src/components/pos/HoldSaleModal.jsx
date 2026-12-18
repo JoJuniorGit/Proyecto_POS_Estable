@@ -5,7 +5,7 @@ import { getCustomers, createCustomer } from '../../services/customerApi';
 import { holdSale } from '../../services/salesApi';
 import { createIdempotentAttemptHolder } from '../../utils/idempotency.js';
 import { sanitizeCedulaRifInput, sanitizePhoneInput } from '../../utils/inputSanitizers';
-import { normalizeCustomerAddress } from '../../utils/customer';
+import { normalizeCustomerAddress, validateCustomerContact } from '../../utils/customer';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
 import { roundUsd } from '../../utils/money';
@@ -280,6 +280,11 @@ export default function HoldSaleModal({ isOpen, onClose, saleId, currentCustomer
   const handleCreateCustomer = async (e) => {
     e.preventDefault();
     setError(null);
+    const validationError = validateCustomerContact(newCustomer);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
     try {
       const created = await createCustomer({
         cedulaOrRif: newCustomer.cedulaOrRif,

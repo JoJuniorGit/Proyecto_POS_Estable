@@ -12,6 +12,55 @@ export function normalizeCustomerAddress(value) {
   return trimmed ? trimmed : null;
 }
 
+export const CUSTOMER_NAME_MIN_LENGTH = 2;
+export const CUSTOMER_NAME_MAX_LENGTH = 50;
+export const CUSTOMER_ADDRESS_MAX_LENGTH = 300;
+
+export const VALID_CUSTOMER_RIF_PREFIXES = Object.freeze(['V', 'E', 'J', 'G', 'P']);
+export const VALID_CUSTOMER_PHONE_PREFIXES = Object.freeze([
+  '0412', '0414', '0424', '0416', '0426', '0212', '0241', '0242', '0243', '0244', '0245', '0251', '0276', '0261'
+]);
+
+// Mismas reglas que Core/DTOs/CustomerDto.cs y los validadores WPF.
+const CUSTOMER_RIF_PATTERN = /^(?:[VE]-\d{7,8}|[JGP]-\d{6,9}(?:-\d)?)$/i;
+const CUSTOMER_PHONE_PATTERN = /^(?:(?:0(?:212|241|242|243|244|245|251|261|276|412|414|416|424|426))-?\d{7}|\+?\d{10,15})$/;
+
+export function isValidCustomerCedulaOrRif(value) {
+  const normalized = String(value ?? '').trim().toUpperCase();
+  return CUSTOMER_RIF_PATTERN.test(normalized);
+}
+
+export function isValidCustomerPhone(value) {
+  const normalized = String(value ?? '').trim();
+  return normalized === '' || CUSTOMER_PHONE_PATTERN.test(normalized);
+}
+
+/**
+ * Valida el contacto básico con las mismas reglas que el backend. Devuelve el primer error en
+ * español o null si el formulario es válido.
+ * @param {{ cedulaOrRif?: unknown, name?: unknown, phone?: unknown }} contact
+ * @returns {string | null}
+ */
+export function validateCustomerContact({ cedulaOrRif, name, phone } = {}) {
+  const cedula = String(cedulaOrRif ?? '').trim();
+  if (!cedula) return 'La Cédula o RIF es obligatoria.';
+  if (!isValidCustomerCedulaOrRif(cedula)) {
+    return 'La Cédula o RIF debe tener el formato oficial (ej. V-12345678 o J-12345678-9).';
+  }
+
+  const trimmedName = String(name ?? '').trim();
+  if (!trimmedName) return 'El Nombre o Razón Social es obligatorio.';
+  if (trimmedName.length < CUSTOMER_NAME_MIN_LENGTH || trimmedName.length > CUSTOMER_NAME_MAX_LENGTH) {
+    return 'El Nombre o Razón Social debe tener entre 2 y 50 caracteres.';
+  }
+
+  if (phone != null && String(phone).trim() !== '' && !isValidCustomerPhone(phone)) {
+    return 'El teléfono debe tener 11 dígitos y una operadora válida (ej. 0412-1234567).';
+  }
+
+  return null;
+}
+
 export const GENERIC_CUSTOMER_DOCUMENT = 'V-00000000';
 export const GENERIC_CUSTOMER_NAME_PREFIXES = Object.freeze([
   'consumidor final',

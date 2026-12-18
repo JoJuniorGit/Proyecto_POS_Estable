@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { User, Search, UserPlus, X, ChevronDown, ChevronUp, Loader2, Check } from 'lucide-react';
 import { getCustomers, createCustomer } from '../../services/customerApi';
 import useDebounce from '../../hooks/useDebounce';
-import { isDefaultCustomer, normalizeCustomerAddress } from '../../utils/customer';
+import { isDefaultCustomer, normalizeCustomerAddress, validateCustomerContact } from '../../utils/customer';
 import { sanitizeCedulaRifInput, sanitizePhoneInput } from '../../utils/inputSanitizers';
 import './CustomerSelectorCard.css';
 
@@ -191,8 +191,9 @@ const CustomerSelectorCard = forwardRef(function CustomerSelectorCard({
 
   const handleCreateCustomerSubmit = async (e) => {
     e.preventDefault();
-    if (!newCustomer.cedulaOrRif.trim() || !newCustomer.name.trim()) {
-      setError('Cédula/RIF y Nombre completo son obligatorios.');
+    const validationError = validateCustomerContact(newCustomer);
+    if (validationError) {
+      setError(validationError);
       return;
     }
     setSaving(true);

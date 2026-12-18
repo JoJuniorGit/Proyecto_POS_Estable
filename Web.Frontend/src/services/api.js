@@ -220,6 +220,21 @@ export function createRequestSignal(timeoutMs, callerSignal) {
   return { signal: controller.signal, cleanup };
 }
 
+export function extractValidationErrorMessages(errors) {
+  if (typeof errors === 'string') return errors.trim();
+  if (Array.isArray(errors)) {
+    return errors.filter((item) => typeof item === 'string' && item.trim()).map((item) => item.trim()).join('; ');
+  }
+  if (errors && typeof errors === 'object') {
+    return Object.values(errors)
+      .flat()
+      .filter((item) => typeof item === 'string' && item.trim())
+      .map((item) => item.trim())
+      .join('; ');
+  }
+  return '';
+}
+
 function isRetryableMethod(config) {
   const method = (config.method || 'GET').toUpperCase();
   if (method === 'GET' || method === 'HEAD') return true;
@@ -388,15 +403,14 @@ export async function apiFetch(endpoint, options = {}) {
               err.requiresPasswordChange = true;
               throw err;
             }
-            if (jsonErr.message) errorMessage = jsonErr.message;
+            // ValidationProblemDetails: los errores por campo tienen prioridad sobre message/title.
+            const validationMessage = extractValidationErrorMessages(jsonErr.errors);
+            if (validationMessage) errorMessage = validationMessage;
+            else if (jsonErr.message) errorMessage = jsonErr.message;
             else if (jsonErr.Message) errorMessage = jsonErr.Message;
             else if (jsonErr.detail) errorMessage = jsonErr.detail;
             else if (jsonErr.Detail) errorMessage = jsonErr.Detail;
-            else if (Array.isArray(jsonErr.errors) && jsonErr.errors.length > 0) {
-              errorMessage = jsonErr.errors.join('; ');
-            } else if (jsonErr.errors && typeof jsonErr.errors === 'object') {
-              errorMessage = Object.values(jsonErr.errors).flat().join('; ');
-            } else if (jsonErr.title) errorMessage = jsonErr.title;
+            else if (jsonErr.title) errorMessage = jsonErr.title;
             else if (jsonErr.Title) errorMessage = jsonErr.Title;
           } catch (e) {
             if (e.requiresPasswordChange) throw e;

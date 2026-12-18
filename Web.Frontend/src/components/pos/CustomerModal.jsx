@@ -5,15 +5,16 @@ import CreditProfilePanel from '../credit/CreditProfilePanel';
 import { canEditCreditProfileByRole } from '../credit/creditLogic';
 import { useAuth } from '../../context/AuthContext';
 import useDebounce from '../../hooks/useDebounce';
-import { normalizeCustomerAddress } from '../../utils/customer';
+import {
+  isValidCustomerCedulaOrRif,
+  normalizeCustomerAddress,
+  validateCustomerContact,
+  VALID_CUSTOMER_PHONE_PREFIXES,
+  VALID_CUSTOMER_RIF_PREFIXES,
+} from '../../utils/customer';
 import { Search, UserPlus, Users, AlertCircle, Check, CheckCircle2, X } from 'lucide-react';
 import './CustomerModal.css';
 import '../credit/credit.css';
-
-const VALID_RIF_PREFIXES = ['V', 'E', 'J', 'G', 'P'];
-const VALID_PHONE_PREFIXES = [
-  '0412', '0414', '0424', '0416', '0426', '0212', '0241', '0242', '0243', '0244', '0245', '0251', '0276', '0261'
-];
 
 export default function CustomerModal({
   isOpen,
@@ -84,18 +85,29 @@ export default function CustomerModal({
       input = 'V-' + input;
     }
     const firstChar = input.charAt(0);
-    if (!VALID_RIF_PREFIXES.includes(firstChar)) {
+    if (!VALID_CUSTOMER_RIF_PREFIXES.includes(firstChar)) {
       setCedulaOrRif('');
       return;
     }
     let digits = input.substring(1).replace(/\D/g, '');
-    if (digits.length > 8) {
-      digits = digits.substring(0, 8);
+    if (firstChar === 'V' || firstChar === 'E') {
+      if (digits.length > 8) {
+        digits = digits.substring(0, 8);
+      }
+      setCedulaOrRif(`${firstChar}-${digits}`);
+      return;
     }
-    setCedulaOrRif(`${firstChar}-${digits}`);
+    if (digits.length > 9) {
+      digits = digits.substring(0, 9);
+    }
+    setCedulaOrRif(
+      digits.length > 8
+        ? `${firstChar}-${digits.substring(0, 8)}-${digits.substring(8, 9)}`
+        : `${firstChar}-${digits}`
+    );
   };
 
-  const isCedulaValid = /^[VJEGPvjegp]-\d{7,8}$/.test(cedulaOrRif);
+  const isCedulaValid = isValidCustomerCedulaOrRif(cedulaOrRif);
 
   // ── Controlled Input 2: Phone (11 digits + hyphen operator separator) ──
   const handlePhoneChange = (e) => {
@@ -106,7 +118,7 @@ export default function CustomerModal({
     }
     if (digits.length >= 4) {
       const prefix4 = digits.substring(0, 4);
-      if (!VALID_PHONE_PREFIXES.includes(prefix4)) {
+      if (!VALID_CUSTOMER_PHONE_PREFIXES.includes(prefix4)) {
         digits = digits.substring(0, 3);
       }
     }
@@ -118,30 +130,15 @@ export default function CustomerModal({
   };
 
   const phoneDigits = phone.replace(/\D/g, '');
-  const isPhoneValid = phoneDigits.length === 11 && VALID_PHONE_PREFIXES.includes(phoneDigits.substring(0, 4));
+  const isPhoneValid = phoneDigits.length === 11 && VALID_CUSTOMER_PHONE_PREFIXES.includes(phoneDigits.substring(0, 4));
 
   const handleCreateCustomer = async (e) => {
     e.preventDefault();
     setError(null);
 
-    if (!cedulaOrRif) {
-      setError('La Cédula o RIF es obligatoria.');
-      return;
-    }
-    if (!isCedulaValid) {
-      setError('La Cédula o RIF debe tener el formato oficial (ej. V-12345678 con 7 u 8 dígitos).');
-      return;
-    }
-    if (!name.trim()) {
-      setError('El Nombre o Razón Social es obligatorio.');
-      return;
-    }
-    if (name.trim().length > 50) {
-      setError('El Nombre o Razón Social no puede exceder los 50 caracteres.');
-      return;
-    }
-    if (phone && !isPhoneValid) {
-      setError('El teléfono debe tener 11 dígitos y una operadora válida (ej. 0412-1234567).');
+    const validationError = validateCustomerContact({ cedulaOrRif, name, phone });
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
