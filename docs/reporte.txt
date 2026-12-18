@@ -22772,3 +22772,26 @@ D. RESIDUAL
 D1. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta compuerta; no hubo paquetes nuevos ni migraciones.
 D2. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a 9a15309 (este commit de docs).
 D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXXX: RONDA 25 (visibilidad del ajuste de redondeo en rentabilidad, cierre diario/Reporte Z, historial y recibos Backend/WPF/Web) (2026-12-18)
+
+A. ALCANCE
+A1. Rentabilidad: ProfitabilityAccrued/Realized/Breakdown agregan SettlementAdjustments (suma firmada de Sale.RoundingAdjustment) al neto de ventas y al margen bruto, convirtiendo el ajuste persistido en Bs.S a la moneda del reporte (Single suma local, Dual convierte a USD a la tasa inmutable de la venta). Las ventas a credito con CxC no aportan redondeo (el remanente financiado no es un residuo de caja) y en realized el ajuste es informativo: no se resta dos veces de la ganancia ya cobrada. Se exporta en PDF, CSV y XLSX con la etiqueta 'Ajustes de Redondeo'.
+A2. Cierre diario y turnos: DailyClosureService calcula un resumen informativo por moneda sobre las ventas emitidas de la ventana (Ganancia, Faltante, Neto y 'Cobrado' = facturado + neto), expuesto por cierre y por cajero en el breakdown; nunca modifica el esperado fisico de la gaveta ni el arqueo. DTOs aditivos nullable (RoundingGain/Shortfall/NetRoundingAdjustment en Bs.S y USD) en DailyClosureResponseDto, ShiftDtos, CloseShiftResult, DailyClosureCashierBreakdownDto y ShiftsController; el PDF/TXT del Reporte Z y el resumen por cajero los imprimen.
+A3. Historial y recibos: SaleHistoryDto y el recibo de venta muestran el ajuste de redondeo solo cuando es distinto de cero.
+A4. WPF: DailyClosureViewModel(.Report) y ProfitabilityViewModel exponen displays firmados (local/USD, ganancia/faltante/neto, realizado) y OrderDetailDrawerModel muestra el ajuste y el total final pagado en el detalle de venta; DailyClosureView, ProfitabilityView y OrderDetailSlideOverControl los renderizan. Web: HistoryPage, ProfitabilityPage, RegisterClosePage, OrderDetailModal y DailyClosureCashierBreakdown renderizan los mismos campos.
+
+B. ARCHIVOS
+B1. Backend.API/Controllers/ShiftsController.cs; Core/DTOs sin cambios; Sales.Module/DTOs/DailyClosureCashierBreakdownDto.cs, DailyClosureResponseDto.cs, Profitability/ProfitabilityAccruedDto.cs, ProfitabilityBreakdownDto.cs, ProfitabilityRealizedDto.cs, SaleHistoryDto.cs, ShiftDtos.cs; Interfaces/IDailyClosureService.cs; Receipts/ProfitabilityPdfGenerator.cs, SaleReceiptPdfGenerator.cs; Services/ClosurePdfGenerator.cs, DailyClosureService(.Receipts).cs, ProfitabilityExportService.cs, ProfitabilityService.Accrued.cs, ProfitabilityService.Breakdown(.PaymentMethods/.Products/.Sellers/.Series).cs, ProfitabilityService.Realized.cs, SalesHistoryService.cs, SalesService.Mapping.cs.
+B2. WPF: Desktop.Client.Core/Presentation/OrderDetailDrawerModel.cs, Services/IDailyClosureClientService.cs, ISalesService.cs, ProfitabilityClientDtos.cs, ViewModels/DailyClosureViewModel(.Report).cs, ProfitabilityViewModel.cs, SalesHistoryViewModel.cs; Desktop.Client/Views/DailyClosureView.xaml, ProfitabilityView.xaml, Shared/OrderDetailSlideOverControl.xaml.
+B3. Web: Web.Frontend/src/components/register/DailyClosureCashierBreakdown.jsx/.test.jsx, components/shared/OrderDetailModal.css/.jsx/.pending.test.js, pages/HistoryPage.jsx/.test.js, ProfitabilityPage.jsx/.test.js/.block5.test.js, RegisterClosePage.jsx/.test.js/.blind.test.jsx.
+B4. Tests .NET: CommandCenter.Tests/Unit/ProfitabilityRoundingAdjustmentTests.cs (nuevo), Unit/WpfRoundingVisibilityTests.cs (nuevo).
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre el arbol completo -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 6954/6954, 12/12 lotes PASS.
+C3. Web (secuencial tras .NET): npm --prefix Web.Frontend test 1718/1718 PASS (4/4 lotes), lint 0 warnings / 0 errores (444 archivos).
+
+D. RESIDUAL
+D1. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta compuerta; no hubo paquetes nuevos ni migraciones.
+D2. Los cambios se commitearon como una unidad de comportamiento (redondeo visible) que atraviesa Backend, WPF y Web; la verificacion es sobre el arbol completo posterior al commit de codigo.
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
