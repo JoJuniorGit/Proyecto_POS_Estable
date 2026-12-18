@@ -83,6 +83,9 @@ public class CheckoutPreviewResponse
     public decimal ChangeDueBsS { get; set; }
     public bool IsFullyPaid { get; set; }
     public bool AutoBsSChangeEnabled { get; set; } = true;
+
+    /// <summary>Configured physical Bs.S cash settlement forgiveness (fixed Bs.S amount).</summary>
+    public decimal CashBsSSettlementToleranceBsS { get; set; } = 1.00m;
 }
 
 public class ClaimSaleRequest

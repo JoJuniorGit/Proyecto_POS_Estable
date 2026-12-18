@@ -770,13 +770,13 @@ public sealed class SalesReturnCashRefundTests
 
         var res = await h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 2m), admin.Id, admin.Id);
 
-        Assert.Equal(20m, res.CashRefundedUsd);
-        Assert.Equal(1200m, res.CashRefundedBsS);
+        Assert.Equal(16.6667m, res.CashRefundedUsd);
+        Assert.Equal(1000m, res.CashRefundedBsS);
         Assert.Equal(60m, res.CashRefundRate);
         Assert.Equal(SaleStatus.Completed, (await h.SalesDb.Sales.AsNoTracking().SingleAsync(s => s.Id == sale.Id)).Status);
         var cashTx = await h.SalesDb.CashTransactions.AsNoTracking().SingleAsync(t => t.Id == res.CashTransactionId!.Value);
         Assert.Equal(60m, cashTx.ExchangeRate);
-        Assert.Equal(1200m, cashTx.AmountLocal);
+        Assert.Equal(1000m, cashTx.AmountLocal);
     }
 
     [Fact]

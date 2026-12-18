@@ -133,15 +133,15 @@ public class CheckoutCalculationServiceTests
             Payments = new List<SalePaymentDto>
             {
                 new SalePaymentDto { PaymentMethodId = 1, Amount = 50m, AmountBsS = 2500m },
-                new SalePaymentDto { PaymentMethodId = 2, Amount = 50m, AmountBsS = 2500.50m }
+                new SalePaymentDto { PaymentMethodId = 2, Amount = 0m, AmountBsS = 2500.50m }
             }
         };
 
         // Act
         var preview = await service.CalculatePreviewAsync(42, request);
 
-        // Assert
-        Assert.Equal(100m, preview.TotalPaidUSD);
+        // Assert: aggregate conversion stays unrounded per leg (2500.50 / 50 = 50.01).
+        Assert.Equal(100.01m, preview.TotalPaidUSD);
         Assert.Equal(5000.50m, preview.TotalPaidBsS);
         Assert.True(preview.IsFullyPaid);
         Assert.Equal(0.50m, preview.RoundingAdjustment);
@@ -175,15 +175,17 @@ public class CheckoutCalculationServiceTests
     }
 
     [Theory]
-    [InlineData(15.05, 0, 0)]      // exactamente total + 0.05: sin vuelto
-    [InlineData(15.06, 0.06, 3.00)] // un centavo por encima: vuelto USD convertido a Bs.S
-    public async Task CalculatePreviewAsync_ChangeBoundary_UsesTotalPlusFiveCentsThreshold(
-        decimal paidUsd,
+    [InlineData(750.50, 0, 0, 0.50)]      // sobrepago físico <= 1.00 Bs.S: retenido como redondeo
+    [InlineData(751.50, 1.50, 0.03, 0)]   // por encima del umbral: vuelto íntegro
+    public async Task CalculatePreviewAsync_ChangeBoundary_UsesPhysicalCashSettlementTolerance(
+        decimal paidBsS,
+        decimal expectedChangeBsS,
         decimal expectedChangeUsd,
-        decimal expectedChangeBsS)
+        decimal expectedRoundingAdjustment)
     {
-        // Arrange: venta de 15 USD; el umbral de vuelto es estricto (> total + 0.05)
+        // Arrange: venta de 15 USD (750 Bs.S) pagada en efectivo físico Bs.S.
         var mock = CreateSalesServiceMock(saleId: 8, totalUsd: 15m);
+        SetupPaymentMethodTenderInfos(mock, new PaymentMethodTenderInfo(1, IsCash: true, RequiresReference: false, Currency: "VES"));
         var service = new CheckoutCalculationService(mock.Object);
 
         var request = new CheckoutPreviewRequest
@@ -191,7 +193,7 @@ public class CheckoutCalculationServiceTests
             ExchangeRate = 0m,
             Payments = new List<SalePaymentDto>
             {
-                new SalePaymentDto { PaymentMethodId = 1, Amount = paidUsd }
+                new SalePaymentDto { PaymentMethodId = 1, Amount = 0m, AmountBsS = paidBsS }
             }
         };
 
@@ -199,8 +201,10 @@ public class CheckoutCalculationServiceTests
         var preview = await service.CalculatePreviewAsync(8, request);
 
         // Assert
+        Assert.True(preview.IsFullyPaid);
         Assert.Equal(expectedChangeUsd, preview.ChangeDueUSD);
         Assert.Equal(expectedChangeBsS, preview.ChangeDueBsS);
+        Assert.Equal(expectedRoundingAdjustment, preview.RoundingAdjustment);
     }
 
     [Fact]

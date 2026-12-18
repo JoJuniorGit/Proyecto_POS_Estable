@@ -169,11 +169,12 @@ public class CheckoutAndPaymentTests
         context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo", IsCash = true });
         await context.SaveChangesAsync();
 
-        // Multi-leg Change (S1): efectivo con centavos (2500.50 + 2499.50 Bs.S) se acepta.
+        // Multi-leg Change (S1): efectivo con centavos (2500.50 + 2499.50 Bs.S) se acepta
+        // enviando la pierna nativa local (sin skew dual USD/Bs.S).
         var payments = new List<PaymentInfo>
         {
-            new PaymentInfo(1, 50m, 2500.50m, null),
-            new PaymentInfo(1, 50m, 2499.50m, null)
+            new PaymentInfo(1, 0m, 2500.50m, null),
+            new PaymentInfo(1, 0m, 2499.50m, null)
         };
 
         int invoiceNum = await service.CompleteSaleAsync(sale.Id, 50m, payments);

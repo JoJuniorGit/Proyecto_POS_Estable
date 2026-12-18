@@ -165,10 +165,22 @@ public partial class SalesReturnService
 
         var computed = ComputeReturnImpact(sale, receivable, cumulativeReturns, request.Items);
         bool isGeneral = customerForValidation == null || !CustomerCreditService.IsCustomerEligibleForAdvance(customerForValidation);
+        var paidCap = await ComputeNetPaidBySaleAsync(sale, receivable, cancellationToken);
+        decimal nominalReturnLocal = PricingCalculator.RoundToDigital(computed.TotalReturnedBsS);
+        decimal refundableCapLocal = PricingCalculator.RoundToDigital(
+            Math.Min(nominalReturnLocal, paidCap.RemainingLocal));
+        decimal unpaidShortfallLocal = PricingCalculator.RoundToDigital(
+            Math.Max(0m, nominalReturnLocal - refundableCapLocal));
+        decimal availableCreditBsS = PricingCalculator.RoundToDigital(
+            Math.Min(computed.AvailableCreditBsS, paidCap.RemainingLocal));
+        decimal previewRate = sale.AppliedRate > 0m ? sale.AppliedRate : 1m;
+        decimal availableCreditUsd = availableCreditBsS == computed.AvailableCreditBsS
+            ? computed.ExcessUsd
+            : PricingCalculator.ToUSD(availableCreditBsS, previewRate, 4);
 
         // Money Refund Wave 1: money refund is eligible only on a 100%-paid sale (no open
-        // debt BEFORE the return). With pending debt the eligible refund is zero.
-        bool canRefundMoney = computed.OpenDebtBeforeUsd <= BalanceToleranceUsd;
+        // debt BEFORE the return) with collected money still inside the net-paid cap.
+        bool canRefundMoney = computed.OpenDebtBeforeUsd <= BalanceToleranceUsd && paidCap.RemainingLocal > 0m;
 
         RefundPayoutSelection? payoutSelection = request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
             && request.RefundPayoutMethodId.HasValue
@@ -180,7 +192,13 @@ public partial class SalesReturnService
             : null;
 
         var cashPlan = canRefundMoney && request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund
-            ? await ResolveCashRefundPlanAsync(sale, receivable, computed.ExcessUsd, cancellationToken)
+            ? await ResolveCashRefundPlanAsync(
+                sale,
+                receivable,
+                computed.ExcessUsd,
+                computed.AvailableCreditBsS,
+                paidCap.RemainingLocal,
+                cancellationToken)
             : null;
 
         return new SalesReturnPreviewDto
@@ -191,12 +209,14 @@ public partial class SalesReturnService
             OriginalExchangeRate = sale.AppliedRate > 0m ? sale.AppliedRate : 1m,
             TotalReturnedBsS = computed.TotalReturnedBsS,
             TotalReturnedUsd = computed.TotalReturnedUsd,
+            RefundableCapBsS = refundableCapLocal,
+            UnpaidSettlementShortfallBsS = unpaidShortfallLocal,
             OpenDebtBeforeUsd = computed.OpenDebtBeforeUsd,
             CxcDebtReducedUsd = computed.DebtReductionUsd,
             OpenDebtAfterUsd = computed.OpenDebtAfterUsd,
             ReceivableSettled = computed.OpenDebtBeforeUsd > BalanceToleranceUsd && computed.OpenDebtAfterUsd == 0m,
-            AvailableCreditBsS = computed.AvailableCreditBsS,
-            AvailableCreditUsd = computed.ExcessUsd,
+            AvailableCreditBsS = availableCreditBsS,
+            AvailableCreditUsd = availableCreditUsd,
             EligibleCashRefundUsd = cashPlan?.RefundUsd ?? 0m,
             EligibleCashRefundBsS = cashPlan?.RefundBsS ?? 0m,
             CanRefundMoney = canRefundMoney,
@@ -478,7 +498,9 @@ public partial class SalesReturnService
         Receivable? receivable,
         decimal? newPocketBalance,
         bool isReplay,
-        CashRefundInfo? cashRefund = null)
+        CashRefundInfo? cashRefund = null,
+        decimal refundableCapBsS = 0m,
+        decimal unpaidSettlementShortfallBsS = 0m)
     {
         return new SalesReturnResultDto
         {
@@ -495,6 +517,8 @@ public partial class SalesReturnService
             ExchangeTotalBsS = exchangeOrder?.TotalBsS,
             TotalReturnedBsS = entity.TotalReturnedBsS,
             TotalReturnedUsd = entity.TotalReturnedUsd,
+            RefundableCapBsS = refundableCapBsS,
+            UnpaidSettlementShortfallBsS = unpaidSettlementShortfallBsS,
             OriginalExchangeRate = entity.OriginalExchangeRate,
             CxcDebtReducedUsd = entity.CxcDebtReducedUsd,
             OpenDebtAfterUsd = receivable?.BalanceUSD ?? 0m,

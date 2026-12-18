@@ -156,8 +156,8 @@ public class Phase4FinancialIntegrityAndPreviewTests
         };
         context.Sales.Add(sale);
         context.PaymentMethods.AddRange(
-            new PaymentMethod { Id = 1, Name = "Efectivo USD", IsCash = true },
-            new PaymentMethod { Id = 2, Name = "Punto de Venta", IsCash = false });
+            new PaymentMethod { Id = 1, Name = "Efectivo Bs.S", Currency = "VES", IsCash = true },
+            new PaymentMethod { Id = 2, Name = "Punto de Venta", Currency = "Bs.S", IsCash = false });
         await context.SaveChangesAsync();
 
         var mockUser = new Mock<ICurrentUserService>();
@@ -176,7 +176,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
             Payments = new List<SalePaymentDto>
             {
                 new SalePaymentDto { PaymentMethodId = 1, Amount = 50m, AmountBsS = 2500m },
-                new SalePaymentDto { PaymentMethodId = 2, Amount = 50m, AmountBsS = 2500.50m }
+                new SalePaymentDto { PaymentMethodId = 2, Amount = 0m, AmountBsS = 2500.50m }
             }
         };
 
@@ -191,12 +191,11 @@ public class Phase4FinancialIntegrityAndPreviewTests
         Assert.NotEqual(injectedAdjustment, savedSale.RoundingAdjustment);
     }
 
-    // 8.149 (SEC-01): con saldo restante > 0.01 USD el ajuste server-authoritative es 0,
-    // aunque el cliente inyecte un valor distinto (apartado con abono previo).
+    // 8.149 (SEC-01): un apartado con saldo pendiente ya no tolera 0.03 USD de déficit electrónico:
+    // sin efectivo físico Bs.S que cubra el residual se exige liquidación exacta al 100%.
     [Fact]
-    public async Task CompleteSale_WithPartialPendingPickupBalance_PersistsZeroRoundingAdjustment()
+    public async Task CompleteSale_WithPartialPendingPickupBalance_IsRejectedWithoutTolerance()
     {
-        // Arrange: apartado pagado parcialmente; saldo restante 0.03 USD (dentro de la tolerancia de cierre)
         using var context = CreateInMemoryContext();
         var service = CreateSalesService(context);
 
@@ -229,18 +228,16 @@ public class Phase4FinancialIntegrityAndPreviewTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        // Act
-        await service.CompleteSaleAsync(
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.CompleteSaleAsync(
             sale.Id,
             50m,
             Enumerable.Empty<PaymentInfo>(),
             cashierId: 1,
-            isPendingPickup: true);
+            isPendingPickup: true));
+        Assert.Contains("apartado en custodia", ex.Message, StringComparison.OrdinalIgnoreCase);
 
-        // Assert
         var savedSale = await context.Sales.AsNoTracking().FirstAsync(s => s.Id == sale.Id);
-        Assert.Equal(SaleStatus.Completed, savedSale.Status);
-        Assert.Equal(SaleDeliveryStatus.PendingPickup, savedSale.DeliveryStatus);
+        Assert.Equal(SaleStatus.Pending, savedSale.Status);
         Assert.Equal(0m, savedSale.RoundingAdjustment);
     }
 
@@ -283,7 +280,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
             Payments = new List<SalePaymentDto>
             {
                 new SalePaymentDto { PaymentMethodId = 1, Amount = 50m, AmountBsS = 2500m },
-                new SalePaymentDto { PaymentMethodId = 2, Amount = 50m, AmountBsS = 2500.50m }
+                new SalePaymentDto { PaymentMethodId = 2, Amount = 0m, AmountBsS = 2500.50m }
             }
         };
 
@@ -307,14 +304,14 @@ public class Phase4FinancialIntegrityAndPreviewTests
         };
         context.Sales.Add(sale);
         context.PaymentMethods.AddRange(
-            new PaymentMethod { Id = 1, Name = "Efectivo USD", IsCash = true },
-            new PaymentMethod { Id = 2, Name = "Punto de Venta", IsCash = false });
+            new PaymentMethod { Id = 1, Name = "Efectivo Bs.S", Currency = "VES", IsCash = true },
+            new PaymentMethod { Id = 2, Name = "Punto de Venta", Currency = "Bs.S", IsCash = false });
         await context.SaveChangesAsync();
 
         var payments = new List<PaymentInfo>
         {
             new PaymentInfo(1, 50m, 2500m, null),
-            new PaymentInfo(2, 50m, 2500.50m, null)
+            new PaymentInfo(2, 0m, 2500.50m, null)
         };
 
         // Act
@@ -772,18 +769,24 @@ public class Phase4FinancialIntegrityAndPreviewTests
         Assert.Equal(SaleStatus.Completed, saved.Status);
         Assert.Equal(14.40m, saved.TotalBsS);
         Assert.Equal(15.00m, saved.FinalPaidAmountBsS);
-        // Bug 2.3: el vuelto (0.60) no contamina el ajuste de redondeo persistido.
-        Assert.Equal(0m, saved.RoundingAdjustment);
+        // Sobrepago físico Bs.S de 0.60 <= 1.00: se retiene como ajuste real de redondeo.
+        Assert.Equal(0.60m, saved.RoundingAdjustment);
         cashDrawer.Verify(
-            c => c.RecordSaleChangeAsync(1, 0.06m, 0.60m, 10m, It.IsAny<string>(), sale.Id, 1, It.IsAny<decimal>(), It.IsAny<System.Threading.CancellationToken>()),
-            Times.Once);
+            c => c.RecordSaleChangeAsync(
+                It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal>(),
+                It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<decimal>(), It.IsAny<System.Threading.CancellationToken>()),
+            Times.Never);
     }
 
-    // Caso 7: ExactMath (default) conserva los umbrales legados del gate (tolerancia 0.05 USD).
+    // Caso 7: ExactMath (default) con el nuevo límite físico Bs.S de 1.00 (sin 0.05 USD).
     [Theory]
-    [InlineData(0.76, true)]   // remanente USD exactamente 0.05 -> dentro de tolerancia
-    [InlineData(0.75, false)]  // remanente 0.06 -> déficit en ambos dominios
-    public async Task CompleteSale_ExactMathDefault_KeepsLegacyToleranceBoundary(decimal paidUsd, bool completes)
+    [InlineData(682.20, true, 0)]       // cobertura exacta
+    [InlineData(681.20, true, -1.00)]   // perdón físico Bs.S en el límite 1.00
+    [InlineData(681.10, false, 0)]      // 1.10 Bs.S corto -> rechazado
+    public async Task CompleteSale_ExactMathDefault_EnforcesPhysicalCashToleranceBoundary(
+        decimal paidBsS,
+        bool completes,
+        decimal expectedRoundingAdjustment)
     {
         using var context = CreateInMemoryContext();
         var (service, cashDrawer) = CreateSalesServiceWithCashPolicy(context, neverRoundDownSetting: null, officialRate: 842.21m);
@@ -794,7 +797,7 @@ public class Phase4FinancialIntegrityAndPreviewTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        var payments = new List<PaymentInfo> { new PaymentInfo(2, paidUsd, 0m, null) };
+        var payments = new List<PaymentInfo> { new PaymentInfo(1, 0m, paidBsS, null) };
 
         if (completes)
         {
@@ -802,7 +805,8 @@ public class Phase4FinancialIntegrityAndPreviewTests
             var saved = await context.Sales.AsNoTracking().FirstAsync(s => s.Id == sale.Id);
             Assert.Equal(SaleStatus.Completed, saved.Status);
             Assert.Equal(682.20m, saved.TotalBsS);
-            // ExactMath sin vuelto: el pago queda por debajo del total (efectivo == canónico).
+            Assert.Equal(paidBsS, saved.FinalPaidAmountBsS);
+            Assert.Equal(expectedRoundingAdjustment, saved.RoundingAdjustment);
             cashDrawer.Verify(
                 c => c.RecordSaleChangeAsync(
                     It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal>(),

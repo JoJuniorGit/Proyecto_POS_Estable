@@ -82,11 +82,14 @@ public partial class SalesService
         sale.FinalPaidAmountBsS = PricingCalculator.RoundToDigital(totalPaidBsS);
         ApplyLocalCostSnapshots(sale);
 
-        // Bug 2.3: el ajuste persistido es solo el residuo de redondeo; el vuelto entregado se resta.
-        decimal remainingUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
+        _ = totalPaidUsd;
+        // El ajuste persistido es el residuo real tras descontar el vuelto entregado: negativo
+        // cuando se perdonó efectivo físico Bs.S (<= tolerancia), positivo cuando se retuvieron
+        // centavos de vuelto físico; nunca incluye vuelto ni IGTF.
         sale.RoundingAdjustment = CheckoutCalculationService.ComputeRoundingAdjustment(
-            remainingUsd,
-            totalPaidBsS - sale.TotalBsS - changeGivenBsS);
+            totalPaidBsS,
+            sale.TotalBsS,
+            changeGivenBsS);
 
         var paymentsToRemove = sale.Payments.Where(p => p.Amount == 0m && p.AmountBsS == 0m).ToList();
         foreach (var payment in paymentsToRemove)

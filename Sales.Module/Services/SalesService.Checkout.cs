@@ -328,15 +328,18 @@ public partial class SalesService
             return Array.Empty<PaymentMethodTenderInfo>();
         }
 
-        return await _context.PaymentMethods
+        var methods = await _context.PaymentMethods
             .AsNoTracking()
             .Where(paymentMethod => paymentMethodIds.Contains(paymentMethod.Id))
+            .ToListAsync(cancellationToken);
+
+        return methods
             .Select(paymentMethod => new PaymentMethodTenderInfo(
                 paymentMethod.Id,
                 paymentMethod.IsCash,
                 paymentMethod.RequiresReference,
-                paymentMethod.Currency))
-            .ToListAsync(cancellationToken);
+                PaymentMethodCurrencyResolver.ResolveStoredOrName(paymentMethod.Currency, paymentMethod.Name)))
+            .ToList();
     }
 
     /// <summary>
@@ -603,23 +606,23 @@ public partial class SalesService
 
                 await RecalculateTotalAsync(sale, cancellationToken: cancellationToken, calculationRate: exchangeRate);
 
-            decimal toleranceBsS = CheckoutCalculationService.ComputeToleranceBsS(exchangeRate);
+            decimal cashBsSTolerance = await ResolveCashBsSSettlementToleranceBsSAsync(cancellationToken);
             var paymentTotals = ComputeCheckoutPaymentTotals(
                 sale,
                 paymentList,
                 paymentMethodsDict,
                 exchangeRate,
-                toleranceBsS);
+                cashBsSTolerance);
 
             decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
             decimal totalPaidBsSDomain = paymentTotals.TotalPaidBsSDomain;
             decimal remainingBalanceBsS = paymentTotals.RemainingBalanceBsS;
-            bool isUnderpaidInBothDomains = paymentTotals.IsUnderpaidInBothDomains;
+            bool isFullyPaid = paymentTotals.IsFullyPaid;
             decimal cashPaidBsS = paymentTotals.CashPaidBsS;
 
             if (isPendingPickup)
             {
-                if (isUnderpaidInBothDomains)
+                if (!isFullyPaid)
                 {
                     throw new ArgumentException("Para registrar un apartado en custodia (Mercancía Pendiente por Retirar), la venta debe estar pagada al 100% (saldo restante $0.00).");
                 }
@@ -640,7 +643,7 @@ public partial class SalesService
             bool hasNewPaymentWrite = paymentList.Any(payment => payment.Amount > 0m || payment.AmountLocal > 0m);
 
             // 8.202-H1 (S2): solo se necesita serializar por el vuelto físico además de los pagos.
-            bool requiresCashDrawerWrite = remainingBalanceBsS < -toleranceBsS;
+            bool requiresCashDrawerWrite = remainingBalanceBsS < -CheckoutCalculationService.MinorRoundingToleranceBsS;
             if (!requiresCashDrawerWrite && paymentList.Count > 0)
             {
                 foreach (var payment in paymentList)
@@ -678,20 +681,20 @@ public partial class SalesService
                 changeLegs,
                 exchangeRate,
                 remainingBalanceBsS,
-                toleranceBsS,
+                cashBsSTolerance,
                 cashPaidBsS,
+                paymentTotals.HasPhysicalBsSCash,
                 activeSession.Id,
                 cancellationToken);
 
             // 8.187-T2 (F2a, S2/S6): remanente financiado del cierre a crédito derivado del TotalBsS
             // EFECTIVO (política cash incluida) contra lo efectivamente cobrado en el dominio Bs.S.
             // Con allowFinancedRemainder=false el bloque es inerte y la ruta regular queda intacta.
-            // Wave 1 S1: solo se financia si la venta está impaga en AMBOS dominios; un pago
-            // completo en USD con una brecha de redondeo en Bs.S no genera deuda/CxC.
+            // Solo se financia si la venta no está cubierta según el validador compartido.
             decimal financedBsS = 0m;
             decimal financedUsd = 0m;
             bool hasFinancedRemainder = false;
-            if (allowFinancedRemainder && isUnderpaidInBothDomains)
+            if (allowFinancedRemainder && !isFullyPaid)
             {
                 financedBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsSDomain);
                 // 8.211-T3c3d (S4/S5): the principal is derived from the calculation rate (8dp
@@ -721,7 +724,7 @@ public partial class SalesService
                 sale.Payments.Remove(payment);
             }
 
-            if (isUnderpaidInBothDomains && !hasFinancedRemainder)
+            if (!isFullyPaid && !hasFinancedRemainder)
             {
                 throw new ArgumentException("El monto ingresado no cubre la totalidad de la venta. El flujo de cobro requiere liquidación al 100%. Para abonos parciales o guardar pedidos en espera, utilice la opción 'Guardar en Espera'.");
             }

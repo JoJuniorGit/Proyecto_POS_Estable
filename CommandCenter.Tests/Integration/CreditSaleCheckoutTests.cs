@@ -211,7 +211,7 @@ public class CreditSaleCheckoutTests
     }
 
     [Fact]
-    public async Task CompleteCreditSale_DustRemainder_CompletesWithoutReceivable()
+    public async Task CompleteCreditSale_ElectronicDustShortfall_IsRejectedWithoutTolerance()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         var customer = await SeedCustomerAsync(context);
@@ -219,8 +219,8 @@ public class CreditSaleCheckoutTests
         await SeedPaymentMethodsAsync(context);
         var (service, _, _) = CreateHarness(context);
 
-        // 5000 − 4999.80 = 0.20 Bs.S → 0.0040 USD ≤ 0.005: polvo decimal, cierre regular.
-        var invoiceNumber = await service.CompleteCreditSaleAsync(
+        // 5000 − 4999.80 = 0.20 Bs.S por Pago Móvil: sin efectivo físico Bs.S no hay perdón.
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CompleteCreditSaleAsync(
             sale.Id,
             new CreditSaleRequest
             {
@@ -229,17 +229,12 @@ public class CreditSaleCheckoutTests
                 {
                     new() { PaymentMethodId = 2, Amount = 0m, AmountBsS = 4999.80m }
                 }
-            });
-
-        Assert.True(invoiceNumber > 0);
+            }));
 
         var persisted = await context.Sales
             .AsNoTracking()
-            .Include(candidate => candidate.Payments)
-            .FirstAsync(candidate => candidate.Id == sale.Id);
-
-        Assert.Equal(SaleStatus.Completed, persisted.Status);
-        Assert.Single(persisted.Payments);
+            .SingleAsync(candidate => candidate.Id == sale.Id);
+        Assert.Equal(SaleStatus.Pending, persisted.Status);
         Assert.Equal(0, await context.Receivables.AsNoTracking().CountAsync(candidate => candidate.SaleId == sale.Id));
     }
 

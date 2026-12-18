@@ -22,6 +22,8 @@ public partial class SalesReturnService
 {
     internal sealed record CashRefundPlan(decimal RefundUsd, decimal RefundBsS, decimal Rate, int? LastPaymentMethodId);
 
+    internal sealed record ReturnPaidCap(decimal NetPaidLocal, decimal PriorUsageLocal, decimal RemainingLocal);
+
     internal sealed record CashRefundInfo(
         decimal RefundedUsd,
         decimal RefundedBsS,
@@ -46,82 +48,85 @@ public partial class SalesReturnService
 
     private sealed record CashRefundProfile(string PrimaryCurrencyCode, string? SecondaryCurrencyCode, bool IsDual);
 
-    // Net received money still refundable in cash for this sale (legacy formula: non-voided CxC
-    // allocations + net initial SalePayments, minus prior cash refunds from either engine and
-    // prior Phase-2 credits converted at each return's frozen rate).
-    private async Task<decimal> ComputeNetRefundablePaidUsdAsync(
+    // Actual collected local money still available as payout/credit for this sale. Computed from
+    // SalePayments.AmountBsS (never from the 2-dp USD anchor * rate, which inflated 757 Bs.S to
+    // 761.40) minus sale change CashTransactions.AmountLocal, plus non-voided CxC allocations,
+    // minus all prior refund/credit payouts so cumulative returns can never exceed net paid.
+    internal async Task<ReturnPaidCap> ComputeNetPaidBySaleAsync(
         Sale sale,
         Receivable? receivable,
         CancellationToken cancellationToken)
     {
-        decimal nonVoidedCreditPaymentsUsd = receivable == null
+        decimal saleRate = sale.AppliedRate > 0m ? sale.AppliedRate : 1m;
+
+        bool hasSalePaymentRows = await _context.SalePayments
+            .AsNoTracking()
+            .AnyAsync(p => p.SaleId == sale.Id && p.SalesReturnId == null, cancellationToken);
+        decimal salePaymentsLocal = hasSalePaymentRows
+            ? await _context.SalePayments
+                .AsNoTracking()
+                .Where(p => p.SaleId == sale.Id && p.SalesReturnId == null)
+                .SumAsync(p => (decimal?)p.AmountBsS, cancellationToken) ?? 0m
+            // Legacy completed rows without payment detail retain their persisted local snapshot.
+            : Math.Max(0m, sale.FinalPaidAmountBsS);
+
+        decimal saleChangeLocal = await _context.CashTransactions
+            .AsNoTracking()
+            .Where(tx => tx.SaleId == sale.Id
+                      && tx.Source == CashTransactionSource.SalePayment
+                      && tx.Type == CashTransactionType.Expense)
+            .SumAsync(tx => (decimal?)tx.AmountLocal, cancellationToken) ?? 0m;
+
+        decimal allocationsLocal = receivable == null
             ? 0m
             : await _context.CreditPaymentAllocations
                 .AsNoTracking()
                 .Where(allocation => allocation.ReceivableId == receivable.Id
                                    && !allocation.ReceivablePayment.IsVoided)
-                .SumAsync(allocation => (decimal?)allocation.AmountUSD, cancellationToken) ?? 0m;
+                .SumAsync(allocation => (decimal?)allocation.AmountBsS, cancellationToken) ?? 0m;
 
-        decimal initialSaleChangeUsd = await _context.CashTransactions
-            .AsNoTracking()
-            .Where(tx => tx.SaleId == sale.Id
-                      && tx.Source == CashTransactionSource.SalePayment
-                      && tx.Type == CashTransactionType.Expense)
-            .SumAsync(tx => (decimal?)tx.AmountUsd, cancellationToken) ?? 0m;
+        decimal netPaidLocal = Math.Max(0m, PricingCalculator.RoundToDigital(
+            salePaymentsLocal + allocationsLocal - saleChangeLocal));
 
-        decimal initialSalePaidRaw = await _context.SalePayments
-            .AsNoTracking()
-            .Where(p => p.SaleId == sale.Id && p.SalesReturnId == null)
-            .SumAsync(p => (decimal?)p.Amount, cancellationToken) ?? 0m;
-        decimal initialSalePaidUsd = Math.Max(0m, Math.Round(initialSalePaidRaw - initialSaleChangeUsd, 4, MidpointRounding.AwayFromZero));
-
-        // Money Refund Wave 1: the persisted SalesReturn.RefundedUsd snapshot REPLACES the
-        // linked CashTransaction term (never adds to it, zero double-count). Unlinked legacy
-        // CreditRefund movements (legacy engine, no SalesReturn link) still count in full.
-        decimal linkedRefundedUsd = await _context.SalesReturns
+        var priorReturns = await _context.SalesReturns
             .AsNoTracking()
             .Where(sr => sr.OriginalOrderId == sale.Id)
-            .SumAsync(sr => (decimal?)sr.RefundedUsd, cancellationToken) ?? 0m;
+            .Select(sr => new { sr.RefundedLocal, sr.CreditNoteGeneratedBsS, sr.ExchangeAppliedBsS })
+            .ToListAsync(cancellationToken);
+        decimal priorUsage = 0m;
+        foreach (var row in priorReturns)
+        {
+            priorUsage += row.RefundedLocal + row.CreditNoteGeneratedBsS + row.ExchangeAppliedBsS;
+        }
 
+        // Unlinked legacy CreditRefund cash outs (not represented by a SalesReturn row) count
+        // once; linked payouts are already captured by SalesReturns.RefundedLocal above.
         var linkedCashTransactionIds = _context.SalesReturns
             .AsNoTracking()
             .Where(sr => sr.OriginalOrderId == sale.Id && sr.RefundCashTransactionId != null)
             .Select(sr => sr.RefundCashTransactionId!.Value);
-
-        decimal unlinkedCashRefundedUsd = await _context.CashTransactions
+        decimal unlinkedCashRefundedLocal = await _context.CashTransactions
             .AsNoTracking()
             .Where(tx => tx.SaleId == sale.Id
                       && tx.Source == CashTransactionSource.CreditRefund
                       && tx.Type == CashTransactionType.Expense
                       && !linkedCashTransactionIds.Contains(tx.Id))
-            .SumAsync(tx => (decimal?)tx.AmountUsd, cancellationToken) ?? 0m;
+            .SumAsync(tx => (decimal?)tx.AmountLocal, cancellationToken) ?? 0m;
+        priorUsage += unlinkedCashRefundedLocal;
 
-        decimal priorCashRefundedUsd = linkedRefundedUsd + unlinkedCashRefundedUsd;
-
-        var phase2Returns = await _context.SalesReturns
+        var legacyCreditItemAmountsUsd = await _context.CreditReturnItems
             .AsNoTracking()
-            .Where(sr => sr.OriginalOrderId == sale.Id)
-            .Select(sr => new { sr.CreditNoteGeneratedBsS, sr.ExchangeAppliedBsS, sr.OriginalExchangeRate })
+            .Where(item => item.CreditReturn.SaleId == sale.Id)
+            .Select(item => item.AmountUSD)
             .ToListAsync(cancellationToken);
-        decimal priorPhase2CreditsUsd = 0m;
-        foreach (var sr in phase2Returns)
+        foreach (decimal legacyAmountUsd in legacyCreditItemAmountsUsd)
         {
-            decimal emittedBsS = sr.CreditNoteGeneratedBsS + sr.ExchangeAppliedBsS;
-            if (emittedBsS > 0m)
-            {
-                decimal srRate = sr.OriginalExchangeRate > 0m
-                    ? sr.OriginalExchangeRate
-                    : (sale.AppliedRate > 0m ? sale.AppliedRate : 1m);
-                priorPhase2CreditsUsd = Math.Round(
-                    priorPhase2CreditsUsd + PricingCalculator.ToUSD(emittedBsS, srRate, 4),
-                    4, MidpointRounding.AwayFromZero);
-            }
+            priorUsage += PricingCalculator.RoundToDigital(legacyAmountUsd * saleRate);
         }
 
-        decimal totalReceivedUsd = Math.Round(nonVoidedCreditPaymentsUsd + initialSalePaidUsd, 4, MidpointRounding.AwayFromZero);
-        return Math.Max(0m, Math.Round(
-            totalReceivedUsd - priorCashRefundedUsd - priorPhase2CreditsUsd,
-            4, MidpointRounding.AwayFromZero));
+        priorUsage = Math.Max(0m, PricingCalculator.RoundToDigital(priorUsage));
+        decimal remaining = Math.Max(0m, PricingCalculator.RoundToDigital(netPaidLocal - priorUsage));
+        return new ReturnPaidCap(netPaidLocal, priorUsage, remaining);
     }
 
     // Frozen rate/method of the last money actually received: latest non-voided CxC allocation
@@ -166,27 +171,29 @@ public partial class SalesReturnService
         Sale sale,
         Receivable? receivable,
         decimal excessUsd,
+        decimal nominalReturnLocal,
+        decimal remainingNetPaidLocal,
         CancellationToken cancellationToken)
     {
-        if (excessUsd <= BalanceToleranceUsd)
+        if (excessUsd <= BalanceToleranceUsd || remainingNetPaidLocal <= 0m)
         {
             return null;
         }
 
-        decimal netRefundableUsd = await ComputeNetRefundablePaidUsdAsync(sale, receivable, cancellationToken);
-        if (netRefundableUsd <= BalanceToleranceUsd)
+        decimal nominalLocal = Math.Max(0m, PricingCalculator.RoundToDigital(nominalReturnLocal));
+        decimal refundBsS = PricingCalculator.RoundToDigital(Math.Min(nominalLocal, remainingNetPaidLocal));
+        if (refundBsS <= 0m)
         {
             return null;
         }
 
-        decimal refundUsd = Math.Min(excessUsd, netRefundableUsd);
         var (rate, methodId) = await ResolveLastReceivedPaymentAsync(sale, receivable, cancellationToken);
         if (rate <= 0m)
         {
             rate = sale.AppliedRate > 0m ? sale.AppliedRate : 1m;
         }
 
-        decimal refundBsS = Math.Round(refundUsd * rate, 2, MidpointRounding.AwayFromZero);
+        decimal refundUsd = Math.Round(refundBsS / rate, 4, MidpointRounding.AwayFromZero);
         return new CashRefundPlan(refundUsd, refundBsS, rate, methodId);
     }
 

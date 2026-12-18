@@ -25,8 +25,10 @@ public partial class SalesService
         decimal RemainingBalanceUsd,
         decimal TotalPaidBsSDomain,
         decimal RemainingBalanceBsS,
-        bool IsUnderpaidInBothDomains,
-        decimal CashPaidBsS);
+        bool IsFullyPaid,
+        decimal CashPaidBsS,
+        bool HasPhysicalBsSCash,
+        decimal PhysicalBsSCashPaidBsS);
 
     private async Task<CheckoutPaymentPrevalidation> ValidateAndLoadCheckoutPaymentMethodsAsync(
         Sale sale,
@@ -111,13 +113,10 @@ public partial class SalesService
         IReadOnlyList<PaymentInfo> payments,
         IReadOnlyDictionary<int, PaymentMethod> paymentMethodsDict,
         decimal exchangeRate,
-        decimal toleranceBsS)
+        decimal cashBsSToleranceBsS)
     {
-        // 22A-S1 + Audit #4: resolve every tender ONCE into a single list. Persisted
-        // payments are valued from their USD anchor projected to the closing rate; new
-        // payments keep their resolved amounts (including the physical local leg), each
-        // digital-rounded exactly as the former totals loop did. The shared
-        // CheckoutPaymentTotals helper then computes totals + segregation in one pass.
+        // 22A-S1 + Audit #4: resolve every tender ONCE into a single list and run the shared
+        // method-aware settlement validator used by preview, hold and exchange.
         var resolvedPayments = new List<ResolvedCheckoutPayment>(sale.Payments.Count + payments.Count);
         foreach (var existing in sale.Payments)
         {
@@ -143,7 +142,18 @@ public partial class SalesService
                 existingKind = CheckoutPaymentTenderKind.NonCash;
             }
 
-            resolvedPayments.Add(new ResolvedCheckoutPayment(existingUsd, existingBsS, existingKind));
+            string? existingCurrency = existing.PaymentMethodId.HasValue
+                && paymentMethodsDict.TryGetValue(existing.PaymentMethodId.Value, out var existingMethod)
+                    ? PaymentMethodCurrencyResolver.ResolveStoredOrName(existingMethod.Currency, existingMethod.Name)
+                    : existing.CurrencyCode;
+            bool existingIsUsd = IsUsdCurrency(existingCurrency);
+            bool existingIsLocalBsS = IsBsSCurrency(existingCurrency);
+            resolvedPayments.Add(new ResolvedCheckoutPayment(
+                existingUsd,
+                existingBsS,
+                existingKind,
+                existingKind == CheckoutPaymentTenderKind.Cash && !existingIsUsd && (existingIsLocalBsS || string.IsNullOrWhiteSpace(existingCurrency)),
+                existingIsUsd));
         }
 
         foreach (var payment in payments)
@@ -153,12 +163,19 @@ public partial class SalesService
                 payment.AmountLocal,
                 exchangeRate);
 
+            bool isWallet = !string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency);
+            paymentMethodsDict.TryGetValue(payment.PaymentMethodId, out var pm);
+            string? currencyCode = isWallet
+                ? payment.CustomerCreditCurrency
+                : pm is not null
+                    ? PaymentMethodCurrencyResolver.ResolveStoredOrName(pm.Currency, pm.Name)
+                    : (payment.Amount > 0m && payment.AmountLocal <= 0m ? PaymentMethodCurrencyResolver.Usd : null);
             CheckoutPaymentTenderKind newKind;
-            if (!string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency))
+            if (isWallet)
             {
                 newKind = CheckoutPaymentTenderKind.Wallet;
             }
-            else if (paymentMethodsDict.TryGetValue(payment.PaymentMethodId, out var pm) && pm.IsCash)
+            else if (pm is not null && pm.IsCash)
             {
                 newKind = CheckoutPaymentTenderKind.Cash;
             }
@@ -167,39 +184,46 @@ public partial class SalesService
                 newKind = CheckoutPaymentTenderKind.NonCash;
             }
 
+            bool newIsUsd = isWallet
+                ? IsUsdCurrency(currencyCode)
+                : payment.Amount > 0m
+                    && (payment.AmountLocal <= 0m || IsUsdCurrency(currencyCode));
+            bool newIsLocalBsS = IsBsSCurrency(currencyCode);
             resolvedPayments.Add(new ResolvedCheckoutPayment(
-                PricingCalculator.RoundToDigital(newUsd),
-                PricingCalculator.RoundToDigital(newBsS),
-                newKind));
+                newUsd,
+                newBsS,
+                newKind,
+                newKind == CheckoutPaymentTenderKind.Cash && !newIsUsd && (newIsLocalBsS || string.IsNullOrWhiteSpace(currencyCode)),
+                newIsUsd));
         }
 
-        // Shared totals + tender segregation (exact completion messages; wallet and
-        // non-cash tenders may not exceed the effective Bs.S total beyond tolerance).
-        var paymentTotals = CheckoutPaymentTotals.Compute(resolvedPayments, sale.TotalBsS, toleranceBsS);
-
-        decimal totalPaidUsd = PricingCalculator.RoundToDigital(paymentTotals.TotalPaidUsd);
-        decimal remainingBalanceUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
-
-        // 8.185-T3 (S4/S5): remanente ESPEJO en el dominio Bs.S contra el TotalBsS EFECTIVO
-        // (derivado por línea en RecalculateTotalAsync). Los pagos previos aportan su monto
-        // local proyectado y los nuevos su monto local real; la venta se rechaza solo si falta
-        // cobertura en AMBOS dominios (0.05 USD por dominio), de modo que un pago exacto del
-        // total efectivo —aunque difiera del canónico— liquida la venta sin falsos descuadres.
-        decimal totalPaidBsSDomain = PricingCalculator.RoundToDigital(paymentTotals.TotalPaidBsS);
-        decimal remainingBalanceBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsSDomain);
-        bool isUnderpaidInBothDomains = CheckoutCalculationService.IsUnderpaidInBothDomains(
-            remainingBalanceUsd,
-            remainingBalanceBsS,
-            exchangeRate);
+        var paymentTotals = CheckoutPaymentTotals.Compute(
+            resolvedPayments,
+            sale.TotalBsS,
+            sale.TotalUSD,
+            exchangeRate,
+            cashBsSToleranceBsS);
 
         return new CheckoutTotalsResult(
-            totalPaidUsd,
-            remainingBalanceUsd,
-            totalPaidBsSDomain,
-            remainingBalanceBsS,
-            isUnderpaidInBothDomains,
-            paymentTotals.CashPaidBsS);
+            paymentTotals.TotalPaidUsd,
+            paymentTotals.RemainingBalanceUsd,
+            paymentTotals.TotalPaidBsS,
+            paymentTotals.RemainingBalanceBsS,
+            paymentTotals.IsFullyPaid,
+            paymentTotals.CashPaidBsS,
+            paymentTotals.HasPhysicalBsSCash,
+            paymentTotals.PhysicalBsSCashPaidBsS);
     }
+
+    private static bool IsUsdCurrency(string? currencyCode)
+        => string.Equals(
+            CurrencyCodeNormalizer.NormalizeToIso(currencyCode) ?? PaymentMethodCurrencyResolver.Normalize(currencyCode),
+            PaymentMethodCurrencyResolver.Usd,
+            StringComparison.Ordinal);
+
+    private static bool IsBsSCurrency(string? currencyCode)
+        => CurrencyCodeNormalizer.IsLocal(currencyCode)
+            || string.Equals(PaymentMethodCurrencyResolver.Normalize(currencyCode), PaymentMethodCurrencyResolver.LocalCurrency, StringComparison.Ordinal);
 
     private async Task<List<CashTransaction>> PersistCheckoutPaymentsAsync(
         Sale sale,
@@ -332,9 +356,9 @@ public partial class SalesService
                     SessionId = activeSessionId,
                     Type = CashTransactionType.Income,
                     Source = CashTransactionSource.SalePayment,
-                    AmountUsd = amountUsd,
+                    AmountUsd = Math.Round(amountUsd, 2, MidpointRounding.AwayFromZero),
                     ExchangeRate = exchangeRate,
-                    AmountLocal = amountLocal,
+                    AmountLocal = Math.Round(amountLocal, 2, MidpointRounding.AwayFromZero),
                     IsPhysicalCash = true,
                     Description = $"Venta #{sale.Id}",
                     TransactionTime = DateTime.UtcNow,

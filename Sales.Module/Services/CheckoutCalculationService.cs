@@ -6,6 +6,7 @@ using Sales.Module.DTOs;
 using Sales.Module.Interfaces;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,40 +18,60 @@ namespace Sales.Module.Services;
 /// checkout-preview. Comportamiento observable idéntico al endpoint histórico: venta
 /// inexistente → KeyNotFoundException (404 por middleware); tasa final ≤ 0 →
 /// ArgumentException con mensaje exacto (400 por middleware de dominio).
-/// 8.185-T3 (S5): el total Bs.S del preview es el EFECTIVO por línea (misma derivación del
-/// completar venta) y la cobertura replica el gate dual-dominio.
+/// La cobertura usa el validador compartido method-aware (CheckoutPaymentTotals): sin efectivo
+/// físico Bs.S se exige cobertura exacta; con efectivo físico Bs.S se perdona como máximo
+/// CashBsSSettlementToleranceBsS (monto fijo en Bs.S, nunca USD × tasa).
 /// </summary>
 public class CheckoutCalculationService : ICheckoutCalculationService
 {
-    public const decimal SettlementToleranceUsd = 0.05m;
-    public const decimal RoundingAdjustmentThresholdUsd = 0.01m;
+    public const decimal DefaultCashBsSSettlementToleranceBsS = 1.00m;
+    public const decimal MaxCashBsSSettlementToleranceBsS = 5.00m;
+    public const decimal MinorRoundingToleranceBsS = CheckoutPaymentTotals.MinorRoundingToleranceBsS;
+    public const decimal MinorRoundingToleranceUsd = CheckoutPaymentTotals.MinorRoundingToleranceUsd;
 
-    public static decimal ComputeToleranceBsS(decimal exchangeRate)
-        => SettlementToleranceUsd * exchangeRate;
+    public static decimal ResolveCashBsSSettlementToleranceBsS(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)
+            || !decimal.TryParse(raw.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
+        {
+            return DefaultCashBsSSettlementToleranceBsS;
+        }
 
-    public static bool IsUnderpaidInBothDomains(decimal remainingUsd, decimal remainingBsS, decimal exchangeRate)
-        => remainingUsd > SettlementToleranceUsd && remainingBsS > ComputeToleranceBsS(exchangeRate);
+        if (parsed <= 0m)
+        {
+            return 0m;
+        }
 
-    public static decimal ComputeRoundingAdjustment(decimal remainingUsd, decimal paidBsSMinusTotalBsS)
-        => remainingUsd <= RoundingAdjustmentThresholdUsd
-            ? PricingCalculator.RoundToDigital(paidBsSMinusTotalBsS)
-            : 0m;
+        return parsed > MaxCashBsSSettlementToleranceBsS
+            ? MaxCashBsSSettlementToleranceBsS
+            : PricingCalculator.RoundToDigital(parsed);
+    }
+
+    public static decimal ComputeRoundingAdjustment(decimal totalPaidBsS, decimal saleTotalBsS, decimal changeGivenBsS)
+        => PricingCalculator.RoundToDigital(totalPaidBsS - saleTotalBsS - changeGivenBsS);
 
     internal static (decimal ChangeUsd, decimal ChangeBsS) ComputeValidatedCashChange(
         decimal excessBsS,
         decimal cashPaidBsS,
-        decimal saleTotalUsd,
         decimal exchangeRate,
-        decimal toleranceBsS)
+        decimal cashBsSToleranceBsS,
+        bool hasPhysicalBsSCashTender)
     {
-        _ = saleTotalUsd;
         decimal roundedExcessBsS = PricingCalculator.RoundToDigital(excessBsS);
-        if (roundedExcessBsS <= toleranceBsS)
+        if (roundedExcessBsS <= 0m)
         {
             return (0m, 0m);
         }
 
-        if (cashPaidBsS <= 0m || roundedExcessBsS > cashPaidBsS + toleranceBsS)
+        decimal retentionLimit = hasPhysicalBsSCashTender
+            ? Math.Max(0m, cashBsSToleranceBsS)
+            : MinorRoundingToleranceBsS;
+        if (roundedExcessBsS <= retentionLimit)
+        {
+            return (0m, 0m);
+        }
+
+        if (cashPaidBsS <= 0m || roundedExcessBsS > cashPaidBsS + MinorRoundingToleranceBsS)
         {
             throw new ArgumentException("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.");
         }
@@ -59,6 +80,37 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         decimal changeUsd = PricingCalculator.ToUSD(changeBsS, exchangeRate);
         return (changeUsd, changeBsS);
     }
+
+    public static CheckoutSettlementResult EvaluateCheckoutSettlement(CheckoutSettlementRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var payments = CheckoutPaymentTotals.ResolveSettlementTenders(request);
+        var totals = CheckoutPaymentTotals.Compute(
+            payments,
+            request.TotalBsS,
+            request.TotalUsd,
+            request.ExchangeRate,
+            request.CashBsSSettlementToleranceBsS,
+            request.ForceLocalCurrencyDomain);
+        return new CheckoutSettlementResult
+        {
+            TotalPaidUsd = totals.TotalPaidUsd,
+            TotalPaidBsS = totals.TotalPaidBsS,
+            CashPaidBsS = totals.CashPaidBsS,
+            NonCashPaidBsS = totals.NonCashPaidBsS,
+            WalletPaidBsS = totals.WalletPaidBsS,
+            PhysicalBsSCashPaidBsS = totals.PhysicalBsSCashPaidBsS,
+            RemainingBalanceUsd = totals.RemainingBalanceUsd,
+            RemainingBalanceBsS = totals.RemainingBalanceBsS,
+            AllowedShortfallBsS = totals.AllowedShortfallBsS,
+            IsFullyPaid = totals.IsFullyPaid,
+            HasPhysicalBsSCash = totals.HasPhysicalBsSCash,
+            UsedUsdSettlement = totals.UsedUsdSettlement
+        };
+    }
+
+    CheckoutSettlementResult ICheckoutCalculationService.EvaluateSettlement(CheckoutSettlementRequest request)
+        => EvaluateCheckoutSettlement(request);
 
     private readonly ISalesService _salesService;
     private readonly ISystemSettingsService? _settingsService;
@@ -122,10 +174,27 @@ public class CheckoutCalculationService : ICheckoutCalculationService
                 existing.AmountBsS,
                 existing.ExchangeRate,
                 rate);
+            bool isWalletExisting = IsPersistedWallet(existing);
+            var existingKind = ClassifyPreviewTender(
+                isWalletExisting,
+                existing.PaymentMethodId,
+                tenderInfos,
+                hasPaymentMethodCatalog);
+            string? existingCurrency = ResolveTenderCurrencyCode(
+                isWalletExisting,
+                existing.CustomerCreditCurrency,
+                existing.PaymentMethodId,
+                tenderInfos,
+                existing.CurrencyCode,
+                existing.Amount,
+                existing.AmountBsS);
+            bool existingIsUsd = string.Equals(existingCurrency, PaymentMethodCurrencyResolver.Usd, StringComparison.Ordinal);
             resolvedPayments.Add(new ResolvedCheckoutPayment(
                 existingUsd,
                 existingBsS,
-                ClassifyPreviewTender(IsPersistedWallet(existing), existing.PaymentMethodId, tenderInfos, hasPaymentMethodCatalog)));
+                existingKind,
+                IsPhysicalBsSCashTender(existingKind, existingIsUsd, existingCurrency),
+                existingIsUsd));
         }
 
         // Los clientes de producción prependen los pagos previos al request; se descartan
@@ -142,40 +211,53 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             decimal paymentLocal = p.AmountBsS > 0 ? p.AmountBsS : p.AmountLocal;
             var (pUsd, pBsS) = ResolvePreviewPaymentValuation(p.Amount, paymentLocal, p.ExchangeRate, rate);
             bool isWallet = !string.IsNullOrWhiteSpace(p.CustomerCreditCurrency);
+            var paymentKind = ClassifyPreviewTender(isWallet, p.PaymentMethodId, tenderInfos, hasPaymentMethodCatalog);
+            string? currency = ResolveTenderCurrencyCode(
+                isWallet,
+                p.CustomerCreditCurrency,
+                p.PaymentMethodId,
+                tenderInfos,
+                p.CurrencyCode,
+                p.Amount,
+                paymentLocal);
+            bool isUsdNative = string.Equals(currency, PaymentMethodCurrencyResolver.Usd, StringComparison.Ordinal);
             resolvedPayments.Add(new ResolvedCheckoutPayment(
                 pUsd,
                 pBsS,
-                ClassifyPreviewTender(isWallet, p.PaymentMethodId, tenderInfos, hasPaymentMethodCatalog)));
+                paymentKind,
+                IsPhysicalBsSCashTender(paymentKind, isUsdNative, currency),
+                isUsdNative));
         }
 
-        decimal toleranceBsS = ComputeToleranceBsS(rate);
-        var paymentTotals = CheckoutPaymentTotals.Compute(resolvedPayments, totalBsS, toleranceBsS);
+        decimal cashBsSTolerance = await ResolveCashBsSSettlementToleranceBsSAsync();
+        var paymentTotals = CheckoutPaymentTotals.Compute(
+            resolvedPayments,
+            totalBsS,
+            totalUsd,
+            rate,
+            cashBsSTolerance);
         decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
         decimal totalPaidBsS = paymentTotals.TotalPaidBsS;
 
-        decimal remainingUsd = Math.Max(0m, totalUsd - totalPaidUsd);
-        decimal remainingBsS = Math.Max(0m, totalBsS - totalPaidBsS);
+        decimal remainingUsd = Math.Max(0m, paymentTotals.RemainingBalanceUsd);
+        decimal remainingBsS = Math.Max(0m, paymentTotals.RemainingBalanceBsS);
+        bool isFullyPaid = paymentTotals.IsFullyPaid;
+        decimal paidBsSMinusTotalBsS = PricingCalculator.RoundToDigital(totalPaidBsS - totalBsS);
 
-        // 8.185-T3 (S5): espejo del gate dual-dominio del completar venta — la venta queda cubierta
-        // si sobra tolerancia (0.05 USD por dominio) en al menos uno de los dos dominios.
-        bool isFullyPaid = !IsUnderpaidInBothDomains(remainingUsd, remainingBsS, rate);
-        decimal paidBsSMinusTotalBsS = totalPaidBsS - totalBsS;
-
-        // 8.185-T3 (decisión mantenedor): vuelto DUAL espejo del completar venta — el exceso se mide
-        // contra el total EFECTIVO en el dominio Bs.S. Exacto al efectivo => sin vuelto (el escalón
-        // de la política no se devuelve); por encima => SOLO el exceso contra el efectivo. Con
-        // ExactMath (efectivo == canónico) los montos coinciden con el contrato previo.
+        // El vuelto se mide contra el total EFECTIVO Bs.S; el exceso solo se devuelve cuando
+        // supera la retención permitida (Bs.S físico <= tolerancia; resto <= 0.01).
         var (changeUsd, changeBsS) = ComputeValidatedCashChange(
             paidBsSMinusTotalBsS,
             paymentTotals.CashPaidBsS,
-            totalUsd,
             rate,
-            toleranceBsS);
+            cashBsSTolerance,
+            paymentTotals.HasPhysicalBsSCash);
 
-        // Bug 2.3: el vuelto entregado no es ajuste de redondeo; solo queda el residuo tras devolverlo.
-        decimal roundingAdjustment = ComputeRoundingAdjustment(
-            remainingUsd,
-            paidBsSMinusTotalBsS - changeBsS);
+        // El vuelto entregado se descuenta; el residuo real (incluido el perdón físico hasta
+        // -tolerancia o los centavos retenidos) se expone solo cuando la venta queda liquidada.
+        decimal roundingAdjustment = isFullyPaid
+            ? ComputeRoundingAdjustment(totalPaidBsS, totalBsS, changeBsS)
+            : 0m;
 
         // 8.186-T3 (S2): el USD efectivo es el inverso del MISMO TotalBsS efectivo devuelto, con
         // la MISMA tasa del preview (garantía: EffectiveTotalUSD == round(TotalBsS / rate, 4));
@@ -197,7 +279,8 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             ChangeDueUSD = changeUsd,
             ChangeDueBsS = changeBsS,
             IsFullyPaid = isFullyPaid,
-            AutoBsSChangeEnabled = autoBsSChangeEnabled
+            AutoBsSChangeEnabled = autoBsSChangeEnabled,
+            CashBsSSettlementToleranceBsS = cashBsSTolerance
         };
     }
 
@@ -209,8 +292,87 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             return true;
         }
 
-        var value = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled);
+        var task = _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled);
+        var value = task is null ? null : await task;
         return SalesService.ResolveAutoBsSChangeEnabledFrom(value);
+    }
+
+    private async Task<decimal> ResolveCashBsSSettlementToleranceBsSAsync()
+    {
+        if (_settingsService == null)
+        {
+            return DefaultCashBsSSettlementToleranceBsS;
+        }
+
+        var task = _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.CashBsSSettlementToleranceBsS);
+        var raw = task is null ? null : await task;
+        return ResolveCashBsSSettlementToleranceBsS(raw);
+    }
+
+    private static string? ResolveTenderCurrencyCode(
+        bool isWallet,
+        string? customerCreditCurrency,
+        int paymentMethodId,
+        IReadOnlyDictionary<int, PaymentMethodTenderInfo> tenderInfos,
+        string? snapshotCurrency,
+        decimal amountUsd,
+        decimal amountLocal)
+    {
+        if (isWallet)
+        {
+            return CurrencyCodeNormalizer.NormalizeToIso(customerCreditCurrency)
+                ?? CurrencyCodeNormalizer.NormalizeToIso(snapshotCurrency)
+                ?? (string.Equals(customerCreditCurrency?.Trim(), "USD", StringComparison.OrdinalIgnoreCase) ? PaymentMethodCurrencyResolver.Usd : null);
+        }
+
+        // La pierna nativa capturada manda sobre la moneda del método (filas legadas pueden
+        // registrar un monto local Bs.S contra un método históricamente marcado USD).
+        if (amountUsd > 0m && amountLocal <= 0m)
+        {
+            return PaymentMethodCurrencyResolver.Usd;
+        }
+
+        if (amountLocal > 0m && amountUsd <= 0m)
+        {
+            return null;
+        }
+
+        if (tenderInfos.TryGetValue(paymentMethodId, out var info))
+        {
+            string? normalizedTender = PaymentMethodCurrencyResolver.Normalize(info.Currency);
+            if (normalizedTender is not null)
+            {
+                return normalizedTender;
+            }
+        }
+
+        string? normalizedSnapshot = PaymentMethodCurrencyResolver.Normalize(snapshotCurrency);
+        if (normalizedSnapshot is not null)
+        {
+            return normalizedSnapshot;
+        }
+
+        return null;
+    }
+
+    private static bool IsPhysicalBsSCashTender(
+        CheckoutPaymentTenderKind kind,
+        bool isUsdNative,
+        string? currencyCode)
+    {
+        if (kind != CheckoutPaymentTenderKind.Cash || isUsdNative)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(currencyCode))
+        {
+            // Legacy methods without a persisted currency default to the local Bs.S drawer.
+            return true;
+        }
+
+        return CurrencyCodeNormalizer.IsLocal(currencyCode)
+            || string.Equals(currencyCode, PaymentMethodCurrencyResolver.LocalCurrency, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -487,24 +649,34 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             throw new ArgumentException("Tasa de cambio inválida.");
         }
 
-        decimal usdAnchor = amountUsd > 0m
-            ? amountUsd
-            : (amountLocal > 0m
-                ? (paymentExchangeRate > 0m
-                    ? amountLocal / paymentExchangeRate
-                    : amountLocal / closingRate)
-                : 0m);
+        // Prefer the real local leg over the frozen rate when available: the 2-dp persisted
+        // USD anchor loses up to half a cent (e.g. 757 Bs.S stored as 0.81 USD -> 761.40 Bs.S).
+        decimal rawUsdAnchor;
+        if (amountLocal > 0m && paymentExchangeRate > 0m)
+        {
+            rawUsdAnchor = amountLocal / paymentExchangeRate;
+        }
+        else if (amountUsd > 0m)
+        {
+            rawUsdAnchor = amountUsd;
+        }
+        else if (amountLocal > 0m)
+        {
+            rawUsdAnchor = amountLocal / closingRate;
+        }
+        else
+        {
+            return (0m, 0m);
+        }
 
-        return (
-            PricingCalculator.RoundToDigital(usdAnchor),
-            PricingCalculator.ToBsS(usdAnchor, closingRate));
+        // Unrounded conversion; callers aggregate and round once.
+        return (rawUsdAnchor, rawUsdAnchor * closingRate);
     }
 
     /// <summary>
-    /// 22A-S1: clasificación del preview. Un pago es PREVIO/PROYECTADO cuando trae una tasa
-    /// congelada distinta de la de cierre, o cuando su pierna local no es consistente con el ancla
-    /// USD a la tasa de cierre (tolerancia de checkout: 0.05 USD escalado). En caso contrario es
-    /// un pago NUEVO/ACTUAL y se conserva su monto local físico, sin reemplazarlo por USD × tasa.
+    /// 22A-S1: valoración del preview para pagos nuevos. Un pago con tasa congelada distinta de
+    /// la de cierre se proyecta; el resto se normaliza con la misma regla de consistencia del
+    /// completar venta (sin redondear cada pierna a 2-dp USD).
     /// </summary>
     internal static (decimal AmountUsd, decimal AmountBsS) ResolvePreviewPaymentValuation(
         decimal amountUsd,
@@ -518,22 +690,27 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         }
 
         decimal localAmount = amountLocal > 0m ? amountLocal : 0m;
-        decimal usdAnchor = amountUsd > 0m
-            ? amountUsd
-            : (localAmount > 0m ? localAmount / closingRate : 0m);
-
         bool frozenRateDiffers = paymentExchangeRate > 0m && paymentExchangeRate != closingRate;
-        bool localMatchesClosingAnchor = localAmount > 0m
-            && Math.Abs(localAmount - PricingCalculator.ToBsS(usdAnchor, closingRate)) <= 0.05m * closingRate;
-
-        if (!frozenRateDiffers && localMatchesClosingAnchor)
+        if (frozenRateDiffers)
         {
-            decimal currentUsd = amountUsd > 0m
-                ? PricingCalculator.RoundToDigital(amountUsd)
-                : PricingCalculator.ToUSD(localAmount, closingRate);
-            return (currentUsd, PricingCalculator.RoundToDigital(localAmount));
+            return ResolveProjectedPaymentValuation(amountUsd, localAmount, paymentExchangeRate, closingRate);
         }
 
-        return ResolveProjectedPaymentValuation(amountUsd, localAmount, paymentExchangeRate, closingRate);
+        if (amountUsd > 0m && localAmount > 0m)
+        {
+            return PaymentValidationHelper.ResolveConsistentPaymentAmounts(amountUsd, localAmount, closingRate);
+        }
+
+        if (amountUsd > 0m)
+        {
+            return (amountUsd, amountUsd * closingRate);
+        }
+
+        if (localAmount > 0m)
+        {
+            return (localAmount / closingRate, localAmount);
+        }
+
+        return (0m, 0m);
     }
 }

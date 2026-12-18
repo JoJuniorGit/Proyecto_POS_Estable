@@ -12,4 +12,10 @@ namespace Sales.Module.Interfaces;
 public interface ICheckoutCalculationService
 {
     Task<CheckoutPreviewResponse> CalculatePreviewAsync(int saleId, CheckoutPreviewRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Single shared method-aware completion validator used by preview, checkout completion,
+    /// held orders and merchandise-exchange differences.
+    /// </summary>
+    CheckoutSettlementResult EvaluateSettlement(CheckoutSettlementRequest request);
 }

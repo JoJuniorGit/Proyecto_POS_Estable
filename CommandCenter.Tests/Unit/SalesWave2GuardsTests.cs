@@ -93,7 +93,7 @@ public class SalesWave2GuardsTests
     {
         using var context = NewInMemoryDb(Guid.NewGuid().ToString());
         context.Customers.Add(new Customer { Id = 5, Name = "Maria Perez", CedulaOrRif = "V-11223344", IsDefault = false });
-        context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo USD", IsCash = true, IsActive = true, Currency = "USD" });
+        context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo Bs.S", IsCash = true, IsActive = true, Currency = "Bs.S" });
 
         var sale = new Sale { Id = 1, Status = SaleStatus.Pending, TotalUSD = 10m, TotalBsS = 500m, AppliedRate = 50m };
         sale.Items.Add(new SaleItem { Id = 1, ProductId = 10, ProductName = "Producto Normal", Quantity = 1m, UnitPrice = 10m, UnitPriceBsS = 500m, Subtotal = 10m, SubtotalBsS = 500m });
@@ -118,7 +118,7 @@ public class SalesWave2GuardsTests
             InitialPayment = new AddPaymentRequestDto
             {
                 PaymentMethodId = 1,
-                AmountUSD = 10m,
+                AmountUSD = 0m,
                 AmountBsS = 500.40m,
                 ExchangeRate = 50m
             }

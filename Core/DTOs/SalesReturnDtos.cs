@@ -176,6 +176,11 @@ public sealed class SalesReturnPreviewDto
     public decimal OriginalExchangeRate { get; set; }
     public decimal TotalReturnedBsS { get; set; }
     public decimal TotalReturnedUsd { get; set; }
+
+    /// <summary>Additive cap fields: max amount actually refundable/creditable from net paid.</summary>
+    public decimal RefundableCapBsS { get; set; }
+    public decimal UnpaidSettlementShortfallBsS { get; set; }
+
     public decimal OpenDebtBeforeUsd { get; set; }
     public decimal CxcDebtReducedUsd { get; set; }
     public decimal OpenDebtAfterUsd { get; set; }
@@ -214,6 +219,11 @@ public sealed class SalesReturnResultDto
     public decimal? ExchangeTotalBsS { get; set; }
     public decimal TotalReturnedBsS { get; set; }
     public decimal TotalReturnedUsd { get; set; }
+
+    /// <summary>Additive cap fields: max amount actually refundable/creditable from net paid.</summary>
+    public decimal RefundableCapBsS { get; set; }
+    public decimal UnpaidSettlementShortfallBsS { get; set; }
+
     public decimal OriginalExchangeRate { get; set; }
     public decimal CxcDebtReducedUsd { get; set; }
     public decimal OpenDebtAfterUsd { get; set; }

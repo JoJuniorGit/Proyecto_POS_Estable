@@ -128,7 +128,7 @@ public class FinancialRobustnessTests
     }
 
     [Fact]
-    public async Task CompleteSaleAsync_WithRoundingTolerance_CompletesWithinFiveCents()
+    public async Task CompleteSaleAsync_UsdCashShortByFourCents_IsRejectedWithoutTolerance()
     {
         using var context = GetInMemorySalesDbContext();
         var (service, _, _) = CreateSalesService(context);
@@ -147,18 +147,17 @@ public class FinancialRobustnessTests
         context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo USD", IsCash = true });
         await context.SaveChangesAsync();
 
-        // Paga 99.96 USD (diferencia de 0.04 USD <= 0.05 tolerancia)
+        // Paga 99.96 USD: el efectivo físico USD exige cobertura exacta en su moneda nativa.
         var payments = new List<PaymentInfo>
         {
             new PaymentInfo(1, 99.96m, 4998m, null)
         };
 
-        int invoiceNum = await service.CompleteSaleAsync(sale.Id, 50m, payments);
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.CompleteSaleAsync(sale.Id, 50m, payments));
+        Assert.Contains("no cubre la totalidad", ex.Message);
         var savedSale = await context.Sales.FindAsync(sale.Id);
-
         Assert.NotNull(savedSale);
-        Assert.Equal(SaleStatus.Completed, savedSale.Status);
-        Assert.True(invoiceNum > 0);
+        Assert.Equal(SaleStatus.Pending, savedSale.Status);
     }
 
     [Fact]

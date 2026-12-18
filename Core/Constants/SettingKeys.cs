@@ -45,6 +45,10 @@ public static class SettingKeys
     public static class Checkout
     {
         public const string AutoBsSChangeEnabled = "Checkout.AutoBsSChangeEnabled";
+
+        // Maximum physical Bs.S cash settlement forgiveness in Bs.S (fixed local amount, never a
+        // USD figure multiplied by the rate). Default 1.00 Bs.S, clamped to [0, 5.00].
+        public const string CashBsSSettlementToleranceBsS = "Checkout.CashBsSSettlementToleranceBsS";
     }
 
     // Fase 2 (Devoluciones): plazo máximo en días desde emisión de la factura (0 = sin límite).

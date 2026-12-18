@@ -10,7 +10,10 @@ namespace Sales.Module.Services;
 /// </summary>
 internal static class PaymentValidationHelper
 {
-    internal const decimal PaymentAmountConsistencyToleranceUsd = 0.01m;
+    // Dual-supplied USD/Bs.S legs must agree within a sub-cent USD band; rounded 2-dp legs
+    // derived from the other currency are accepted only through their canonical rounding shape
+    // and normalized to the anchor currency so per-leg rounding can never inflate coverage.
+    internal const decimal PaymentAmountConsistencyToleranceUsd = 0.0001m;
 
     /// <summary>
     /// Normaliza la referencia (Trim; null si vacía) y aplica PaymentMethod.RequiresReference como
@@ -60,12 +63,23 @@ internal static class PaymentValidationHelper
                 throw new ArgumentException("La tasa de cambio debe ser mayor a cero.");
             }
 
-            if (Math.Abs(amountBsS / rate - amountUsd) > PaymentAmountConsistencyToleranceUsd)
+            decimal convertedUsd = amountBsS / rate;
+            bool exactConsistent = Math.Abs(convertedUsd - amountUsd) <= PaymentAmountConsistencyToleranceUsd;
+            bool usdRoundedFromLocal = amountUsd == PricingCalculator.RoundToDigital(convertedUsd);
+            bool localRoundedFromUsd = amountBsS == PricingCalculator.ToBsS(amountUsd, rate);
+            if (!exactConsistent && !usdRoundedFromLocal && !localRoundedFromUsd)
             {
                 throw new ArgumentException("Los montos en USD y Bs.S del pago no son consistentes con la tasa aplicada.");
             }
 
-            return (amountUsd, amountBsS);
+            // Anchor on the local leg when the local amount is valid (exact or the canonical
+            // 2-dp rounding of a Bs.S-native amount); otherwise anchor on the USD leg.
+            if (exactConsistent || usdRoundedFromLocal)
+            {
+                return (convertedUsd, amountBsS);
+            }
+
+            return (amountUsd, amountUsd * rate);
         }
 
         if (amountUsd > 0m)
@@ -75,7 +89,8 @@ internal static class PaymentValidationHelper
                 throw new ArgumentException("La tasa de cambio debe ser mayor a cero.");
             }
 
-            return (amountUsd, PricingCalculator.ToBsS(amountUsd, rate));
+            // Keep the converted leg unrounded; callers aggregate and round once.
+            return (amountUsd, amountUsd * rate);
         }
 
         if (amountBsS > 0m)
@@ -85,7 +100,9 @@ internal static class PaymentValidationHelper
                 throw new ArgumentException("La tasa de cambio debe ser mayor a cero.");
             }
 
-            return (PricingCalculator.ToUSD(amountBsS, rate), amountBsS);
+            // Keep the converted leg unrounded; summing rounded per-leg USD figures let small
+            // Bs.S split tenders liquidate an order.
+            return (amountBsS / rate, amountBsS);
         }
 
         return (0m, 0m);

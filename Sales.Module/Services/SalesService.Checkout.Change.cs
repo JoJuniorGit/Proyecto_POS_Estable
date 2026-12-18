@@ -34,8 +34,22 @@ public partial class SalesService
             return true;
         }
 
-        var value = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled);
+        var task = _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled);
+        var value = task is null ? null : await task;
         return ResolveAutoBsSChangeEnabledFrom(value);
+    }
+
+    private async Task<decimal> ResolveCashBsSSettlementToleranceBsSAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_settingsService == null)
+        {
+            return CheckoutCalculationService.DefaultCashBsSSettlementToleranceBsS;
+        }
+
+        var task = _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.CashBsSSettlementToleranceBsS);
+        var value = task is null ? null : await task;
+        return CheckoutCalculationService.ResolveCashBsSSettlementToleranceBsS(value);
     }
 
     // H-SAL-3: Registro de vuelto como egreso (Expense) y validación de límites de sobrepago
@@ -56,17 +70,18 @@ public partial class SalesService
         IReadOnlyList<CheckoutChangeLegRequest>? changeLegs,
         decimal exchangeRate,
         decimal remainingBalanceBsS,
-        decimal toleranceBsS,
+        decimal cashBsSToleranceBsS,
         decimal cashPaidBsS,
+        bool hasPhysicalBsSCashTender,
         int activeSessionId,
         CancellationToken cancellationToken)
     {
         var (changeUsd, changeBsS) = CheckoutCalculationService.ComputeValidatedCashChange(
             -remainingBalanceBsS,
             cashPaidBsS,
-            sale.TotalUSD,
             exchangeRate,
-            toleranceBsS);
+            cashBsSToleranceBsS,
+            hasPhysicalBsSCashTender);
 
         bool hasExplicitLegs = changeLegs is { Count: > 0 };
         if (changeBsS <= 0m)
@@ -100,7 +115,7 @@ public partial class SalesService
             return changeBsS;
         }
 
-        await RecordExplicitChangeLegsAsync(
+        return await RecordExplicitChangeLegsAsync(
             sale,
             monetaryProfile,
             paymentMethodsDict,
@@ -109,10 +124,9 @@ public partial class SalesService
             changeUsd,
             changeBsS,
             exchangeRate,
-            toleranceBsS,
+            cashBsSToleranceBsS,
             activeSessionId,
             cancellationToken);
-        return changeBsS;
     }
 
     private static bool ResolvePaymentsAreBsSOnly(
@@ -231,7 +245,7 @@ public partial class SalesService
             changeUsd, changeBsS, sale.Id);
     }
 
-    private async Task RecordExplicitChangeLegsAsync(
+    private async Task<decimal> RecordExplicitChangeLegsAsync(
         Sale sale,
         MonetaryProfileSnapshot monetaryProfile,
         Dictionary<int, PaymentMethod> paymentMethodsDict,
@@ -240,7 +254,7 @@ public partial class SalesService
         decimal changeUsd,
         decimal changeBsS,
         decimal exchangeRate,
-        decimal toleranceBsS,
+        decimal cashBsSToleranceBsS,
         int activeSessionId,
         CancellationToken cancellationToken)
     {
@@ -395,11 +409,22 @@ public partial class SalesService
                 item.Method.IsCash));
         }
 
-        decimal toleranceUsd = exchangeRate > 0m
-            ? toleranceBsS / exchangeRate
-            : CheckoutCalculationService.SettlementToleranceUsd;
-        if (Math.Abs(totalLegsBsS - changeBsS) > toleranceBsS
-            || Math.Abs(totalLegsUsd - changeUsd) > toleranceUsd)
+        bool allPhysicalBsSCash = resolvedLegs.Count > 0
+            && resolvedLegs.All(leg => leg.IsCash && CurrencyCodeNormalizer.IsLocal(leg.CurrencyCode));
+        decimal allowedShortfallBsS = allPhysicalBsSCash
+            ? Math.Max(0m, cashBsSToleranceBsS)
+            : CheckoutCalculationService.MinorRoundingToleranceBsS;
+        decimal allowedExcessBsS = CheckoutCalculationService.MinorRoundingToleranceBsS;
+        bool hasUsdLeg = resolvedLegs.Any(leg => string.Equals(
+            CurrencyCodeNormalizer.NormalizeToIso(leg.CurrencyCode),
+            PaymentMethodCurrencyResolver.Usd,
+            StringComparison.Ordinal));
+        bool usdMismatch = !allPhysicalBsSCash
+            && hasUsdLeg
+            && Math.Abs(totalLegsUsd - changeUsd) > CheckoutCalculationService.MinorRoundingToleranceUsd;
+        if (totalLegsBsS > changeBsS + allowedExcessBsS
+            || totalLegsBsS < changeBsS - allowedShortfallBsS
+            || usdMismatch)
         {
             throw new ArgumentException(
                 "La distribución del vuelto no coincide con el vuelto requerido. " +
@@ -440,8 +465,10 @@ public partial class SalesService
             "[SalesService] Vuelto distribuido en {LegCount} tramo(s) para Venta #{SaleId}: Bs. {ChangeBsS} / ${ChangeUsd}",
             resolvedLegs.Count,
             sale.Id,
-            changeBsS,
-            changeUsd);
+            totalLegsBsS,
+            totalLegsUsd);
+
+        return totalLegsBsS;
     }
 
     private async Task ValidatePhysicalChangeLegBalancesAsync(

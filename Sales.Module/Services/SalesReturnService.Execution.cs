@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Core.DTOs;
 using Core.Entities;
+using Core.Helpers;
 using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -346,6 +347,13 @@ public partial class SalesReturnService
                 }
 
                 var impact = ComputeReturnImpact(sale, receivable, cumulativeReturns, request.Items);
+                var paidCap = await ComputeNetPaidBySaleAsync(sale, receivable, cancellationToken);
+                decimal refundableCapLocal = PricingCalculator.RoundToDigital(
+                    Math.Min(impact.TotalReturnedBsS, paidCap.RemainingLocal));
+                decimal unpaidShortfallLocal = PricingCalculator.RoundToDigital(
+                    Math.Max(0m, impact.TotalReturnedBsS - refundableCapLocal));
+                decimal effectiveAvailableCreditBsS = PricingCalculator.RoundToDigital(
+                    Math.Min(impact.AvailableCreditBsS, paidCap.RemainingLocal));
 
                 // Money Refund Wave 1 gate: evaluated on the locked OpenDebtBeforeUsd, after
                 // FOR UPDATE and claim validation, before any plan creation. Resolution 3 is
@@ -406,7 +414,13 @@ public partial class SalesReturnService
                             cancellationToken);
                     }
 
-                    cashRefundPlan = await ResolveCashRefundPlanAsync(sale, receivable, impact.ExcessUsd, cancellationToken)
+                    cashRefundPlan = await ResolveCashRefundPlanAsync(
+                        sale,
+                        receivable,
+                        impact.ExcessUsd,
+                        impact.AvailableCreditBsS,
+                        paidCap.RemainingLocal,
+                        cancellationToken)
                         ?? throw new ArgumentException(
                             "No existe un excedente efectivamente pagado elegible para reembolsar en efectivo.");
                 }
@@ -601,12 +615,12 @@ public partial class SalesReturnService
                 decimal? newPocketBalance = null;
                 CashTransaction? cashRefundTransaction = null;
 
-                if (resolvedResolution == SalesReturnResolutionType.StoreCredit && impact.AvailableCreditBsS > 0m)
+                if (resolvedResolution == SalesReturnResolutionType.StoreCredit && effectiveAvailableCreditBsS > 0m)
                 {
                     var deposit = await _customerCreditService.CreditPocketInTransactionAsync(
                         targetCustomer!.Id,
                         profile.LocalPocketCode,
-                        impact.AvailableCreditBsS,
+                        effectiveAvailableCreditBsS,
                         CustomerCreditOriginType.ReturnCreditNote,
                         salesReturn.Id,
                         CustomerCreditMovementType.ReturnCreditDeposit,
@@ -630,7 +644,7 @@ public partial class SalesReturnService
                         salesReturn,
                         sale,
                         targetCustomer,
-                        impact.AvailableCreditBsS,
+                        effectiveAvailableCreditBsS,
                         request.ExchangeOrder!,
                         profile,
                         actorUserId,
@@ -709,7 +723,17 @@ public partial class SalesReturnService
                         cashRefundTransaction.CurrencyCode,
                         cashRefundTransaction.ReferenceNumber);
 
-                var resultDto = BuildResultDto(salesReturn, sale, exchangeOrder, createdLot, receivable, newPocketBalance, isReplay: false, cashRefundInfo);
+                var resultDto = BuildResultDto(
+                    salesReturn,
+                    sale,
+                    exchangeOrder,
+                    createdLot,
+                    receivable,
+                    newPocketBalance,
+                    isReplay: false,
+                    cashRefundInfo,
+                    refundableCapLocal,
+                    unpaidShortfallLocal);
 
                 // Lote 11 (S1): el registro de idempotencia entra en la misma transaccion que la
                 // devolucion/kardex; el rollback de cualquier validacion no deja un exito parcial.

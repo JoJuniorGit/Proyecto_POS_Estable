@@ -250,7 +250,7 @@ public class CheckoutAuditHardeningTests
     }
 
     [Fact]
-    public async Task PreviewAndComplete_NearToleranceMixedPaymentsWithSmallCash_ClampChangeToCashPaid()
+    public async Task PreviewAndComplete_MixedPaymentsWithSmallPhysicalCashOverpay_RetainsZeroChange()
     {
         var (context, salesService, previewService, inventory, _) = await CreateCheckoutHarnessAsync();
         using var db = context;
@@ -264,42 +264,44 @@ public class CheckoutAuditHardeningTests
         var sale = await salesService.StartSaleAsync(cashierId: 1);
         await salesService.AddItemAsync(sale.Id, 21, 1m, DefaultRate);
 
-        // Venta = 10.00 USD / 500.00 Bs.S, tolerancia = 2.50 Bs.S.
-        // POS cubre 502.00 Bs.S (dentro de tolerancia) + Efectivo Bs.S entrega 1.00 Bs.S.
-        // El exceso total (3.00 Bs.S) supera 2.50 Bs.S, pero el vuelto físico se acota al efectivo recibido (1.00 Bs.S).
+        // Venta = 10.00 USD / 500.00 Bs.S. POS cubre exacto 500.00 Bs.S y Efectivo Bs.S
+        // entrega 0.50 Bs.S: el exceso físico <= 1.00 Bs.S se retiene como ajuste de redondeo.
         var preview = await previewService.CalculatePreviewAsync(sale.Id, new CheckoutPreviewRequest
         {
             ExchangeRate = DefaultRate,
             Payments = new List<SalePaymentDto>
             {
-                new() { PaymentMethodId = 3, Amount = 10.04m, AmountBsS = 502.00m },
-                new() { PaymentMethodId = 2, Amount = 0m, AmountBsS = 1.00m }
+                new() { PaymentMethodId = 3, Amount = 0m, AmountBsS = 500.00m },
+                new() { PaymentMethodId = 2, Amount = 0m, AmountBsS = 0.50m }
             }
         });
 
         Assert.True(preview.IsFullyPaid);
-        Assert.Equal(1.00m, preview.ChangeDueBsS);
-        Assert.Equal(0.02m, preview.ChangeDueUSD);
+        Assert.Equal(0m, preview.ChangeDueBsS);
+        Assert.Equal(0m, preview.ChangeDueUSD);
+        Assert.Equal(0.50m, preview.RoundingAdjustment);
 
         int invoice = await salesService.CompleteSaleAsync(
             sale.Id,
             DefaultRate,
             new[]
             {
-                new PaymentInfo(3, 10.04m, 502.00m, null),
-                new PaymentInfo(2, 0m, 1.00m, null)
+                new PaymentInfo(3, 0m, 500.00m, null),
+                new PaymentInfo(2, 0m, 0.50m, null)
             });
 
         Assert.True(invoice > 0);
-        var changeTx = await context.CashTransactions
+        var saved = await context.Sales.AsNoTracking().SingleAsync(s => s.Id == sale.Id);
+        Assert.Equal(0.50m, saved.RoundingAdjustment);
+        Assert.Equal(500.50m, saved.FinalPaidAmountBsS);
+        Assert.Empty(await context.CashTransactions
             .AsNoTracking()
-            .SingleAsync(t => t.SaleId == sale.Id && t.Type == CashTransactionType.Expense);
-        Assert.Equal(preview.ChangeDueBsS, changeTx.AmountLocal);
-        Assert.Equal(preview.ChangeDueUSD, changeTx.AmountUsd);
+            .Where(t => t.SaleId == sale.Id && t.Type == CashTransactionType.Expense)
+            .ToListAsync());
     }
 
     [Fact]
-    public async Task PreviewAndComplete_NearToleranceMixedPaymentsAtBoundary_ProduceZeroChange()
+    public async Task PreviewAndComplete_MixedPaymentsAtPhysicalToleranceBoundary_ProduceZeroChange()
     {
         var (context, salesService, previewService, inventory, _) = await CreateCheckoutHarnessAsync();
         using var db = context;
@@ -313,31 +315,34 @@ public class CheckoutAuditHardeningTests
         var sale = await salesService.StartSaleAsync(cashierId: 1);
         await salesService.AddItemAsync(sale.Id, 22, 1m, DefaultRate);
 
-        // Exceso exacto igual a toleranciaBsS (2.50 Bs.S) => sin vuelto en ambos caminos.
+        // Exceso exacto igual a la tolerancia física Bs.S (1.00 Bs.S) => sin vuelto.
         var preview = await previewService.CalculatePreviewAsync(sale.Id, new CheckoutPreviewRequest
         {
             ExchangeRate = DefaultRate,
             Payments = new List<SalePaymentDto>
             {
-                new() { PaymentMethodId = 3, Amount = 9.80m, AmountBsS = 490.00m },
-                new() { PaymentMethodId = 1, Amount = 0.25m, AmountBsS = 12.50m }
+                new() { PaymentMethodId = 3, Amount = 0m, AmountBsS = 490.00m },
+                new() { PaymentMethodId = 2, Amount = 0m, AmountBsS = 11.00m }
             }
         });
 
         Assert.True(preview.IsFullyPaid);
         Assert.Equal(0m, preview.ChangeDueBsS);
         Assert.Equal(0m, preview.ChangeDueUSD);
+        Assert.Equal(1.00m, preview.RoundingAdjustment);
 
         int invoice = await salesService.CompleteSaleAsync(
             sale.Id,
             DefaultRate,
             new[]
             {
-                new PaymentInfo(3, 9.80m, 490.00m, null),
-                new PaymentInfo(1, 0.25m, 12.50m, null)
+                new PaymentInfo(3, 0m, 490.00m, null),
+                new PaymentInfo(2, 0m, 11.00m, null)
             });
 
         Assert.True(invoice > 0);
+        var saved = await context.Sales.AsNoTracking().SingleAsync(s => s.Id == sale.Id);
+        Assert.Equal(1.00m, saved.RoundingAdjustment);
         Assert.Empty(await context.CashTransactions
             .AsNoTracking()
             .Where(t => t.SaleId == sale.Id && t.Type == CashTransactionType.Expense)
@@ -392,9 +397,9 @@ public class CheckoutAuditHardeningTests
             CheckoutCalculationService.ComputeValidatedCashChange(
                 excessBsS: 10m,
                 cashPaidBsS: 0m,
-                saleTotalUsd: 10m,
                 exchangeRate: DefaultRate,
-                toleranceBsS: 2.50m));
+                cashBsSToleranceBsS: 1.00m,
+                hasPhysicalBsSCashTender: false));
 
         Assert.Equal("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.", ex.Message);
     }

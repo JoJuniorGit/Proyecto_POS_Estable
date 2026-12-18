@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
@@ -161,11 +162,18 @@ public partial class SalesService
                             "El Saldo a Favor");
 
                         resolvedWalletInputs.Add((payment, rate, resolvedAmountUsd, resolvedAmountBsS));
+                        bool walletIsUsd = string.Equals(
+                            CurrencyCodeNormalizer.NormalizeToIso(payment.CustomerCreditCurrency)
+                                ?? PaymentMethodCurrencyResolver.Normalize(payment.CustomerCreditCurrency),
+                            PaymentMethodCurrencyResolver.Usd,
+                            StringComparison.Ordinal);
                         // 22A-S1: los pagos NUEVOS conservan sus montos resueltos actuales.
                         resolvedPayments.Add(new ResolvedCheckoutPayment(
-                            PricingCalculator.RoundToDigital(resolvedAmountUsd),
-                            PricingCalculator.RoundToDigital(resolvedAmountBsS),
-                            CheckoutPaymentTenderKind.Wallet));
+                            resolvedAmountUsd,
+                            resolvedAmountBsS,
+                            CheckoutPaymentTenderKind.Wallet,
+                            IsPhysicalBsSCash: false,
+                            IsUsdNative: walletIsUsd));
                         continue;
                     }
 
@@ -184,12 +192,31 @@ public partial class SalesService
 
                     // Multi-leg Change (S1): local cash accepts 2-decimal amounts (no integer-only rule).
                     resolvedCommercialInputs.Add((payment, pMethodForValidation, rate, resolvedAmountUsd, resolvedAmountBsS, normalizedReference));
+                    string? commercialCurrency = pMethodForValidation != null
+                        ? PaymentMethodCurrencyResolver.ResolveStoredOrName(pMethodForValidation.Currency, pMethodForValidation.Name)
+                        : null;
+                    // La moneda nativa del tender la define la pierna capturada: un monto en Bs.S
+                    // sobre un método USD legado sigue siendo liquidación local Bs.S.
+                    bool commercialIsUsd = payment.AmountUSD > 0m
+                        && (payment.AmountBsS <= 0m
+                            || string.Equals(
+                                CurrencyCodeNormalizer.NormalizeToIso(commercialCurrency)
+                                    ?? PaymentMethodCurrencyResolver.Normalize(commercialCurrency),
+                                PaymentMethodCurrencyResolver.Usd,
+                                StringComparison.Ordinal));
+                    var commercialKind = pMethodForValidation != null && pMethodForValidation.IsCash
+                        ? CheckoutPaymentTenderKind.Cash
+                        : CheckoutPaymentTenderKind.NonCash;
+                    bool commercialIsBsSCash = commercialKind == CheckoutPaymentTenderKind.Cash
+                        && !commercialIsUsd
+                        && (CurrencyCodeNormalizer.IsLocal(commercialCurrency)
+                            || string.Equals(PaymentMethodCurrencyResolver.Normalize(commercialCurrency), PaymentMethodCurrencyResolver.LocalCurrency, StringComparison.Ordinal));
                     resolvedPayments.Add(new ResolvedCheckoutPayment(
-                        PricingCalculator.RoundToDigital(resolvedAmountUsd),
-                        PricingCalculator.RoundToDigital(resolvedAmountBsS),
-                        pMethodForValidation != null && pMethodForValidation.IsCash
-                            ? CheckoutPaymentTenderKind.Cash
-                            : CheckoutPaymentTenderKind.NonCash));
+                        resolvedAmountUsd,
+                        resolvedAmountBsS,
+                        commercialKind,
+                        commercialIsBsSCash,
+                        commercialIsUsd));
 
                     if (pMethodForValidation != null && pMethodForValidation.IsCash
                         && (resolvedAmountUsd > 0m || resolvedAmountBsS > 0m))
@@ -228,24 +255,56 @@ public partial class SalesService
                         existingKind = CheckoutPaymentTenderKind.NonCash;
                     }
 
-                    resolvedPayments.Add(new ResolvedCheckoutPayment(existingUsd, existingBsS, existingKind));
+                    string? existingCurrency = existing.PaymentMethodId.HasValue
+                        && pMethodsDict.TryGetValue(existing.PaymentMethodId.Value, out var existingHoldMethod)
+                            ? PaymentMethodCurrencyResolver.ResolveStoredOrName(existingHoldMethod.Currency, existingHoldMethod.Name)
+                            : existing.CurrencyCode;
+                    bool existingIsUsd = string.Equals(
+                        CurrencyCodeNormalizer.NormalizeToIso(existingCurrency)
+                            ?? PaymentMethodCurrencyResolver.Normalize(existingCurrency),
+                        PaymentMethodCurrencyResolver.Usd,
+                        StringComparison.Ordinal);
+                    bool existingIsBsSCash = existingKind == CheckoutPaymentTenderKind.Cash
+                        && !existingIsUsd
+                        && (CurrencyCodeNormalizer.IsLocal(existingCurrency)
+                            || string.Equals(PaymentMethodCurrencyResolver.Normalize(existingCurrency), PaymentMethodCurrencyResolver.LocalCurrency, StringComparison.Ordinal));
+                    resolvedPayments.Add(new ResolvedCheckoutPayment(
+                        existingUsd,
+                        existingBsS,
+                        existingKind,
+                        existingIsBsSCash,
+                        existingIsUsd));
                 }
 
-                decimal toleranceBsS = CheckoutCalculationService.ComputeToleranceBsS(anchoredHoldRate);
-                var paymentTotals = CheckoutPaymentTotals.Compute(resolvedPayments, sale.TotalBsS, toleranceBsS);
-                decimal totalPaidUsd = PricingCalculator.RoundToDigital(paymentTotals.TotalPaidUsd);
-                decimal remainingBalanceUsd = Math.Round(sale.TotalUSD - totalPaidUsd, 2, MidpointRounding.AwayFromZero);
-                decimal totalPaidBsS = PricingCalculator.RoundToDigital(paymentTotals.TotalPaidBsS);
-                decimal remainingBalanceBsS = PricingCalculator.RoundToDigital(sale.TotalBsS - totalPaidBsS);
-                bool isUnderpaidInBothDomains = CheckoutCalculationService.IsUnderpaidInBothDomains(remainingBalanceUsd, remainingBalanceBsS, anchoredHoldRate);
-                bool isFullyPaid = sale.TotalUSD > 0m && (totalPaidUsd > 0m || totalPaidBsS > 0m) && !isUnderpaidInBothDomains;
+                decimal cashBsSTolerance = await ResolveCashBsSSettlementToleranceBsSAsync(cancellationToken);
+                var paymentTotals = CheckoutPaymentTotals.Compute(
+                    resolvedPayments,
+                    sale.TotalBsS,
+                    sale.TotalUSD,
+                    anchoredHoldRate,
+                    cashBsSTolerance);
+                decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
+                decimal remainingBalanceUsd = paymentTotals.RemainingBalanceUsd;
+                decimal totalPaidBsS = paymentTotals.TotalPaidBsS;
+                decimal remainingBalanceBsS = paymentTotals.RemainingBalanceBsS;
+                bool isFullyPaid = sale.TotalUSD > 0m
+                    && (totalPaidUsd > 0m || totalPaidBsS > 0m)
+                    && paymentTotals.IsFullyPaid;
+                var (holdChangeUsd, holdChangeBsS) = isFullyPaid
+                    ? CheckoutCalculationService.ComputeValidatedCashChange(
+                        -remainingBalanceBsS,
+                        paymentTotals.CashPaidBsS,
+                        anchoredHoldRate,
+                        cashBsSTolerance,
+                        paymentTotals.HasPhysicalBsSCash)
+                    : (0m, 0m);
 
                 if (resolvedWalletInputs.Count > 0 && _context.Database.IsNpgsql())
                 {
                     await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 3, customer.Id }, cancellationToken);
                 }
 
-                bool needsCashChange = isFullyPaid && remainingBalanceBsS < -toleranceBsS;
+                bool needsCashChange = isFullyPaid && holdChangeBsS > 0m;
                 // 22A-S2: toda escritura de pago (efectivo, electrónico o Saldo a Favor) se
                 // serializa con el cierre antes de asignar CreatedAt.
                 bool hasPaymentWrite = paymentsToProcess.Any(p => p.AmountUSD > 0m || p.AmountBsS > 0m);
@@ -363,7 +422,8 @@ public partial class SalesService
                     decimal changeGivenBsS = 0m;
                     if (needsCashChange && _cashDrawerService != null && activeSession != null)
                     {
-                        var (changeUsd, changeBsS) = CheckoutCalculationService.ComputeValidatedCashChange(-remainingBalanceBsS, paymentTotals.CashPaidBsS, sale.TotalUSD, anchoredHoldRate, toleranceBsS);
+                        decimal changeUsd = holdChangeUsd;
+                        decimal changeBsS = holdChangeBsS;
                         changeGivenBsS = changeBsS;
 
                         string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);

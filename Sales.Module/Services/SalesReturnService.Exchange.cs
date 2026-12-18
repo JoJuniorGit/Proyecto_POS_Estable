@@ -11,6 +11,7 @@ using Core.Entities;
 using Core.Helpers;
 using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using Sales.Module.DTOs;
 using Sales.Module.Entities;
 
 namespace Sales.Module.Services;
@@ -269,7 +270,9 @@ public partial class SalesReturnService
         decimal localCashPaidBsS = 0m;
         int? firstLocalCashMethodId = null;
         bool needsCashDrawer = false;
+        bool hasUsdNativePayment = false;
         var resolvedPayments = new List<ResolvedExchangePaymentLine>(payments.Count);
+        var settlementTenders = new List<CheckoutSettlementTender>(payments.Count);
 
         foreach (var p in payments)
         {
@@ -312,6 +315,18 @@ public partial class SalesReturnService
                 decimal pocketLineBsS = isUsdPocket ? PricingCalculator.ToBsS(debitQty, effectiveRate) : debitQty;
 
                 walletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + pocketLineBsS);
+                if (isUsdPocket)
+                {
+                    hasUsdNativePayment = true;
+                }
+
+                settlementTenders.Add(new CheckoutSettlementTender(
+                    pocketLineUsd,
+                    pocketLineBsS,
+                    IsCash: false,
+                    IsWallet: true,
+                    IsPhysicalBsSCash: false,
+                    IsUsdNative: isUsdPocket));
                 resolvedPayments.Add(new ResolvedExchangePaymentLine(
                     IsWallet: true,
                     CustomerCreditCurrency: p.CustomerCreditCurrency,
@@ -339,6 +354,19 @@ public partial class SalesReturnService
 
             string methodCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(pm.Currency, pm.Name);
             bool isLocalCashMethod = pm.IsCash && MonetaryRateResolver.IsSameCurrency(methodCurrency, profile.LocalPocketCode);
+            bool isUsdMethod = string.Equals(
+                CurrencyCodeNormalizer.NormalizeToIso(methodCurrency)
+                    ?? PaymentMethodCurrencyResolver.Normalize(methodCurrency),
+                PaymentMethodCurrencyResolver.Usd,
+                StringComparison.Ordinal);
+            bool isPhysicalBsSCash = pm.IsCash
+                && !isUsdMethod
+                && (CurrencyCodeNormalizer.IsLocal(methodCurrency)
+                    || string.Equals(PaymentMethodCurrencyResolver.Normalize(methodCurrency), PaymentMethodCurrencyResolver.LocalCurrency, StringComparison.Ordinal));
+            if (isUsdMethod)
+            {
+                hasUsdNativePayment = true;
+            }
 
             if (pm.IsCash)
             {
@@ -355,6 +383,13 @@ public partial class SalesReturnService
                 nonCashCommercialPaidBsS = PricingCalculator.RoundToDigital(nonCashCommercialPaidBsS + amountLocal);
             }
 
+            settlementTenders.Add(new CheckoutSettlementTender(
+                amountUsd,
+                amountLocal,
+                IsCash: pm.IsCash,
+                IsWallet: false,
+                IsPhysicalBsSCash: isPhysicalBsSCash,
+                IsUsdNative: isUsdMethod));
             resolvedPayments.Add(new ResolvedExchangePaymentLine(
                 IsWallet: false,
                 CustomerCreditCurrency: null,
@@ -367,11 +402,14 @@ public partial class SalesReturnService
                 Reference: normalizedReference));
         }
 
-        decimal toleranceBsS = 0.05m * effectiveRate;
+        string? cashToleranceRaw = await _settingsService.GetSettingAsync(SettingKeys.Checkout.CashBsSSettlementToleranceBsS);
+        decimal cashBsSTolerance = CheckoutCalculationService.ResolveCashBsSSettlementToleranceBsS(cashToleranceRaw);
+
+        decimal overageTolerance = hasUsdNativePayment ? CheckoutCalculationService.MinorRoundingToleranceBsS : 0m;
         decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS);
-        if (nonCashAndWalletPaidBsS > remainingDifferenceBsS + toleranceBsS)
+        if (nonCashAndWalletPaidBsS > remainingDifferenceBsS + overageTolerance)
         {
-            if (walletPaidBsS > remainingDifferenceBsS + toleranceBsS)
+            if (walletPaidBsS > remainingDifferenceBsS + overageTolerance)
             {
                 throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder la diferencia por pagar del cambio.");
             }
@@ -379,28 +417,31 @@ public partial class SalesReturnService
             throw new ArgumentException("Los pagos electrónicos y/o Saldo a Favor no pueden exceder la diferencia por pagar del cambio ni generar vuelto en efectivo.");
         }
 
-        decimal totalDifferencePaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS + cashPaidBsS);
-        decimal shortfallBsS = PricingCalculator.RoundToDigital(remainingDifferenceBsS - totalDifferencePaidBsS);
-        if (shortfallBsS > toleranceBsS)
+        var settlement = CheckoutCalculationService.EvaluateCheckoutSettlement(new CheckoutSettlementRequest
         {
+            TotalBsS = remainingDifferenceBsS,
+            TotalUsd = 0m,
+            ExchangeRate = effectiveRate,
+            CashBsSSettlementToleranceBsS = cashBsSTolerance,
+            ForceLocalCurrencyDomain = true,
+            Payments = settlementTenders
+        });
+        if (!settlement.IsFullyPaid)
+        {
+            decimal shortfallBsS = Math.Max(0m, settlement.RemainingBalanceBsS);
             throw new ArgumentException($"El pago de la diferencia de cambio es insuficiente. Faltan {profile.LocalCurrencySymbol} {shortfallBsS:N2}.");
         }
 
-        decimal changeBsS = PricingCalculator.RoundToDigital(totalDifferencePaidBsS - remainingDifferenceBsS);
-        decimal changeUsd = 0m;
-        if (changeBsS > toleranceBsS)
+        decimal totalDifferencePaidBsS = settlement.TotalPaidBsS;
+        decimal excessBsS = PricingCalculator.RoundToDigital(totalDifferencePaidBsS - remainingDifferenceBsS);
+        var (changeUsd, changeBsS) = CheckoutCalculationService.ComputeValidatedCashChange(
+            excessBsS,
+            settlement.CashPaidBsS,
+            effectiveRate,
+            cashBsSTolerance,
+            settlement.HasPhysicalBsSCash);
+        if (changeBsS > 0m)
         {
-            if (cashPaidBsS <= 0m || changeBsS > cashPaidBsS + toleranceBsS)
-            {
-                throw new ArgumentException("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.");
-            }
-
-            if (changeBsS > cashPaidBsS)
-            {
-                changeBsS = cashPaidBsS;
-            }
-
-            changeUsd = PricingCalculator.ToUSD(changeBsS, effectiveRate);
             needsCashDrawer = true;
         }
 
@@ -523,7 +564,7 @@ public partial class SalesReturnService
         // Vuelto solo sobre el efectivo físico entregado en exceso contra la diferencia (nunca desde
         // Saldo a Favor, pagos electrónicos ni crédito de la devolución).
         HashSet<CashTransaction>? existingChangeCash = null;
-        if (changeBsS > toleranceBsS && activeSession != null)
+        if (changeBsS > 0m && activeSession != null)
         {
             existingChangeCash = _context.CashTransactions.Local
                 .Where(t => t.SessionId == activeSession.Id && t.SaleId == exchangeSale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment)
@@ -541,7 +582,11 @@ public partial class SalesReturnService
                 cancellationToken: cancellationToken);
         }
 
-        exchangeSale.FinalPaidAmountBsS = exchangeSale.Payments.Sum(p => p.AmountBsS);
+        exchangeSale.FinalPaidAmountBsS = PricingCalculator.RoundToDigital(exchangeSale.Payments.Sum(p => p.AmountBsS));
+        exchangeSale.RoundingAdjustment = CheckoutCalculationService.ComputeRoundingAdjustment(
+            exchangeSale.FinalPaidAmountBsS,
+            exchangeSale.TotalBsS,
+            changeBsS);
 
         // Descontar stock de la mercancía entregada en el cambio.
         var allowNegativeRaw = await _settingsService.GetSettingAsync(SettingKeys.AllowNegativeStock);
