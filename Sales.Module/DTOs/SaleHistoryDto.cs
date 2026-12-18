@@ -28,6 +28,12 @@ public class SaleHistoryDto
     public decimal TotalBsS { get; set; }
 
     /// <summary>
+    /// Signed cash rounding residual persisted at checkout (negative forgiveness or positive
+    /// retained cents). Display-only reconciliation between the nominal invoice and final paid.
+    /// </summary>
+    public decimal RoundingAdjustment { get; set; }
+
+    /// <summary>
     /// Sincronizacion USD efectivo (ANEXO XIII): inverso del Bs.S EFECTIVO a la tasa anclada
     /// (monto realmente transado, incluye la sobre-ganancia del redondeo). Se serializa a los
     /// clientes (web usa este valor y deriva local como respaldo); no reemplaza a TotalUSD.

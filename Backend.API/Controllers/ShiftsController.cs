@@ -323,6 +323,14 @@ public class ShiftsController : ControllerBase
             RefundItems = result.RefundItems ?? refundsSummary.Items,
             Observation = result.Observation,
             ElectronicChangeOutflows = result.ElectronicChangeOutflows,
+            GrossInvoiceSalesBsS = result.GrossInvoiceSalesBsS,
+            GrossInvoiceSalesUsd = result.GrossInvoiceSalesUsd,
+            RoundingGainBsS = result.RoundingGainBsS,
+            RoundingGainUsd = result.RoundingGainUsd,
+            RoundingShortfallBsS = result.RoundingShortfallBsS,
+            RoundingShortfallUsd = result.RoundingShortfallUsd,
+            NetRoundingAdjustmentBsS = result.NetRoundingAdjustmentBsS,
+            NetRoundingAdjustmentUsd = result.NetRoundingAdjustmentUsd,
             Details = result.Details.Select(d => new ShiftReportDetailDto
             {
                 PaymentMethodId = d.PaymentMethodId,
@@ -470,6 +478,14 @@ public class ShiftsController : ControllerBase
             RefundItems = closure.RefundItems ?? refundsSummary.Items,
             Observation = closure.Observation,
             ElectronicChangeOutflows = closure.ElectronicChangeOutflows,
+            GrossInvoiceSalesBsS = closure.GrossInvoiceSalesBsS,
+            GrossInvoiceSalesUsd = closure.GrossInvoiceSalesUsd,
+            RoundingGainBsS = closure.RoundingGainBsS,
+            RoundingGainUsd = closure.RoundingGainUsd,
+            RoundingShortfallBsS = closure.RoundingShortfallBsS,
+            RoundingShortfallUsd = closure.RoundingShortfallUsd,
+            NetRoundingAdjustmentBsS = closure.NetRoundingAdjustmentBsS,
+            NetRoundingAdjustmentUsd = closure.NetRoundingAdjustmentUsd,
             Details = details
         });
     }

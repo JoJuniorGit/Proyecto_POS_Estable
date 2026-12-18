@@ -81,6 +81,11 @@ public partial class ProfitabilityService
         var returns = hasProductFilter
             ? returnItems.AmountTotal
             : await LoadReturnAmountsSumAsync(merchandiseSalesQuery, fromUtc, toUtc, isSingle, cancellationToken);
+        var grossSettlementAdjustments = await LoadSettlementAdjustmentsSumAsync(
+            grossSalesQuery, isSingle, cancellationToken);
+        var cancelledSettlementAdjustments = await LoadSettlementAdjustmentsSumAsync(
+            cancelledSalesQuery, isSingle, cancellationToken);
+        var settlementAdjustments = grossSettlementAdjustments - cancelledSettlementAdjustments;
 
         var serviceCommissions = await LoadServiceCommissionsAsync(
             filteredSales, fromUtc, toUtc, isSingle, cancellationToken);
@@ -103,8 +108,8 @@ public partial class ProfitabilityService
         var paymentMethodFees = feeSummary.FeeAmount - reversalFeeAmount;
         var fxDifference = feeSummary.FxDifference;
 
-        var netSales = grossSales - cancellations - returns;
-        var grossProfit = revenue.KnownRevenue - revenue.KnownCogs;
+        var netSales = grossSales - cancellations - returns + settlementAdjustments;
+        var grossProfit = revenue.KnownRevenue - revenue.KnownCogs + settlementAdjustments;
         var netProfit = grossProfit + serviceCommissions - pettyCashExpenses - paymentMethodFees
             - operatingExpenses;
         var grossMarginPercent = revenue.KnownRevenue > 0m
@@ -132,6 +137,7 @@ public partial class ProfitabilityService
                 GrossSales = grossSales,
                 Cancellations = cancellations,
                 Returns = returns,
+                SettlementAdjustments = settlementAdjustments,
                 NetSales = netSales,
                 KnownCostRevenue = revenue.KnownRevenue,
                 UnknownCostRevenue = revenue.UnknownRevenue,
@@ -225,6 +231,69 @@ public partial class ProfitabilityService
         return await salesQuery.SumAsync(sale => (decimal?)(sale.TotalBsS > 0m && sale.AppliedRate > 0m
             ? Math.Round(sale.TotalBsS / sale.AppliedRate, 4)
             : sale.TotalUSD), cancellationToken) ?? 0m;
+    }
+
+    /// <summary>
+    /// Converts a persisted Bs.S rounding adjustment into the report currency: Single sums local
+    /// snapshots directly; Dual uses the immutable sale rate (negative forgiveness keeps its sign).
+    /// </summary>
+    private static decimal SettlementAdjustment(decimal roundingAdjustment, decimal appliedRate, bool isSingle)
+    {
+        if (roundingAdjustment == 0m)
+        {
+            return 0m;
+        }
+
+        if (isSingle)
+        {
+            return roundingAdjustment;
+        }
+
+        return appliedRate > 0m
+            ? PricingCalculator.ToUSD(roundingAdjustment, appliedRate, decimals: 4)
+            : 0m;
+    }
+
+    /// <summary>
+    /// Signed <c>Sale.RoundingAdjustment</c> of the qualifying issued sales. Sales backed by a CxC
+    /// receivable are excluded: credit checkout stores the financed remainder in that column, not
+    /// a cash rounding residual, and counting it would manufacture a phantom loss.
+    /// </summary>
+    private async Task<decimal> LoadSettlementAdjustmentsSumAsync(
+        IQueryable<Sale> salesQuery,
+        bool isSingle,
+        CancellationToken cancellationToken)
+    {
+        var eligibleQuery = salesQuery.Where(sale =>
+            !_context.Receivables.Any(receivable => receivable.SaleId == sale.Id));
+
+        if (IsSqliteProvider)
+        {
+            var rows = await eligibleQuery
+                .Select(sale => new SaleAmountRow
+                {
+                    RoundingAdjustment = sale.RoundingAdjustment,
+                    AppliedRate = sale.AppliedRate
+                })
+                .ToListAsync(cancellationToken);
+            return rows.Sum(row => SettlementAdjustment(row.RoundingAdjustment, row.AppliedRate, isSingle));
+        }
+
+        if (isSingle)
+        {
+            return await eligibleQuery.SumAsync(sale => (decimal?)sale.RoundingAdjustment, cancellationToken) ?? 0m;
+        }
+
+        if (IsInMemoryProvider)
+        {
+            return await eligibleQuery.SumAsync(sale => (decimal?)(sale.AppliedRate > 0m
+                ? Math.Round(sale.RoundingAdjustment / sale.AppliedRate, 4, MidpointRounding.AwayFromZero)
+                : 0m), cancellationToken) ?? 0m;
+        }
+
+        return await eligibleQuery.SumAsync(sale => (decimal?)(sale.AppliedRate > 0m
+            ? Math.Round(sale.RoundingAdjustment / sale.AppliedRate, 4)
+            : 0m), cancellationToken) ?? 0m;
     }
 
     private async Task<ItemSummary> LoadSaleItemsSummaryAsync(
@@ -977,6 +1046,8 @@ public partial class ProfitabilityService
         public decimal TotalBsS { get; init; }
 
         public decimal AppliedRate { get; init; }
+
+        public decimal RoundingAdjustment { get; init; }
     }
 
     private sealed class SaleItemCostRow

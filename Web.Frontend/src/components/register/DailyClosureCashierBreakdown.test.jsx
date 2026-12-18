@@ -81,6 +81,48 @@ describe('DailyClosureCashierBreakdownView [Model A S4]', () => {
     assert.doesNotMatch(html, /U13\.00/);
   });
 
+  it('renders Facturado, Ajustes de Redondeo and Cobrado from invoice/rounding fields', () => {
+    const roundingRow = {
+      ...userRow,
+      grossInvoiceSalesLocal: 763,
+      grossInvoiceSalesUsd: 15.26,
+      roundingGainLocal: 0,
+      roundingGainUsd: 0,
+      roundingShortfallLocal: 6,
+      roundingShortfallUsd: 0.12,
+      netRoundingAdjustmentLocal: -6,
+      netRoundingAdjustmentUsd: -0.12,
+    };
+    const html = renderView({
+      closureId: 9,
+      users: [roundingRow],
+      unattributed: { ...roundingRow, userId: null, cashierName: 'Sin atribuir' },
+      storeGrandTotal: { ...roundingRow, netExpectedLocal: 757, netExpectedUsd: 12 },
+    });
+
+    assert.match(html, /Facturado:/);
+    assert.match(html, /Ajustes de Redondeo:/);
+    assert.match(html, /Cobrado:/);
+    assert.match(html, /L763\.00/);
+    assert.match(html, /-L6\.00/);
+    assert.match(html, /L757\.00/);
+    assert.match(html, /U15\.26/);
+    assert.match(html, /-U0\.12/);
+    assert.match(html, /Ganancia: \+L0\.00/);
+    assert.match(html, /Faltante: -L6\.00/);
+    assert.match(html, /data-testid="breakdown-row-rounding-summary"/);
+    assert.match(html, /data-testid="daily-closure-breakdown-rounding-summary"/);
+
+    const single = renderView({
+      closureId: 9,
+      users: [roundingRow],
+      unattributed: { ...roundingRow, userId: null, cashierName: 'Sin atribuir' },
+      storeGrandTotal: { ...roundingRow, netExpectedLocal: 757, netExpectedUsd: 12 },
+    }, false);
+    assert.match(single, /L763\.00/);
+    assert.doesNotMatch(single, /U15\.26|U0\.12/);
+  });
+
   it('hides Sin atribuir when the unattributed row is all zero', () => {
     assert.strictEqual(hasNonZeroBreakdownAmounts({ netExpectedLocal: 0, salesCount: 0 }), false);
     assert.strictEqual(hasNonZeroBreakdownAmounts({ netExpectedLocal: 8 }), true);

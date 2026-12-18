@@ -276,6 +276,14 @@ public sealed class CashierBreakdownRowViewModel
         PettyCashUsd = source.PettyCashUsd;
         NetExpectedLocal = source.NetExpectedLocal;
         NetExpectedUsd = source.NetExpectedUsd;
+        GrossInvoiceSalesLocal = source.GrossInvoiceSalesLocal;
+        GrossInvoiceSalesUsd = source.GrossInvoiceSalesUsd;
+        RoundingGainLocal = source.RoundingGainLocal;
+        RoundingGainUsd = source.RoundingGainUsd;
+        RoundingShortfallLocal = source.RoundingShortfallLocal;
+        RoundingShortfallUsd = source.RoundingShortfallUsd;
+        NetRoundingAdjustmentLocal = source.NetRoundingAdjustmentLocal;
+        NetRoundingAdjustmentUsd = source.NetRoundingAdjustmentUsd;
         MethodBreakdown = source.MethodBreakdown ?? new System.Collections.Generic.List<CashierBreakdownMethodClientDto>();
     }
 
@@ -294,6 +302,14 @@ public sealed class CashierBreakdownRowViewModel
     public decimal PettyCashUsd { get; }
     public decimal NetExpectedLocal { get; }
     public decimal NetExpectedUsd { get; }
+    public decimal GrossInvoiceSalesLocal { get; }
+    public decimal GrossInvoiceSalesUsd { get; }
+    public decimal RoundingGainLocal { get; }
+    public decimal RoundingGainUsd { get; }
+    public decimal RoundingShortfallLocal { get; }
+    public decimal RoundingShortfallUsd { get; }
+    public decimal NetRoundingAdjustmentLocal { get; }
+    public decimal NetRoundingAdjustmentUsd { get; }
     public System.Collections.Generic.List<CashierBreakdownMethodClientDto> MethodBreakdown { get; }
 
     public bool HasAnyActivity => SalesCount != 0 || ReturnsCount != 0
@@ -301,7 +317,9 @@ public sealed class CashierBreakdownRowViewModel
         || CollectionsLocal != 0m || CollectionsUsd != 0m
         || ReturnsLocal != 0m || ReturnsUsd != 0m
         || PettyCashLocal != 0m || PettyCashUsd != 0m
-        || NetExpectedLocal != 0m || NetExpectedUsd != 0m;
+        || NetExpectedLocal != 0m || NetExpectedUsd != 0m
+        || GrossInvoiceSalesLocal != 0m || GrossInvoiceSalesUsd != 0m
+        || NetRoundingAdjustmentLocal != 0m || NetRoundingAdjustmentUsd != 0m;
 
     public string GrossSalesLocalDisplay => CurrencyDisplay.FormatSecondary(GrossSalesLocal);
     public string GrossSalesUsdDisplay => CurrencyDisplay.FormatPrimary(GrossSalesUsd);
@@ -313,8 +331,30 @@ public sealed class CashierBreakdownRowViewModel
     public string PettyCashUsdDisplay => CurrencyDisplay.FormatPrimary(PettyCashUsd);
     public string NetExpectedLocalDisplay => CurrencyDisplay.FormatSecondary(NetExpectedLocal);
     public string NetExpectedUsdDisplay => CurrencyDisplay.FormatPrimary(NetExpectedUsd);
+    public string FacturadoLocalDisplay => CurrencyDisplay.FormatSecondary(GrossInvoiceSalesLocal);
+    public string FacturadoUsdDisplay => CurrencyDisplay.FormatPrimary(GrossInvoiceSalesUsd);
+    public string AjustesRedondeoLocalDisplay => FormatSignedSecondary(NetRoundingAdjustmentLocal);
+    public string AjustesRedondeoUsdDisplay => FormatSignedPrimary(NetRoundingAdjustmentUsd);
+    public string AjustesRedondeoDetailDisplay =>
+        $"Ganancia +{CurrencyDisplay.FormatSecondary(RoundingGainLocal)} / Faltante -{CurrencyDisplay.FormatSecondary(RoundingShortfallLocal)}";
+    public string CobradoLocalDisplay => CurrencyDisplay.FormatSecondary(GrossInvoiceSalesLocal + NetRoundingAdjustmentLocal);
+    public string CobradoUsdDisplay => CurrencyDisplay.FormatPrimary(GrossInvoiceSalesUsd + NetRoundingAdjustmentUsd);
     public string SalesSummaryDisplay => $"{SalesCount} venta(s)";
     public string ReturnsSummaryDisplay => $"{ReturnsCount} devolución(es)";
+
+    private static string FormatSignedSecondary(decimal value)
+    {
+        if (value == 0m) return CurrencyDisplay.FormatSecondary(0m);
+        string amount = CurrencyDisplay.FormatSecondary(Math.Abs(value));
+        return value < 0m ? $"-{amount}" : $"+{amount}";
+    }
+
+    private static string FormatSignedPrimary(decimal value)
+    {
+        if (value == 0m) return CurrencyDisplay.FormatPrimary(0m);
+        string amount = CurrencyDisplay.FormatPrimary(Math.Abs(value));
+        return value < 0m ? $"-{amount}" : $"+{amount}";
+    }
 }
 
 public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISessionResettable
@@ -438,6 +478,13 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                 OnPropertyChanged(nameof(HasCashierBreakdownObservation));
                 OnPropertyChanged(nameof(StoreGrandTotalLocalDisplay));
                 OnPropertyChanged(nameof(StoreGrandTotalUsdDisplay));
+                OnPropertyChanged(nameof(HasCashierBreakdownRoundingSummary));
+                OnPropertyChanged(nameof(BreakdownFacturadoLocalDisplay));
+                OnPropertyChanged(nameof(BreakdownFacturadoUsdDisplay));
+                OnPropertyChanged(nameof(BreakdownAjustesRedondeoLocalDisplay));
+                OnPropertyChanged(nameof(BreakdownAjustesRedondeoUsdDisplay));
+                OnPropertyChanged(nameof(BreakdownCobradoLocalDisplay));
+                OnPropertyChanged(nameof(BreakdownCobradoUsdDisplay));
             }
         }
     }
@@ -453,6 +500,47 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     public string StoreGrandTotalUsdDisplay => CashierBreakdown?.StoreGrandTotal is { } total
         ? CurrencyDisplay.FormatPrimary(total.NetExpectedUsd)
         : "—";
+
+    public bool HasCashierBreakdownRoundingSummary => HasCashierBreakdown
+        && CashierBreakdown?.StoreGrandTotal is not null;
+
+    public string BreakdownFacturadoLocalDisplay => CashierBreakdown?.StoreGrandTotal is { } total
+        ? CurrencyDisplay.FormatSecondary(total.GrossInvoiceSalesLocal)
+        : "—";
+
+    public string BreakdownFacturadoUsdDisplay => CashierBreakdown?.StoreGrandTotal is { } total
+        ? CurrencyDisplay.FormatPrimary(total.GrossInvoiceSalesUsd)
+        : "—";
+
+    public string BreakdownAjustesRedondeoLocalDisplay => CashierBreakdown?.StoreGrandTotal is { } total
+        ? FormatSignedSecondary(total.NetRoundingAdjustmentLocal)
+        : "—";
+
+    public string BreakdownAjustesRedondeoUsdDisplay => CashierBreakdown?.StoreGrandTotal is { } total
+        ? FormatSignedPrimary(total.NetRoundingAdjustmentUsd)
+        : "—";
+
+    public string BreakdownCobradoLocalDisplay => CashierBreakdown?.StoreGrandTotal is { } total
+        ? CurrencyDisplay.FormatSecondary(total.GrossInvoiceSalesLocal + total.NetRoundingAdjustmentLocal)
+        : "—";
+
+    public string BreakdownCobradoUsdDisplay => CashierBreakdown?.StoreGrandTotal is { } total
+        ? CurrencyDisplay.FormatPrimary(total.GrossInvoiceSalesUsd + total.NetRoundingAdjustmentUsd)
+        : "—";
+
+    private static string FormatSignedSecondary(decimal value)
+    {
+        if (value == 0m) return CurrencyDisplay.FormatSecondary(0m);
+        string amount = CurrencyDisplay.FormatSecondary(Math.Abs(value));
+        return value < 0m ? $"-{amount}" : $"+{amount}";
+    }
+
+    private static string FormatSignedPrimary(decimal value)
+    {
+        if (value == 0m) return CurrencyDisplay.FormatPrimary(0m);
+        string amount = CurrencyDisplay.FormatPrimary(Math.Abs(value));
+        return value < 0m ? $"-{amount}" : $"+{amount}";
+    }
 
     private static int ResolveClosureId(DailyClosureDto? closure)
         => closure is null

@@ -381,6 +381,9 @@ public class SaleHistoryDto
     public decimal AppliedRate { get; set; }
     public decimal TotalBsS { get; set; }
 
+    /// <summary>Ajuste de redondeo de caja firmado; solo se muestra cuando es distinto de cero.</summary>
+    public decimal RoundingAdjustment { get; set; }
+
     /// <summary>
     /// Sincronizacion USD efectivo (ANEXO XIII): inverso del Bs.S EFECTIVO a la tasa anclada —
     /// el $ del historial es el monto realmente transado, no la suma canonica de precios base.

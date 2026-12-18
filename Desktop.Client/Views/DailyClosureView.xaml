@@ -1101,6 +1101,44 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- Block B: informational Facturado ± Ajuste de redondeo = Cobrado. Never feeds drawer totals. -->
+                        <Border Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="0,0,0,1" Padding="24,10"
+                                Visibility="{Binding HasRoundingSummary, Converter={StaticResource BoolToVis}}"
+                                AutomationProperties.AutomationId="DailyClosure_RoundingSummary">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                    <TextBlock Text="FACTURADO NOMINAL" FontSize="9.5" FontWeight="Bold" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding FacturadoNominalDisplay}"
+                                               AutomationProperties.AutomationId="DailyClosure_FacturadoNominalText"
+                                               FontSize="13" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                                    <TextBlock Text="{Binding FacturadoNominalUsdDisplay}" FontSize="10" Foreground="#64748B" Typography.NumeralAlignment="Tabular"
+                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                                    <TextBlock Text="AJUSTES DE REDONDEO" FontSize="9.5" FontWeight="Bold" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding AjustesRedondeoDisplay}"
+                                               AutomationProperties.AutomationId="DailyClosure_AjustesRedondeoText"
+                                               FontSize="13" FontWeight="Bold" Foreground="#B45309" Typography.NumeralAlignment="Tabular"/>
+                                    <TextBlock Text="{Binding AjustesRedondeoDetailDisplay}" FontSize="10" Foreground="#64748B" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding AjustesRedondeoUsdDisplay}" FontSize="10" Foreground="#64748B" Typography.NumeralAlignment="Tabular"
+                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="COBRADO (FACTURADO ± AJUSTE)" FontSize="9.5" FontWeight="Bold" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding CobradoFacturadoDisplay}"
+                                               AutomationProperties.AutomationId="DailyClosure_CobradoFacturadoText"
+                                               FontSize="13" FontWeight="Bold" Foreground="#047857" Typography.NumeralAlignment="Tabular"/>
+                                    <TextBlock Text="{Binding CobradoFacturadoUsdDisplay}" FontSize="10" Foreground="#64748B" Typography.NumeralAlignment="Tabular"
+                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
                         <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,8">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -1389,6 +1427,43 @@
                                 <TextBlock Text="{Binding CashierBreakdown.Observation}" FontSize="11.5" Foreground="#92400E"
                                            Margin="6,0,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
+                        </Border>
+
+                        <!-- Block B: informational store billing vs. rounding reconciliation of the breakdown window. -->
+                        <Border Background="#F0FDF4" BorderBrush="#BBF7D0" BorderThickness="0,0,0,1" Padding="24,10"
+                                Visibility="{Binding HasCashierBreakdownRoundingSummary, Converter={StaticResource BoolToVis}}"
+                                AutomationProperties.AutomationId="DailyClosure_CashierBreakdownRoundingSummary">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                    <TextBlock Text="FACTURADO NOMINAL" FontSize="9.5" FontWeight="Bold" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding BreakdownFacturadoLocalDisplay}"
+                                               AutomationProperties.AutomationId="DailyClosure_BreakdownFacturadoText"
+                                               FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" Typography.NumeralAlignment="Tabular"/>
+                                    <TextBlock Text="{Binding BreakdownFacturadoUsdDisplay}" FontSize="10" Foreground="#64748B" Typography.NumeralAlignment="Tabular"
+                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="0,0,10,0">
+                                    <TextBlock Text="AJUSTES DE REDONDEO" FontSize="9.5" FontWeight="Bold" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding BreakdownAjustesRedondeoLocalDisplay}"
+                                               AutomationProperties.AutomationId="DailyClosure_BreakdownAjustesRedondeoText"
+                                               FontSize="12.5" FontWeight="Bold" Foreground="#B45309" Typography.NumeralAlignment="Tabular"/>
+                                    <TextBlock Text="{Binding BreakdownAjustesRedondeoUsdDisplay}" FontSize="10" Foreground="#64748B" Typography.NumeralAlignment="Tabular"
+                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="COBRADO (FACTURADO ± AJUSTE)" FontSize="9.5" FontWeight="Bold" Foreground="#64748B"/>
+                                    <TextBlock Text="{Binding BreakdownCobradoLocalDisplay}"
+                                               AutomationProperties.AutomationId="DailyClosure_BreakdownCobradoText"
+                                               FontSize="12.5" FontWeight="Bold" Foreground="#047857" Typography.NumeralAlignment="Tabular"/>
+                                    <TextBlock Text="{Binding BreakdownCobradoUsdDisplay}" FontSize="10" Foreground="#64748B" Typography.NumeralAlignment="Tabular"
+                                               Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"/>
+                                </StackPanel>
+                            </Grid>
                         </Border>
 
                         <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,8"

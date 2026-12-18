@@ -153,6 +153,12 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
   const creditBalanceLocal = Number(source.creditBalanceBsS) || 0;
   const creditBalancePrimary = Number(source.creditBalanceUSD) || 0;
 
+  // Block B: signed cash rounding residual and final paid snapshot (display-only
+  // reconciliation between the nominal invoice total and the amount actually settled).
+  const roundingAdjustment = Number(source.roundingAdjustment ?? sale?.roundingAdjustment) || 0;
+  const finalPaidAmountBsS = Number(source.finalPaidAmountBsS ?? sale?.finalPaidAmountBsS) || 0;
+  const hasRoundingAdjustment = roundingAdjustment !== 0;
+
   return {
     title: `Factura N° ${invoice}`,
     subtitle: date ? `Emitida: ${formatDate(date)} · ${formatTime(date)}` : null,
@@ -180,12 +186,24 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
     rateValue: rate,
     primaryTotal: effectiveTotalUsd(source),
     localTotal: Number(source.totalBsS) || Number(source.finalPaidAmountBsS) || 0,
+    roundingAdjustment,
+    hasRoundingAdjustment,
+    roundingAdjustmentLabel: 'Ajuste de redondeo',
+    finalPaidAmountBsS,
+    finalPaidAmountLabel: 'Pago final',
     primaryTotalLabel: 'Total Factura',
     secondaryTotalLabel: 'Total equivalente',
+    finalPaidTotalLabel: 'Pago final',
     isLoading: Boolean(isLoading),
     loadingMessage: 'Cargando detalles de la factura...',
     errorMessage: errorMessage || null,
   };
+}
+
+function formatSignedAmount(value, formatter) {
+  const numeric = Number(value) || 0;
+  if (numeric === 0) return formatter(0);
+  return `${numeric < 0 ? '-' : '+'}${formatter(Math.abs(numeric))}`;
 }
 
 /**
@@ -491,12 +509,16 @@ const handlePageChange = (newPage) => {
 
   // WPF SalesHistoryViewModel.TotalBsSForThePeriod/TotalUsdForThePeriod: la suma cubre las
   // ventas visibles de la página, no el universo paginado completo (el contrato solo pagina).
+  // Block B: expose nominal Facturado (TotalBsS), signed rounding and real Cobrado (FinalPaid).
   const visiblePeriodTotals = visibleSales.reduce(
     (accumulator, sale) => ({
       local: accumulator.local + Number(sale.finalPaidAmountBsS || 0),
       primary: accumulator.primary + Number(effectiveTotalUsd(sale) || 0),
+      invoicedLocal: accumulator.invoicedLocal + (Number(sale.totalBsS) || Number(usdToBs(sale.totalUSD, sale.appliedRate || exchangeRate)) || 0),
+      invoicedPrimary: accumulator.invoicedPrimary + Number(effectiveTotalUsd(sale) || 0),
+      roundingLocal: accumulator.roundingLocal + (Number(sale.roundingAdjustment) || 0),
     }),
-    { local: 0, primary: 0 },
+    { local: 0, primary: 0, invoicedLocal: 0, invoicedPrimary: 0, roundingLocal: 0 },
   );
 
   const detailSaleIndex = detailSaleId == null
@@ -861,6 +883,11 @@ const handlePageChange = (newPage) => {
                       <div className={isDual ? 'text-right' : ''}>
                         <span className="text-label hist-total-label">Total {localCurrencyLabel}:</span>
                         <span className="text-primary font-semibold font-mono hist-total-amnt">{formatNumberEs(totalBsS)}</span>
+                        {Number(sale.roundingAdjustment) !== 0 && (
+                          <div className="text-xs text-muted">
+                            Ajuste redondeo: {formatSignedAmount(sale.roundingAdjustment, formatSecondary)}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -939,6 +966,11 @@ const handlePageChange = (newPage) => {
                             {isDual && (
                               <span className="hist-total-secondary">{formatPrimary(effectiveTotalUsd(sale))}</span>
                             )}
+                            {Number(sale.roundingAdjustment) !== 0 && (
+                              <span className="hist-total-secondary" data-testid={`history-rounding-${sale.id}`}>
+                                Ajuste redondeo: {formatSignedAmount(sale.roundingAdjustment, formatSecondary)}
+                              </span>
+                            )}
                           </td>
 
                           <td className="is-center">
@@ -1015,7 +1047,15 @@ const handlePageChange = (newPage) => {
               className="hist-period-total"
               title="Suma de las ventas visibles en la página actual"
             >
-              Total del período: <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
+              Total del período: Facturado <strong>{formatSecondary(visiblePeriodTotals.invoicedLocal)}</strong>
+              {isDual && (
+                <>
+                  {' · '}
+                  <strong>{formatPrimary(visiblePeriodTotals.invoicedPrimary)}</strong>
+                </>
+              )}
+              {' · '}Ajuste redondeo <strong>{formatSignedAmount(visiblePeriodTotals.roundingLocal, formatSecondary)}</strong>
+              {' · '}Cobrado (Pago final) <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
               {isDual && (
                 <>
                   {' · '}

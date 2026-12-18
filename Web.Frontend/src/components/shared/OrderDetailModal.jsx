@@ -36,6 +36,14 @@ export default function OrderDetailModal({
   const items = Array.isArray(detail.items) ? detail.items : [];
   const payments = Array.isArray(detail.payments) ? detail.payments : [];
   const returns = Array.isArray(detail.salesReturns) ? detail.salesReturns : [];
+  const roundingAdjustment = Number(detail.roundingAdjustment) || 0;
+  const hasRoundingAdjustment = detail.hasRoundingAdjustment === true || roundingAdjustment !== 0;
+  const finalPaidAmountBsS = Number(detail.finalPaidAmountBsS) || 0;
+  const formatSignedLocal = (value) => {
+    const numeric = Number(value) || 0;
+    if (numeric === 0) return formatSecondary(0);
+    return `${numeric < 0 ? '-' : '+'}${formatSecondary(Math.abs(numeric))}`;
+  };
   const detailTitle = detail.title || 'Detalle de pedido';
   const itemCountLabel = `${items.length} ${items.length === 1 ? 'ítem' : 'ítems'}`;
   const showNav = Boolean(onPrevious || onNext);
@@ -329,6 +337,22 @@ export default function OrderDetailModal({
 
       {/* Footer Band */}
       <div className="odm-footer">
+        {hasRoundingAdjustment && (
+          <div className="odm-rounding-group" data-testid="order-detail-rounding-summary">
+            <div className="odm-total-row">
+              <span className="odm-total-label">{detail.roundingAdjustmentLabel || 'Ajuste de redondeo'}</span>
+              <span className="odm-total-values">
+                <span className="odm-total-value">{formatSignedLocal(roundingAdjustment)}</span>
+              </span>
+            </div>
+            <div className="odm-total-row">
+              <span className="odm-total-label">{detail.finalPaidAmountLabel || 'Pago final'}</span>
+              <span className="odm-total-values">
+                <span className="odm-total-value">{formatSecondary(finalPaidAmountBsS)}</span>
+              </span>
+            </div>
+          </div>
+        )}
         <div className="odm-total-row">
           <span className="odm-total-label">{detail.primaryTotalLabel || 'Total Factura'}</span>
           <span className="odm-total-values">

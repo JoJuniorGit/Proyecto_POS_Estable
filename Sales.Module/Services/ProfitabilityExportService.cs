@@ -213,6 +213,7 @@ public sealed class ProfitabilityExportService : IProfitabilityExportService
         AppendMoneyRow(sb, "Ventas Brutas", accrued.GrossSales, summary);
         AppendMoneyRow(sb, "Anulaciones", accrued.Cancellations, summary);
         AppendMoneyRow(sb, "Devoluciones", accrued.Returns, summary);
+        AppendMoneyRow(sb, "Ajustes de Redondeo", accrued.SettlementAdjustments, summary);
         AppendMoneyRow(sb, "Ventas Netas", accrued.NetSales, summary);
         AppendMoneyRow(sb, "Ingreso con Costo Conocido", accrued.KnownCostRevenue, summary);
         AppendMoneyRow(sb, "Ingreso con Costo Desconocido", accrued.UnknownCostRevenue, summary);
@@ -232,6 +233,7 @@ public sealed class ProfitabilityExportService : IProfitabilityExportService
         sb.AppendLine($"Concepto;Valor ({summary.ReportCurrencyCode})");
         var realized = summary.Realized;
         AppendMoneyRow(sb, "Cobros Totales", realized.CollectedRevenue, summary);
+        AppendMoneyRow(sb, "Ajustes de Redondeo", realized.SettlementAdjustments, summary);
         AppendMoneyRow(sb, "Ingreso con Costo Conocido", realized.KnownCostCollectedRevenue, summary);
         AppendMoneyRow(sb, "Ingreso con Costo Desconocido", realized.UnknownCostCollectedRevenue, summary);
         AppendMoneyRow(sb, "CMV Percibido", realized.RealizedCogs, summary);
@@ -382,6 +384,7 @@ public sealed class ProfitabilityExportService : IProfitabilityExportService
             ("Ventas Brutas", accrued.GrossSales),
             ("Anulaciones", accrued.Cancellations),
             ("Devoluciones", accrued.Returns),
+            ("Ajustes de Redondeo", accrued.SettlementAdjustments),
             ("Ventas Netas", accrued.NetSales),
             ("Ingreso con Costo Conocido", accrued.KnownCostRevenue),
             ("Ingreso con Costo Desconocido", accrued.UnknownCostRevenue),
@@ -404,6 +407,7 @@ public sealed class ProfitabilityExportService : IProfitabilityExportService
         row = WriteMoneyRows(worksheet, row, moneyFormat, new[]
         {
             ("Cobros Totales", realized.CollectedRevenue),
+            ("Ajustes de Redondeo", realized.SettlementAdjustments),
             ("Ingreso con Costo Conocido", realized.KnownCostCollectedRevenue),
             ("Ingreso con Costo Desconocido", realized.UnknownCostCollectedRevenue),
             ("CMV Percibido", realized.RealizedCogs),

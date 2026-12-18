@@ -8,6 +8,13 @@ public sealed record ProfitabilityRealizedDto
 {
     public decimal CollectedRevenue { get; init; }
 
+    /// <summary>
+    /// Informational reconciliation line: signed cash-rounding adjustment of the window's issued
+    /// sales. <see cref="CollectedRevenue"/> already reflects the real payments net of change, so
+    /// this value is never added or subtracted again from realized results.
+    /// </summary>
+    public decimal SettlementAdjustments { get; init; }
+
     public decimal KnownCostCollectedRevenue { get; init; }
 
     public decimal UnknownCostCollectedRevenue { get; init; }

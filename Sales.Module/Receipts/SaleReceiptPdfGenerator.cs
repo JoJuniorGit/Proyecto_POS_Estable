@@ -81,6 +81,22 @@ public static class SaleReceiptPdfGenerator
         }
         WriteRight(sb, $"Total {context.PrimaryCurrencyCode}: {MoneyFormat.Number(context.EffectiveTotalUSD, format)}", 555, y, "/F1 8.5 Tf", "0.3 0.3 0.3 rg", true);
         y -= 14;
+        if (context.RoundingAdjustment != 0m)
+        {
+            string roundingSymbol = context.IsSingleCurrency
+                ? context.PrimaryCurrencySymbol
+                : (context.SecondaryCurrencySymbol ?? context.SecondaryCurrencyCode ?? context.PrimaryCurrencySymbol);
+            string roundingSign = context.RoundingAdjustment < 0m ? "-" : "+";
+            WriteRight(
+                sb,
+                $"Ajuste redondeo: {roundingSign}{roundingSymbol} {MoneyFormat.Number(Math.Abs(context.RoundingAdjustment), format)}",
+                555,
+                y,
+                "/F1 8.5 Tf",
+                "0.3 0.3 0.3 rg",
+                true);
+            y -= 14;
+        }
         WriteRight(sb, context.IsSingleCurrency
             ? $"Pago final ({context.PrimaryCurrencySymbol}): {MoneyFormat.Number(context.EffectiveTotalUSD, format)}"
             : $"Pago final ({context.SecondaryCurrencySymbol}): {MoneyFormat.Number(context.FinalPaidAmountBsS, format)}",

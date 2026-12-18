@@ -55,6 +55,15 @@
 }
 
 /* ── Header band ───────────────────────────────────────────── */
+.odm-rounding-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--ent-border, #E2E8F0);
+}
+
 .odm-header {
   display: flex;
   align-items: flex-start;

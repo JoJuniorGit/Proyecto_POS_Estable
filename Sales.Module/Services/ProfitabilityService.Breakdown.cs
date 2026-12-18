@@ -44,7 +44,7 @@ public partial class ProfitabilityService
         };
     }
 
-    private static async Task<List<BreakdownSaleRow>> LoadBreakdownSaleRowsAsync(
+    private async Task<List<BreakdownSaleRow>> LoadBreakdownSaleRowsAsync(
         IQueryable<Sale> query,
         CancellationToken cancellationToken)
     {
@@ -57,7 +57,11 @@ public partial class ProfitabilityService
                 CashierId = sale.CashierId,
                 TotalUSD = sale.TotalUSD,
                 TotalBsS = sale.TotalBsS,
-                AppliedRate = sale.AppliedRate
+                AppliedRate = sale.AppliedRate,
+                RoundingAdjustment = sale.RoundingAdjustment,
+                // Credit checkout stores the financed remainder in RoundingAdjustment; only
+                // cash-settled sales contribute a real cash rounding residual.
+                HasReceivable = _context.Receivables.Any(receivable => receivable.SaleId == sale.Id)
             })
             .ToListAsync(cancellationToken);
     }
@@ -215,7 +219,7 @@ public partial class ProfitabilityService
         return rows;
     }
 
-    private static (decimal NetSales, decimal GrossProfit) SaleContribution(
+    private static (decimal NetSales, decimal GrossProfit, decimal SettlementAdjustments) SaleContribution(
         BreakdownSaleRow sale,
         IReadOnlyList<BreakdownSaleItemRow>? items,
         bool hasProductFilter,
@@ -238,10 +242,13 @@ public partial class ProfitabilityService
             }
         }
 
-        var netSales = hasProductFilter
+        var settlementAdjustment = sale.HasReceivable
+            ? 0m
+            : SettlementAdjustment(sale.RoundingAdjustment, sale.AppliedRate, isSingle);
+        var netSales = (hasProductFilter
             ? selectedRevenue
-            : SaleAmount(sale.TotalBsS, sale.AppliedRate, sale.TotalUSD, isSingle);
-        return (netSales, knownRevenue - knownCogs);
+            : SaleAmount(sale.TotalBsS, sale.AppliedRate, sale.TotalUSD, isSingle)) + settlementAdjustment;
+        return (netSales, knownRevenue - knownCogs + settlementAdjustment, settlementAdjustment);
     }
 
     private static bool HasProductFilter(ProfitabilityFilterDto filter)
@@ -299,6 +306,10 @@ public partial class ProfitabilityService
         public decimal TotalBsS { get; init; }
 
         public decimal AppliedRate { get; init; }
+
+        public decimal RoundingAdjustment { get; init; }
+
+        public bool HasReceivable { get; init; }
     }
 
     private sealed class BreakdownSaleItemRow

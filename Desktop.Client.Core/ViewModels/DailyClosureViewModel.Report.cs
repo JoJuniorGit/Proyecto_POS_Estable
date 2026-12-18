@@ -28,6 +28,41 @@ public partial class DailyClosureViewModel
         ? "—"
         : LastCreatedClosure!.Observation!;
 
+    /// <summary>
+    /// Informational billing vs. cash-rounding reconciliation of the closed shift. It never
+    /// feeds the drawer expected/declared totals.
+    /// </summary>
+    public bool HasRoundingSummary => LastCreatedClosure?.GrossInvoiceSalesBsS.HasValue == true
+        && LastCreatedClosure?.NetRoundingAdjustmentBsS.HasValue == true;
+
+    public string FacturadoNominalDisplay => LastCreatedClosure?.GrossInvoiceSalesBsS is { } gross
+        ? CurrencyDisplay.FormatSecondary(gross)
+        : "—";
+
+    public string FacturadoNominalUsdDisplay => LastCreatedClosure?.GrossInvoiceSalesUsd is { } grossUsd
+        ? CurrencyDisplay.FormatPrimary(grossUsd)
+        : "—";
+
+    public string AjustesRedondeoDisplay => LastCreatedClosure?.NetRoundingAdjustmentBsS is { } net
+        ? FormatSignedSecondary(net)
+        : "—";
+
+    public string AjustesRedondeoUsdDisplay => LastCreatedClosure?.NetRoundingAdjustmentUsd is { } netUsd
+        ? FormatSignedPrimary(netUsd)
+        : "—";
+
+    public string AjustesRedondeoDetailDisplay =>
+        $"Ganancia +{CurrencyDisplay.FormatSecondary(LastCreatedClosure?.RoundingGainBsS ?? 0m)} / "
+        + $"Faltante -{CurrencyDisplay.FormatSecondary(LastCreatedClosure?.RoundingShortfallBsS ?? 0m)}";
+
+    public string CobradoFacturadoDisplay =>
+        CurrencyDisplay.FormatSecondary((LastCreatedClosure?.GrossInvoiceSalesBsS ?? 0m)
+            + (LastCreatedClosure?.NetRoundingAdjustmentBsS ?? 0m));
+
+    public string CobradoFacturadoUsdDisplay =>
+        CurrencyDisplay.FormatPrimary((LastCreatedClosure?.GrossInvoiceSalesUsd ?? 0m)
+            + (LastCreatedClosure?.NetRoundingAdjustmentUsd ?? 0m));
+
     private void ApplyClosureResultSnapshot(DailyClosureDto? closure)
     {
         ClosureReportRows.Clear();
@@ -56,6 +91,14 @@ public partial class DailyClosureViewModel
         OnPropertyChanged(nameof(HasElectronicChangeOutflows));
         OnPropertyChanged(nameof(HasClosureObservation));
         OnPropertyChanged(nameof(ClosureObservationDisplay));
+        OnPropertyChanged(nameof(HasRoundingSummary));
+        OnPropertyChanged(nameof(FacturadoNominalDisplay));
+        OnPropertyChanged(nameof(FacturadoNominalUsdDisplay));
+        OnPropertyChanged(nameof(AjustesRedondeoDisplay));
+        OnPropertyChanged(nameof(AjustesRedondeoUsdDisplay));
+        OnPropertyChanged(nameof(AjustesRedondeoDetailDisplay));
+        OnPropertyChanged(nameof(CobradoFacturadoDisplay));
+        OnPropertyChanged(nameof(CobradoFacturadoUsdDisplay));
     }
 
     private static bool HasNativeReportDetail(ClosureDetailDto row)

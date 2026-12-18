@@ -107,6 +107,15 @@ public sealed class OrderDetailDrawerModel
     public string PrimaryTotalLabel { get; init; } = "Total Factura";
     public string PrimaryTotalFormatted { get; init; } = string.Empty;
 
+    /// <summary>Ajuste de redondeo firmado; se muestra en el detalle solo cuando no es cero.</summary>
+    public decimal RoundingAdjustment { get; init; }
+    public bool HasRoundingAdjustment => RoundingAdjustment != 0m;
+    public string RoundingAdjustmentLabel => "Ajuste de redondeo";
+    public string RoundingAdjustmentFormatted { get; init; } = string.Empty;
+    public decimal FinalPaidAmountBsS { get; init; }
+    public string FinalPaidAmountFormatted { get; init; } = string.Empty;
+    public string FinalPaidLabel => "Pago final";
+
     public string? Notes { get; init; }
 
     // Loading/error slots keep the previous Historial feedback inside the shared body.
@@ -202,6 +211,10 @@ public static class OrderDetailProjection
             SecondaryTotalFormatted = CurrencyDisplay.FormatPrimary(effectivePrimaryTotal),
             PrimaryTotalLabel = "Total Factura",
             PrimaryTotalFormatted = CurrencyDisplay.FormatSecondary(effectiveLocalTotal),
+            RoundingAdjustment = sale.RoundingAdjustment,
+            RoundingAdjustmentFormatted = FormatSignedSecondary(sale.RoundingAdjustment),
+            FinalPaidAmountBsS = sale.FinalPaidAmountBsS,
+            FinalPaidAmountFormatted = CurrencyDisplay.FormatSecondary(sale.FinalPaidAmountBsS),
             IsLoading = isLoading,
             LoadingMessage = loadingMessage,
             ErrorMessage = errorMessage
@@ -376,6 +389,17 @@ public static class OrderDetailProjection
     {
         var presenter = MonetaryProfilePresenter.Instance;
         return $"1 {presenter.PrimaryCurrencyDisplayCode} = {CurrencyDisplay.Number(rate)} {presenter.LocalCurrencyDisplayCode}";
+    }
+
+    private static string FormatSignedSecondary(decimal value)
+    {
+        if (value == 0m)
+        {
+            return CurrencyDisplay.FormatSecondary(0m);
+        }
+
+        string amount = CurrencyDisplay.FormatSecondary(Math.Abs(value));
+        return value < 0m ? $"-{amount}" : $"+{amount}";
     }
 
     private static string FirstNonEmpty(string? value, string fallback)

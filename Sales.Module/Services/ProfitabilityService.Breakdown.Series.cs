@@ -96,18 +96,22 @@ public partial class ProfitabilityService
 
         foreach (var sale in grossSales)
         {
-            var (netSales, grossProfit) = SaleContribution(
+            var (netSales, grossProfit, settlementAdjustment) = SaleContribution(
                 sale, itemsBySale.GetValueOrDefault(sale.Id), HasProductFilter(filter), isSingle);
             AddSeriesAmounts(buckets, sale.Date, timeZone, filter.GroupBy,
-                accruedNetSales: netSales, accruedNetProfit: grossProfit);
+                accruedNetSales: netSales,
+                accruedNetProfit: grossProfit,
+                settlementAdjustments: settlementAdjustment);
         }
 
         foreach (var sale in cancelledSales)
         {
-            var (netSales, grossProfit) = SaleContribution(
+            var (netSales, grossProfit, settlementAdjustment) = SaleContribution(
                 sale, itemsBySale.GetValueOrDefault(sale.Id), HasProductFilter(filter), isSingle);
             AddSeriesAmounts(buckets, sale.CancelledAtUtc!.Value, timeZone, filter.GroupBy,
-                accruedNetSales: -netSales, accruedNetProfit: -grossProfit);
+                accruedNetSales: -netSales,
+                accruedNetProfit: -grossProfit,
+                settlementAdjustments: -settlementAdjustment);
         }
 
         var returnRows = await LoadBreakdownReturnRowsAsync(merchandiseSales, fromUtc, toUtc, cancellationToken);
@@ -265,6 +269,7 @@ public partial class ProfitabilityService
         ProfitabilityGroupBy groupBy,
         decimal accruedNetSales = 0m,
         decimal accruedNetProfit = 0m,
+        decimal settlementAdjustments = 0m,
         decimal realizedCollectedRevenue = 0m,
         decimal realizedNetProfit = 0m)
     {
@@ -277,6 +282,7 @@ public partial class ProfitabilityService
 
         accumulator.AccruedNetSales += accruedNetSales;
         accumulator.AccruedNetProfit += accruedNetProfit;
+        accumulator.SettlementAdjustments += settlementAdjustments;
         accumulator.RealizedCollectedRevenue += realizedCollectedRevenue;
         accumulator.RealizedNetProfit += realizedNetProfit;
     }
@@ -333,7 +339,8 @@ public partial class ProfitabilityService
                 AccruedNetProfit = accumulator.AccruedNetProfit,
                 RealizedNetProfit = accumulator.RealizedNetProfit,
                 AccruedNetSales = accumulator.AccruedNetSales,
-                RealizedCollectedRevenue = accumulator.RealizedCollectedRevenue
+                RealizedCollectedRevenue = accumulator.RealizedCollectedRevenue,
+                SettlementAdjustments = accumulator.SettlementAdjustments
             });
 
             cursor = nextCursor;
@@ -463,6 +470,8 @@ public partial class ProfitabilityService
         public decimal AccruedNetSales { get; set; }
 
         public decimal AccruedNetProfit { get; set; }
+
+        public decimal SettlementAdjustments { get; set; }
 
         public decimal RealizedCollectedRevenue { get; set; }
 

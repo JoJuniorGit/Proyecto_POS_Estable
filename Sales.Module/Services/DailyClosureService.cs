@@ -715,7 +715,173 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         public decimal PettyCashUsd { get; set; }
         public decimal NetExpectedLocal { get; set; }
         public decimal NetExpectedUsd { get; set; }
+        public decimal GrossInvoiceSalesLocal { get; set; }
+        public decimal GrossInvoiceSalesUsd { get; set; }
+        public decimal RoundingGainLocal { get; set; }
+        public decimal RoundingGainUsd { get; set; }
+        public decimal RoundingShortfallLocal { get; set; }
+        public decimal RoundingShortfallUsd { get; set; }
+        public decimal NetRoundingAdjustmentLocal { get; set; }
+        public decimal NetRoundingAdjustmentUsd { get; set; }
         public Dictionary<int, decimal> MethodNativeAmounts { get; } = new();
+    }
+
+    private sealed class ShiftRoundingSaleRow
+    {
+        public int? CashierId { get; init; }
+        public decimal TotalBsS { get; init; }
+        public decimal TotalUSD { get; init; }
+        public decimal AppliedRate { get; init; }
+        public decimal RoundingAdjustment { get; init; }
+        public decimal FinalPaidAmountBsS { get; init; }
+        public bool HasReceivable { get; init; }
+    }
+
+    private sealed record ShiftRoundingSummary(
+        decimal GrossInvoiceSalesBsS,
+        decimal GrossInvoiceSalesUsd,
+        decimal RoundingGainBsS,
+        decimal RoundingGainUsd,
+        decimal RoundingShortfallBsS,
+        decimal RoundingShortfallUsd,
+        decimal NetRoundingAdjustmentBsS,
+        decimal NetRoundingAdjustmentUsd);
+
+    private sealed record ShiftRoundingContribution(
+        decimal GrossLocal,
+        decimal GrossUsd,
+        decimal GainLocal,
+        decimal GainUsd,
+        decimal ShortfallLocal,
+        decimal ShortfallUsd,
+        decimal NetLocal,
+        decimal NetUsd);
+
+    /// <summary>
+    /// Persisted issued sales of the shift window for the informational billing/rounding summary.
+    /// Credit sales are included in the nominal invoiced total but never contribute cash rounding:
+    /// their stored RoundingAdjustment holds the financed remainder, not a settling residual.
+    /// </summary>
+    private async Task<List<ShiftRoundingSaleRow>> LoadShiftInvoiceSalesAsync(
+        DateTime startUtc,
+        DateTime endUtc,
+        bool endInclusive,
+        CancellationToken cancellationToken)
+    {
+        var query = _context.Sales
+            .AsNoTracking()
+            .Where(sale =>
+                sale.SaleType == SaleType.Merchandise
+                && sale.InvoiceNumber != null
+                && sale.Status == SaleStatus.Completed
+                && sale.CancelledAtUtc == null
+                && sale.Date >= startUtc);
+        query = endInclusive
+            ? query.Where(sale => sale.Date <= endUtc)
+            : query.Where(sale => sale.Date < endUtc);
+
+        return await query
+            .Select(sale => new ShiftRoundingSaleRow
+            {
+                CashierId = sale.CashierId,
+                TotalBsS = sale.TotalBsS,
+                TotalUSD = sale.TotalUSD,
+                AppliedRate = sale.AppliedRate,
+                RoundingAdjustment = sale.RoundingAdjustment,
+                FinalPaidAmountBsS = sale.FinalPaidAmountBsS,
+                HasReceivable = _context.Receivables.Any(receivable => receivable.SaleId == sale.Id)
+            })
+            .ToListAsync(cancellationToken);
+    }
+
+    private static ShiftRoundingContribution ComputeShiftRoundingContribution(ShiftRoundingSaleRow row)
+    {
+        var grossUsd = PricingCalculator.EffectiveUsdFromBsS(row.TotalBsS, row.AppliedRate, row.TotalUSD);
+        var rounding = row.HasReceivable ? 0m : row.RoundingAdjustment;
+        if (rounding == 0m
+            && !row.HasReceivable
+            && row.FinalPaidAmountBsS > 0m
+            && row.FinalPaidAmountBsS < row.TotalBsS)
+        {
+            rounding = row.FinalPaidAmountBsS - row.TotalBsS;
+        }
+
+        var roundingUsd = rounding != 0m && row.AppliedRate > 0m
+            ? PricingCalculator.ToUSD(rounding, row.AppliedRate, decimals: 4)
+            : 0m;
+        var gainLocal = rounding > 0m ? rounding : 0m;
+        var gainUsd = roundingUsd > 0m ? roundingUsd : 0m;
+        var shortfallLocal = rounding < 0m ? -rounding : 0m;
+        var shortfallUsd = roundingUsd < 0m ? -roundingUsd : 0m;
+
+        return new ShiftRoundingContribution(
+            row.TotalBsS,
+            grossUsd,
+            gainLocal,
+            gainUsd,
+            shortfallLocal,
+            shortfallUsd,
+            gainLocal - shortfallLocal,
+            gainUsd - shortfallUsd);
+    }
+
+    private async Task<ShiftRoundingSummary> BuildShiftRoundingSummaryAsync(
+        DateTime startUtc,
+        DateTime endUtc,
+        bool endInclusive,
+        CancellationToken cancellationToken)
+    {
+        var rows = await LoadShiftInvoiceSalesAsync(startUtc, endUtc, endInclusive, cancellationToken);
+        var grossLocal = 0m;
+        var grossUsd = 0m;
+        var gainLocal = 0m;
+        var gainUsd = 0m;
+        var shortfallLocal = 0m;
+        var shortfallUsd = 0m;
+        foreach (var row in rows)
+        {
+            var contribution = ComputeShiftRoundingContribution(row);
+            grossLocal += contribution.GrossLocal;
+            grossUsd += contribution.GrossUsd;
+            gainLocal += contribution.GainLocal;
+            gainUsd += contribution.GainUsd;
+            shortfallLocal += contribution.ShortfallLocal;
+            shortfallUsd += contribution.ShortfallUsd;
+        }
+
+        return new ShiftRoundingSummary(
+            grossLocal,
+            grossUsd,
+            gainLocal,
+            gainUsd,
+            shortfallLocal,
+            shortfallUsd,
+            gainLocal - shortfallLocal,
+            gainUsd - shortfallUsd);
+    }
+
+    private static DailyClosureResponseDto ApplyShiftRoundingSummary(
+        DailyClosureResponseDto dto,
+        ShiftRoundingSummary summary) => dto with
+        {
+            GrossInvoiceSalesBsS = summary.GrossInvoiceSalesBsS,
+            GrossInvoiceSalesUsd = summary.GrossInvoiceSalesUsd,
+            RoundingGainBsS = summary.RoundingGainBsS,
+            RoundingGainUsd = summary.RoundingGainUsd,
+            RoundingShortfallBsS = summary.RoundingShortfallBsS,
+            RoundingShortfallUsd = summary.RoundingShortfallUsd,
+            NetRoundingAdjustmentBsS = summary.NetRoundingAdjustmentBsS,
+            NetRoundingAdjustmentUsd = summary.NetRoundingAdjustmentUsd
+        };
+
+    private async Task<DailyClosureResponseDto> EnrichClosureRoundingSummaryAsync(
+        DailyClosureResponseDto dto,
+        DailyClosure closure,
+        CancellationToken cancellationToken)
+    {
+        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
+        var summary = await BuildShiftRoundingSummaryAsync(startUtc, effectiveEndUtc, endInclusive, cancellationToken);
+        return ApplyShiftRoundingSummary(dto, summary);
     }
 
     private async Task<DailyClosureCashierBreakdownDto> BuildCashierBreakdownAsync(
@@ -1150,6 +1316,23 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             accumulator.ReturnsUsd += returnRow.RefundedUSD;
         }
 
+        // Informational billing vs. cash-rounding summary per attributed cashier.
+        var invoiceSaleRows = await LoadShiftInvoiceSalesAsync(
+            startUtc, effectiveEndUtc, endInclusive, cancellationToken);
+        foreach (var saleRow in invoiceSaleRows)
+        {
+            var contribution = ComputeShiftRoundingContribution(saleRow);
+            var accumulator = BucketFor(saleRow.CashierId);
+            accumulator.GrossInvoiceSalesLocal += contribution.GrossLocal;
+            accumulator.GrossInvoiceSalesUsd += contribution.GrossUsd;
+            accumulator.RoundingGainLocal += contribution.GainLocal;
+            accumulator.RoundingGainUsd += contribution.GainUsd;
+            accumulator.RoundingShortfallLocal += contribution.ShortfallLocal;
+            accumulator.RoundingShortfallUsd += contribution.ShortfallUsd;
+            accumulator.NetRoundingAdjustmentLocal += contribution.NetLocal;
+            accumulator.NetRoundingAdjustmentUsd += contribution.NetUsd;
+        }
+
         // Identities resolve ignoring query filters so historical actors stay named.
         var identityByUserId = new Dictionary<int, (string Name, string? Cedula)>();
         var bucketUserIds = buckets.Keys.Distinct().ToList();
@@ -1227,6 +1410,14 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 PettyCashUsd = accumulator.PettyCashUsd,
                 NetExpectedLocal = accumulator.NetExpectedLocal,
                 NetExpectedUsd = accumulator.NetExpectedUsd,
+                GrossInvoiceSalesLocal = accumulator.GrossInvoiceSalesLocal,
+                GrossInvoiceSalesUsd = accumulator.GrossInvoiceSalesUsd,
+                RoundingGainLocal = accumulator.RoundingGainLocal,
+                RoundingGainUsd = accumulator.RoundingGainUsd,
+                RoundingShortfallLocal = accumulator.RoundingShortfallLocal,
+                RoundingShortfallUsd = accumulator.RoundingShortfallUsd,
+                NetRoundingAdjustmentLocal = accumulator.NetRoundingAdjustmentLocal,
+                NetRoundingAdjustmentUsd = accumulator.NetRoundingAdjustmentUsd,
                 MethodBreakdown = methodBreakdown
             };
         }
@@ -1258,6 +1449,14 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             grandTotalAccumulator.PettyCashUsd += accumulator.PettyCashUsd;
             grandTotalAccumulator.NetExpectedLocal += accumulator.NetExpectedLocal;
             grandTotalAccumulator.NetExpectedUsd += accumulator.NetExpectedUsd;
+            grandTotalAccumulator.GrossInvoiceSalesLocal += accumulator.GrossInvoiceSalesLocal;
+            grandTotalAccumulator.GrossInvoiceSalesUsd += accumulator.GrossInvoiceSalesUsd;
+            grandTotalAccumulator.RoundingGainLocal += accumulator.RoundingGainLocal;
+            grandTotalAccumulator.RoundingGainUsd += accumulator.RoundingGainUsd;
+            grandTotalAccumulator.RoundingShortfallLocal += accumulator.RoundingShortfallLocal;
+            grandTotalAccumulator.RoundingShortfallUsd += accumulator.RoundingShortfallUsd;
+            grandTotalAccumulator.NetRoundingAdjustmentLocal += accumulator.NetRoundingAdjustmentLocal;
+            grandTotalAccumulator.NetRoundingAdjustmentUsd += accumulator.NetRoundingAdjustmentUsd;
             foreach (var entry in accumulator.MethodNativeAmounts)
             {
                 grandTotalAccumulator.MethodNativeAmounts[entry.Key] =
@@ -1388,6 +1587,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             dto = dto with { ElectronicChangeOutflows = electronicChangeOutflows };
         }
 
+        dto = await EnrichClosureRoundingSummaryAsync(dto, closure, cancellationToken);
         return await EnrichMissingCashierIdentityAsync(dto, cancellationToken);
     }
 
@@ -1883,7 +2083,15 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 savedClosure.RefundsByMethod ?? refundsSummary.ByMethod,
                 savedClosure.RefundItems ?? refundsSummary.Items,
                 savedClosure.Observation,
-                savedClosure.ElectronicChangeOutflows);
+                savedClosure.ElectronicChangeOutflows,
+                GrossInvoiceSalesBsS: savedClosure.GrossInvoiceSalesBsS,
+                GrossInvoiceSalesUsd: savedClosure.GrossInvoiceSalesUsd,
+                RoundingGainBsS: savedClosure.RoundingGainBsS,
+                RoundingGainUsd: savedClosure.RoundingGainUsd,
+                RoundingShortfallBsS: savedClosure.RoundingShortfallBsS,
+                RoundingShortfallUsd: savedClosure.RoundingShortfallUsd,
+                NetRoundingAdjustmentBsS: savedClosure.NetRoundingAdjustmentBsS,
+                NetRoundingAdjustmentUsd: savedClosure.NetRoundingAdjustmentUsd);
 
             // SRE-02a: el registro de idempotencia se persiste dentro de la MISMA transacción
             // Serializable que el cierre. Si el proceso cae antes del commit, no queda ni cierre
@@ -2015,9 +2223,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             refunds.Summary,
             refunds.Summary.ByMethod,
             refunds.Summary.Items);
-        return electronicChangeOutflows.Count > 0
-            ? dto with { ElectronicChangeOutflows = electronicChangeOutflows }
-            : dto;
+        if (electronicChangeOutflows.Count > 0)
+        {
+            dto = dto with { ElectronicChangeOutflows = electronicChangeOutflows };
+        }
+
+        return await EnrichClosureRoundingSummaryAsync(dto, persisted, cancellationToken);
     }
 
     private async Task<(DateTime StartUtc, DateTime EffectiveEndUtc, bool EndInclusive)> ResolvePersistedClosureWindowAsync(

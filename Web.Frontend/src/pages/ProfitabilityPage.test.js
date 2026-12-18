@@ -4,7 +4,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import ProfitabilityPage, { ProfitabilityDashboard } from './ProfitabilityPage.jsx';
+import ProfitabilityPage, {
+  ProfitabilityDashboard,
+  formatProfitabilityMoney,
+} from './ProfitabilityPage.jsx';
 import { AuthProvider } from '../context/AuthContext';
 
 let profile = null;
@@ -30,6 +33,7 @@ const SUMMARY = {
     grossSales: 2000,
     cancellations: 50,
     returns: 100,
+    settlementAdjustments: -6,
     netSales: 1850,
     knownCostRevenue: 1500,
     unknownCostRevenue: 350,
@@ -262,6 +266,8 @@ describe('ProfitabilityDashboard — KPIs, toggle and coverage', () => {
     assert.match(html, /UTILIDAD BRUTA/);
     assert.match(html, /MARGEN BRUTO/);
     assert.match(html, /40,00 %/);
+    assert.match(html, /AJUSTES DE REDONDEO/);
+    assert.match(html, new RegExp(formatProfitabilityMoney(SUMMARY, -6).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.match(html, /COMISIONES DE SERVICIO/);
     assert.match(html, /DIFERENCIA FX \(INFORMATIVA\)/);
     assert.match(html, /CAJA CHICA/);

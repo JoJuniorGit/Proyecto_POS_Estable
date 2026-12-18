@@ -188,18 +188,37 @@ public static class ClosurePdfGenerator
         yPos -= 36;
 
         // 6. Structured Account Statement Box (Clean Executive Right-Aligned Statement)
-        contentSb.AppendLine($"0.96 0.97 0.98 rg 40 {yPos - 60} 532 60 re f");
-        contentSb.AppendLine($"0.8 0.84 0.88 RG 1 w 40 {yPos - 60} 532 60 re S");
+        bool hasRoundingSummary = !isBlind
+            && closure.GrossInvoiceSalesBsS.HasValue
+            && closure.NetRoundingAdjustmentBsS.HasValue;
+        int statementHeight = hasRoundingSummary ? 92 : 60;
+        contentSb.AppendLine($"0.96 0.97 0.98 rg 40 {yPos - statementHeight} 532 {statementHeight} re f");
+        contentSb.AppendLine($"0.8 0.84 0.88 RG 1 w 40 {yPos - statementHeight} 532 {statementHeight} re S");
 
         WriteTextRight(contentSb, $"TOTAL DECLARADO:   {currencyLabel} {MoneyFormat.Number(closure.TotalActualBsS, format)}", 555, yPos - 18, "/F2 9.5 Tf", "0.15 0.2 0.3 rg", true);
+        int statementBottomY = yPos - 60;
         if (!isBlind)
         {
             WriteTextRight(contentSb, $"TOTAL ESPERADO:    {currencyLabel} {MoneyFormat.Number(closure.TotalExpectedBsS, format)}", 555, yPos - 32, "/F2 9.5 Tf", "0.15 0.2 0.3 rg", true);
             WriteTextRight(contentSb, $"DIFERENCIA TOTAL:  {currencyLabel} {totalDiffStr}", 555, yPos - 46, "/F2 9.5 Tf", totalDiffColor, true);
 
+            if (hasRoundingSummary)
+            {
+                decimal grossInvoiced = closure.GrossInvoiceSalesBsS!.Value;
+                decimal netRounding = closure.NetRoundingAdjustmentBsS!.Value;
+                decimal roundingGain = closure.RoundingGainBsS ?? 0m;
+                decimal roundingShortfall = closure.RoundingShortfallBsS ?? 0m;
+                string netRoundingText = (netRounding < 0m ? "-" : (netRounding > 0m ? "+" : string.Empty))
+                    + MoneyFormat.Number(Math.Abs(netRounding), format);
+                WriteTextRight(contentSb, $"FACTURADO NOMINAL:  {currencyLabel} {MoneyFormat.Number(grossInvoiced, format)}", 555, yPos - 62, "/F2 9 Tf", "0.15 0.2 0.3 rg", true);
+                WriteTextRight(contentSb, $"AJUSTE REDONDEO:    {netRoundingText} (Ganancia +{MoneyFormat.Number(roundingGain, format)} / Faltante -{MoneyFormat.Number(roundingShortfall, format)})", 555, yPos - 76, "/F1 8.5 Tf", "0.25 0.3 0.4 rg");
+                WriteTextRight(contentSb, $"COBRADO:            {currencyLabel} {MoneyFormat.Number(grossInvoiced + netRounding, format)}", 555, yPos - 90, "/F2 9 Tf", "0.15 0.2 0.3 rg", true);
+                statementBottomY = yPos - 92;
+            }
+
             if (closure.CustomerCreditSummary is { } ccs && yPos > 160)
             {
-                int infoY = yPos - 78;
+                int infoY = statementBottomY - 18;
                 WriteTextLeft(contentSb, $"Anticipos de Clientes: {currencyLabel} {MoneyFormat.Number(ccs.AdvancesLocal, format)} / $ {MoneyFormat.Number(ccs.AdvancesUsd, format)}", 44, infoY, "/F1 8 Tf", "0.25 0.3 0.4 rg");
                 WriteTextLeft(contentSb, $"Cobros POS con Saldo a Favor: {currencyLabel} {MoneyFormat.Number(ccs.PosConsumedLocal, format)} / $ {MoneyFormat.Number(ccs.PosConsumedUsd, format)}", 44, infoY - 12, "/F1 8 Tf", "0.25 0.3 0.4 rg");
                 WriteTextLeft(contentSb, $"Abonos CxC con Saldo a Favor: {currencyLabel} {MoneyFormat.Number(ccs.CxcConsumedLocal, format)} / $ {MoneyFormat.Number(ccs.CxcConsumedUsd, format)}", 44, infoY - 24, "/F1 8 Tf", "0.25 0.3 0.4 rg");
@@ -212,8 +231,8 @@ public static class ClosurePdfGenerator
         }
 
         int cursorY = (!isBlind && closure.CustomerCreditSummary is { } creditSummary && yPos > 160)
-            ? (yPos - 78 - (creditSummary.ReturnCreditNotesLocal > 0m ? 62 : 50))
-            : (yPos - 78);
+            ? (statementBottomY - 18 - (creditSummary.ReturnCreditNotesLocal > 0m ? 62 : 50))
+            : (statementBottomY - 18);
 
         if (!isBlind)
         {

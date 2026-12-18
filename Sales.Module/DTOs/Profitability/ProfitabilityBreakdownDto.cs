@@ -40,6 +40,9 @@ public sealed record ProfitabilitySeriesPointDto
     public decimal AccruedNetSales { get; init; }
 
     public decimal RealizedCollectedRevenue { get; init; }
+
+    /// <summary>Signed cash-rounding adjustment already included in the accrued amounts.</summary>
+    public decimal SettlementAdjustments { get; init; }
 }
 
 /// <summary>
@@ -132,4 +135,7 @@ public sealed record SellerBreakdownDto
     public decimal NetSales { get; init; }
 
     public decimal GrossProfit { get; init; }
+
+    /// <summary>Signed cash-rounding adjustment already included in the seller amounts.</summary>
+    public decimal SettlementAdjustments { get; init; }
 }

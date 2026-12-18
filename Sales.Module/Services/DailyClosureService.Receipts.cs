@@ -124,6 +124,19 @@ public partial class DailyClosureService
             sb.AppendLine($"TOTAL ESPERADO:   {currencyLabel} {MoneyFormat.Number(closure.TotalExpectedBsS, format),10}");
             sb.AppendLine($"DIFERENCIA TOTAL: {currencyLabel} {MoneyFormat.Number(closure.TotalDifferenceBsS, format),10}");
             sb.AppendLine($"ESTADO DE CAJA:   {diffStatus}");
+            if (closure.GrossInvoiceSalesBsS is decimal grossInvoiced
+                && closure.NetRoundingAdjustmentBsS is decimal netRounding)
+            {
+                decimal roundingGain = closure.RoundingGainBsS ?? 0m;
+                decimal roundingShortfall = closure.RoundingShortfallBsS ?? 0m;
+                string signedNet = (netRounding < 0m ? "-" : (netRounding > 0m ? "+" : string.Empty))
+                    + MoneyFormat.Number(Math.Abs(netRounding), format);
+                sb.AppendLine("------------------------------------------------------------------------------------------");
+                sb.AppendLine("RESUMEN DE FACTURACIÓN Y REDONDEO (INFORMATIVO):");
+                sb.AppendLine($"  Facturado nominal:   {currencyLabel} {MoneyFormat.Number(grossInvoiced, format)}");
+                sb.AppendLine($"  Ajustes de redondeo: {signedNet} (Ganancia: +{MoneyFormat.Number(roundingGain, format)} / Faltante: -{MoneyFormat.Number(roundingShortfall, format)})");
+                sb.AppendLine($"  Cobrado:             {currencyLabel} {MoneyFormat.Number(grossInvoiced + netRounding, format)}");
+            }
             if (!string.IsNullOrWhiteSpace(closure.Observation))
             {
                 sb.AppendLine($"Notas: {closure.Observation}");

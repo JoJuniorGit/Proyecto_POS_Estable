@@ -202,7 +202,7 @@ public partial class ProfitabilityService
             if (metrics.HasFullCoverage)
             {
                 knownCollected += amount * metrics.PaymentShare;
-                realizedCogs += amount * metrics.CogsShare;
+                realizedCogs += metrics.CogsFor(amount);
             }
             else
             {
@@ -224,7 +224,7 @@ public partial class ProfitabilityService
                 knownCollected -= attributedRefund;
                 if (refund.IsPhase2Return)
                 {
-                    realizedCogs -= amount * metrics.CogsShare;
+                    realizedCogs -= metrics.CogsFor(amount);
                     realizedCogs += refund.MermaCogs;
                 }
             }
@@ -282,6 +282,27 @@ public partial class ProfitabilityService
             })
             .ToListAsync(cancellationToken);
 
+        // Informational reconciliation line: collected revenue already uses real payments net of
+        // change, so the signed rounding adjustment is never subtracted again from realized profit.
+        var grossSettlementQuery = filteredSales.Where(sale =>
+            sale.SaleType == SaleType.Merchandise
+            && sale.InvoiceNumber != null
+            && sale.Date >= fromUtc
+            && sale.Date < toUtc
+            && (sale.CancelledAtUtc == null || sale.CancelledAtUtc >= fromUtc));
+        var cancelledSettlementQuery = filteredSales.Where(sale =>
+            sale.SaleType == SaleType.Merchandise
+            && sale.InvoiceNumber != null
+            && sale.CancelledAtUtc >= fromUtc
+            && sale.CancelledAtUtc < toUtc
+            && !_context.CreditReturns.Any(creditReturn =>
+                creditReturn.SaleId == sale.Id
+                && creditReturn.CreatedAtUtc >= fromUtc
+                && creditReturn.CreatedAtUtc < toUtc));
+        var settlementAdjustments =
+            await LoadSettlementAdjustmentsSumAsync(grossSettlementQuery, isSingle, cancellationToken)
+            - await LoadSettlementAdjustmentsSumAsync(cancelledSettlementQuery, isSingle, cancellationToken);
+
         var serviceCommissions = await LoadServiceCommissionsAsync(
             filteredSales, fromUtc, toUtc, isSingle, cancellationToken);
         var pettyCashExpenses = await LoadPettyCashExpensesAsync(
@@ -309,6 +330,7 @@ public partial class ProfitabilityService
         return new ProfitabilityRealizedDto
         {
             CollectedRevenue = collectedRevenue,
+            SettlementAdjustments = settlementAdjustments,
             KnownCostCollectedRevenue = knownCollected,
             UnknownCostCollectedRevenue = unknownCollected,
             RealizedCogs = realizedCogs,
@@ -331,7 +353,9 @@ public partial class ProfitabilityService
         IReadOnlyDictionary<int, decimal> returnedQuantityBySaleItem,
         IReadOnlyList<int> productIds,
         bool hasProductFilter,
-        bool isSingle)
+        bool isSingle,
+        bool isFullySettled,
+        bool hasReceivable)
     {
         var saleAmount = isSingle
             ? sale.TotalBsS
@@ -408,10 +432,26 @@ public partial class ProfitabilityService
                 : 0m;
 
         var cogsBasis = hasProductFilter ? selectedCogs : netCogs;
-        // F2-S3: a fully returned invoice has NetTotal <= 0 and no realized CMV.
-        var cogsShare = hasFullCoverage && netTotal > 0m
-            ? cogsBasis / netTotal
-            : 0m;
+        // Fully settled cash sales recognize 100% of the delivered COGS even when the real
+        // collection differs from the nominal invoice because of cash rounding forgiveness or
+        // retained cents (e.g. 757 collected on a 763 invoice). Proration by nominal total stays
+        // only for credit sales with open debt, where collections are genuinely partial.
+        var effectiveRoundingAdjustment = 0m;
+        if (isFullySettled && !hasReceivable)
+        {
+            effectiveRoundingAdjustment = sale.RoundingAdjustment;
+            if (effectiveRoundingAdjustment == 0m
+                && sale.FinalPaidAmountBsS > 0m
+                && sale.FinalPaidAmountBsS < sale.TotalBsS)
+            {
+                // Legacy tolerance settlements predate the persisted rounding column; their
+                // final paid amount documents the real forgiveness.
+                effectiveRoundingAdjustment = sale.FinalPaidAmountBsS - sale.TotalBsS;
+            }
+        }
+
+        var settlementNetTotal = netTotal
+            + SettlementAdjustment(effectiveRoundingAdjustment, sale.AppliedRate, isSingle);
 
         // With a product filter the refund is allocated by the returned item revenue share of the
         // selected products. A pure overpayment refund (no returned item revenue) has no product
@@ -422,7 +462,13 @@ public partial class ProfitabilityService
                 ? selectedReturnedRevenue / totalReturnedRevenue
                 : 0m;
 
-        return new RealizedSaleMetrics(hasFullCoverage, paymentShare, cogsShare, refundShare);
+        // F2-S3: a fully returned invoice has NetTotal <= 0 and no realized CMV.
+        return new RealizedSaleMetrics(
+            hasFullCoverage,
+            paymentShare,
+            hasFullCoverage && settlementNetTotal > 0m ? cogsBasis : 0m,
+            hasFullCoverage && settlementNetTotal > 0m ? settlementNetTotal : 0m,
+            refundShare);
     }
 
     private static decimal RealizedFee(RealizedFeeRow row, bool isSingle)
@@ -581,8 +627,15 @@ public partial class ProfitabilityService
     private sealed record RealizedSaleMetrics(
         bool HasFullCoverage,
         decimal PaymentShare,
-        decimal CogsShare,
-        decimal RefundShare);
+        decimal CogsBasis,
+        decimal CogsDenominator,
+        decimal RefundShare)
+    {
+        // Multiply first, divide last: a fully settled sale (757 collected * 500 / 757) yields
+        // exactly 500.00 COGS without decimal-context dust from a precomputed share quotient.
+        public decimal CogsFor(decimal amount)
+            => CogsDenominator > 0m ? amount * CogsBasis / CogsDenominator : 0m;
+    }
 
     private sealed class RealizedCollectionRow
     {
@@ -615,6 +668,10 @@ public partial class ProfitabilityService
         public decimal TotalBsS { get; init; }
 
         public decimal AppliedRate { get; init; }
+
+        public decimal RoundingAdjustment { get; init; }
+
+        public decimal FinalPaidAmountBsS { get; init; }
     }
 
     private sealed class RealizedSaleItemRow

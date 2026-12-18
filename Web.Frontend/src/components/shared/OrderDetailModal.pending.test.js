@@ -211,4 +211,41 @@ describe('OrderDetailModal — 12 order-detail (S2)', () => {
     assert.match(orderDetailCss, /\.odm-body\s*>\s*\*\s*\{[^}]*?flex-shrink:\s*0/);
     assert.match(orderDetailCss, /\.odm-body\s*\{[\s\S]*?overflow-y:\s*auto/);
   });
+
+  it('7. muestra Ajuste de redondeo y Pago final solo cuando el ajuste es distinto de cero', () => {
+    useProfile(DUAL_USD_VES);
+    const detail = {
+      title: 'Factura N° 000315',
+      items: [],
+      payments: [],
+      salesReturns: [],
+      customerName: 'Consumidor Final',
+      operatorName: 'Cajero Test',
+      statusLabel: 'Completada',
+      statusTone: 'success',
+      localTotal: 763,
+      primaryTotal: 0.8117,
+      primaryTotalLabel: 'Total Factura',
+      roundingAdjustment: -6,
+      hasRoundingAdjustment: true,
+      roundingAdjustmentLabel: 'Ajuste de redondeo',
+      finalPaidAmountBsS: 757,
+      finalPaidAmountLabel: 'Pago final',
+    };
+
+    const html = stripSsrComments(renderDetail(detail));
+    assert.match(html, /data-testid="order-detail-rounding-summary"/);
+    assert.match(html, /Ajuste de redondeo/);
+    assert.match(html, /Pago final/);
+    assert.match(html, /-Bs\.S 6,00/);
+    assert.match(html, /Bs\.S 757,00/);
+
+    const without = stripSsrComments(renderDetail({
+      ...detail,
+      roundingAdjustment: 0,
+      hasRoundingAdjustment: false,
+    }));
+    assert.doesNotMatch(without, /order-detail-rounding-summary/);
+    assert.doesNotMatch(without, /Ajuste de redondeo/);
+  });
 });

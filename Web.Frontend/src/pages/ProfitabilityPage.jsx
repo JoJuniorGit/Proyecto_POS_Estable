@@ -493,11 +493,21 @@ export function ProfitabilityDashboard({
 
   // S6: en `Single` la diferencia FX es informativa y se oculta; `kpiSpanClass` reparte
   // el resto para que la última fila quede completa.
+  const settlementAdjustments = Number(accrued.settlementAdjustments) || 0;
+  const settlementTone = settlementAdjustments < 0
+    ? 'warning'
+    : (settlementAdjustments > 0 ? 'success' : undefined);
   const detailKpis = [
     { label: 'VENTAS NETAS', value: money(accrued.netSales) },
     { label: 'CMV', value: money(accrued.cogs) },
     { label: 'UTILIDAD BRUTA', value: money(accrued.grossProfit), tone: 'success' },
     { label: 'MARGEN BRUTO', value: percent(accrued.grossMarginPercent) },
+    {
+      label: 'AJUSTES DE REDONDEO',
+      value: money(accrued.settlementAdjustments),
+      tone: settlementTone,
+      hint: 'Ajustes de redondeo incluidos en la utilidad del período',
+    },
     { label: 'COMISIONES DE SERVICIO', value: money(accrued.serviceCommissions) },
     ...(summary?.isSingleCurrency === true
       ? []
@@ -557,6 +567,7 @@ export function ProfitabilityDashboard({
             label={kpi.label}
             value={kpi.value}
             tone={kpi.tone}
+            hint={kpi.hint}
             spanClass={kpiSpanClass(index, detailKpis.length)}
           />
         ))}

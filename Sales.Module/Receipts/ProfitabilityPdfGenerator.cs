@@ -336,6 +336,11 @@ public static class ProfitabilityPdfGenerator
             yield return ("Ventas Brutas", Money(accrued.GrossSales), "-", false);
             yield return ("Anulaciones", Money(accrued.Cancellations), "-", false);
             yield return ("Devoluciones", Money(accrued.Returns), "-", false);
+            yield return (
+                "Ajustes de Redondeo",
+                Money(accrued.SettlementAdjustments),
+                Money(realized.SettlementAdjustments),
+                false);
             yield return ("Ventas Netas", Money(accrued.NetSales), "-", false);
             yield return (
                 "Ingreso con Costo Conocido",

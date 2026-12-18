@@ -64,20 +64,22 @@ public partial class ProfitabilityService
         var aggregates = new Dictionary<int, SellerAggregate>();
         foreach (var sale in grossSales)
         {
-            var (netSales, grossProfit) = SaleContribution(
+            var (netSales, grossProfit, settlementAdjustment) = SaleContribution(
                 sale, itemsBySale.GetValueOrDefault(sale.Id), HasProductFilter(filter), isSingle);
             var aggregate = GetSellerAggregate(aggregates, sale.CashierId);
             aggregate.NetSales += netSales;
             aggregate.GrossProfit += grossProfit;
+            aggregate.SettlementAdjustments += settlementAdjustment;
         }
 
         foreach (var sale in cancelledSales)
         {
-            var (netSales, grossProfit) = SaleContribution(
+            var (netSales, grossProfit, settlementAdjustment) = SaleContribution(
                 sale, itemsBySale.GetValueOrDefault(sale.Id), HasProductFilter(filter), isSingle);
             var aggregate = GetSellerAggregate(aggregates, sale.CashierId);
             aggregate.NetSales -= netSales;
             aggregate.GrossProfit -= grossProfit;
+            aggregate.SettlementAdjustments -= settlementAdjustment;
         }
 
         foreach (var creditReturn in returnRows)
@@ -109,7 +111,9 @@ public partial class ProfitabilityService
             row => string.IsNullOrWhiteSpace(row.Name) ? row.FullName : row.Name);
 
         return aggregates
-            .Where(pair => pair.Value.NetSales != 0m || pair.Value.GrossProfit != 0m)
+            .Where(pair => pair.Value.NetSales != 0m
+                || pair.Value.GrossProfit != 0m
+                || pair.Value.SettlementAdjustments != 0m)
             .Select(pair =>
             {
                 var name = pair.Key != 0
@@ -124,7 +128,8 @@ public partial class ProfitabilityService
                     CashierId = pair.Key == 0 ? null : pair.Key,
                     CashierName = name,
                     NetSales = pair.Value.NetSales,
-                    GrossProfit = pair.Value.GrossProfit
+                    GrossProfit = pair.Value.GrossProfit,
+                    SettlementAdjustments = pair.Value.SettlementAdjustments
                 };
             })
             .OrderByDescending(seller => seller.NetSales)
@@ -154,6 +159,8 @@ public partial class ProfitabilityService
         public decimal NetSales { get; set; }
 
         public decimal GrossProfit { get; set; }
+
+        public decimal SettlementAdjustments { get; set; }
     }
 
     private sealed class CashierNameRow

@@ -746,6 +746,8 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable, ISes
                     SelectedSale.ChangeLegs = _detail.ChangeLegs ?? new List<SaleChangeLegDto>();
                     SelectedSale.TotalChangeBsS = _detail.TotalChangeBsS;
                     SelectedSale.TotalChangeUSD = _detail.TotalChangeUSD;
+                    SelectedSale.RoundingAdjustment = _detail.RoundingAdjustment;
+                    SelectedSale.FinalPaidAmountBsS = _detail.FinalPaidAmountBsS;
                 }
                 ReplaceCollection(SelectedSaleItems, _detail.Items);
                 ReplaceCollection(SelectedSalePayments, _detail.Payments);

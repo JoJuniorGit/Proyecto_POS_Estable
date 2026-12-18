@@ -15,11 +15,32 @@ import {
  * sum(users) + unattributed === storeGrandTotal; this view only renders it.
  */
 
+const INVOICE_ROUNDING_FIELDS = [
+  'grossInvoiceSalesLocal', 'grossInvoiceSalesUsd',
+  'roundingGainLocal', 'roundingGainUsd',
+  'roundingShortfallLocal', 'roundingShortfallUsd',
+  'netRoundingAdjustmentLocal', 'netRoundingAdjustmentUsd',
+];
+
 const AMOUNT_FIELDS = [
   'grossSalesLocal', 'grossSalesUsd', 'collectionsLocal', 'collectionsUsd',
   'returnsLocal', 'returnsUsd', 'pettyCashLocal', 'pettyCashUsd',
   'netExpectedLocal', 'netExpectedUsd',
+  ...INVOICE_ROUNDING_FIELDS,
 ];
+
+export function hasInvoiceRoundingFields(row) {
+  if (!row || typeof row !== 'object') return false;
+  return INVOICE_ROUNDING_FIELDS.some(
+    (field) => row[field] !== undefined && row[field] !== null,
+  );
+}
+
+function formatSignedAmount(value, formatter) {
+  const numeric = Number(value) || 0;
+  if (numeric === 0) return formatter(0);
+  return `${numeric < 0 ? '-' : '+'}${formatter(Math.abs(numeric))}`;
+}
 
 export function hasNonZeroBreakdownAmounts(row) {
   if (!row || typeof row !== 'object') return false;
@@ -41,6 +62,9 @@ function BreakdownRow({ row, formatLocal, formatUsd, showUsd = true }) {
     const currency = String(method?.currencyCode || '').trim().toUpperCase();
     return currency === 'USD' ? formatUsd(method?.expectedAmount) : formatLocal(method?.expectedAmount);
   };
+  const hasRoundingSummary = hasInvoiceRoundingFields(row);
+  const collectedLocal = (Number(row?.grossInvoiceSalesLocal) || 0)
+    + (Number(row?.netRoundingAdjustmentLocal) || 0);
 
   return (
     <>
@@ -52,6 +76,13 @@ function BreakdownRow({ row, formatLocal, formatUsd, showUsd = true }) {
         <td className="text-right font-mono text-nowrap">
           {Number(row?.salesCount) || 0} · {formatLocal(row?.grossSalesLocal)}
           {showUsd && <> · {formatUsd(row?.grossSalesUsd)}</>}
+          {hasRoundingSummary && (
+            <div className="text-xs text-muted" data-testid="breakdown-row-rounding-summary">
+              Facturado: {formatLocal(row?.grossInvoiceSalesLocal)}
+              {' · '}Ajustes: {formatSignedAmount(row?.netRoundingAdjustmentLocal, formatLocal)}
+              {' · '}Cobrado: {formatLocal(collectedLocal)}
+            </div>
+          )}
         </td>
         <td className="text-right font-mono text-nowrap">
           {formatLocal(row?.collectionsLocal)}
@@ -98,6 +129,11 @@ export function DailyClosureCashierBreakdownView({
   const unattributed = breakdown.unattributed;
   const showUnattributed = hasNonZeroBreakdownAmounts(unattributed);
   const grandTotal = breakdown.storeGrandTotal;
+  const showRoundingSummary = hasInvoiceRoundingFields(grandTotal);
+  const collectedLocal = (Number(grandTotal?.grossInvoiceSalesLocal) || 0)
+    + (Number(grandTotal?.netRoundingAdjustmentLocal) || 0);
+  const collectedUsd = (Number(grandTotal?.grossInvoiceSalesUsd) || 0)
+    + (Number(grandTotal?.netRoundingAdjustmentUsd) || 0);
 
   return (
     <section aria-labelledby="daily-closure-breakdown-title" className="border rounded p-3 mb-4">
@@ -107,6 +143,28 @@ export function DailyClosureCashierBreakdownView({
       {typeof breakdown.observation === 'string' && breakdown.observation.trim().length > 0 && (
         <div className="alert alert-warning text-sm p-2 mb-2" data-testid="daily-closure-breakdown-observation">
           <strong>Observación de diferencia:</strong> {breakdown.observation}
+        </div>
+      )}
+      {showRoundingSummary && (
+        <div className="border rounded p-2 mb-2 text-sm" data-testid="daily-closure-breakdown-rounding-summary">
+          <span>
+            <strong>Facturado:</strong> {formatLocal(grandTotal?.grossInvoiceSalesLocal)}
+            {showUsd && <> · {formatUsd(grandTotal?.grossInvoiceSalesUsd)}</>}
+          </span>
+          {' · '}
+          <span>
+            <strong>Ajustes de Redondeo:</strong>{' '}
+            {formatSignedAmount(grandTotal?.netRoundingAdjustmentLocal, formatLocal)}
+            {showUsd && <> · {formatSignedAmount(grandTotal?.netRoundingAdjustmentUsd, formatUsd)}</>}
+            <span className="text-xs text-muted">
+              {' '}(Ganancia: +{formatLocal(grandTotal?.roundingGainLocal)} / Faltante: -{formatLocal(grandTotal?.roundingShortfallLocal)})
+            </span>
+          </span>
+          {' · '}
+          <span>
+            <strong>Cobrado:</strong> {formatLocal(collectedLocal)}
+            {showUsd && <> · {formatUsd(collectedUsd)}</>}
+          </span>
         </div>
       )}
       <div className="overflow-x-auto border rounded custom-scrollbar">

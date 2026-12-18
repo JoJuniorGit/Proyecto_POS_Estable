@@ -12,6 +12,14 @@ public sealed record ProfitabilityAccruedDto
 
     public decimal Returns { get; init; }
 
+    /// <summary>
+    /// Signed aggregation of <c>Sale.RoundingAdjustment</c> (cash rounding forgiveness/retention)
+    /// for the issued sales of the window, converted at each sale's immutable rate in Dual.
+    /// It is part of <see cref="NetSales"/> and <see cref="GrossProfit"/> so the nominal invoice
+    /// amount and the real collected amount reconcile without phantom profit.
+    /// </summary>
+    public decimal SettlementAdjustments { get; init; }
+
     public decimal NetSales { get; init; }
 
     public decimal KnownCostRevenue { get; init; }

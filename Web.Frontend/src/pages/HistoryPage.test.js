@@ -301,6 +301,30 @@ describe('HistoryPage — perfil monetario [8.211-T4b2b2a]', () => {
     assert.match(source, /<HistoryChangeBreakdown/);
   });
 
+  it('13. projects the rounding adjustment and final paid snapshot for the detail modal', () => {
+    const sale = {
+      id: 15,
+      invoiceNumber: 315,
+      date: '2026-12-10T15:00:00.000Z',
+      totalBsS: 763,
+      totalUSD: 0.81,
+      appliedRate: 940,
+      status: 'Completed',
+      finalPaidAmountBsS: 757,
+      roundingAdjustment: -6,
+    };
+    const model = buildHistoryDetailModel(sale, sale);
+    assert.strictEqual(model.hasRoundingAdjustment, true);
+    assert.strictEqual(model.roundingAdjustment, -6);
+    assert.strictEqual(model.roundingAdjustmentLabel, 'Ajuste de redondeo');
+    assert.strictEqual(model.finalPaidAmountBsS, 757);
+    assert.strictEqual(model.finalPaidAmountLabel, 'Pago final');
+    assert.strictEqual(model.localTotal, 763);
+
+    const zero = buildHistoryDetailModel({ ...sale, roundingAdjustment: 0 }, { ...sale, roundingAdjustment: 0 });
+    assert.strictEqual(zero.hasRoundingAdjustment, false);
+  });
+
   it('10. keeps the sale condition filter wired to the server and the compact credit pill', () => {
     assert.match(source, /id="hist-sale-condition"/);
     assert.match(source, /<option value="all">Todas<\/option>/);

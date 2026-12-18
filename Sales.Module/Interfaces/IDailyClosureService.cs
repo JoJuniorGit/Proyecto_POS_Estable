@@ -64,7 +64,25 @@ public sealed record CloseShiftResult(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Observation = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<ElectronicChangeClosureDto>? ElectronicChangeOutflows = null)
+    IReadOnlyList<ElectronicChangeClosureDto>? ElectronicChangeOutflows = null,
+    // Informational billing vs. cash-rounding reconciliation from persisted Sales in the shift
+    // window. Null keeps legacy direct constructions/JSON unchanged.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? GrossInvoiceSalesBsS = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? GrossInvoiceSalesUsd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? RoundingGainBsS = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? RoundingGainUsd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? RoundingShortfallBsS = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? RoundingShortfallUsd = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? NetRoundingAdjustmentBsS = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    decimal? NetRoundingAdjustmentUsd = null)
 {
     /// <summary>
     /// #2: resultado de la escritura best-effort de comprobantes. true = al menos un directorio

@@ -54,6 +54,16 @@ public sealed record CashierBreakdownUserDto
     public decimal PettyCashUsd { get; init; }
     public decimal NetExpectedLocal { get; init; }
     public decimal NetExpectedUsd { get; init; }
+    // Informational nominal billing vs. cash rounding of the shift window (never feeds the
+    // expected drawer totals above). Gain/Shortfall are positive magnitudes; net = gain - shortfall.
+    public decimal GrossInvoiceSalesLocal { get; init; }
+    public decimal GrossInvoiceSalesUsd { get; init; }
+    public decimal RoundingGainLocal { get; init; }
+    public decimal RoundingGainUsd { get; init; }
+    public decimal RoundingShortfallLocal { get; init; }
+    public decimal RoundingShortfallUsd { get; init; }
+    public decimal NetRoundingAdjustmentLocal { get; init; }
+    public decimal NetRoundingAdjustmentUsd { get; init; }
     public IReadOnlyList<CashierBreakdownMethodDto> MethodBreakdown { get; init; } = [];
 }
 

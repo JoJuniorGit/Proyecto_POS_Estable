@@ -86,4 +86,30 @@ public class ShiftReportDto
     public IReadOnlyList<ElectronicChangeClosureDto>? ElectronicChangeOutflows { get; set; }
 
     public List<ShiftReportDetailDto> Details { get; set; } = new();
+
+    // Informational billing vs. cash-rounding reconciliation. Null (omitted from JSON) keeps
+    // legacy payloads unchanged; closure endpoints populate them from persisted Sales.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? GrossInvoiceSalesBsS { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? GrossInvoiceSalesUsd { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? RoundingGainBsS { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? RoundingGainUsd { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? RoundingShortfallBsS { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? RoundingShortfallUsd { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? NetRoundingAdjustmentBsS { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? NetRoundingAdjustmentUsd { get; set; }
 }

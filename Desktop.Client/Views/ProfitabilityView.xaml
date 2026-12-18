@@ -255,6 +255,27 @@
                         <TextBlock Text="{Binding MargenNetoDisplay}" Style="{StaticResource KpiValueStyle}" />
                     </StackPanel>
                 </Border>
+                <Border Style="{StaticResource KpiCardStyle}" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="AJUSTES DE REDONDEO" Style="{StaticResource KpiLabelStyle}" />
+                        <TextBlock Text="{Binding AjustesRedondeoDisplay}"
+                                   AutomationProperties.AutomationId="Profitability_KpiAjustesRedondeo">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource KpiValueStyle}">
+                                    <Setter Property="Foreground" Value="#334155" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding AjustesRedondeoIsPositive}" Value="True">
+                                            <Setter Property="Foreground" Value="#047857" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding AjustesRedondeoIsNegative}" Value="True">
+                                            <Setter Property="Foreground" Value="#B91C1C" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
             </UniformGrid>
 
             <!-- Coverage banner -->

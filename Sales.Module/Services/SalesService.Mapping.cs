@@ -49,6 +49,7 @@ public partial class SalesService
             EffectiveTotalUSD = sale.EffectiveTotalUSD,
             AppliedRate = sale.AppliedRate,
             TotalBsS = sale.TotalBsS,
+            RoundingAdjustment = sale.RoundingAdjustment,
             FinalPaidAmountBsS = sale.FinalPaidAmountBsS,
             SubtotalBsS = sale.SubtotalBsS,
             PrimaryCurrencyCode = sale.PrimaryCurrencyCode,

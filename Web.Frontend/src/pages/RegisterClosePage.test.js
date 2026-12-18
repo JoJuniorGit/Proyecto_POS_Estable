@@ -7,7 +7,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import RegisterClosePage from './RegisterClosePage.jsx';
+import RegisterClosePage, {
+  formatSignedCurrency,
+  resolveReportRoundingSummary,
+} from './RegisterClosePage.jsx';
 import { AuthProvider } from '../context/AuthContext';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -93,5 +96,31 @@ describe('RegisterClosePage — perfil monetario [8.211-T4b2b2a]', () => {
     assert.match(source, /symbolFor\(currency\)/);
     assert.ok(!/\{isUsd \? 'USD' : 'Bs\.S'\}/.test(source));
     assert.ok(!/prefix=\{isUsd \? '\$' : 'Bs\.S'\}/.test(source));
+  });
+
+  it('4. Reporte Z rounding summary resolves Facturado ± Ajuste = Cobrado and stays hidden on legacy payloads', () => {
+    const summary = resolveReportRoundingSummary({
+      grossInvoiceSalesBsS: 763,
+      grossInvoiceSalesUsd: 15.26,
+      roundingGainBsS: 0,
+      roundingShortfallBsS: 6,
+      netRoundingAdjustmentBsS: -6,
+      netRoundingAdjustmentUsd: -0.12,
+    });
+
+    assert.deepStrictEqual(summary, {
+      gross: 763,
+      net: -6,
+      gain: 0,
+      shortfall: 6,
+      collected: 757,
+      grossUsd: 15.26,
+      netUsd: -0.12,
+      collectedUsd: 15.14,
+    });
+    assert.strictEqual(resolveReportRoundingSummary({ shiftId: 1 }), null);
+    assert.strictEqual(formatSignedCurrency(-6, (value) => `Bs.S ${value}`), '-Bs.S 6');
+    assert.strictEqual(formatSignedCurrency(1.5, (value) => `Bs.S ${value}`), '+Bs.S 1.5');
+    assert.strictEqual(formatSignedCurrency(0, (value) => `Bs.S ${value}`), 'Bs.S 0');
   });
 });

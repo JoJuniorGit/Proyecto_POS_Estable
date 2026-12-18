@@ -174,7 +174,9 @@ public partial class ProfitabilityService
                 Id = sale.Id,
                 TotalUSD = sale.TotalUSD,
                 TotalBsS = sale.TotalBsS,
-                AppliedRate = sale.AppliedRate
+                AppliedRate = sale.AppliedRate,
+                RoundingAdjustment = sale.RoundingAdjustment,
+                FinalPaidAmountBsS = sale.FinalPaidAmountBsS
             })
             .ToListAsync(cancellationToken);
 
@@ -235,6 +237,21 @@ public partial class ProfitabilityService
             .GroupBy(row => row.SaleItemId)
             .ToDictionary(group => group.Key, group => group.Sum(row => row.Quantity));
 
+        // CxC debt is the single source of truth for credit sales: a receivable with a live
+        // balance keeps proportional COGS proration; a paid/unpaid check must never guess from
+        // payment amounts (legacy mixed tenders and cancelled receivables break that heuristic).
+        var receivableRows = await _context.Receivables.AsNoTracking()
+            .Where(receivable => saleIds.Contains(receivable.SaleId))
+            .Select(receivable => new { receivable.SaleId, receivable.Status, receivable.BalanceUSD })
+            .ToListAsync(cancellationToken);
+        var receivableSaleIds = receivableRows.Select(row => row.SaleId).ToHashSet();
+        var openDebtSaleIds = receivableRows
+            .Where(row => row.Status != ReceivableStatus.Anulada
+                && row.Status != ReceivableStatus.Pagada
+                && row.BalanceUSD > 0m)
+            .Select(row => row.SaleId)
+            .ToHashSet();
+
         var metrics = new Dictionary<int, RealizedSaleMetrics>(saleRows.Count);
         var selectedProductIds = productIds ?? Array.Empty<int>();
         foreach (var sale in saleRows)
@@ -246,7 +263,9 @@ public partial class ProfitabilityService
                 returnedQuantityBySaleItem,
                 selectedProductIds,
                 hasProductFilter,
-                isSingle);
+                isSingle,
+                isFullySettled: !openDebtSaleIds.Contains(sale.Id),
+                hasReceivable: receivableSaleIds.Contains(sale.Id));
         }
 
         return metrics;

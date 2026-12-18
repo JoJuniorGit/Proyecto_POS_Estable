@@ -197,12 +197,16 @@ describe('S6 — grilla sin huecos, Single y estado vacío', () => {
     assert.doesNotMatch(single, /DIFERENCIA FX/);
     assert.match(single, /UTILIDAD DEVENGADA/);
     assert.match(single, /MARGEN NETO/);
-    assert.strictEqual((single.match(/kpi-span-6/g) || []).length, 2);
-    assert.doesNotMatch(single, /kpi-span-4/);
+    assert.match(single, /AJUSTES DE REDONDEO/);
+    // 11 detail KPIs in Single -> 8 span-3 + 3 span-4 remainder, never orphan spans.
+    assert.strictEqual((single.match(/kpi-span-4/g) || []).length, 3);
+    assert.doesNotMatch(single, /kpi-span-6/);
 
     const dual = renderDashboard();
     assert.match(dual, /DIFERENCIA FX \(INFORMATIVA\)/);
-    assert.strictEqual((dual.match(/kpi-span-4/g) || []).length, 3);
+    // 12 detail KPIs in Dual -> every card spans 3 columns (four full rows).
+    assert.strictEqual((dual.match(/kpi-span-3/g) || []).length, 12);
+    assert.doesNotMatch(dual, /kpi-span-4/);
     assert.doesNotMatch(dual, /kpi-span-6/);
   });
 

@@ -47,7 +47,34 @@ public sealed record DailyClosureResponseDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<RefundByMethodDto>? RefundsByMethod = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<RefundItemDto>? RefundItems = null);
+    IReadOnlyList<RefundItemDto>? RefundItems = null)
+{
+    // Informational billing vs. cash-rounding reconciliation. Null (omitted from JSON) keeps
+    // legacy direct mappings byte-identical; the closure service always populates them.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? GrossInvoiceSalesBsS { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? GrossInvoiceSalesUsd { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? RoundingGainBsS { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? RoundingGainUsd { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? RoundingShortfallBsS { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? RoundingShortfallUsd { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? NetRoundingAdjustmentBsS { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? NetRoundingAdjustmentUsd { get; init; }
+}
 
 /// <summary>
 /// Money Refund Wave 1 (2A): one electronic (non-physical-cash) refund payout of the closure

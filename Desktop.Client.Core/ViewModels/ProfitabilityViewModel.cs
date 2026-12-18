@@ -122,6 +122,18 @@ public partial class ProfitabilityViewModel : ObservableObject, IDisposable, ISe
 
     public decimal AccruedNetSalesValue => _summary?.Accrued.NetSales ?? 0m;
 
+    public decimal AccruedSettlementAdjustmentsValue => _summary?.Accrued.SettlementAdjustments ?? 0m;
+
+    public decimal RealizedSettlementAdjustmentsValue => _summary?.Realized.SettlementAdjustments ?? 0m;
+
+    public bool AjustesRedondeoIsPositive => AccruedSettlementAdjustmentsValue > 0m;
+
+    public bool AjustesRedondeoIsNegative => AccruedSettlementAdjustmentsValue < 0m;
+
+    public string AjustesRedondeoDisplay => FormatSignedMoney(AccruedSettlementAdjustmentsValue);
+
+    public string RealizedAjustesRedondeoDisplay => FormatSignedMoney(RealizedSettlementAdjustmentsValue);
+
     public string UtilidadDevengadaDisplay => FormatMoney(AccruedNetProfitValue);
 
     public string UtilidadPercibidaDisplay => FormatMoney(RealizedNetProfitValue);
@@ -316,6 +328,12 @@ public partial class ProfitabilityViewModel : ObservableObject, IDisposable, ISe
         return string.IsNullOrWhiteSpace(symbol) ? formatted : $"{symbol} {formatted}";
     }
 
+    private string FormatSignedMoney(decimal value)
+    {
+        var formatted = FormatMoney(Math.Abs(value));
+        return value > 0m ? $"+{formatted}" : value < 0m ? $"-{formatted}" : formatted;
+    }
+
     private static string FormatPercent(decimal value) => $"{CurrencyDisplay.Number(value, 2)} %";
 
     private void ApplySummary(ProfitabilitySummaryClientDto summary)
@@ -346,6 +364,12 @@ public partial class ProfitabilityViewModel : ObservableObject, IDisposable, ISe
         OnPropertyChanged(nameof(RealizedNetProfitValue));
         OnPropertyChanged(nameof(AccruedGrossProfitValue));
         OnPropertyChanged(nameof(AccruedNetSalesValue));
+        OnPropertyChanged(nameof(AccruedSettlementAdjustmentsValue));
+        OnPropertyChanged(nameof(RealizedSettlementAdjustmentsValue));
+        OnPropertyChanged(nameof(AjustesRedondeoIsPositive));
+        OnPropertyChanged(nameof(AjustesRedondeoIsNegative));
+        OnPropertyChanged(nameof(AjustesRedondeoDisplay));
+        OnPropertyChanged(nameof(RealizedAjustesRedondeoDisplay));
         OnPropertyChanged(nameof(UtilidadDevengadaDisplay));
         OnPropertyChanged(nameof(UtilidadPercibidaDisplay));
         OnPropertyChanged(nameof(VentasNetasDisplay));

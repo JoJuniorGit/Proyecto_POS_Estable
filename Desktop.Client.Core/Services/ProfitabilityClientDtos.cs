@@ -113,6 +113,9 @@ public sealed class ProfitabilityAccruedClientDto
 
     public decimal Returns { get; set; }
 
+    /// <summary>Ajustes de redondeo firmados ya incluidos en NetSales/GrossProfit/NetProfit.</summary>
+    public decimal SettlementAdjustments { get; set; }
+
     public decimal NetSales { get; set; }
 
     public decimal KnownCostRevenue { get; set; }
@@ -143,6 +146,9 @@ public sealed class ProfitabilityAccruedClientDto
 public sealed class ProfitabilityRealizedClientDto
 {
     public decimal CollectedRevenue { get; set; }
+
+    /// <summary>Ajustes de redondeo informativos; CollectedRevenue ya usa cobros reales netos.</summary>
+    public decimal SettlementAdjustments { get; set; }
 
     public decimal KnownCostCollectedRevenue { get; set; }
 
@@ -224,6 +230,8 @@ public sealed class ProfitabilitySeriesPointClientDto
     public decimal AccruedNetSales { get; set; }
 
     public decimal RealizedCollectedRevenue { get; set; }
+
+    public decimal SettlementAdjustments { get; set; }
 }
 
 public sealed class PaymentMethodBreakdownClientDto
@@ -290,6 +298,8 @@ public sealed class SellerBreakdownClientDto
     public decimal NetSales { get; set; }
 
     public decimal GrossProfit { get; set; }
+
+    public decimal SettlementAdjustments { get; set; }
 }
 
 public sealed class ProfitabilityAlertClientDto

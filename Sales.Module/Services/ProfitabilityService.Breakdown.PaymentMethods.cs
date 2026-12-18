@@ -379,7 +379,7 @@ public partial class ProfitabilityService
             var amount = isSingle ? collection.AmountLocal : collection.AmountUsd;
             var collected = amount * metrics.PaymentShare;
             var profit = metrics.HasFullCoverage
-                ? amount * metrics.PaymentShare - amount * metrics.CogsShare
+                ? amount * metrics.PaymentShare - metrics.CogsFor(amount)
                 : 0m;
             AddSeriesAmounts(buckets, collection.EventAtUtc, timeZone, filter.GroupBy,
                 realizedCollectedRevenue: collected, realizedNetProfit: profit);
@@ -396,7 +396,7 @@ public partial class ProfitabilityService
             var attributed = amount * metrics.RefundShare;
             var profitEffect = metrics.HasFullCoverage
                 ? (refund.IsPhase2Return
-                    ? -attributed + (amount * metrics.CogsShare) - refund.MermaCogs
+                    ? -attributed + metrics.CogsFor(amount) - refund.MermaCogs
                     : -attributed)
                 : 0m;
             AddSeriesAmounts(buckets, refund.EventAtUtc, timeZone, filter.GroupBy,

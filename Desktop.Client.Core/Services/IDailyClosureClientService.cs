@@ -205,6 +205,16 @@ public class DailyClosureDto
 
     /// <summary>S4/S7: non-physical change payouts ("electronicChangeOutflows") of the shift.</summary>
     public List<ElectronicChangeOutflowClientDto> ElectronicChangeOutflows { get; set; } = new();
+
+    // Informational billing vs. cash-rounding summary (null on legacy payloads).
+    public decimal? GrossInvoiceSalesBsS { get; set; }
+    public decimal? GrossInvoiceSalesUsd { get; set; }
+    public decimal? RoundingGainBsS { get; set; }
+    public decimal? RoundingGainUsd { get; set; }
+    public decimal? RoundingShortfallBsS { get; set; }
+    public decimal? RoundingShortfallUsd { get; set; }
+    public decimal? NetRoundingAdjustmentBsS { get; set; }
+    public decimal? NetRoundingAdjustmentUsd { get; set; }
 }
 
 public class ClosureDetailDto
@@ -312,6 +322,14 @@ public class DailyClosureCashierBreakdownUserClientDto
     public decimal PettyCashUsd { get; set; }
     public decimal NetExpectedLocal { get; set; }
     public decimal NetExpectedUsd { get; set; }
+    public decimal GrossInvoiceSalesLocal { get; set; }
+    public decimal GrossInvoiceSalesUsd { get; set; }
+    public decimal RoundingGainLocal { get; set; }
+    public decimal RoundingGainUsd { get; set; }
+    public decimal RoundingShortfallLocal { get; set; }
+    public decimal RoundingShortfallUsd { get; set; }
+    public decimal NetRoundingAdjustmentLocal { get; set; }
+    public decimal NetRoundingAdjustmentUsd { get; set; }
     public List<CashierBreakdownMethodClientDto> MethodBreakdown { get; set; } = new();
 }
 
@@ -330,6 +348,14 @@ public class DailyClosureCashierBreakdownTotalsClientDto
     public decimal PettyCashUsd { get; set; }
     public decimal NetExpectedLocal { get; set; }
     public decimal NetExpectedUsd { get; set; }
+    public decimal GrossInvoiceSalesLocal { get; set; }
+    public decimal GrossInvoiceSalesUsd { get; set; }
+    public decimal RoundingGainLocal { get; set; }
+    public decimal RoundingGainUsd { get; set; }
+    public decimal RoundingShortfallLocal { get; set; }
+    public decimal RoundingShortfallUsd { get; set; }
+    public decimal NetRoundingAdjustmentLocal { get; set; }
+    public decimal NetRoundingAdjustmentUsd { get; set; }
     public List<CashierBreakdownMethodClientDto> MethodBreakdown { get; set; } = new();
 }
 

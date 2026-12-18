@@ -181,6 +181,42 @@ export function resolveDetailCurrency(detail, localCurrencyCode = null) {
     ?? localCurrencyCode;
 }
 
+export function formatSignedCurrency(value, formatter) {
+  const numeric = Number(value) || 0;
+  if (numeric === 0) return formatter(0);
+  return `${numeric < 0 ? '-' : '+'}${formatter(Math.abs(numeric))}`;
+}
+
+/**
+ * Block B: informational billing vs. cash rounding summary of the closed shift. Null on
+ * legacy payloads keeps the Reporte Z block hidden. Never feeds expected drawer totals.
+ */
+export function resolveReportRoundingSummary(report) {
+  if (!report || typeof report !== 'object') return null;
+  const rawGross = report.grossInvoiceSalesBsS ?? report.GrossInvoiceSalesBsS;
+  const rawNet = report.netRoundingAdjustmentBsS ?? report.NetRoundingAdjustmentBsS;
+  if (rawGross === undefined || rawGross === null || rawNet === undefined || rawNet === null) {
+    return null;
+  }
+
+  const gross = Number(rawGross) || 0;
+  const net = Number(rawNet) || 0;
+  const gain = Number(report.roundingGainBsS ?? report.RoundingGainBsS) || 0;
+  const shortfall = Number(report.roundingShortfallBsS ?? report.RoundingShortfallBsS) || 0;
+  const grossUsd = Number(report.grossInvoiceSalesUsd ?? report.GrossInvoiceSalesUsd) || 0;
+  const netUsd = Number(report.netRoundingAdjustmentUsd ?? report.NetRoundingAdjustmentUsd) || 0;
+  return {
+    gross,
+    net,
+    gain,
+    shortfall,
+    collected: gross + net,
+    grossUsd,
+    netUsd,
+    collectedUsd: grossUsd + netUsd,
+  };
+}
+
 /** S7: prefers the server status and otherwise applies per-currency tolerance. */
 export function resolveClosureDetailStatus(detail, { localCurrencyCode = null, tolerances = null } = {}) {
   const rawStatus = typeof detail?.status === 'string' ? detail.status.trim().toLowerCase() : '';
@@ -224,6 +260,7 @@ function RegisterClosePageContent() {
   const {
     profile,
     primaryCurrencyCode,
+    formatPrimary,
     formatSecondary,
     symbolFor,
   } = useMonetaryProfile();
@@ -566,6 +603,7 @@ function RegisterClosePageContent() {
       : (Array.isArray(zReport.ElectronicChangeOutflows) ? zReport.ElectronicChangeOutflows : []);
     const rawObservation = zReport.observation ?? zReport.Observation;
     const closureObservation = typeof rawObservation === 'string' ? rawObservation.trim() : '';
+    const roundingSummary = resolveReportRoundingSummary(zReport);
     const formatOutflowDate = (value) => {
       if (!value) return '—';
       const date = new Date(value);
@@ -619,6 +657,44 @@ function RegisterClosePageContent() {
               )}
             </div>
           </div>
+
+          {/* Block B: informational Facturado ± Ajuste de redondeo = Cobrado. Only rendered
+              after the closure exists, so the Cashier pre-close blind form stays untouched. */}
+          {roundingSummary && (
+            <div className="border rounded p-3 mb-4" data-testid="reporte-z-rounding-summary">
+              <div className="font-bold text-sm mb-2">Resumen de facturación y redondeo (informativo)</div>
+              <div className="grid grid-1 sm:grid-3 gap-2 text-sm">
+                <div>
+                  <div className="text-muted text-xs">Facturado nominal</div>
+                  <div className="font-mono font-bold">{formatSecondary(roundingSummary.gross)}</div>
+                  {isDual && (
+                    <div className="text-muted text-xs font-mono">{formatPrimary(roundingSummary.grossUsd)}</div>
+                  )}
+                </div>
+                <div>
+                  <div className="text-muted text-xs">Ajustes de Redondeo</div>
+                  <div className="font-mono font-bold">
+                    {formatSignedCurrency(roundingSummary.net, formatSecondary)}
+                  </div>
+                  <div className="text-muted text-xs">
+                    Ganancia: +{formatSecondary(roundingSummary.gain)} · Faltante: -{formatSecondary(roundingSummary.shortfall)}
+                  </div>
+                  {isDual && (
+                    <div className="text-muted text-xs font-mono">
+                      {formatSignedCurrency(roundingSummary.netUsd, formatPrimary)}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div className="text-muted text-xs">Cobrado (Facturado ± ajuste)</div>
+                  <div className="font-mono font-bold">{formatSecondary(roundingSummary.collected)}</div>
+                  {isDual && (
+                    <div className="text-muted text-xs font-mono">{formatPrimary(roundingSummary.collectedUsd)}</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Residual 8.187-8.188: arqueo físico USD del cierre. Tras registrar el cierre el
               esperado y la diferencia se muestran a cualquier rol; el cierre ciego aplica solo
