@@ -140,9 +140,20 @@ public static class ApiErrorParser
                 return body;
             }
 
-            foreach (var property in new[] { "message", "detail", "title", "Message", "Detail", "Title", "errors" })
+            // ValidationProblemDetails: los errores por campo son la causa real; el title genérico
+            // ("One or more validation errors occurred.") o un message de resumen nunca los tapan.
+            if (TryGetProperty(doc.RootElement, "errors", out var errorsElement))
             {
-                if (doc.RootElement.TryGetProperty(property, out var element) &&
+                var fieldErrors = ExtractErrorMessages(errorsElement);
+                if (fieldErrors.Count > 0)
+                {
+                    return string.Join("; ", fieldErrors);
+                }
+            }
+
+            foreach (var property in new[] { "message", "detail", "title" })
+            {
+                if (TryGetProperty(doc.RootElement, property, out var element) &&
                     element.ValueKind == System.Text.Json.JsonValueKind.String &&
                     !string.IsNullOrWhiteSpace(element.GetString()))
                 {
@@ -156,5 +167,45 @@ public static class ApiErrorParser
         {
             return body;
         }
+    }
+
+    private static System.Collections.Generic.List<string> ExtractErrorMessages(System.Text.Json.JsonElement errorsElement)
+    {
+        var messages = new System.Collections.Generic.List<string>();
+
+        void AddValue(System.Text.Json.JsonElement value)
+        {
+            if (value.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                var text = value.GetString();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    messages.Add(text.Trim());
+                }
+                return;
+            }
+
+            if (value.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var item in value.EnumerateArray())
+                {
+                    AddValue(item);
+                }
+            }
+        }
+
+        if (errorsElement.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            foreach (var property in errorsElement.EnumerateObject())
+            {
+                AddValue(property.Value);
+            }
+        }
+        else
+        {
+            AddValue(errorsElement);
+        }
+
+        return messages;
     }
 }

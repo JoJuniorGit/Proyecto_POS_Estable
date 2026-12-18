@@ -147,6 +147,32 @@ public class ApiErrorParserThrowMappedTests
     }
 
     [Fact]
+    public async Task ThrowMappedAsync_ValidationProblemDetails_ReturnsFieldErrorsInsteadOfGenericTitle()
+    {
+        using var response = CreateResponse(
+            HttpStatusCode.BadRequest,
+            """{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"errors":{"Phone":["Formato de teléfono inválido. Use 11 dígitos, por ejemplo 0412-1234567."]}}""");
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(
+            () => ApiErrorParser.ThrowMappedAsync(response, Fallback));
+
+        Assert.Equal("Formato de teléfono inválido. Use 11 dígitos, por ejemplo 0412-1234567.", ex.Message);
+    }
+
+    [Fact]
+    public async Task ThrowMappedAsync_ValidationErrorsWithGenericMessage_ReturnsFieldErrors()
+    {
+        using var response = CreateResponse(
+            HttpStatusCode.BadRequest,
+            """{"message":"Validación fallida en los datos enviados.","errors":{"CedulaOrRif":["Formato de cédula o RIF inválido."],"Name":["El nombre debe tener entre 2 y 50 caracteres."]}}""");
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(
+            () => ApiErrorParser.ThrowMappedAsync(response, Fallback));
+
+        Assert.Equal("Formato de cédula o RIF inválido.; El nombre debe tener entre 2 y 50 caracteres.", ex.Message);
+    }
+
+    [Fact]
     public async Task ThrowMappedAsync_ConflictWithClaimBodyAndClaimHandler_ThrowsClaimConflictException()
     {
         using var response = CreateResponse(HttpStatusCode.Conflict, """{"error":"ResourceLocked","detail":"bloqueado por otra caja"}""");

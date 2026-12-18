@@ -303,9 +303,13 @@ public partial class CustomerPickerViewModel : ObservableObject, IDisposable
         if (string.IsNullOrWhiteSpace(NewName))
             return "El Nombre o Razón Social es obligatorio.";
 
-        return NewName.Trim().Length > 50
-            ? "El Nombre o Razón Social no puede exceder los 50 caracteres."
-            : null;
+        int length = NewName.Trim().Length;
+        if (length > 50)
+            return "El Nombre o Razón Social no puede exceder los 50 caracteres.";
+        if (length < 2)
+            return "El Nombre o Razón Social debe tener entre 2 y 50 caracteres.";
+
+        return null;
     }
 
     private string? ValidatePhone()

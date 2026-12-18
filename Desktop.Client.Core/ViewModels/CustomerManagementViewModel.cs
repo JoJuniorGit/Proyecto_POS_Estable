@@ -284,13 +284,13 @@ public partial class CustomerManagementViewModel : ObservableObject, IDisposable
             return $"{firstChar}-{digits}";
         }
 
-        if (digits.Length > 10)
+        if (digits.Length > 9)
         {
-            digits = digits.Substring(0, 10);
+            digits = digits.Substring(0, 9);
         }
 
         return digits.Length > 8
-            ? $"{firstChar}-{digits.Substring(0, 8)}-{digits.Substring(8)}"
+            ? $"{firstChar}-{digits.Substring(0, 8)}-{digits.Substring(8, 1)}"
             : $"{firstChar}-{digits}";
     }
 

@@ -77,7 +77,7 @@ public class AuthClientContractTests
     }
 
     [Fact]
-    public async Task CreateUserAsync_WhenValidationProblemDetailsWithoutMessage_ReturnsTitle()
+    public async Task CreateUserAsync_WhenValidationProblemDetailsWithoutMessage_ReturnsFieldError()
     {
         const string body = "{\"type\":\"https://tools.ietf.org/html/rfc9110#section-15.5.1\",\"title\":\"One or more validation errors occurred.\",\"status\":400,\"errors\":{\"Cedula\":[\"The Cedula field is required.\"]}}";
 
@@ -90,7 +90,7 @@ public class AuthClientContractTests
         }));
 
         Assert.IsNotType<JsonException>(ex);
-        Assert.Equal("One or more validation errors occurred.", ex.Message);
+        Assert.Equal("The Cedula field is required.", ex.Message);
     }
 
     [Fact]

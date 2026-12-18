@@ -26,6 +26,19 @@ public partial class CustomerManagementViewModel
         ClearCreditProfileFields();
     }
 
+    private string? BuildContactAddressPayload()
+    {
+        if (!string.IsNullOrWhiteSpace(Address))
+        {
+            return Address.Trim();
+        }
+
+        // Vacío explícito limpia una dirección existente; null cuando no hay nada que preservar.
+        return IsEditing && !string.IsNullOrWhiteSpace(SelectedCustomer?.Address)
+            ? string.Empty
+            : null;
+    }
+
     [RelayCommand]
     public async Task SaveCustomerAsync()
     {
@@ -55,7 +68,14 @@ public partial class CustomerManagementViewModel
             return;
         }
 
-        if (Name.Trim().Length > 50)
+        string trimmedName = Name.Trim();
+        if (trimmedName.Length < 2)
+        {
+            CustomerModalError = "El Nombre o Razón Social debe tener entre 2 y 50 caracteres.";
+            return;
+        }
+
+        if (trimmedName.Length > 50)
         {
             CustomerModalError = "El Nombre o Razón Social no puede exceder los 50 caracteres.";
             return;
@@ -80,14 +100,15 @@ public partial class CustomerManagementViewModel
         try
         {
             string savedName;
+            string? addressPayload = BuildContactAddressPayload();
             if (IsEditing && SelectedCustomer != null)
             {
                 var updated = await _salesService.UpdateCustomerAsync(SelectedCustomer.Id, new UpdateCustomerDto
                 {
-                    CedulaOrRif = CedulaOrRif.Trim(),
-                    Name = Name.Trim(),
+                    CedulaOrRif = CedulaOrRif.Trim().ToUpperInvariant(),
+                    Name = trimmedName,
                     Phone = Phone.Trim(),
-                    Address = Address?.Trim() ?? string.Empty,
+                    Address = addressPayload,
                     CreditLimitUSD = creditLimit,
                     IsActive = IsActive
                 });
@@ -97,10 +118,10 @@ public partial class CustomerManagementViewModel
             {
                 var created = await _salesService.CreateCustomerAsync(new CreateCustomerDto
                 {
-                    CedulaOrRif = CedulaOrRif.Trim(),
-                    Name = Name.Trim(),
+                    CedulaOrRif = CedulaOrRif.Trim().ToUpperInvariant(),
+                    Name = trimmedName,
                     Phone = Phone.Trim(),
-                    Address = Address?.Trim() ?? string.Empty,
+                    Address = addressPayload,
                     CreditLimitUSD = creditLimit
                 });
                 savedName = created.Name;
@@ -154,10 +175,10 @@ public partial class CustomerManagementViewModel
         {
             var updated = await _salesService.UpdateCustomerAsync(SelectedCustomer.Id, new UpdateCustomerDto
             {
-                CedulaOrRif = CedulaOrRif.Trim(),
+                CedulaOrRif = CedulaOrRif.Trim().ToUpperInvariant(),
                 Name = Name.Trim(),
                 Phone = Phone.Trim(),
-                Address = Address?.Trim() ?? string.Empty,
+                Address = BuildContactAddressPayload(),
                 CreditLimitUSD = DesktopMoneyParser.ParseOrZero(CreditLimitText),
                 IsActive = newStatus
             });
