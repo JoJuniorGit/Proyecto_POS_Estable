@@ -81,7 +81,7 @@ describe('DailyClosureCashierBreakdownView [Model A S4]', () => {
     assert.doesNotMatch(html, /U13\.00/);
   });
 
-  it('renders Facturado, Ajustes de Redondeo and Cobrado from invoice/rounding fields', () => {
+  it('renders Facturado, Ajustes de Redondeo and Facturado neto de redondeo from invoice/rounding fields', () => {
     const roundingRow = {
       ...userRow,
       grossInvoiceSalesLocal: 763,
@@ -102,7 +102,8 @@ describe('DailyClosureCashierBreakdownView [Model A S4]', () => {
 
     assert.match(html, /Facturado:/);
     assert.match(html, /Ajustes de Redondeo:/);
-    assert.match(html, /Cobrado:/);
+    assert.match(html, /Facturado neto de redondeo:/);
+    assert.doesNotMatch(html, /Cobrado:/);
     assert.match(html, /L763\.00/);
     assert.match(html, /-L6\.00/);
     assert.match(html, /L757\.00/);

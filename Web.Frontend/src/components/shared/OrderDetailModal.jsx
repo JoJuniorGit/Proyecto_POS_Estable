@@ -36,8 +36,9 @@ export default function OrderDetailModal({
   const items = Array.isArray(detail.items) ? detail.items : [];
   const payments = Array.isArray(detail.payments) ? detail.payments : [];
   const returns = Array.isArray(detail.salesReturns) ? detail.salesReturns : [];
-  const roundingAdjustment = Number(detail.roundingAdjustment) || 0;
-  const hasRoundingAdjustment = detail.hasRoundingAdjustment === true || roundingAdjustment !== 0;
+  const isCredit = Boolean(detail.isCredit || detail.creditBadgeLabel);
+  const roundingAdjustment = isCredit ? 0 : (Number(detail.roundingAdjustment) || 0);
+  const hasRoundingAdjustment = !isCredit && (detail.hasRoundingAdjustment === true || roundingAdjustment !== 0);
   const finalPaidAmountBsS = Number(detail.finalPaidAmountBsS) || 0;
   const formatSignedLocal = (value) => {
     const numeric = Number(value) || 0;

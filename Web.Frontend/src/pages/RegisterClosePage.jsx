@@ -672,7 +672,7 @@ function RegisterClosePageContent() {
             </div>
           </div>
 
-          {/* Block B: informational Facturado ± Ajuste de redondeo = Cobrado. Only rendered
+          {/* Block B: informational Facturado ± Ajuste de redondeo = Facturado neto de redondeo. Only rendered
               after the closure exists, so the Cashier pre-close blind form stays untouched. */}
           {roundingSummary && (
             <div className="border rounded p-3 mb-4" data-testid="reporte-z-rounding-summary">
@@ -700,7 +700,7 @@ function RegisterClosePageContent() {
                   )}
                 </div>
                 <div>
-                  <div className="text-muted text-xs">Cobrado (Facturado ± ajuste)</div>
+                  <div className="text-muted text-xs">Facturado neto de redondeo</div>
                   <div className="font-mono font-bold">{formatSecondary(roundingSummary.collected)}</div>
                   {isDual && (
                     <div className="text-muted text-xs font-mono">{formatPrimary(roundingSummary.collectedUsd)}</div>

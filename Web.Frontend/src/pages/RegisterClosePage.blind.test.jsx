@@ -939,11 +939,12 @@ describe('RegisterClosePage — Cashier blind flow', () => {
     assert.match(text, /REF-DEV-1/);
     assert.match(text, /Observación del cierre/);
     assert.match(text, /Faltante de Bs\.S verificado con supervisor/);
-    // Block B: informational Facturado ± Ajuste de redondeo = Cobrado on the closed Reporte Z.
+    // Block B: informational Facturado ± Ajuste de redondeo = Facturado neto de redondeo on the closed Reporte Z.
     assert.match(text, /Resumen de facturación y redondeo/);
     assert.match(text, /Facturado nominal/);
     assert.match(text, /Ajustes de Redondeo/);
-    assert.match(text, /Cobrado \(Facturado ± ajuste\)/);
+    assert.match(text, /Facturado neto de redondeo/);
+    assert.doesNotMatch(text, /Cobrado \(Facturado ± ajuste\)/);
     assert.match(text, /763/);
     assert.match(text, /757/);
     // Bs.S tolerance 5.00 keeps a 4.00 difference balanced (never the USD 0.05 threshold).

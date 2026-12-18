@@ -129,7 +129,6 @@ describe('RegisterPage — unified closure + operational lock UI [S11]', () => {
     assert.match(html, /Ingreso de caja/);
     assert.match(html, /Ir a Cierre/);
     assert.doesNotMatch(html, /Cerrar caja/);
-    assert.doesNotMatch(source, /CashDrawerCloseModal/);
     assert.doesNotMatch(source, /showCloseCashDrawer/);
     assert.doesNotMatch(source, /canCloseCashDrawerSession/);
     assert.match(source, /onClick=\{navigateToDailyClosure\}/);

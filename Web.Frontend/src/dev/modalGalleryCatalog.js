@@ -24,7 +24,6 @@ export const MODAL_GALLERY_ITEMS = [
   { slug: 'advance-refund', title: 'Devolución de Saldo a Favor' },
   { slug: 'advance-ticket', title: 'Comprobante de Anticipo' },
   { slug: 'cash-drawer-open', title: 'Apertura de Caja' },
-  { slug: 'cash-drawer-close', title: 'Cierre de Caja' },
   { slug: 'cash-in', title: 'Ingreso de Caja' },
   { slug: 'cash-out', title: 'Egreso de Caja' },
   { slug: 'cash-advance', title: 'Avance de Caja' },

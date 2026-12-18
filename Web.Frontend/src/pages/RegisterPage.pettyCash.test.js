@@ -91,7 +91,6 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     }
     assert.match(source, /window\.location\.hash = 'closing'/);
     assert.match(source, /navigateToDailyClosure/);
-    assert.doesNotMatch(source, /CashDrawerCloseModal/);
     assert.doesNotMatch(source, /showCloseCashDrawer/);
   });
 
@@ -112,7 +111,6 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     assert.match(source, /PettyCashPanel/);
     assert.match(source, /PettyCashExpenseModal/);
     assert.match(source, /PettyCashCancelModal/);
-    assert.doesNotMatch(source, /CashDrawerCloseModal/);
     assert.doesNotMatch(source, /showCloseCashDrawer/);
     assert.doesNotMatch(source, /canCloseCashDrawerSession/);
     assert.doesNotMatch(source, /Cerrar caja/);

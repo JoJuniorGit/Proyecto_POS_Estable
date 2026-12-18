@@ -80,7 +80,7 @@ function BreakdownRow({ row, formatLocal, formatUsd, showUsd = true }) {
             <div className="text-xs text-muted" data-testid="breakdown-row-rounding-summary">
               Facturado: {formatLocal(row?.grossInvoiceSalesLocal)}
               {' · '}Ajustes: {formatSignedAmount(row?.netRoundingAdjustmentLocal, formatLocal)}
-              {' · '}Cobrado: {formatLocal(collectedLocal)}
+              {' · '}Facturado neto de redondeo: {formatLocal(collectedLocal)}
             </div>
           )}
         </td>
@@ -162,7 +162,7 @@ export function DailyClosureCashierBreakdownView({
           </span>
           {' · '}
           <span>
-            <strong>Cobrado:</strong> {formatLocal(collectedLocal)}
+            <strong>Facturado neto de redondeo:</strong> {formatLocal(collectedLocal)}
             {showUsd && <> · {formatUsd(collectedUsd)}</>}
           </span>
         </div>

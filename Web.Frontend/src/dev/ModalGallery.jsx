@@ -26,7 +26,6 @@ import RegisterAdvanceModal from '../components/credit/RegisterAdvanceModal';
 import AdvanceCashRefundModal from '../components/credit/AdvanceCashRefundModal';
 import AdvanceTicketModal from '../components/credit/AdvanceTicketModal';
 import CashDrawerOpenModal from '../components/register/CashDrawerOpenModal';
-import CashDrawerCloseModal from '../components/register/CashDrawerCloseModal';
 import CashInModal from '../components/register/CashInModal';
 import CashOutModal from '../components/register/CashOutModal';
 import CashAdvanceModal from '../components/register/CashAdvanceModal';
@@ -216,19 +215,6 @@ function renderModal(slug) {
       return <AdvanceTicketModal isOpen onClose={noop} ticket={advanceTicket} />;
     case 'cash-drawer-open':
       return <CashDrawerOpenModal isOpen onClose={noop} exchangeRate={50} onSuccess={noop} />;
-    case 'cash-drawer-close':
-      return (
-        <CashDrawerCloseModal
-          isOpen
-          onClose={noop}
-          exchangeRate={50}
-          expectedCashBsS={7500}
-          expectedCashUsd={100}
-          physicalMethodBalances={cashPhysicalMethods}
-          role="Admin"
-          onSuccess={noop}
-        />
-      );
     case 'cash-in':
       return (
         <CashInModal

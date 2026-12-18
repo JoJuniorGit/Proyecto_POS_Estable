@@ -232,7 +232,7 @@ export default function ShiftCloseControls({ locks, user = null, onLocksUpdated 
                 {!locked && (
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm scc-action-btn"
+                    className={`btn ${control.key === 'sales' ? 'btn-primary' : 'btn-outline'} btn-sm scc-action-btn`}
                     data-testid={`shift-close-${control.key}-lock-btn`}
                     disabled={isBusy || !canLock}
                     title={!canLock ? SHIFT_LOCK_MESSAGES.lockForbidden : undefined}

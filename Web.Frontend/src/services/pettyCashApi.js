@@ -159,42 +159,6 @@ export async function openCashDrawerSession(payload = {}, options = {}) {
     buildAuthorizationOptions({ idempotencyKey, signal: requestOptions.signal }));
 }
 
-/**
- * Cierre de la sesión de caja con conteo USD opcional (T2b, S2). El conteo Bs.S es obligatorio y
- * `actualClosingBalanceUsd` viaja null cuando no se informa: el comportamiento previo se conserva.
- */
-export async function closeCashDrawerSession(payload = {}, options = {}) {
-  const requestOptions = options && typeof options.aborted === 'boolean'
-    ? { signal: options }
-    : (options || {});
-  const idempotencyKey = requestOptions.idempotencyKey || createIdempotencyKey();
-  const rawUsd = payload?.actualClosingBalanceUsd;
-  const hasUsd = rawUsd !== null && rawUsd !== undefined && rawUsd !== ''
-    && Number.isFinite(Number(rawUsd));
-  const rawSessionId = payload?.expectedSessionId;
-  const hasExpectedSessionId = rawSessionId !== null && rawSessionId !== undefined && rawSessionId !== ''
-    && typeof rawSessionId !== 'boolean' && String(rawSessionId).trim() !== ''
-    && Number.isInteger(Number(rawSessionId));
-
-  // Model A (S2): next-shift opening fund; blank/absent => null (legacy), 0 stays 0.
-  const normalizeOpeningFund = (value) => {
-    if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) {
-      return null;
-    }
-    const amount = Number(value);
-    return Number.isFinite(amount) && amount >= 0 ? amount : null;
-  };
-
-  return await api.post('/api/cashdrawer/close', {
-    actualClosingBalanceLocal: Number(payload?.actualClosingBalanceLocal) || 0,
-    currentExchangeRate: Number(payload?.currentExchangeRate) || 0,
-    actualClosingBalanceUsd: hasUsd ? Number(rawUsd) : null,
-    nextOpeningFundLocal: normalizeOpeningFund(payload?.nextOpeningFundLocal),
-    nextOpeningFundUsd: normalizeOpeningFund(payload?.nextOpeningFundUsd),
-    ...(hasExpectedSessionId ? { expectedSessionId: Number(rawSessionId) } : {}),
-  }, buildAuthorizationOptions({ idempotencyKey, signal: requestOptions.signal }));
-}
-
 /** true cuando el error es el 403 del gate de caja chica (authorizationAction explícito). */
 export function isPettyCashAuthorizationError(error) {
   return error?.authorizationAction === PETTY_CASH_AUTHORIZATION_ACTION

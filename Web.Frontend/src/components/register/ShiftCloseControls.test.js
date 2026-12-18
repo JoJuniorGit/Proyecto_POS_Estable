@@ -330,6 +330,12 @@ describe('ShiftCloseControls — mounted behavior [S11]', () => {
     assert.match(AUTO_UNLOCK_HELP, /siguiente turno/);
     assert.strictEqual(byTestId('shift-close-sales-unlock-btn'), undefined);
     assert.strictEqual(byTestId('shift-close-cash-unlock-btn'), undefined);
+
+    const salesLockClass = getButtonByTestId('shift-close-sales-lock-btn').getAttribute('class') || '';
+    const cashLockClass = getButtonByTestId('shift-close-cash-lock-btn').getAttribute('class') || '';
+    assert.match(salesLockClass, /\bbtn-primary\b/);
+    assert.doesNotMatch(cashLockClass, /\bbtn-primary\b/);
+    assert.match(cashLockClass, /\bbtn-outline\b/);
   });
 
   it('4. toggles Sales and Cash independently with exact payloads and updates badges from the response', async () => {

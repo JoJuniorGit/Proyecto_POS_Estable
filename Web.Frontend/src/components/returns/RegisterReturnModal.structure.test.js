@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeCxcReducedBsS } from './RegisterReturnModal.jsx';
+import { computeCxcReducedBsS, resolveRefundableCapSummary } from './RegisterReturnModal.jsx';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const jsx = fs.readFileSync(path.resolve(__dirname, 'RegisterReturnModal.jsx'), 'utf-8');
@@ -105,5 +105,55 @@ describe('RegisterReturnModal — estructura del rediseño (S5/S7/S8/S9/S11)', (
     assert.match(jsx, /computeCxcReducedBsS\(cxcReducedUsd, rate\)/);
     assert.match(jsx, /rr-kpi-secondary/);
     assert.match(css, /\.rr-kpi-secondary\s*\{/);
+  });
+
+  it('10. muestra refundableCapBsS y unpaidSettlementShortfallBsS solo cuando existe brecha y usa tasa histórica', () => {
+    assert.equal(resolveRefundableCapSummary(null, 50), null);
+    assert.equal(
+      resolveRefundableCapSummary({ refundableCapBsS: 757, unpaidSettlementShortfallBsS: 0, originalExchangeRate: 50 }, 50),
+      null
+    );
+
+    const summary = resolveRefundableCapSummary(
+      {
+        refundableCapBsS: 757,
+        unpaidSettlementShortfallBsS: 6,
+        originalExchangeRate: 50,
+      },
+      50
+    );
+    assert.deepEqual(summary, {
+      refundableCapBsS: 757,
+      unpaidSettlementShortfallBsS: 6,
+      refundableCapUsd: 15.14,
+      unpaidSettlementShortfallUsd: 0.12,
+    });
+
+    // Sin rate explícita cae a la tasa histórica del preview (no tasa del día).
+    const fallbackRate = resolveRefundableCapSummary({
+      refundableCapBsS: 940,
+      unpaidSettlementShortfallBsS: 47,
+      originalExchangeRate: 940,
+    });
+    assert.deepEqual(fallbackRate, {
+      refundableCapBsS: 940,
+      unpaidSettlementShortfallBsS: 47,
+      refundableCapUsd: 1,
+      unpaidSettlementShortfallUsd: 0.05,
+    });
+
+    // Tasa inválida o cero no produce Infinity/NaN.
+    assert.deepEqual(
+      resolveRefundableCapSummary({ refundableCapBsS: 100, unpaidSettlementShortfallBsS: 10 }, 0),
+      {
+        refundableCapBsS: 100,
+        unpaidSettlementShortfallBsS: 10,
+        refundableCapUsd: 0,
+        unpaidSettlementShortfallUsd: 0,
+      }
+    );
+
+    assert.match(jsx, /resolveRefundableCapSummary\(preview, rate\)/);
+    assert.match(jsx, /data-testid="return-refundable-cap-note"/);
   });
 });

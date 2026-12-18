@@ -155,9 +155,10 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
 
   // Block B: signed cash rounding residual and final paid snapshot (display-only
   // reconciliation between the nominal invoice total and the amount actually settled).
-  const roundingAdjustment = Number(source.roundingAdjustment ?? sale?.roundingAdjustment) || 0;
+  // Credit sales do not carry cash rounding adjustments.
+  const roundingAdjustment = isCredit ? 0 : (Number(source.roundingAdjustment ?? sale?.roundingAdjustment) || 0);
   const finalPaidAmountBsS = Number(source.finalPaidAmountBsS ?? sale?.finalPaidAmountBsS) || 0;
-  const hasRoundingAdjustment = roundingAdjustment !== 0;
+  const hasRoundingAdjustment = !isCredit && roundingAdjustment !== 0;
 
   return {
     title: `Factura N° ${invoice}`,
@@ -166,6 +167,7 @@ export function buildHistoryDetailModel(sale, detail, { isLoading = false, error
     statusTone: status.tone,
     returnBadgeLabel,
     creditBadgeLabel: isCredit ? 'Crédito' : null,
+    isCredit,
     creditStatusLabel,
     creditBalanceLocal,
     creditBalancePrimary,
@@ -516,7 +518,7 @@ const handlePageChange = (newPage) => {
       primary: accumulator.primary + Number(effectiveTotalUsd(sale) || 0),
       invoicedLocal: accumulator.invoicedLocal + (Number(sale.totalBsS) || Number(usdToBs(sale.totalUSD, sale.appliedRate || exchangeRate)) || 0),
       invoicedPrimary: accumulator.invoicedPrimary + Number(effectiveTotalUsd(sale) || 0),
-      roundingLocal: accumulator.roundingLocal + (Number(sale.roundingAdjustment) || 0),
+      roundingLocal: accumulator.roundingLocal + (sale.isCredit ? 0 : (Number(sale.roundingAdjustment) || 0)),
     }),
     { local: 0, primary: 0, invoicedLocal: 0, invoicedPrimary: 0, roundingLocal: 0 },
   );
@@ -883,7 +885,7 @@ const handlePageChange = (newPage) => {
                       <div className={isDual ? 'text-right' : ''}>
                         <span className="text-label hist-total-label">Total {localCurrencyLabel}:</span>
                         <span className="text-primary font-semibold font-mono hist-total-amnt">{formatNumberEs(totalBsS)}</span>
-                        {Number(sale.roundingAdjustment) !== 0 && (
+                        {!sale.isCredit && Number(sale.roundingAdjustment) !== 0 && (
                           <div className="text-xs text-muted">
                             Ajuste redondeo: {formatSignedAmount(sale.roundingAdjustment, formatSecondary)}
                           </div>
@@ -966,7 +968,7 @@ const handlePageChange = (newPage) => {
                             {isDual && (
                               <span className="hist-total-secondary">{formatPrimary(effectiveTotalUsd(sale))}</span>
                             )}
-                            {Number(sale.roundingAdjustment) !== 0 && (
+                            {!sale.isCredit && Number(sale.roundingAdjustment) !== 0 && (
                               <span className="hist-total-secondary" data-testid={`history-rounding-${sale.id}`}>
                                 Ajuste redondeo: {formatSignedAmount(sale.roundingAdjustment, formatSecondary)}
                               </span>
@@ -1054,7 +1056,11 @@ const handlePageChange = (newPage) => {
                   <strong>{formatPrimary(visiblePeriodTotals.invoicedPrimary)}</strong>
                 </>
               )}
-              {' · '}Ajuste redondeo <strong>{formatSignedAmount(visiblePeriodTotals.roundingLocal, formatSecondary)}</strong>
+              {visibleSales.some((sale) => !sale.isCredit) && (
+                <>
+                  {' · '}Ajuste redondeo <strong>{formatSignedAmount(visiblePeriodTotals.roundingLocal, formatSecondary)}</strong>
+                </>
+              )}
               {' · '}Cobrado (Pago final) <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
               {isDual && (
                 <>

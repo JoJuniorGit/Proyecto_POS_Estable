@@ -13,7 +13,6 @@ import {
   getPettyCashVoucher,
   getPettyCashPhysicalBalances,
   openCashDrawerSession,
-  closeCashDrawerSession,
   isPettyCashAuthorizationError,
   extractPettyCashAuthorizationContext,
   buildPettyCashAuthorizationMessage,
@@ -207,7 +206,7 @@ describe('pettyCashApi — registro, anulación, listado y saldos', () => {
   });
 });
 
-describe('pettyCashApi — cierre de sesión con conteo USD opcional (T2b/S2)', () => {
+describe('pettyCashApi — apertura de sesión (T2b/S2)', () => {
   let originalFetch;
   let fetchCalls;
 
@@ -222,106 +221,6 @@ describe('pettyCashApi — cierre de sesión con conteo USD opcional (T2b/S2)', 
 
   afterEach(() => {
     global.fetch = originalFetch;
-  });
-
-  it('8. sends actualClosingBalanceUsd: null when the optional USD count is omitted', async () => {
-    await closeCashDrawerSession(
-      { actualClosingBalanceLocal: 1250.5, currentExchangeRate: 36.5 },
-      { idempotencyKey: 'close-attempt-1' },
-    );
-
-    assert.strictEqual(fetchCalls[0].config.method, 'POST');
-    assert.strictEqual(fetchCalls[0].url, 'http://localhost:5000/api/cashdrawer/close');
-    assert.strictEqual(fetchCalls[0].config.headers['Idempotency-Key'], 'close-attempt-1');
-    assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), {
-      actualClosingBalanceLocal: 1250.5,
-      currentExchangeRate: 36.5,
-      actualClosingBalanceUsd: null,
-      nextOpeningFundLocal: null,
-      nextOpeningFundUsd: null,
-    });
-  });
-
-  it('9. maps the optional USD count into actualClosingBalanceUsd', async () => {
-    await closeCashDrawerSession({
-      actualClosingBalanceLocal: 1250.5,
-      currentExchangeRate: 36.5,
-      actualClosingBalanceUsd: 20,
-    });
-
-    assert.ok(fetchCalls[0].config.headers['Idempotency-Key']);
-    assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), {
-      actualClosingBalanceLocal: 1250.5,
-      currentExchangeRate: 36.5,
-      actualClosingBalanceUsd: 20,
-      nextOpeningFundLocal: null,
-      nextOpeningFundUsd: null,
-    });
-  });
-
-  it('9c. Model A S2: forwards nextOpeningFund blank=>null, keeps explicit 0 and values', async () => {
-    await closeCashDrawerSession({
-      actualClosingBalanceLocal: 100,
-      currentExchangeRate: 36.5,
-      nextOpeningFundLocal: 750.25,
-      nextOpeningFundUsd: '',
-    });
-    assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), {
-      actualClosingBalanceLocal: 100,
-      currentExchangeRate: 36.5,
-      actualClosingBalanceUsd: null,
-      nextOpeningFundLocal: 750.25,
-      nextOpeningFundUsd: null,
-    });
-
-    fetchCalls = [];
-    await closeCashDrawerSession({
-      actualClosingBalanceLocal: 100,
-      currentExchangeRate: 36.5,
-      nextOpeningFundLocal: 0,
-      nextOpeningFundUsd: 0,
-    });
-    const zeroBody = JSON.parse(fetchCalls[0].config.body);
-    assert.strictEqual(zeroBody.nextOpeningFundLocal, 0);
-    assert.strictEqual(zeroBody.nextOpeningFundUsd, 0);
-  });
-
-  it('9b. includes expectedSessionId when valid integer and omits it when absent or invalid', async () => {
-    await closeCashDrawerSession({
-      actualClosingBalanceLocal: 1250.5,
-      currentExchangeRate: 36.5,
-      actualClosingBalanceUsd: null,
-      expectedSessionId: 42,
-    });
-
-    assert.deepStrictEqual(JSON.parse(fetchCalls[0].config.body), {
-      actualClosingBalanceLocal: 1250.5,
-      currentExchangeRate: 36.5,
-      actualClosingBalanceUsd: null,
-      expectedSessionId: 42,
-      nextOpeningFundLocal: null,
-      nextOpeningFundUsd: null,
-    });
-
-    await closeCashDrawerSession({
-      actualClosingBalanceLocal: 100,
-      currentExchangeRate: 36.5,
-      expectedSessionId: '77',
-    });
-    assert.strictEqual(JSON.parse(fetchCalls[1].config.body).expectedSessionId, 77);
-
-    for (const invalid of [null, undefined, '', '   ', 12.5, 'abc', true]) {
-      fetchCalls = [];
-      await closeCashDrawerSession({
-        actualClosingBalanceLocal: 100,
-        currentExchangeRate: 36.5,
-        expectedSessionId: invalid,
-      });
-      assert.ok(
-        !('expectedSessionId' in JSON.parse(fetchCalls[0].config.body)),
-        `expectedSessionId must be omitted for ${String(invalid)}`
-      );
-    }
   });
 
   it('10. opens the drawer session with both currency funds', async () => {

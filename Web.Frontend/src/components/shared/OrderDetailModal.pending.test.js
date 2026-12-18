@@ -247,5 +247,13 @@ describe('OrderDetailModal — 12 order-detail (S2)', () => {
     }));
     assert.doesNotMatch(without, /order-detail-rounding-summary/);
     assert.doesNotMatch(without, /Ajuste de redondeo/);
+
+    const credit = stripSsrComments(renderDetail({
+      ...detail,
+      isCredit: true,
+      creditBadgeLabel: 'Crédito',
+    }));
+    assert.doesNotMatch(credit, /order-detail-rounding-summary/);
+    assert.doesNotMatch(credit, /Ajuste de redondeo/);
   });
 });

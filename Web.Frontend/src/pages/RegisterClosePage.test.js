@@ -98,7 +98,7 @@ describe('RegisterClosePage — perfil monetario [8.211-T4b2b2a]', () => {
     assert.ok(!/prefix=\{isUsd \? '\$' : 'Bs\.S'\}/.test(source));
   });
 
-  it('4. Reporte Z rounding summary resolves Facturado ± Ajuste = Cobrado and stays hidden on legacy payloads', () => {
+  it('4. Reporte Z rounding summary resolves Facturado ± Ajuste = Facturado neto de redondeo and stays hidden on legacy payloads', () => {
     const summary = resolveReportRoundingSummary({
       grossInvoiceSalesBsS: 763,
       grossInvoiceSalesUsd: 15.26,

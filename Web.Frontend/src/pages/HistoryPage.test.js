@@ -323,6 +323,17 @@ describe('HistoryPage — perfil monetario [8.211-T4b2b2a]', () => {
 
     const zero = buildHistoryDetailModel({ ...sale, roundingAdjustment: 0 }, { ...sale, roundingAdjustment: 0 });
     assert.strictEqual(zero.hasRoundingAdjustment, false);
+
+    const credit = buildHistoryDetailModel({ ...sale, isCredit: true }, { ...sale, isCredit: true });
+    assert.strictEqual(credit.isCredit, true);
+    assert.strictEqual(credit.hasRoundingAdjustment, false);
+    assert.strictEqual(credit.roundingAdjustment, 0);
+  });
+
+  it('14. excludes credit sales from period roundingLocal and hides rounding labels on credit rows', () => {
+    assert.match(source, /roundingLocal: accumulator\.roundingLocal \+ \(sale\.isCredit \? 0 : \(Number\(sale\.roundingAdjustment\) \|\| 0\)\)/);
+    assert.match(source, /!sale\.isCredit && Number\(sale\.roundingAdjustment\) !== 0/);
+    assert.match(source, /visibleSales\.some\(\(sale\) => !sale\.isCredit\)/);
   });
 
   it('10. keeps the sale condition filter wired to the server and the compact credit pill', () => {

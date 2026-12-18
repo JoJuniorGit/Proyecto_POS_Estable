@@ -57,6 +57,26 @@ export function computeCxcReducedBsS(cxcReducedUsd, rate) {
 }
 
 /**
+ * Tope reembolsable/acreditable en ventas históricas pagadas bajo el nominal: solo aplica
+ * cuando el servidor informa una brecha real (`unpaidSettlementShortfallBsS > 0`). El
+ * equivalente USD se calcula siempre con la tasa congelada de la factura.
+ */
+export function resolveRefundableCapSummary(preview, rate) {
+  if (!preview) return null;
+  const unpaidSettlementShortfallBsS = roundBs(Math.max(0, Number(preview.unpaidSettlementShortfallBsS) || 0));
+  if (unpaidSettlementShortfallBsS <= 0) return null;
+  const refundableCapBsS = roundBs(Math.max(0, Number(preview.refundableCapBsS) || 0));
+  const appliedRate = Number(rate ?? preview.originalExchangeRate) || 0;
+  const toHistoricalUsd = (bsS) => (appliedRate > 0 ? roundUsd4(bsS / appliedRate) : 0);
+  return {
+    refundableCapBsS,
+    unpaidSettlementShortfallBsS,
+    refundableCapUsd: toHistoricalUsd(refundableCapBsS),
+    unpaidSettlementShortfallUsd: toHistoricalUsd(unpaidSettlementShortfallBsS),
+  };
+}
+
+/**
  * Wave 2 Money Refund gate (S1/S8): "Devolución de dinero" is offered only for 100%-paid
  * sales. The server flag wins when present; a pending debt always hides it.
  */
@@ -352,6 +372,7 @@ export default function RegisterReturnModal({
   const trimmedRefundReference = normalizePaymentReference(refundReferenceNumber);
   const refundPreviewBsS = preview?.refundedLocal ?? preview?.eligibleCashRefundBsS ?? null;
   const refundPreviewUsd = preview?.refundedUsd ?? preview?.eligibleCashRefundUsd ?? null;
+  const refundableCapSummary = resolveRefundableCapSummary(preview, rate);
 
   const payoutValidationError = validateRefundPayout({
     resolutionType,
@@ -1028,6 +1049,19 @@ export default function RegisterReturnModal({
                 placeholder={requiresNotes ? 'Detalle obligatorio por merma o motivo Otro...' : 'Detalle opcional de auditoría'}
               />
             </div>
+
+            {refundableCapSummary && (
+              <div className="rr-inline-alert" role="note" data-testid="return-refundable-cap-note">
+                <span>
+                  Esta factura presenta un faltante de cobro histórico de{' '}
+                  <strong>{localSymbol} {formatNumberEs(refundableCapSummary.unpaidSettlementShortfallBsS)}</strong>
+                  {!isSingleMode && ` ($ ${formatNumberEs(refundableCapSummary.unpaidSettlementShortfallUsd)})`}.
+                  {' '}El tope máximo reembolsable o acreditable es{' '}
+                  <strong>{localSymbol} {formatNumberEs(refundableCapSummary.refundableCapBsS)}</strong>
+                  {!isSingleMode && ` ($ ${formatNumberEs(refundableCapSummary.refundableCapUsd)})`}.
+                </span>
+              </div>
+            )}
 
             {needsRegisteredCustomer && (
               <div className="rr-inline-alert">

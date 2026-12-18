@@ -63,12 +63,8 @@ describe('shiftApi.closeShift — Idempotency-Key (13A / S13)', () => {
   });
 });
 
-describe('RegisterClosePage / CashDrawerCloseModal wiring (13A / S13)', () => {
+describe('RegisterClosePage wiring (13A / S13)', () => {
   const pageSource = fs.readFileSync(path.resolve(__dirname, 'RegisterClosePage.jsx'), 'utf-8');
-  const drawerSource = fs.readFileSync(
-    path.resolve(__dirname, '../components/register/CashDrawerCloseModal.jsx'),
-    'utf-8'
-  );
 
   it('3. RegisterClosePage freezes and reuses a fingerprinted key, resetting on edit or 2xx', () => {
     assert.match(pageSource, /createIdempotentAttemptHolder\(\)/);
@@ -85,14 +81,5 @@ describe('RegisterClosePage / CashDrawerCloseModal wiring (13A / S13)', () => {
     assert.match(pageSource, /shouldRecoverClosedShift\(msg, err\.status, err\.code\)/);
     assert.match(pageSource, /isRecoveredShiftReport\(recovered, \{/);
     assert.match(pageSource, /baselineShiftId: baselineShiftIdRef\.current/);
-  });
-
-  it('5. CashDrawerCloseModal resets only on the isOpen transition, never on expectedCashBsS updates', () => {
-    assert.match(drawerSource, /createIdempotentAttemptHolder\(\)/);
-    assert.match(drawerSource, /isOpen && !wasOpenRef\.current/);
-    assert.match(drawerSource, /\}, \[isOpen\]\);/);
-    assert.match(drawerSource, /idempotencyHolderRef\.current\.getKey\(JSON\.stringify\(payload\)\)/);
-    assert.doesNotMatch(drawerSource, /\}, \[isOpen, expectedCashBsS\]\);/);
-    assert.match(drawerSource, /submitLockRef\.current/);
   });
 });
