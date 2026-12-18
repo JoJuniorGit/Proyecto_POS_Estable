@@ -22750,3 +22750,25 @@ D. RESIDUAL
 D1. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta compuerta; no hubo paquetes nuevos ni migraciones.
 D2. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a d9094e4 (este commit de docs).
 D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXXIX: RONDA 24 (integridad de liquidacion de checkout con tolerancia acotada, tope de devoluciones/credito al neto pagado y UX de redondeo en Backend/WPF/Web) (2026-12-18)
+
+A. ALCANCE
+A1. Backend liquidacion: nuevo Setting Checkout.CashBsSSettlementToleranceBsS (default 1.00 Bs.S) y DTOs CheckoutSettlementDtos; CheckoutPaymentTotals/CalculatePreview/completion/hold/exchange comparten EvaluateSettlement: electronicos y wallet exigen cobertura exacta (solo 0.01 Bs.S de redondeo matematico cruzado cuando hay tender USD nativo), el efectivo fisico Bs.S puede perdonar hasta la tolerancia configurada acotada por el efectivo fisico Bs.S realmente entregado; sin efectivo fisico Bs.S se exige cobertura nativa exacta. PaymentValidationHelper reduce la consistencia USD/Bs.S a 0.0001 y ancla la pierna no redondeada para que el redondeo por pierna no infle cobertura; los totales nominales y el redondeo persistido se conservan. Preview expone CashBsSSettlementToleranceBsS.
+A2. Backend devoluciones/credito: SalesReturnService calcula el neto realmente pagado (ComputeNetPaidBySaleAsync) y topa RefundableCapBsS / UnpaidSettlementShortfallBsS en preview, StoreCredit, CashRefund, Exchange y devoluciones parciales multiples; el credito o reembolso nunca supera el neto pagado aunque el nominal de la venta sea mayor; DTOs aditivos RefundableCapBsS/UnpaidSettlementShortfallBsS.
+A3. WPF checkout: ChangeDistributionViewModel y CheckoutViewModel.Exchange aplican tolerancia exacta 0.01 salvo piernas solo de efectivo fisico Bs.S (hasta CashBsSSettlementToleranceBsS, default 1.00, y tope por efectivo fisico); tolerancia cruzada USD 0.01. CheckoutViewModel expone HasCashRoundingAdjustment y RoundingAdjustmentDisplay (badge neutro 'Ajuste redondeo efectivo') en CheckoutDialog sin marcar faltante cuando el server confirma pago completo; tests WpfCheckoutChangeModal y CheckoutSettlementUxWpf.
+A4. Web checkout: ChangeDistributionModal reemplaza la tolerancia fija 0.05 USD por 0.01 exacto salvo piernas solo de efectivo fisico Bs.S (hasta cashBsSSettlementToleranceBsS) y tolerancia cruzada de 1 centavo USD; CheckoutModal muestra badge neutro de redondeo cuando isFullyPaid con ajuste fisico y mantiene el aviso rojo para faltantes electronicos; tests ChangeDistributionModal y CheckoutModal.settlementTolerance.
+
+B. ARCHIVOS
+B1. 6944d7b fix(checkout): Core/Constants/SettingKeys.cs, Core/DTOs/SalesReturnDtos.cs, Sales.Module/DTOs/SaleRequestDtos.cs, Sales.Module/DTOs/CheckoutSettlementDtos.cs (nuevo), Interfaces/ICheckoutCalculationService.cs, Services/CheckoutCalculationService.cs, CheckoutPaymentTotals.cs, PaymentValidationHelper.cs, SalesReturnService.CashRefund.cs, SalesReturnService.Exchange.cs, SalesReturnService.Execution.cs, SalesReturnService.Queries.cs, SalesService.Checkout.Change.cs, SalesService.Checkout.Payments.cs, SalesService.Checkout.cs, SalesService.Finalize.cs, SalesService.HoldOrders.cs, Tests CheckoutAndPaymentTests.cs, FinancialRobustnessTests.cs, Integration/CreditSaleCheckoutTests.cs, Unit/CheckoutAuditHardeningTests.cs, CheckoutCalculationServiceTests.cs, CheckoutRoundingParityTests.cs, Phase4FinancialIntegrityAndPreviewTests.cs, SalesReturnCashRefundTests.cs, SalesWave2GuardsTests.cs, Unit/CheckoutSettlementIntegrityAndReturnCapTests.cs (nuevo).
+B2. 56b3a0f fix(desktop): Desktop.Client.Core/ViewModels/ChangeDistributionViewModel.cs, CheckoutViewModel.Exchange.cs, CheckoutViewModel.cs, Desktop.Client/Views/CheckoutDialog.xaml, Tests Unit/WpfCheckoutChangeModalTests.cs, Unit/CheckoutSettlementUxWpfTests.cs (nuevo).
+B3. 9a15309 fix(web): Web.Frontend/src/components/checkout/ChangeDistributionModal.jsx, ChangeDistributionModal.test.js, CheckoutModal.jsx, CheckoutModal.settlementTolerance.test.js (nuevo).
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre el arbol completo -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 6945/6945, 11/11 lotes PASS.
+C3. Web (secuencial tras .NET): npm --prefix Web.Frontend test 1714/1714 PASS (4/4 lotes), lint 0 warnings / 0 errores (444 archivos).
+
+D. RESIDUAL
+D1. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta compuerta; no hubo paquetes nuevos ni migraciones.
+D2. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a 9a15309 (este commit de docs).
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
