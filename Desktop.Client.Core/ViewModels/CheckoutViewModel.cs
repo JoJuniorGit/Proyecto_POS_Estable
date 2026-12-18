@@ -203,7 +203,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         && _preview!.IsFullyPaid
         && !HasChange
         && Math.Abs(_preview.RoundingAdjustment) >= 0.005m
-        && Math.Abs(_preview.RoundingAdjustment) <= ChangeDistributionViewModel.DefaultCashBsSSettlementToleranceBsS + 0.005m;
+        && Math.Abs(_preview.RoundingAdjustment) <= Math.Max(0m, _preview.CashBsSSettlementToleranceBsS) + 0.005m;
 
     public string RoundingAdjustmentDisplay => HasCashRoundingAdjustment
         ? $"Ajuste redondeo efectivo: {(RoundingAdjustment < 0m ? "-" : "+")}{CurrencyDisplay.FormatSecondary(Math.Abs(RoundingAdjustment))}"

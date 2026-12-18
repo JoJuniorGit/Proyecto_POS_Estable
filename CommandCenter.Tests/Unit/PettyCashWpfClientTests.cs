@@ -239,55 +239,19 @@ public class PettyCashWpfClientTests
     }
 
     [Fact]
-    public async Task CloseSession_WithOptionalUsd_SendsFieldOnlyWhenProvided()
+    public async Task CloseSession_PostsBaseClosingFieldsOnly()
     {
         var sessionJson = """
             {"id":1,"status":1,"openingBalanceLocal":500.00,"openingExchangeRate":50.00,"transactions":[]}
             """;
 
-        var (withUsd, withUsdHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
-        await withUsd.CloseSessionAsync(700m, 50m, 25.5m);
-        Assert.Equal("/api/cashdrawer/close", withUsdHandler.LastRequest!.RequestUri!.AbsolutePath);
-        Assert.Contains("\"actualClosingBalanceUsd\":25.5", withUsdHandler.LastBody);
-
-        var (withoutUsd, withoutUsdHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
-        await withoutUsd.CloseSessionAsync(700m, 50m);
-        Assert.DoesNotContain("actualClosingBalanceUsd", withoutUsdHandler.LastBody);
-    }
-
-    [Fact]
-    public async Task CloseSession_WithExpectedSessionId_SendsFieldOnlyWhenProvided()
-    {
-        var sessionJson = """
-            {"id":7,"status":1,"openingBalanceLocal":500.00,"openingExchangeRate":50.00,"transactions":[]}
-            """;
-
-        var (withExpected, withExpectedHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
-        await withExpected.CloseSessionAsync(700m, 50m, 25.5m, expectedSessionId: 7);
-        Assert.Equal("/api/cashdrawer/close", withExpectedHandler.LastRequest!.RequestUri!.AbsolutePath);
-        Assert.Contains("\"expectedSessionId\":7", withExpectedHandler.LastBody);
-
-        var (withoutExpected, withoutExpectedHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
-        await withoutExpected.CloseSessionAsync(700m, 50m, 25.5m, expectedSessionId: null);
-        Assert.DoesNotContain("expectedSessionId", withoutExpectedHandler.LastBody);
-    }
-
-    [Fact]
-    public async Task CloseSession_WithNextOpeningFunds_SendsFieldsOnlyWhenProvided()
-    {
-        var sessionJson = """
-            {"id":7,"status":1,"openingBalanceLocal":500.00,"openingExchangeRate":50.00,"transactions":[]}
-            """;
-
-        var (withFunds, withFundsHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
-        await withFunds.CloseSessionAsync(700m, 50m, 25.5m, expectedSessionId: 7, nextOpeningFundLocal: 100m, nextOpeningFundUsd: 0m);
-        Assert.Contains("\"nextOpeningFundLocal\":100", withFundsHandler.LastBody);
-        Assert.Contains("\"nextOpeningFundUsd\":0", withFundsHandler.LastBody);
-
-        var (withoutFunds, withoutFundsHandler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
-        await withoutFunds.CloseSessionAsync(700m, 50m, 25.5m, expectedSessionId: 7, nextOpeningFundLocal: null, nextOpeningFundUsd: null);
-        Assert.DoesNotContain("nextOpeningFundLocal", withoutFundsHandler.LastBody);
-        Assert.DoesNotContain("nextOpeningFundUsd", withoutFundsHandler.LastBody);
+        var (service, handler) = CreateService(_ => Json(HttpStatusCode.OK, sessionJson));
+        await service.CloseSessionAsync(700m, 50m);
+        Assert.Equal("/api/cashdrawer/close", handler.LastRequest!.RequestUri!.AbsolutePath);
+        Assert.DoesNotContain("actualClosingBalanceUsd", handler.LastBody);
+        Assert.DoesNotContain("expectedSessionId", handler.LastBody);
+        Assert.DoesNotContain("nextOpeningFundLocal", handler.LastBody);
+        Assert.DoesNotContain("nextOpeningFundUsd", handler.LastBody);
     }
 
     [Fact]

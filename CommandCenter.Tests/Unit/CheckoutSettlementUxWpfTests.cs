@@ -105,6 +105,42 @@ public class CheckoutSettlementUxWpfTests
     }
 
     [Fact]
+    public async Task PhysicalCashForgiveness_UsesServerConfiguredToleranceFromPreview()
+    {
+        var withinCustomTolerance = new CheckoutPreviewClientDto
+        {
+            TotalUSD = 0.81m,
+            TotalBsS = 763m,
+            TotalPaidUSD = 0.81m,
+            TotalPaidBsS = 761.50m,
+            RemainingBalanceUSD = 0m,
+            RemainingBalanceBsS = 0m,
+            RoundingAdjustment = -1.50m,
+            CashBsSSettlementToleranceBsS = 2.00m,
+            IsFullyPaid = true,
+            AutoBsSChangeEnabled = true
+        };
+        using var allowedVm = await CreateCheckoutAsync(withinCustomTolerance, "761,50");
+        Assert.True(allowedVm.HasCashRoundingAdjustment);
+
+        var aboveTightTolerance = new CheckoutPreviewClientDto
+        {
+            TotalUSD = 0.81m,
+            TotalBsS = 763m,
+            TotalPaidUSD = 0.81m,
+            TotalPaidBsS = 762m,
+            RemainingBalanceUSD = 0m,
+            RemainingBalanceBsS = 0m,
+            RoundingAdjustment = -1.00m,
+            CashBsSSettlementToleranceBsS = 0.50m,
+            IsFullyPaid = true,
+            AutoBsSChangeEnabled = true
+        };
+        using var hiddenVm = await CreateCheckoutAsync(aboveTightTolerance, "762,00");
+        Assert.False(hiddenVm.HasCashRoundingAdjustment);
+    }
+
+    [Fact]
     public async Task ElectronicShortfall_KeepsFinalizeDisabled_AndShowsRemainingBalance()
     {
         var preview = new CheckoutPreviewClientDto

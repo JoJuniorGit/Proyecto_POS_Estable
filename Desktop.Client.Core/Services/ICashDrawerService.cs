@@ -91,37 +91,6 @@ public interface ICashDrawerService
 
     Task<CashDrawerSessionDto> CloseSessionAsync(decimal actualClosingBalanceLocal, decimal currentExchangeRate);
 
-    /// <summary>
-    /// T4 (Paso 13 / 8.188, S2): cierre con conteo físico USD opcional. Sin valor se conserva el
-    /// comportamiento previo; el servidor persiste <c>ClosingBalanceUsd</c> solo cuando se informa.
-    /// </summary>
-    Task<CashDrawerSessionDto> CloseSessionAsync(
-        decimal actualClosingBalanceLocal,
-        decimal currentExchangeRate,
-        decimal? actualClosingBalanceUsd) => CloseSessionAsync(actualClosingBalanceLocal, currentExchangeRate);
-
-    /// <summary>
-    /// Cierre con guarda de sesión esperada (<paramref name="expectedSessionId"/>) para prevenir
-    /// el cierre accidental de otra sesión cuando el estado en UI quedó desactualizado.
-    /// </summary>
-    Task<CashDrawerSessionDto> CloseSessionAsync(
-        decimal actualClosingBalanceLocal,
-        decimal currentExchangeRate,
-        decimal? actualClosingBalanceUsd,
-        int? expectedSessionId) => CloseSessionAsync(actualClosingBalanceLocal, currentExchangeRate, actualClosingBalanceUsd);
-
-    /// <summary>
-    /// Model A (S2): close with the optional next-shift opening fund. Null on either currency
-    /// keeps the legacy behavior; the default forwards to the previous overload for test doubles.
-    /// </summary>
-    Task<CashDrawerSessionDto> CloseSessionAsync(
-        decimal actualClosingBalanceLocal,
-        decimal currentExchangeRate,
-        decimal? actualClosingBalanceUsd,
-        int? expectedSessionId,
-        decimal? nextOpeningFundLocal,
-        decimal? nextOpeningFundUsd) => CloseSessionAsync(actualClosingBalanceLocal, currentExchangeRate, actualClosingBalanceUsd, expectedSessionId);
-
     Task<decimal> GetCurrentBalanceLocalAsync(int sessionId);
 
     /// <summary>8.212-WU4: live per-method physical balances for the active session.</summary>

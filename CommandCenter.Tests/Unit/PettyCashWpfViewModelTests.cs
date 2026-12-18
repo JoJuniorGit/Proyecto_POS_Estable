@@ -218,9 +218,7 @@ public class PettyCashWpfViewModelTests
 
         dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
             It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()), Times.Never);
-        cash.Verify(s => s.CloseSessionAsync(
-            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<int?>(),
-            It.IsAny<decimal?>(), It.IsAny<decimal?>()), Times.Never);
+        cash.Verify(s => s.CloseSessionAsync(It.IsAny<decimal>(), It.IsAny<decimal>()), Times.Never);
     }
 
     [Fact]

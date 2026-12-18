@@ -710,11 +710,7 @@ public class WpfBlindDailyClosureTests
             dialog.Verify(d => d.ShowWarning(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
             cash.Verify(s => s.CloseSessionAsync(
                 It.IsAny<decimal>(),
-                It.IsAny<decimal>(),
-                It.IsAny<decimal?>(),
-                It.IsAny<int?>(),
-                It.IsAny<decimal?>(),
-                It.IsAny<decimal?>()), Times.Never);
+                It.IsAny<decimal>()), Times.Never);
 
             vm.ActiveSession = null;
             Assert.False(vm.CanNavigateToDailyClosure);
@@ -764,11 +760,7 @@ public class WpfBlindDailyClosureTests
                 It.IsAny<bool>()), Times.Never);
             cash.Verify(s => s.CloseSessionAsync(
                 It.IsAny<decimal>(),
-                It.IsAny<decimal>(),
-                It.IsAny<decimal?>(),
-                It.IsAny<int?>(),
-                It.IsAny<decimal?>(),
-                It.IsAny<decimal?>()), Times.Never);
+                It.IsAny<decimal>()), Times.Never);
         }
         finally
         {

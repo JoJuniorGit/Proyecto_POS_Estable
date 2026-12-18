@@ -366,6 +366,7 @@ public class CheckoutPreviewClientDto
     public decimal ChangeDueBsS { get; set; }
     public bool IsFullyPaid { get; set; }
     public bool AutoBsSChangeEnabled { get; set; } = true;
+    public decimal CashBsSSettlementToleranceBsS { get; set; } = 1.00m;
 }
 
 public class SaleHistoryDto

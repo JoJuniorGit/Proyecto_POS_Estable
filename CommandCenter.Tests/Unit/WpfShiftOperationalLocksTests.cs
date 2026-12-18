@@ -503,9 +503,7 @@ public class WpfShiftOperationalLocksTests
             Times.Exactly(2));
         Assert.False(vm.IsPettyCashPanelOpen);
         cash.Verify(
-            s => s.CloseSessionAsync(
-                It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<int?>(),
-                It.IsAny<decimal?>(), It.IsAny<decimal?>()),
+            s => s.CloseSessionAsync(It.IsAny<decimal>(), It.IsAny<decimal>()),
             Times.Never);
     }
 
@@ -574,9 +572,7 @@ public class WpfShiftOperationalLocksTests
 
         dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
             It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()), Times.Never);
-        cash.Verify(s => s.CloseSessionAsync(
-            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<int?>(),
-            It.IsAny<decimal?>(), It.IsAny<decimal?>()), Times.Never);
+        cash.Verify(s => s.CloseSessionAsync(It.IsAny<decimal>(), It.IsAny<decimal>()), Times.Never);
     }
 
     [Fact]

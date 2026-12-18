@@ -87,6 +87,13 @@ public class WpfRoundingVisibilityTests
             sale.RoundingAdjustment = 0m;
             var noAdjustment = OrderDetailProjection.FromCompletedSale(sale);
             Assert.False(noAdjustment.HasRoundingAdjustment);
+
+            sale.IsCredit = true;
+            sale.RoundingAdjustment = -6m;
+            var creditSale = OrderDetailProjection.FromCompletedSale(sale);
+            Assert.False(creditSale.HasRoundingAdjustment);
+            Assert.Equal(0m, creditSale.RoundingAdjustment);
+            Assert.Equal(string.Empty, creditSale.RoundingAdjustmentFormatted);
         });
     }
 

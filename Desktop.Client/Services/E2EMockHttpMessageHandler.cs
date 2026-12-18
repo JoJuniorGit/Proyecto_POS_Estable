@@ -586,10 +586,11 @@ public class E2EMockHttpMessageHandler : HttpMessageHandler
             }
             paidUsd = Round2(paidUsd);
             paidBsS = Round2(paidBsS);
+            const decimal minorRoundingToleranceBsS = 0.01m;
             decimal remainingUsd = Math.Max(0m, totalUsd - paidUsd);
             decimal remainingBsS = Math.Max(0m, totalBsS - paidBsS);
-            bool isFullyPaid = remainingUsd <= 0.05m;
-            decimal roundingAdjustment = remainingUsd <= 0.01m ? Round2(paidBsS - totalBsS) : 0m;
+            bool isFullyPaid = remainingUsd <= 0m && remainingBsS <= minorRoundingToleranceBsS;
+            decimal roundingAdjustment = isFullyPaid ? Round2(paidBsS - totalBsS) : 0m;
 
             return new
             {

@@ -1677,7 +1677,8 @@
                                                FontSize="11" Foreground="#64748B" Margin="0,6,0,0" TextWrapping="Wrap"/>
                                     <Button Command="{Binding ToggleSalesLockCommand}"
                                             AutomationProperties.AutomationId="DailyClosure_ToggleSalesLockButton"
-                                            Style="{StaticResource DailySecondaryButtonStyle}"
+                                            Style="{StaticResource SettingsPrimaryButtonStyle}"
+                                            Height="42" Padding="20,0"
                                             IsEnabled="{Binding CanToggleSalesLock}"
                                             Margin="0,12,0,0" HorizontalAlignment="Left">
                                         <TextBlock Text="{Binding SalesLockActionText}" FontSize="12" FontWeight="SemiBold"/>

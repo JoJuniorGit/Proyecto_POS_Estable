@@ -243,7 +243,7 @@ public partial class CheckoutViewModel
             applyBsS = PricingCalculator.RoundToDigital(applyUsd * rate);
         }
 
-        if (applyUsd > RemainingBalanceUsd + 0.05m && applyBsS > RemainingBalanceLocal + 0.05m * rate)
+        if (applyUsd > RemainingBalanceUsd + 0.0001m && applyBsS > RemainingBalanceLocal + 0.01m)
         {
             ShowWarning("Monto Excedido", "El saldo a aplicar supera el monto pendiente de la venta.");
             return;
@@ -273,7 +273,7 @@ public partial class CheckoutViewModel
 
         decimal rate = ResolvePreviewRate();
         decimal applyUsd = PricingCalculator.ToUSD(applyBsS, rate);
-        if (applyUsd > RemainingBalanceUsd + 0.05m && applyBsS > RemainingBalanceLocal + 0.05m * rate)
+        if (applyUsd > RemainingBalanceUsd + 0.0001m && applyBsS > RemainingBalanceLocal + 0.01m)
         {
             ShowWarning("Monto Excedido", "El saldo a aplicar supera el monto pendiente de la venta.");
             return;
