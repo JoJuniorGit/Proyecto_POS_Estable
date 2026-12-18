@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using Core.DTOs;
@@ -134,7 +135,21 @@ public class DailyClosureMonetaryProfileDisplayTests
         {
             CurrencyDisplay.Current = MoneyDisplayFormat.Venezuelan;
             ApplyDualProfile();
-            SetupTotals(closureService);
+            closureService
+                .Setup(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()))
+                .ReturnsAsync(new List<ExpectedTotalDto>
+                {
+                    new() { PaymentMethodId = 1, PaymentMethodName = "Efectivo", ExpectedAmountBsS = 500m },
+                    new()
+                    {
+                        PaymentMethodId = 2,
+                        PaymentMethodName = "Divisas (USD)",
+                        ExpectedAmountBsS = 150m,
+                        ExpectedAmountUsd = 3m,
+                        PaymentMethodCurrency = "USD",
+                        IsCash = true
+                    }
+                });
             closureService
                 .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
                 .ReturnsAsync(CreateUsdResult());
@@ -146,8 +161,8 @@ public class DailyClosureMonetaryProfileDisplayTests
             try
             {
                 await viewModel.LoadExpectedTotalsCommand.ExecuteAsync(null);
-                viewModel.DetailRows[0].ActualAmountBsS = 550m;
-                viewModel.ActualClosingBalanceUsdText = "13,25";
+                viewModel.DetailRows.Single(row => row.PaymentMethodId == 1).ActualAmountBsS = 550m;
+                viewModel.DetailRows.Single(row => row.PaymentMethodId == 2).ActualAmountBsS = 13.25m;
 
                 await viewModel.ConfirmClosureCommand.ExecuteAsync(null);
 
@@ -159,9 +174,12 @@ public class DailyClosureMonetaryProfileDisplayTests
                 Assert.Equal(0.75m, viewModel.LastCreatedClosure?.DifferenceUsd);
 
                 closureService.Verify(s => s.CreateClosureAsync(It.Is<CreateClosureRequest>(request =>
-                    request.Details.Count == 1 &&
-                    request.Details[0].ExpectedAmountBsS == 500m &&
-                    request.Details[0].ActualAmountBsS == 550m &&
+                    request.Details.Count == 2 &&
+                    request.Details.Any(detail => detail.PaymentMethodId == 1
+                        && detail.ExpectedAmountBsS == 500m
+                        && detail.ActualAmountBsS == 550m) &&
+                    request.Details.Any(detail => detail.PaymentMethodId == 2
+                        && detail.ActualAmountBsS == 13.25m) &&
                     request.ActualClosingBalanceUsd == 13.25m), It.IsAny<string?>()), Times.Once);
             }
             finally
@@ -177,7 +195,7 @@ public class DailyClosureMonetaryProfileDisplayTests
     }
 
     [Fact]
-    public async Task SingleProfile_UsesPrimarySymbolForTheStatusAndPrimaryCodeInUsdValidation()
+    public async Task SingleProfile_UsesPrimarySymbolForTheStatusAndSubmitsWithoutManualUsdValidation()
     {
         var previousFormat = CurrencyDisplay.Current;
         var closureService = new Mock<IDailyClosureClientService>();
@@ -187,6 +205,12 @@ public class DailyClosureMonetaryProfileDisplayTests
             CurrencyDisplay.Current = MoneyDisplayFormat.Venezuelan;
             ApplySingleEurProfile();
             SetupTotals(closureService);
+            dialogService
+                .Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(true);
+            closureService
+                .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
+                .ReturnsAsync(new DailyClosureDto { Id = 7 });
 
             var viewModel = CreateViewModel(closureService, dialogService);
             try
@@ -195,18 +219,15 @@ public class DailyClosureMonetaryProfileDisplayTests
                 viewModel.DetailRows[0].ActualAmountBsS = 550m;
 
                 Assert.Equal("SOBRANTE EN CAJA (+50,00 €)", viewModel.DifferenceStatusLabel);
-
-                viewModel.ActualClosingBalanceUsdText = "abc";
-                await viewModel.ConfirmClosureCommand.ExecuteAsync(null);
-
-                dialogService.Verify(d => d.ShowWarning(
-                    "Advertencia",
-                    "Ingrese un conteo EUR válido o deje el campo vacío."), Times.Once);
-                closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
-
                 Assert.Equal(500m, viewModel.TotalExpectedBsS);
                 Assert.Equal(550m, viewModel.TotalActualBsS);
                 Assert.Equal(50m, viewModel.TotalDifferenceBsS);
+
+                await viewModel.ConfirmClosureCommand.ExecuteAsync(null);
+
+                dialogService.Verify(d => d.ShowWarning(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+                closureService.Verify(s => s.CreateClosureAsync(It.Is<CreateClosureRequest>(request =>
+                    request.ActualClosingBalanceUsd == null), It.IsAny<string?>()), Times.Once);
             }
             finally
             {

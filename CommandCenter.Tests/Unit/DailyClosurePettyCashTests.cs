@@ -231,12 +231,16 @@ public class DailyClosurePettyCashTests
         Assert.Equal(4000m, saved.Details.Single(detail => detail.PaymentMethodId == 4).ExpectedAmountBsS);
         Assert.Equal(usdLocalEquivalent, saved.Details.Single(detail => detail.PaymentMethodId == 1).ExpectedAmountBsS);
         // Declared USD uses the 8dp calculation rate; the 4dp snapshot only feeds the persisted rate.
-        Assert.Equal(100m * ManualCopRate, saved.Details.Single(detail => detail.PaymentMethodId == 1).ActualAmountBsS);
+        // Both closure sides use the same single-rate digital rounding (18,2).
+        Assert.Equal(
+            Core.Helpers.PricingCalculator.ToBsS(100m, ManualCopRate),
+            saved.Details.Single(detail => detail.PaymentMethodId == 1).ActualAmountBsS);
         Assert.Equal(0m, saved.Details.Single(detail => detail.PaymentMethodId == 2).ExpectedAmountBsS);
 
+        // Expected-totals endpoint resolves the active quote once and closure resolves it once.
         rates.Verify(
             service => service.GetRateAsync("USD", "COP", It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+            Times.Exactly(2));
         rateProvider.Verify(
             provider => provider.GetEffectiveTodayRateAsync(It.IsAny<CancellationToken>()),
             Times.Never);

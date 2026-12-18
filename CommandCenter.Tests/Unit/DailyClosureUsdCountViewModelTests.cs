@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Core.DTOs;
@@ -13,8 +14,9 @@ using Xunit;
 namespace CommandCenter.Tests.Unit;
 
 /// <summary>
-/// Residual 8.187-8.188: el cierre diario WPF acepta un conteo USD opcional y muestra el arqueo
-/// USD (esperado/diferencia) solo cuando el rol supervisor y el modo no ciego lo permiten.
+/// S3: WPF Daily Closure has no standalone editable USD input for any role. The physical USD
+/// count sent on close is derived from the physical USD payment method rows (IsCash && USD),
+/// matching the unified Web behavior.
 /// </summary>
 [Xunit.Collection(CommandCenter.Tests.CurrencyDisplayStateCollection.Name)]
 public class DailyClosureUsdCountViewModelTests
@@ -44,7 +46,15 @@ public class DailyClosureUsdCountViewModelTests
             .Setup(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()))
             .ReturnsAsync(new List<ExpectedTotalDto>
             {
-                new() { PaymentMethodId = 1, PaymentMethodName = "Efectivo USD", ExpectedAmountBsS = 500m, PaymentMethodCurrency = "USD" }
+                new()
+                {
+                    PaymentMethodId = 1,
+                    PaymentMethodName = "Divisas (USD)",
+                    ExpectedAmountBsS = 500m,
+                    ExpectedAmountUsd = 10m,
+                    PaymentMethodCurrency = "USD",
+                    IsCash = true
+                }
             });
         _dialogService
             .Setup(d => d.ShowConfirm(It.IsAny<string>(), It.IsAny<string>()))
@@ -57,6 +67,30 @@ public class DailyClosureUsdCountViewModelTests
             _filePicker.Object);
     }
 
+    private static DailyClosurePreviewClientDto CreatePreview(
+        decimal exchangeRate,
+        params ExpectedTotalDto[] totals) => new()
+    {
+        DateUtc = DateTime.UtcNow,
+        ExchangeRate = exchangeRate,
+        ExpectedTotals = new List<ExpectedTotalDto>(totals)
+    };
+
+    private static ExpectedTotalDto UsdTotal(
+        int id = 1,
+        string name = "Divisas (USD)",
+        decimal expectedBsS = 150m,
+        decimal? expectedUsd = 3m,
+        bool isCash = true) => new()
+    {
+        PaymentMethodId = id,
+        PaymentMethodName = name,
+        ExpectedAmountBsS = expectedBsS,
+        ExpectedAmountUsd = expectedUsd,
+        PaymentMethodCurrency = "USD",
+        IsCash = isCash
+    };
+
     private static DailyClosureDto CreateUsdResult() => new()
     {
         Id = 5,
@@ -68,7 +102,7 @@ public class DailyClosureUsdCountViewModelTests
     };
 
     [Fact]
-    public async Task ConfirmClosure_WithUsdCount_SendsOptionalFieldAndCapturesReconciliation()
+    public async Task ConfirmClosure_AdminWithPhysicalUsdRow_SendsDerivedCountAndCapturesReconciliation()
     {
         _closureService
             .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
@@ -76,8 +110,11 @@ public class DailyClosureUsdCountViewModelTests
 
         var vm = CreateViewModel(UserRole.Admin);
         await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
-        vm.DetailRows[0].ActualAmountBsS = 500m;
-        vm.ActualClosingBalanceUsdText = "13,25";
+        vm.DetailRows[0].ActualAmountBsS = 13.25m;
+
+        Assert.False(vm.ShowUsdCount);
+        Assert.True(vm.HasPhysicalUsdRow);
+        Assert.Equal(13.25m, vm.DerivedPhysicalUsdTotal);
 
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
@@ -89,22 +126,27 @@ public class DailyClosureUsdCountViewModelTests
     }
 
     [Fact]
-    public async Task ConfirmClosure_WithUsdActivityAndNoUsdCount_IsBlockedAsMandatory()
+    public async Task ConfirmClosure_AdminWithUsdActivityAndNoDeclaredUsd_SendsDerivedZeroWithoutBlocking()
     {
+        _closureService
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
+            .ReturnsAsync(new DailyClosureDto { Id = 5 });
+
         var vm = CreateViewModel(UserRole.Admin);
         await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
-        vm.DetailRows[0].ActualAmountBsS = 500m;
 
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
-        _dialogService.Verify(d => d.ShowWarning("Advertencia", It.Is<string>(m => m.Contains("conteo"))), Times.Once);
-        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
         Assert.True(vm.HasUsdActivity);
-        Assert.True(vm.ShowUsdCount);
+        Assert.False(vm.ShowUsdCount);
+        Assert.Equal(0m, vm.DerivedPhysicalUsdTotal);
+        _dialogService.Verify(d => d.ShowWarning(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _closureService.Verify(s => s.CreateClosureAsync(It.Is<CreateClosureRequest>(request =>
+            request.ActualClosingBalanceUsd == 0m), It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]
-    public async Task ConfirmClosure_WithoutUsdActivity_SendsNullAndKeepsLegacyBehavior()
+    public async Task ConfirmClosure_WithoutPhysicalUsdActivity_SendsNullAndKeepsLegacyBehavior()
     {
         _closureService
             .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
@@ -115,7 +157,7 @@ public class DailyClosureUsdCountViewModelTests
             .Setup(s => s.GetExpectedTotalsAsync(It.IsAny<DateTime>()))
             .ReturnsAsync(new List<ExpectedTotalDto>
             {
-                new() { PaymentMethodId = 2, PaymentMethodName = "Pago Móvil", ExpectedAmountBsS = 500m, PaymentMethodCurrency = "VES" }
+                new() { PaymentMethodId = 2, PaymentMethodName = "Pago Móvil", ExpectedAmountBsS = 500m, PaymentMethodCurrency = "VES", IsCash = false }
             });
 
         await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
@@ -127,49 +169,140 @@ public class DailyClosureUsdCountViewModelTests
             request.ActualClosingBalanceUsd == null), It.IsAny<string?>()), Times.Once);
         Assert.False(vm.HasUsdActivity);
         Assert.False(vm.ShowUsdCount);
+        Assert.False(vm.HasPhysicalUsdRow);
     }
 
     [Fact]
-    public async Task ConfirmClosure_WithInvalidUsdCount_ShowsWarningAndDoesNotSubmit()
+    public async Task ConfirmClosure_PhysicalUsdRowNegativeDeclaration_ClampsToZeroAndSubmitsWithoutWarning()
     {
+        _closureService
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
+            .ReturnsAsync(new DailyClosureDto { Id = 7 });
+
         var vm = CreateViewModel(UserRole.Admin);
         await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
-        vm.DetailRows[0].ActualAmountBsS = 500m;
-        vm.ActualClosingBalanceUsdText = "abc";
+        vm.DetailRows[0].ActualAmountBsS = -5m;
 
+        Assert.Equal(0m, vm.DetailRows[0].ActualAmountBsS);
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
-        _dialogService.Verify(d => d.ShowWarning("Advertencia", It.Is<string>(m => m.Contains("USD"))), Times.Once);
-        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
+        _dialogService.Verify(d => d.ShowWarning(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _closureService.Verify(s => s.CreateClosureAsync(It.Is<CreateClosureRequest>(request =>
+            request.ActualClosingBalanceUsd == 0m), It.IsAny<string?>()), Times.Once);
     }
 
     [Fact]
-    public async Task ConfirmClosure_WithNegativeUsdCount_ShowsWarningAndDoesNotSubmit()
+    public async Task DerivedPhysicalUsdTotal_SumsOnlyPhysicalUsdRows_NativeAmounts()
     {
+        _closureService
+            .Setup(s => s.GetPreviewAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreatePreview(
+                50m,
+                UsdTotal(1, "Divisas (USD)", 150m, 3m),
+                UsdTotal(2, "Efectivo USD Caja 2", 100m, 2m),
+                UsdTotal(3, "Zelle USD", 1000m, 20m, isCash: false),
+                new ExpectedTotalDto
+                {
+                    PaymentMethodId = 4,
+                    PaymentMethodName = "Pago Móvil",
+                    ExpectedAmountBsS = 50m,
+                    PaymentMethodCurrency = "VES",
+                    IsCash = false
+                }));
+        CreateClosureRequest? captured = null;
+        _closureService
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
+            .Callback<CreateClosureRequest, string?>((request, _) => captured = request)
+            .ReturnsAsync(new DailyClosureDto { Id = 8, ExchangeRate = 50m });
+
         var vm = CreateViewModel(UserRole.Admin);
-        await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
-        vm.DetailRows[0].ActualAmountBsS = 500m;
-        vm.ActualClosingBalanceUsdText = "-5";
+        await vm.LoadExpectedTotalsAsync();
+        var physicalUsdRows = vm.DetailRows.Where(row => row.IsPhysicalCash && row.IsUsd).ToList();
+        Assert.Equal(2, physicalUsdRows.Count);
+        physicalUsdRows[0].ActualAmountBsS = 3m;
+        physicalUsdRows[1].ActualAmountBsS = 2m;
+        vm.DetailRows.Single(row => row.PaymentMethodId == 3).ActualAmountBsS = 20m;
+
+        Assert.Equal(5m, vm.DerivedPhysicalUsdTotal);
+        Assert.True(vm.ShowDerivedPhysicalUsdTotal);
+        Assert.False(vm.ShowUsdCount);
 
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
-        _dialogService.Verify(d => d.ShowWarning("Advertencia", It.Is<string>(m => m.Contains("negativo"))), Times.Once);
-        _closureService.Verify(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()), Times.Never);
+        Assert.NotNull(captured);
+        Assert.Equal(5m, captured!.ActualClosingBalanceUsd);
     }
 
-    [Theory]
-    [InlineData("1.500", 1.5)]
-    [InlineData("1,5", 1.5)]
-    [InlineData("13,25", 13.25)]
-    [InlineData("1.500,00", 1500)]
-    public void TryGetActualClosingBalanceUsd_TreatsSingleSeparatorAsDecimal(string text, double expected)
+    [Fact]
+    public async Task Admin_SinglePhysicalUsdRow_HidesRedundantRow_AndEqualizeAllReconcilesDerivedUsd()
     {
-        var vm = CreateViewModel(UserRole.Admin);
-        vm.ActualClosingBalanceUsdText = text;
+        _closureService
+            .Setup(s => s.GetPreviewAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreatePreview(50m, UsdTotal()));
+        CreateClosureRequest? captured = null;
+        _closureService
+            .Setup(s => s.CreateClosureAsync(It.IsAny<CreateClosureRequest>(), It.IsAny<string?>()))
+            .Callback<CreateClosureRequest, string?>((request, _) => captured = request)
+            .ReturnsAsync(new DailyClosureDto { Id = 9, ExchangeRate = 50m });
 
-        Assert.True(vm.TryGetActualClosingBalanceUsd(out var amount, out var error));
-        Assert.Null(error);
-        Assert.Equal((decimal)expected, amount);
+        var vm = CreateViewModel(UserRole.Admin);
+        await vm.LoadExpectedTotalsAsync();
+
+        Assert.True(vm.HasPhysicalUsdRow);
+        Assert.False(vm.ShowDerivedPhysicalUsdTotal);
+        Assert.False(vm.ShowUsdCount);
+        Assert.Equal(0m, vm.DerivedPhysicalUsdTotal);
+
+        vm.EqualizeAllCommand.Execute(null);
+
+        Assert.Equal(3m, vm.DetailRows.Single().ActualAmountBsS);
+        Assert.Equal(3m, vm.DerivedPhysicalUsdTotal);
+        Assert.Equal(150m, vm.TotalExpectedBsS);
+        Assert.Equal(150m, vm.TotalActualBsS);
+        Assert.Equal(0m, vm.TotalDifferenceBsS);
+
+        await vm.ConfirmClosureCommand.ExecuteAsync(null);
+
+        Assert.NotNull(captured);
+        Assert.Equal(3m, captured!.ActualClosingBalanceUsd);
+    }
+
+    [Fact]
+    public async Task Admin_PerRowEqualize_UsdRowReconcilesDerivedPhysicalUsdCount()
+    {
+        _closureService
+            .Setup(s => s.GetPreviewAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreatePreview(50m, UsdTotal()));
+
+        var vm = CreateViewModel(UserRole.Admin);
+        await vm.LoadExpectedTotalsAsync();
+        var usdRow = vm.DetailRows.Single(row => row.IsUsd);
+
+        vm.EqualizeRowCommand.Execute(usdRow);
+
+        Assert.Equal(3m, usdRow.ActualAmountBsS);
+        Assert.Equal(3m, vm.DerivedPhysicalUsdTotal);
+        Assert.Equal("$ 3,00", vm.DerivedPhysicalUsdTotalDisplay);
+        Assert.Equal(0m, vm.TotalDifferenceBsS);
+    }
+
+    [Fact]
+    public async Task Admin_TypingUsdRow_UpdatesDerivedTotalAndVariance_AndEnablesConfirm()
+    {
+        _closureService
+            .Setup(s => s.GetPreviewAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(CreatePreview(50m, UsdTotal(expectedUsd: 5m, expectedBsS: 250m)));
+
+        var vm = CreateViewModel(UserRole.Admin);
+        await vm.LoadExpectedTotalsAsync();
+        var usdRow = vm.DetailRows.Single(row => row.IsUsd);
+
+        usdRow.ActualAmountBsS = 3m;
+
+        Assert.Equal(3m, vm.DerivedPhysicalUsdTotal);
+        Assert.Equal(150m, vm.TotalActualBsS);
+        Assert.Equal(-100m, vm.TotalDifferenceBsS);
+        Assert.True(vm.ConfirmClosureCommand.CanExecute(null));
     }
 
     [Fact]
@@ -188,8 +321,7 @@ public class DailyClosureUsdCountViewModelTests
 
             var vm = CreateViewModel(UserRole.Admin);
             await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
-            vm.DetailRows[0].ActualAmountBsS = 500m;
-            vm.ActualClosingBalanceUsdText = "13.25";
+            vm.DetailRows[0].ActualAmountBsS = 13.25m;
 
             await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
@@ -214,8 +346,7 @@ public class DailyClosureUsdCountViewModelTests
 
         var vm = CreateViewModel(UserRole.Manager);
         await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
-        vm.DetailRows[0].ActualAmountBsS = 500m;
-        vm.ActualClosingBalanceUsdText = "13.25";
+        vm.DetailRows[0].ActualAmountBsS = 13.25m;
 
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
@@ -233,7 +364,7 @@ public class DailyClosureUsdCountViewModelTests
                 new()
                 {
                     Id = 1,
-                    Name = "Efectivo USD",
+                    Name = "Divisas (USD)",
                     Currency = "USD",
                     IsCash = true,
                     HasActivity = true,
@@ -247,6 +378,9 @@ public class DailyClosureUsdCountViewModelTests
         var vm = CreateViewModel(UserRole.Cashier);
         await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
         vm.DetailRows[0].ActualAmountBsS = 13.25m;
+
+        Assert.True(vm.HasPhysicalUsdRow);
+        Assert.Equal(13.25m, vm.DerivedPhysicalUsdTotal);
 
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
@@ -269,7 +403,6 @@ public class DailyClosureUsdCountViewModelTests
     {
         // Model A (S3): a Manager without the per-user grant cannot register the daily closure.
         var vm = CreateViewModel(UserRole.Manager, canCloseDailySales: false);
-        vm.ActualClosingBalanceUsdText = "13.25";
 
         Assert.False(vm.CanConfirmClosure);
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
@@ -287,8 +420,7 @@ public class DailyClosureUsdCountViewModelTests
 
         var vm = CreateViewModel(UserRole.Admin);
         await vm.LoadExpectedTotalsCommand.ExecuteAsync(null);
-        vm.DetailRows[0].ActualAmountBsS = 500m;
-        vm.ActualClosingBalanceUsdText = "13.25";
+        vm.DetailRows[0].ActualAmountBsS = 13.25m;
 
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
         vm.IsBlindClosing = true;

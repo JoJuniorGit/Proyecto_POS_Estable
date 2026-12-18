@@ -221,7 +221,6 @@ public class WpfBlindDailyClosureTests
 
         var bsRow = vm.DetailRows.Single(row => row.IsPhysicalCash && !row.IsUsd);
         bsRow.ActualAmountBsS = 500m;
-        vm.ActualClosingBalanceUsdText = "999";
 
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
@@ -238,7 +237,7 @@ public class WpfBlindDailyClosureTests
     }
 
     [Fact]
-    public async Task CashierWithoutPhysicalUsdRow_SendsNullUsdCount_AndIgnoresStandaloneUsdText()
+    public async Task CashierWithoutPhysicalUsdRow_SendsNullUsdCount()
     {
         var service = new Mock<IDailyClosureClientService>();
         service.Setup(s => s.GetCurrentShiftPaymentMethodsAsync(It.IsAny<CancellationToken>()))
@@ -256,7 +255,6 @@ public class WpfBlindDailyClosureTests
         using var vm = NewClosureViewModel(service, dialog, Session(UserRole.Cashier));
         await vm.LoadExpectedTotalsAsync();
         vm.DetailRows[0].ActualAmountBsS = 300m;
-        vm.ActualClosingBalanceUsdText = "25";
 
         await vm.ConfirmClosureCommand.ExecuteAsync(null);
 
@@ -528,7 +526,9 @@ public class WpfBlindDailyClosureTests
         Assert.False(vm.IsCashierBlindClosure);
         Assert.True(vm.ShowNextOpeningFunds);
         Assert.True(vm.CanEqualize);
-        Assert.True(vm.ShowUsdCount);
+        Assert.False(vm.ShowUsdCount);
+        Assert.True(vm.HasPhysicalUsdRow);
+        Assert.False(vm.ShowDerivedPhysicalUsdTotal);
         Assert.Equal(750m, vm.TotalExpectedBsS);
 
         vm.EqualizeAllCommand.Execute(null);
@@ -537,7 +537,7 @@ public class WpfBlindDailyClosureTests
         Assert.Equal(750m, vm.TotalActualBsS);
         Assert.Equal(0m, vm.TotalDifferenceBsS);
 
-        vm.ActualClosingBalanceUsdText = "5";
+        Assert.Equal(5m, vm.DerivedPhysicalUsdTotal);
         vm.NextOpeningFundLocalText = "100";
         vm.NextOpeningFundUsdText = "2";
         await vm.ConfirmClosureCommand.ExecuteAsync(null);

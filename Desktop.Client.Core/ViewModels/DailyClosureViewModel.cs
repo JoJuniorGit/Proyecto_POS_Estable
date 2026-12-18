@@ -113,28 +113,46 @@ public partial class ClosureDetailRow : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Single-rate closure valuation: expected USD is converted with the same preview rate as
+    /// the declared side, never taken from historical Bs.S totals. Legacy USD rows without a
+    /// native expected amount keep their persisted Bs.S value.
+    /// </summary>
+    public decimal ExpectedAmountBsSEquivalent => IsUsd && ExpectedAmountUsd.HasValue
+        ? PricingCalculator.ToBsS(ExpectedAmountUsd.Value, ExchangeRate)
+        : ExpectedAmountBsS;
+
     /// <summary>S5: declarado convertido a Bs.S con la tasa del preview para totales y diferencia.</summary>
     public decimal ActualAmountBsSEquivalent => IsUsd
-        ? ActualAmountBsS * ExchangeRate
+        ? PricingCalculator.ToBsS(ActualAmountBsS, ExchangeRate)
         : ActualAmountBsS;
 
-    public decimal DifferenceBsS => ActualAmountBsSEquivalent - ExpectedAmountBsS;
+    /// <summary>Native USD variance is authoritative for USD rows; zero whenever both counts match.</summary>
+    public decimal DifferenceUsd => IsUsd
+        ? ActualAmountBsS - ExpectedAmountNative
+        : 0m;
 
-    public bool IsEmptyDifference => ExpectedAmountBsS == 0m && ActualAmountBsS == 0m;
+    public decimal DifferenceBsS => ActualAmountBsSEquivalent - ExpectedAmountBsSEquivalent;
+
+    private decimal VarianceForStatus => IsUsd ? DifferenceUsd : DifferenceBsS;
+
+    public bool IsEmptyDifference => ExpectedAmountBsSEquivalent == 0m
+        && ExpectedAmountNative == 0m
+        && ActualAmountBsS == 0m;
 
     public string DifferenceColor => IsEmptyDifference
         ? "#94A3B8"
-        : DifferenceBsS < 0m
+        : VarianceForStatus < 0m
             ? "#DC2626"
-            : DifferenceBsS > 0m
+            : VarianceForStatus > 0m
                 ? "#B45309"
                 : "#15803D";
 
     public string DifferenceStatusText => IsEmptyDifference
         ? "—"
-        : DifferenceBsS < 0m
+        : VarianceForStatus < 0m
             ? "Faltante"
-            : DifferenceBsS > 0m
+            : VarianceForStatus > 0m
                 ? "Sobrante"
                 : "✓ Cuadrado";
 
@@ -142,23 +160,25 @@ public partial class ClosureDetailRow : ObservableObject
 
     public string DifferenceBadgeBackground => IsEmptyDifference
         ? "#F1F5F9"
-        : DifferenceBsS < 0m
+        : VarianceForStatus < 0m
             ? "#FEE2E2"
-            : DifferenceBsS > 0m
+            : VarianceForStatus > 0m
                 ? "#FEF3C7"
                 : "#DCFCE7";
 
     public string DifferenceBadgeForeground => IsEmptyDifference
         ? "#64748B"
-        : DifferenceBsS < 0m
+        : VarianceForStatus < 0m
             ? "#DC2626"
-            : DifferenceBsS > 0m
+            : VarianceForStatus > 0m
                 ? "#B45309"
                 : "#15803D";
 
     private void NotifyDifferenceProperties()
     {
+        OnPropertyChanged(nameof(ExpectedAmountBsSEquivalent));
         OnPropertyChanged(nameof(ActualAmountBsSEquivalent));
+        OnPropertyChanged(nameof(DifferenceUsd));
         OnPropertyChanged(nameof(DifferenceBsS));
         OnPropertyChanged(nameof(IsEmptyDifference));
         OnPropertyChanged(nameof(DifferenceColor));
@@ -481,16 +501,15 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     }
 
     /// <summary>
-    /// El metodo USD solo participa del cierre cuando tuvo cobros en la jornada. En ese caso
-    /// el conteo fisico es obligatorio; sin actividad no se muestra ni se envia.
+    /// El metodo USD solo participa del cierre cuando tuvo cobros en la jornada.
     /// </summary>
     public bool HasUsdActivity => DetailRows.Any(row => row.IsUsd
         && (IsCashierBlindClosure
             || row.ExpectedAmountBsS != 0m
             || (row.ExpectedAmountUsd ?? 0m) != 0m));
 
-    /// <summary>S3: cashier blind never shows the standalone duplicate USD count input.</summary>
-    public bool ShowUsdCount => !IsCashierBlindClosure && !CurrencyDisplay.IsSingle && HasUsdActivity;
+    /// <summary>S3: the standalone duplicate USD count input was removed for every role.</summary>
+    public bool ShowUsdCount => false;
 
     /// <summary>S3: declaration inputs are rendered only for physical cash rows.</summary>
     public IEnumerable<ClosureDetailRow> PhysicalCashRows => DetailRows.Where(row => row.IsPhysicalCash);
@@ -510,7 +529,14 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
 
     public string DerivedPhysicalUsdTotalDisplay => $"$ {CurrencyDisplay.Number(DerivedPhysicalUsdTotal)}";
 
-    public bool ShowDerivedPhysicalUsdTotal => IsCashierBlindClosure && HasPhysicalUsdRow;
+    private int PhysicalUsdRowCount => DetailRows.Count(row => row.IsPhysicalCash && row.IsUsd);
+
+    /// <summary>
+    /// S3: Cashier keeps its derived read-only panel; Admin/Manager only show it when more than
+    /// one physical USD method exists so the standard single-row case has no redundant row.
+    /// </summary>
+    public bool ShowDerivedPhysicalUsdTotal => HasPhysicalUsdRow
+        && (IsCashierBlindClosure || PhysicalUsdRowCount > 1);
 
     private bool _isRecountRequired;
     public bool IsRecountRequired
@@ -605,7 +631,6 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         NextOpeningFundLocalText = string.Empty;
         NextOpeningFundUsdText = string.Empty;
         Observation = null;
-        ActualClosingBalanceUsdText = string.Empty;
         IsSaved = false;
         IsLoading = false;
         HasConflictRecoveryFailure = false;
@@ -784,26 +809,6 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
     public string ObservationCounterText => $"{Observation?.Length ?? 0} / 500";
 
     /// <summary>
-    /// Residual 8.187-8.188: conteo fisico USD opcional. Se guarda como texto para distinguir
-    /// "vacio" (sin conteo, contrato previo) de "0.00" (conteo en cero), algo que un decimal no
-    /// puede expresar con el binding actual de la vista.
-    /// </summary>
-    private string _actualClosingBalanceUsdText = string.Empty;
-    public string ActualClosingBalanceUsdText
-    {
-        get => _actualClosingBalanceUsdText;
-        set
-        {
-            if (SetProperty(ref _actualClosingBalanceUsdText, value))
-            {
-                OnPropertyChanged(nameof(HasUsdCountInput));
-            }
-        }
-    }
-
-    public bool HasUsdCountInput => !string.IsNullOrWhiteSpace(ActualClosingBalanceUsdText);
-
-    /// <summary>
     /// Resultado del ultimo cierre creado. Es la unica fuente del esperado/diferencia USD: el
     /// servidor los calcula por bucket de la sesion y los oculta a roles no supervisores.
     /// </summary>
@@ -853,44 +858,6 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         && LastCreatedClosure?.DifferenceUsd is { } difference
             ? (difference > 0 ? "+" : string.Empty) + CurrencyDisplay.FormatPrimary(difference)
             : "—";
-
-    /// <summary>
-    /// Interpreta el conteo USD: vacio = sin conteo (null), texto invalido o negativo = error de
-    /// validacion. Usa DesktopMoneyParser (UI): un solo separador es siempre decimal ("1.500" -> 1.5).
-    /// </summary>
-    public bool TryGetActualClosingBalanceUsd(out decimal? amount, out string? error)
-    {
-        amount = null;
-        error = null;
-
-        if (string.IsNullOrWhiteSpace(ActualClosingBalanceUsdText))
-        {
-            if (HasUsdActivity)
-            {
-                error = $"Debe ingresar el conteo físico {CurrencyDisplay.PrimaryCurrencyCode}: se recibieron pagos por ese método durante la jornada.";
-                return false;
-            }
-
-            return true;
-        }
-
-        if (!DesktopMoneyParser.TryParse(ActualClosingBalanceUsdText, out decimal parsed))
-        {
-            error = HasUsdActivity
-                ? $"Ingrese un conteo {CurrencyDisplay.PrimaryCurrencyCode} válido."
-                : $"Ingrese un conteo {CurrencyDisplay.PrimaryCurrencyCode} válido o deje el campo vacío.";
-            return false;
-        }
-
-        if (parsed < 0m)
-        {
-            error = $"El conteo de efectivo {CurrencyDisplay.PrimaryCurrencyCode} no puede ser negativo.";
-            return false;
-        }
-
-        amount = Math.Round(parsed, 4, MidpointRounding.AwayFromZero);
-        return true;
-    }
 
     private decimal _totalExpectedBsS;
     public decimal TotalExpectedBsS
@@ -1083,7 +1050,9 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         var declaredRows = IsCashierBlindClosure
             ? DetailRows.Where(r => r.IsPhysicalCash)
             : DetailRows;
-        TotalExpectedBsS = DetailRows.Sum(r => r.ExpectedAmountBsS);
+        // Both totals use the same per-row valuation; USD expected and declared are converted
+        // with the preview closing rate so exact native counts reconcile to 0.00.
+        TotalExpectedBsS = DetailRows.Sum(r => r.ExpectedAmountBsSEquivalent);
         TotalActualBsS = declaredRows.Sum(r => r.ActualAmountBsSEquivalent);
         TotalDifferenceBsS = TotalActualBsS - TotalExpectedBsS;
         OnPropertyChanged(nameof(DifferenceStatusLabel));
@@ -1226,13 +1195,6 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                     t.IsCash));
             }
 
-            // El bloque USD solo existe si el metodo USD tuvo actividad en la jornada. Al
-            // ocultarse, cualquier conteo residual de una carga anterior no debe viajar al cierre.
-            if (!HasUsdActivity)
-            {
-                ActualClosingBalanceUsdText = string.Empty;
-            }
-
             RecalculateTotals();
 
             if (preview != null)
@@ -1300,7 +1262,6 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                 method.IsCash));
         }
 
-        ActualClosingBalanceUsdText = string.Empty;
         RecalculateTotals();
     }
 
@@ -1472,21 +1433,11 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             return;
         }
 
-        decimal? actualClosingBalanceUsd = null;
-        if (IsCashierBlindClosure)
-        {
-            // S3: single derived physical USD total; only sent when a physical USD method exists.
-            actualClosingBalanceUsd = HasPhysicalUsdRow
-                ? Math.Round(DerivedPhysicalUsdTotal, 4, MidpointRounding.AwayFromZero)
-                : null;
-        }
-        else if (!TryGetActualClosingBalanceUsd(out actualClosingBalanceUsd, out string? usdError))
-        {
-            _dialogService.ShowWarning(
-                "Advertencia",
-                usdError ?? $"Ingrese un conteo {CurrencyDisplay.PrimaryCurrencyCode} válido o deje el campo vacío.");
-            return;
-        }
+        // S3: single derived physical USD total for every role; only sent when a physical USD
+        // method exists, matching the unified Web behavior and eliminating the duplicate input.
+        decimal? actualClosingBalanceUsd = HasPhysicalUsdRow
+            ? Math.Round(DerivedPhysicalUsdTotal, 4, MidpointRounding.AwayFromZero)
+            : null;
 
         decimal? nextOpeningFundLocal = null;
         decimal? nextOpeningFundUsd = null;
@@ -1520,7 +1471,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
                 {
                     PaymentMethodId = r.PaymentMethodId,
                     PaymentMethodName = r.PaymentMethodName,
-                    ExpectedAmountBsS = IsCashierBlindClosure ? 0m : r.ExpectedAmountBsS,
+                    ExpectedAmountBsS = IsCashierBlindClosure ? 0m : r.ExpectedAmountBsSEquivalent,
                     // S5: el backend interpreta ActualAmountBsS como nativo (USD * tasa para USD).
                     ActualAmountBsS = Math.Max(0m, r.ActualAmountBsS)
                 }).ToList()
@@ -1684,7 +1635,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
             {
                 PaymentMethodId = r.PaymentMethodId,
                 PaymentMethodName = r.PaymentMethodName,
-                ExpectedAmountBsS = r.ExpectedAmountBsS,
+                ExpectedAmountBsS = r.ExpectedAmountBsSEquivalent,
                 ActualAmountBsS = r.ActualAmountBsSEquivalent,
                 DifferenceBsS = r.DifferenceBsS
             }).ToList();

@@ -126,7 +126,18 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         MonetaryProfileDto? monetaryProfile = await GetMonetaryProfileAsync(cancellationToken);
         string localCurrency = MonetaryRateResolver.ResolveLocalCurrency(monetaryProfile);
         var (startUtc, endUtc, _, _) = await ResolveClosureWindowAsync(dateUtc, cancellationToken);
-        return await GetExpectedTotalsForWindowAsync(startUtc, endUtc, localCurrency, cancellationToken);
+        var resolvedRate = await MonetaryRateResolver.ResolveTodayRateForProfileAsync(
+            monetaryProfile,
+            _currencyRateService,
+            _rateProvider.GetEffectiveTodayRateAsync,
+            "los totales esperados del cierre de caja",
+            cancellationToken);
+        return await GetExpectedTotalsForWindowAsync(
+            startUtc,
+            endUtc,
+            localCurrency,
+            cancellationToken,
+            closingExchangeRate: resolvedRate.SnapshotRate);
     }
 
     public async Task<DailyClosurePreviewDto> GetPreviewAsync(DateTime dateUtc, CancellationToken cancellationToken = default)
@@ -134,16 +145,20 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         MonetaryProfileDto? monetaryProfile = await GetMonetaryProfileAsync(cancellationToken);
         string localCurrency = MonetaryRateResolver.ResolveLocalCurrency(monetaryProfile);
         var (startUtc, endUtc, _, _) = await ResolveClosureWindowAsync(dateUtc, cancellationToken);
-
-        var expectedTotals = await GetExpectedTotalsForWindowAsync(startUtc, endUtc, localCurrency, cancellationToken);
-        var refunds = await BuildRefundsSnapshotAsync(startUtc, endUtc, cancellationToken);
-        var electronicChangeOutflows = await BuildElectronicChangeOutflowsAsync(startUtc, endUtc, cancellationToken);
         var resolvedRate = await MonetaryRateResolver.ResolveTodayRateForProfileAsync(
             monetaryProfile,
             _currencyRateService,
             _rateProvider.GetEffectiveTodayRateAsync,
             "la vista previa del cierre de caja",
             cancellationToken);
+        var expectedTotals = await GetExpectedTotalsForWindowAsync(
+            startUtc,
+            endUtc,
+            localCurrency,
+            cancellationToken,
+            closingExchangeRate: resolvedRate.SnapshotRate);
+        var refunds = await BuildRefundsSnapshotAsync(startUtc, endUtc, cancellationToken);
+        var electronicChangeOutflows = await BuildElectronicChangeOutflowsAsync(startUtc, endUtc, cancellationToken);
 
         return new DailyClosurePreviewDto(
             dateUtc,
@@ -163,7 +178,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         DateTime endUtc,
         string localCurrency,
         CancellationToken cancellationToken,
-        DateTime? voidCutoffUtc = null)
+        DateTime? voidCutoffUtc = null,
+        decimal? closingExchangeRate = null)
     {
         DateTime effectiveVoidCutoffUtc = voidCutoffUtc ?? endUtc;
 
@@ -561,11 +577,19 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                     ? expectedNativeUsd
                     : null;
 
+                // Single-rate closure valuation: USD expected totals are compared against the
+                // closing-rate declaration, never against the historical Bs.S sum of each payment.
+                decimal expectedBsSForClosure = methodCurrency == PaymentMethodCurrencyResolver.Usd
+                    && nativeUsd.HasValue
+                    && closingExchangeRate is > 0m
+                        ? PricingCalculator.ToBsS(nativeUsd.Value, closingExchangeRate.Value)
+                        : expectedBsS;
+
                 return new ExpectedTotalDto
                 {
                     PaymentMethodId = method.Id,
                     PaymentMethodName = method.Name,
-                    ExpectedAmountBsS = expectedBsS,
+                    ExpectedAmountBsS = expectedBsSForClosure,
                     ExpectedAmountUsd = nativeUsd,
                     PaymentMethodCurrency = methodCurrency,
                     IsCash = isCash,
@@ -1649,7 +1673,8 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 pettyCashWindowEndUtc,
                 localCurrency,
                 cancellationToken,
-                voidCutoffUtc);
+                voidCutoffUtc,
+                resolvedRate.CalculationRate);
             if (command.IsBlindCashier)
             {
                 // S6: physical expected existence includes the active session's opening float for

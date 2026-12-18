@@ -190,6 +190,37 @@ public class PilotFixWpfDailyClosureNativeCurrencyTests
     }
 
     [Fact]
+    public async Task EqualizeAll_UsdRow_AfterIntradayRateRise_ShowsZeroVarianceAtClosingRate()
+    {
+        const decimal closingRate = 940.78m;
+        var service = new Mock<IDailyClosureClientService>();
+        service
+            .Setup(s => s.GetPreviewAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(BuildPreview(
+                closingRate,
+                new[] { UsdRow(expectedBsS: 2819.76m, expectedUsd: 3m) }));
+
+        using var vm = new DailyClosureViewModel(service.Object, CreateDialog());
+        await vm.LoadExpectedTotalsAsync();
+
+        var usdRow = vm.DetailRows.Single();
+        Assert.Equal(2822.34m, usdRow.ExpectedAmountBsSEquivalent);
+        Assert.Equal(2822.34m, vm.TotalExpectedBsS);
+
+        vm.EqualizeAllCommand.Execute(null);
+
+        Assert.Equal(3m, usdRow.ActualAmountBsS);
+        Assert.Equal(2822.34m, usdRow.ActualAmountBsSEquivalent);
+        Assert.Equal(0m, usdRow.DifferenceUsd);
+        Assert.Equal(0m, usdRow.DifferenceBsS);
+        Assert.Equal("0,00", usdRow.DifferenceDisplay);
+        Assert.Equal("✓ Cuadrado", usdRow.DifferenceStatusText);
+        Assert.NotEqual("Sobrante", usdRow.DifferenceStatusText);
+        Assert.Equal(0m, vm.TotalDifferenceBsS);
+        Assert.Equal(vm.TotalExpectedBsS, vm.TotalActualBsS);
+    }
+
+    [Fact]
     public async Task EqualizeRow_UsdRow_CopiesNativeUsdExpected()
     {
         var service = new Mock<IDailyClosureClientService>();
@@ -268,7 +299,8 @@ public class PilotFixWpfDailyClosureNativeCurrencyTests
         var usdRow = vm.DetailRows.Single(r => r.PaymentMethodId == 1);
         vm.EqualizeAllCommand.Execute(null);
         Assert.Equal(1m, usdRow.ActualAmountBsS);
-        vm.ActualClosingBalanceUsdText = "1";
+        Assert.Equal(1m, vm.DerivedPhysicalUsdTotal);
+        Assert.False(vm.ShowDerivedPhysicalUsdTotal);
 
         Assert.Equal(150m, vm.TotalExpectedBsS);
         Assert.Equal(150m, vm.TotalActualBsS);

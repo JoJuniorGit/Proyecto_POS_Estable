@@ -2092,20 +2092,21 @@ FROM ""CashDrawerSessions"" s WHERE s.""Id"" = @sid", ("@sid", oldSessionId));
         check.Check(previewRefundsTitle != null && previewRefundsText.Contains("Devoluciones", StringComparison.OrdinalIgnoreCase) && previewRefundsText.Contains("Pago Móvil", StringComparison.OrdinalIgnoreCase) && previewRefundsText.Contains("DEV-", StringComparison.OrdinalIgnoreCase), "WPF Daily Closure preview shows dedicated Devoluciones section with Pago Móvil return", previewRefundsText.Length > 400 ? previewRefundsText[..400] : previewRefundsText);
         Shot(_ctx, session, report, "3-2-daily-closure-initial");
 
-        // USD physical count is mandatory when USD activity exists in the shift.
-        var usdBox = Uia.ById(window, "DailyClosure_UsdCountText")?.AsTextBox();
+        // S3: single unified USD field lives on the physical USD payment method row (no standalone duplicate input).
+        var usdName = _ctx.State.Str("paymentMethods", "usdName");
+        var usdBox = FindClosureRowTextBox(session, window, usdName);
         if (usdBox != null && !usdBox.Properties.IsOffscreen.ValueOrDefault)
         {
-            var usdLiteral = expectedUsdClosing.ToString("0.00", CultureInfo.GetCultureInfo("es-VE"));
-            Uia.SetText(usdBox, usdLiteral);
+            var usdLiteral = apiExpectedUsd.ToString("0.00", CultureInfo.GetCultureInfo("es-VE"));
+            TypeCurrencyIntoClosureRow(usdBox, apiExpectedUsd);
             Thread.Sleep(500);
             report.Data["usdCountEntered"] = usdLiteral;
-            check.Check(true, "USD physical count entered for USD activity", $"{usdLiteral} (expected closing USD)");
+            check.Check(true, "USD physical count entered on unified physical USD payment method row", $"{usdLiteral} (derived USD row)");
         }
         else
         {
             report.Data["usdCountEntered"] = null;
-            check.Check(false, "USD count input visible given USD activity in the shift", "input missing/offscreen");
+            check.Check(false, "single physical USD payment method row visible given USD activity in the shift", "input missing/offscreen");
         }
 
         // Igualar todo must copy native values (USD native for USD rows) and never negative values.
@@ -2196,8 +2197,8 @@ FROM ""CashDrawerSessions"" s WHERE s.""Id"" = @sid", ("@sid", oldSessionId));
         check.Check(Math.Abs(usdDetailExpected - apiExpectedUsd * closureRate) < 0.05m && Math.Abs(usdDetailActual - usdDetailExpected) < 0.05m, "closure Efectivo USD detail reconciles in Bs.S from native USD declaration and count", $"expected={usdDetailExpected:0.00} actual={usdDetailActual:0.00} usd={apiExpectedUsd} rate={closureRate}");
         var usdActualClosing = _ctx.Db.Decimal("SELECT COALESCE(\"ActualClosingBalanceUsd\",0) FROM \"DailyClosures\" WHERE \"Id\" = @id", ("@id", closureId));
         var usdExpectedClosing = _ctx.Db.Decimal("SELECT COALESCE(\"ExpectedClosingBalanceUsd\",0) FROM \"DailyClosures\" WHERE \"Id\" = @id", ("@id", closureId));
-        report.Data["closureUsd"] = new { expected = usdExpectedClosing, actual = usdActualClosing };
-        check.Check(Math.Abs(usdExpectedClosing - expectedUsdClosing) < 0.01m && Math.Abs(usdActualClosing - expectedUsdClosing) < 0.01m, "closure USD physical count reconciles against expected closing USD", $"{usdActualClosing}/{usdExpectedClosing} vs {expectedUsdClosing}");
+        report.Data["closureUsd"] = new { expected = usdExpectedClosing, actual = usdActualClosing, derivedPhysicalUsd = apiExpectedUsd };
+        check.Check(Math.Abs(usdExpectedClosing - expectedUsdClosing) < 0.01m && Math.Abs(usdActualClosing - apiExpectedUsd) < 0.01m, "closure USD count derives from unified physical USD row and expected closing keeps opening float", $"{usdActualClosing}/{usdExpectedClosing} derived={apiExpectedUsd} expectedClosing={expectedUsdClosing}");
 
         // Post-close WPF Devoluciones card must be visible and itemized (from POST response, before any reload).
         var refundsTitle = Uia.WaitFor(() => Uia.RetryUia(() => Uia.ById(window, "DailyClosure_RefundsTitle")), 4000);

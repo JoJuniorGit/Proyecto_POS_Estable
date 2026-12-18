@@ -154,7 +154,7 @@ public partial class DailyClosureService
                 decimal baseUsd = total.ExpectedAmountUsd
                     ?? PricingCalculator.ToUSD(total.ExpectedAmountBsS, exchangeRate, 4);
                 total.ExpectedAmountUsd = baseUsd + opening;
-                total.ExpectedAmountBsS += opening * exchangeRate;
+                total.ExpectedAmountBsS = PricingCalculator.ToBsS(total.ExpectedAmountUsd.Value, exchangeRate);
             }
             else
             {
@@ -222,11 +222,12 @@ public partial class DailyClosureService
 
             string currency = ResolveExpectedCurrency(expected);
             bool isUsdMethod = currency == PaymentMethodCurrencyResolver.Usd;
+            // Single closing-rate valuation for the USD row; native USD governs variance status.
             decimal actualAmountBsS = isUsdMethod
-                ? declared.Amount * exchangeRate
+                ? PricingCalculator.ToBsS(declared.Amount, exchangeRate)
                 : declared.Amount;
             decimal expectedAmountBsS = isUsdMethod && expected.ExpectedAmountUsd.HasValue
-                ? expected.ExpectedAmountUsd.Value * exchangeRate
+                ? PricingCalculator.ToBsS(expected.ExpectedAmountUsd.Value, exchangeRate)
                 : expected.ExpectedAmountBsS;
 
             details.Add(new ClosureDetail
@@ -259,7 +260,7 @@ public partial class DailyClosureService
             string currency = ResolveExpectedCurrency(expected);
             bool isUsdMethod = currency == PaymentMethodCurrencyResolver.Usd;
             decimal expectedAmountBsS = isUsdMethod && expected.ExpectedAmountUsd.HasValue
-                ? expected.ExpectedAmountUsd.Value * exchangeRate
+                ? PricingCalculator.ToBsS(expected.ExpectedAmountUsd.Value, exchangeRate)
                 : expected.ExpectedAmountBsS;
 
             if (!expected.IsCash)

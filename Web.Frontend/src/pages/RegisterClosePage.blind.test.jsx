@@ -705,6 +705,56 @@ describe('RegisterClosePage — Cashier blind flow', () => {
     assert.strictEqual('confirmDiscrepancy' in postCalls[0].body, false);
   });
 
+  it('2b. intraday rate rise keeps USD variance native in Report Z (3.00 declared vs 3.00 expected at 940.78)', async () => {
+    const intradayUsdMethods = [{
+      id: 2,
+      name: 'Divisas (USD)',
+      currency: 'USD',
+      isCash: true,
+      hasActivity: true,
+      exchangeRate: 940.78,
+      usdTolerance: 0.05,
+      bsSTolerance: 5,
+    }];
+    api.get = async (url) => {
+      const value = String(url);
+      getCalls.push(value);
+      if (value === '/api/shifts/current/payment-methods') return intradayUsdMethods;
+      throw new Error(`Unexpected GET ${value}`);
+    };
+    api.post = async (url, body, options) => {
+      postCalls.push({ url, body, options });
+      return {
+        shiftId: 88,
+        cashierName: 'Cajero Test',
+        cashierCedula: 'V-1',
+        closedAt: '2026-12-17T12:00:00Z',
+        exchangeRate: 940.78,
+        details: [{
+          paymentMethodId: 2,
+          paymentMethodName: 'Divisas (USD)',
+          currency: 'USD',
+          declaredAmount: 3,
+          systemAmount: 3,
+          difference: 0,
+          status: 'Balanced',
+        }],
+      };
+    };
+
+    await mountPage();
+    await typeAmount('USD', '3,00');
+    await submitAndConfirmCount();
+
+    const text = container.textContent;
+    assert.match(text, /Divisas \(USD\)/);
+    assert.match(text, /Cuadrado/);
+    assert.match(text, /3,00/);
+    assert.match(text, /0,00/);
+    assert.doesNotMatch(text, /Sobrante/);
+    assert.doesNotMatch(text, /2,58|2\.58/);
+  });
+
   it('3. two-step recount shows the neutral 409 notice, allows editing and sends confirmDiscrepancy + notes', async () => {
     api.get = async (url) => {
       const value = String(url);

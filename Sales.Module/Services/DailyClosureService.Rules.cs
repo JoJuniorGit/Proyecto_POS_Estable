@@ -85,11 +85,13 @@ public partial class DailyClosureService
                 : expected.PaymentMethodCurrency;
 
             bool isUsdMethod = currency == PaymentMethodCurrencyResolver.Usd;
+            // Both sides of the USD row use the same closing rate so an exact native count
+            // reconciles to zero even when BCV moved during the shift.
             decimal actualAmountBsS = isUsdMethod
-                ? declared.Amount * exchangeRate
+                ? PricingCalculator.ToBsS(declared.Amount, exchangeRate)
                 : declared.Amount;
             decimal expectedAmountBsS = isUsdMethod && expected.ExpectedAmountUsd.HasValue
-                ? expected.ExpectedAmountUsd.Value * exchangeRate
+                ? PricingCalculator.ToBsS(expected.ExpectedAmountUsd.Value, exchangeRate)
                 : expected.ExpectedAmountBsS;
 
             details.Add(new ClosureDetail
@@ -140,7 +142,7 @@ public partial class DailyClosureService
                 bool isUsdMethod = currency == PaymentMethodCurrencyResolver.Usd;
 
                 decimal expectedAmountBsS = isUsdMethod && exp.ExpectedAmountUsd.HasValue
-                    ? exp.ExpectedAmountUsd.Value * exchangeRate
+                    ? PricingCalculator.ToBsS(exp.ExpectedAmountUsd.Value, exchangeRate)
                     : exp.ExpectedAmountBsS;
                 bool hasExpectedBalance = isUsdMethod && exp.ExpectedAmountUsd.HasValue
                     ? exp.ExpectedAmountUsd.Value > 0m

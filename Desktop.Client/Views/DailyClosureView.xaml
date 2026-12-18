@@ -666,8 +666,8 @@
                                            Visibility="{Binding DataContext.IsBlindClosing, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource InverseBoolToVis}}"/>
                             </Grid>
                         </Border>
-                        <Grid Grid.Row="2"
-                              Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource InverseBoolToVis}}">
+                        <StackPanel Grid.Row="2"
+                                    Visibility="{Binding IsCashierBlindClosure, Converter={StaticResource InverseBoolToVis}}">
                             <ItemsControl ItemsSource="{Binding DetailRows}" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -804,7 +804,33 @@
                                                Margin="0,8,0,0"/>
                                 </StackPanel>
                             </Border>
-                        </Grid>
+
+                            <!-- S3: read-only derived total only when multiple physical USD rows exist. -->
+                            <Border Background="#EFF6FF"
+                                    BorderBrush="#BFDBFE"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="24,12"
+                                    Visibility="{Binding ShowDerivedPhysicalUsdTotal, Converter={StaticResource BoolToVis}}"
+                                    AutomationProperties.AutomationId="DailyClosure_DerivedPhysicalUsdTotalPanel">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="Efectivo físico USD (derivado del conteo)"
+                                                   FontSize="12.5" FontWeight="SemiBold" Foreground="#1D4ED8"/>
+                                        <TextBlock Text="Se deriva de las filas físicas en USD; no se captura un conteo USD independiente."
+                                                   FontSize="11" Foreground="#3B82F6" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding DerivedPhysicalUsdTotalDisplay}"
+                                               AutomationProperties.AutomationId="DailyClosure_DerivedPhysicalUsdTotalText"
+                                               FontSize="16" FontWeight="Bold" Foreground="#1D4ED8"
+                                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
 
                         <!-- S3/S4: Cashier blind physical cash existences (electronic methods stay informational). -->
                         <StackPanel Grid.Row="2"
@@ -1001,97 +1027,20 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- Conteo USD: solo si el metodo USD tuvo cobros en la jornada -->
+                        <!-- Post-close read-only USD reconciliation (no standalone editable USD input). -->
                         <Border Grid.Row="3"
                                 Background="#FFFFFF"
                                 BorderBrush="#E2E8F0"
                                 BorderThickness="0,1,0,0"
                                 Padding="24,16"
-                                Visibility="{Binding ShowUsdCount, Converter={StaticResource BoolToVis}}">
+                                Visibility="{Binding ShowUsdReconciliation, Converter={StaticResource BoolToVis}}"
+                                AutomationProperties.AutomationId="DailyClosure_UsdReconciliationPanel">
                             <StackPanel>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="220"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Border Width="30" Height="30" CornerRadius="8" Background="#F5F3FF" Margin="0,0,9,0">
-                                            <materialDesign:PackIcon Kind="WalletOutline"
-                                                                     Width="16" Height="16"
-                                                                     Foreground="#6D28D9"
-                                                                     HorizontalAlignment="Center"
-                                                                     VerticalAlignment="Center"/>
-                                        </Border>
-                                        <StackPanel>
-                                            <TextBlock Text="Efectivo USD"
-                                                       FontSize="13"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="#0F172A"/>
-                                            <TextBlock Text="Conteo físico obligatorio"
-                                                       FontSize="11"
-                                                       Foreground="#64748B"
-                                                       Margin="0,1,0,0"/>
-                                        </StackPanel>
-                                    </StackPanel>
-
-                                    <Border Grid.Column="1"
-                                            Style="{StaticResource DailyInputFrameStyle}"
-                                            Height="36"
-                                            VerticalAlignment="Center">
-                                        <Grid>
-                                            <TextBlock Text="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=PrimaryCurrencySymbol}"
-                                                       FontSize="11"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="#94A3B8"
-                                                       VerticalAlignment="Center"
-                                                       Margin="10,0,0,0"
-                                                       IsHitTestVisible="False"/>
-                                            <TextBox Text="{Binding ActualClosingBalanceUsdText, UpdateSourceTrigger=PropertyChanged}" behaviors:NumericInputBehavior.IsEnabled="True" behaviors:NumericInputBehavior.Kind="Money" MaxLength="15"
-                                                     AutomationProperties.AutomationId="DailyClosure_UsdCountText"
-                                                     TextAlignment="Right"
-                                                     BorderThickness="0"
-                                                     Background="Transparent"
-                                                     Padding="30,0,10,0"
-                                                     FontWeight="Bold"
-                                                     FontSize="13"
-                                                     Foreground="#0F172A"
-                                                     CaretBrush="#6D28D9"
-                                                     Typography.NumeralAlignment="Tabular"
-                                                     GotKeyboardFocus="AmountInput_GotKeyboardFocus"
-                                                     PreviewKeyDown="AmountInput_PreviewKeyDown"
-                                                     LostKeyboardFocus="UsdInput_LostKeyboardFocus"/>
-                                            <TextBlock Text="0,00"
-                                                       FontSize="13"
-                                                       FontWeight="Bold"
-                                                       Foreground="#94A3B8"
-                                                       HorizontalAlignment="Right"
-                                                       VerticalAlignment="Center"
-                                                       Margin="0,0,10,0"
-                                                       IsHitTestVisible="False">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding ActualClosingBalanceUsdText}" Value="">
-                                                                <Setter Property="Visibility" Value="Visible"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                        </Grid>
-                                    </Border>
-                                </Grid>
-
-                                <TextBlock Text="Se recibieron pagos en USD durante la jornada. Ingrese el conteo físico; no puede quedar vacío."
-                                           FontSize="11"
-                                           Foreground="#64748B"
-                                           TextWrapping="Wrap"
-                                           Margin="0,8,0,8"/>
-
-                                <StackPanel Orientation="Horizontal"
-                                            Margin="0,2,0,0"
-                                            Visibility="{Binding ShowUsdReconciliation, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="Arqueo físico USD"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#334155"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                     <Border Background="#F8FAFC"
                                             BorderBrush="#E2E8F0"
                                             BorderThickness="1"

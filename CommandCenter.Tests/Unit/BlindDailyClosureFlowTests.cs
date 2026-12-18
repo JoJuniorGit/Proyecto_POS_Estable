@@ -56,7 +56,8 @@ public class BlindDailyClosureFlowTests
 
     private static async Task<SalesDbContext> CreateSeededContextAsync(
         decimal openingUsd = 10m,
-        decimal openingBsS = 1000m)
+        decimal openingBsS = 1000m,
+        decimal openingRate = Rate)
     {
         var context = TestDatabaseFactory.CreateSalesDbContext();
         await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
@@ -80,7 +81,7 @@ public class BlindDailyClosureFlowTests
             Status = CashDrawerStatus.Open,
             OpeningBalanceLocal = openingBsS,
             OpeningBalanceUsd = openingUsd,
-            OpeningExchangeRate = Rate
+            OpeningExchangeRate = openingRate
         });
         context.CashDrawerSessionMethodBalances.AddRange(
             new CashDrawerSessionMethodBalance
@@ -222,11 +223,12 @@ public class BlindDailyClosureFlowTests
     private static DailyClosureService CreateClosureService(
         SalesDbContext context,
         ICashDrawerService drawer,
-        ISystemSettingsService? settings = null)
+        ISystemSettingsService? settings = null,
+        decimal rate = Rate)
     {
         var rateProvider = new Mock<ITodayExchangeRateProvider>();
         rateProvider.Setup(provider => provider.GetEffectiveTodayRateAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Rate);
+            .ReturnsAsync(rate);
         return new DailyClosureService(context, rateProvider.Object, drawer, settings);
     }
 
@@ -993,6 +995,129 @@ public class BlindDailyClosureFlowTests
         var conflict = Assert.IsType<ConflictObjectResult>(result);
         Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
         Assert.Empty(await context.DailyClosures.AsNoTracking().ToListAsync());
+    }
+
+    [Fact]
+    public async Task BlindClose_UsdOpeningFloat100_RateRises939_92To940_78_ExactCountSucceedsWithoutRecountOrAdjustment()
+    {
+        const decimal openingRate = 939.92m;
+        const decimal closingRate = 940.78m;
+        using var context = await CreateSeededContextAsync(openingUsd: 100m, openingBsS: 0m, openingRate: openingRate);
+        var (settings, _) = CreateDefaults();
+        var drawer = new CashDrawerService(context);
+        var closureService = CreateClosureService(context, drawer, settings.Object, rate: closingRate);
+        var controller = CreateDailyClosureController(
+            closureService,
+            CashierId.ToString(),
+            "Cashier",
+            UserRole.Cashier,
+            ActiveUserService(UserRole.Cashier, canCloseDailySales: true, canCloseCashDrawer: true).Object);
+
+        SetIdempotencyKey(controller);
+        var result = await controller.CreateClosureAsync(
+            ClosureRequest(confirmDiscrepancy: false, notes: null, (UsdCashMethodId, 100m)),
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var body = Assert.IsType<CloseShiftResult>(ok.Value);
+        Assert.Equal(100m, body.ExpectedClosingBalanceUsd);
+        Assert.Equal(100m, body.ActualClosingBalanceUsd);
+        Assert.Equal(0m, body.DifferenceUsd);
+
+        var usdDetail = body.Details.Single(detail => detail.PaymentMethodId == UsdCashMethodId);
+        Assert.Equal(100m, usdDetail.DeclaredAmount);
+        Assert.Equal(100m, usdDetail.SystemAmount);
+        Assert.Equal(0m, usdDetail.Difference);
+        Assert.Equal(ClosureStatus.Balanced, usdDetail.Status);
+
+        var saved = await context.DailyClosures.AsNoTracking()
+            .Include(closure => closure.Details)
+            .SingleAsync();
+        Assert.Equal(closingRate, saved.ExchangeRate);
+        var savedUsd = saved.Details.Single(detail => detail.PaymentMethodId == UsdCashMethodId);
+        Assert.Equal(94078m, savedUsd.ExpectedAmountBsS);
+        Assert.Equal(94078m, savedUsd.ActualAmountBsS);
+        Assert.Equal(0m, savedUsd.DifferenceBsS);
+        Assert.Equal(saved.TotalExpectedBsS, saved.TotalActualBsS);
+        Assert.Equal(0m, saved.TotalDifferenceBsS);
+
+        var adjustments = await context.CashTransactions.AsNoTracking()
+            .Where(transaction => transaction.SessionId == 1
+                && transaction.Source == CashTransactionSource.ManualAdjustment)
+            .ToListAsync();
+        Assert.Empty(adjustments);
+
+        var nextSession = await context.CashDrawerSessions.AsNoTracking()
+            .SingleAsync(session => session.Status == CashDrawerStatus.Open);
+        var nextUsd = await context.CashDrawerSessionMethodBalances.AsNoTracking()
+            .SingleAsync(row => row.CashDrawerSessionId == nextSession.Id
+                && row.PaymentMethodId == UsdCashMethodId);
+        Assert.Equal(100m, nextUsd.OpeningAmount);
+    }
+
+    [Fact]
+    public async Task BlindClose_UsdOpeningFloat100_RateRises939_92To940_78_RealShortage99RecountsThenPersistsClosingRateVariance()
+    {
+        const decimal openingRate = 939.92m;
+        const decimal closingRate = 940.78m;
+        using var context = await CreateSeededContextAsync(openingUsd: 100m, openingBsS: 0m, openingRate: openingRate);
+        var (settings, _) = CreateDefaults();
+        var drawer = new CashDrawerService(context);
+        var closureService = CreateClosureService(context, drawer, settings.Object, rate: closingRate);
+        var controller = CreateDailyClosureController(
+            closureService,
+            CashierId.ToString(),
+            "Cashier",
+            UserRole.Cashier,
+            ActiveUserService(UserRole.Cashier, canCloseDailySales: true, canCloseCashDrawer: true).Object);
+
+        SetIdempotencyKey(controller);
+        var first = await controller.CreateClosureAsync(
+            ClosureRequest(confirmDiscrepancy: false, notes: null, (UsdCashMethodId, 99m)),
+            CancellationToken.None);
+        var conflict = Assert.IsType<ConflictObjectResult>(first);
+        Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.Equal("BLIND_RECOUNT_REQUIRED", problem.Extensions["code"]);
+        Assert.Empty(await context.DailyClosures.AsNoTracking().ToListAsync());
+
+        SetIdempotencyKey(controller);
+        var second = await controller.CreateClosureAsync(
+            ClosureRequest(
+                confirmDiscrepancy: true,
+                notes: "Faltó efectivo en gaveta USD",
+                (UsdCashMethodId, 99m)),
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(second);
+        var body = Assert.IsType<CloseShiftResult>(ok.Value);
+        Assert.Equal(100m, body.ExpectedClosingBalanceUsd);
+        Assert.Equal(99m, body.ActualClosingBalanceUsd);
+        Assert.Equal(-1m, body.DifferenceUsd);
+
+        var usdDetail = body.Details.Single(detail => detail.PaymentMethodId == UsdCashMethodId);
+        Assert.Equal(99m, usdDetail.DeclaredAmount);
+        Assert.Equal(100m, usdDetail.SystemAmount);
+        Assert.Equal(-1m, usdDetail.Difference);
+        Assert.Equal(ClosureStatus.Shortage, usdDetail.Status);
+
+        var saved = await context.DailyClosures.AsNoTracking()
+            .Include(closure => closure.Details)
+            .SingleAsync();
+        Assert.Equal(closingRate, saved.ExchangeRate);
+        var savedUsd = saved.Details.Single(detail => detail.PaymentMethodId == UsdCashMethodId);
+        Assert.Equal(94078m, savedUsd.ExpectedAmountBsS);
+        Assert.Equal(93137.22m, savedUsd.ActualAmountBsS);
+        Assert.Equal(-940.78m, savedUsd.DifferenceBsS);
+        Assert.Equal(-940.78m, saved.TotalDifferenceBsS);
+
+        var usdAdjustment = await context.CashTransactions.AsNoTracking()
+            .SingleAsync(transaction => transaction.SessionId == 1
+                && transaction.Source == CashTransactionSource.ManualAdjustment
+                && transaction.PaymentMethodId == UsdCashMethodId);
+        Assert.Equal(CashTransactionType.Expense, usdAdjustment.Type);
+        Assert.Equal(940.78m, usdAdjustment.AmountLocal);
+        Assert.Equal(1m, usdAdjustment.AmountUsd);
     }
 
     [Fact]
