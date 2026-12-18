@@ -22727,3 +22727,26 @@ D1. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta 
 D2. Quedan pendientes las verificaciones manuales de hardware del piloto (impresion virtual/termica y reserva DHCP/IP estatica de router/UPS).
 D3. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a c35c93b (commits de docs).
 D4. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXXVIII: RONDA 23 (validacion/edicion de contacto de cliente Backend/WPF/Web con errores por campo + cierre diario valuado a tasa de cierre con USD unico y reconciliacion intradia) (2026-12-18)
+
+A. ALCANCE
+A1. Backend clientes: CreateCustomerDto/UpdateCustomerDto aplican nombre 2..50 (mensaje en espanol), telefono venezolano con prefijos oficiales (fijo 0212/0241/0242/0243/0244/0245/0251/0261/0276, movil 0412/0414/0416/0424/0426 y +internacional) con guion opcional, y SalesCustomerService valida nombre 2..50 antes de persistir; UpdateCustomer mantiene intacto el perfil crediticio.
+A2. WPF clientes y errores: ApiErrorParser prioriza ValidationProblemDetails.errors (mensajes por campo unidos con '; ') sobre title/message genericos; CustomerManagementViewModel y CustomerPickerViewModel validan nombre 2..50, telefono/RIF oficiales, normalizan CedulaOrRif a mayusculas, envian address trimmed/null preservando la direccion existente al editar y no tocan el perfil crediticio.
+A3. Web clientes y errores: utils/customer centraliza reglas de cedula/RIF, telefonos oficiales, nombre 2..50 y direccion; CustomerModal, CustomerSelectorCard y HoldSaleModal validan/normalizan antes de enviar; customerApi agrega updateCustomer con trim/mayusculas/address null si vacia; apiFetch extrae ValidationProblemDetails.errors con prioridad sobre message/title.
+A4. Cierre diario tasa de cierre/ USD unico: DailyClosureService (Admin y ciego) valua esperado y declarado de filas USD con PricingCalculator.ToBsS a la tasa de cierre (preview y POST) para que un conteo nativo exacto reconcilie 0 aunque la tasa BCV se mueva intradia; la varianza de estado se decide en USD nativo. WPF elimina el input independiente de arqueo USD y su code-behind; el USD fisico se deriva de las filas de metodos (unico USD) y se muestra reconciliacion por moneda. Tests backend/WPF y Web de reconciliacion intradia; harness del piloto alineado.
+
+B. ARCHIVOS
+B1. 847fa08 fix(customers): Core/DTOs/CustomerDto.cs, Sales.Module/Services/SalesCustomerService.cs, Tests Integration/CustomerUpdateEndpointTests.cs (nuevo), Unit/CustomerContactValidationTests.cs (nuevo).
+B2. 0ad9141 fix(desktop): Desktop.Client.Core/Services/ApiErrorParser.cs, ViewModels/CustomerManagementViewModel.cs, CustomerManagementViewModel.Operations.cs, CustomerPickerViewModel.cs, Tests Unit/ApiErrorParserThrowMappedTests.cs, Unit/AuthClientContractTests.cs, Unit/CustomerContactEditViewModelTests.cs (nuevo).
+B3. 5ed64b2 fix(web): Web.Frontend/src/components/checkout/CustomerSelectorCard.jsx, components/pos/CustomerModal.jsx, components/pos/HoldSaleModal.jsx, services/api.js, services/customerApi.js, utils/customer.js, utils/customerContact.test.js (nuevo).
+B4. d9094e4 fix(daily-closure): Sales.Module/Services/DailyClosureService.Blind.cs, DailyClosureService.Rules.cs, DailyClosureService.cs, Desktop.Client.Core/ViewModels/DailyClosureViewModel.cs, Desktop.Client/Views/DailyClosureView.xaml(.cs), Tests Unit/BlindDailyClosureFlowTests.cs, DailyClosureMonetaryProfileDisplayTests.cs, DailyClosurePettyCashTests.cs, DailyClosureUsdCountViewModelTests.cs, PilotFixWpfDailyClosureNativeCurrencyTests.cs, WpfBlindDailyClosureTests.cs, Unit/DailyClosureIntradayRateReconciliationTests.cs (nuevo), Web.Frontend/src/pages/RegisterClosePage.blind.test.jsx, tests/PilotUiAutomation/Scenarios.cs.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre el arbol completo -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 6927/6927, 11/11 lotes PASS.
+C3. Web (secuencial tras .NET): npm --prefix Web.Frontend test 1710/1710 PASS (4/4 lotes), lint 0 warnings / 0 errores (443 archivos).
+
+D. RESIDUAL
+D1. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta compuerta; no hubo paquetes nuevos ni migraciones.
+D2. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo posterior a d9094e4 (este commit de docs).
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
