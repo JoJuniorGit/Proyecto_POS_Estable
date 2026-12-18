@@ -343,6 +343,16 @@ public class CashDrawerSessionDto
 
     // S1/S2: resumen físico por moneda activa, calculado por el backend.
     public System.Collections.Generic.List<CurrencySessionSummaryClientDto>? CurrencySummaries { get; set; }
+
+    // S3/S9: estado de bloqueos operativos del turno (mismos flags que /api/shifts/current/locks).
+    public bool IsCashOperationsLocked { get; set; }
+    public System.DateTime? CashLockedAtUtc { get; set; }
+    public int? CashLockedByUserId { get; set; }
+    public string? CashLockedByName { get; set; }
+    public bool IsSalesLocked { get; set; }
+    public System.DateTime? SalesLockedAtUtc { get; set; }
+    public int? SalesLockedByUserId { get; set; }
+    public string? SalesLockedByName { get; set; }
 }
 
 public sealed class CurrencySessionSummaryClientDto

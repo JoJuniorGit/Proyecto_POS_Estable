@@ -138,6 +138,11 @@ public partial class PosViewModel
     private async Task AddManualPriceSuggestionAsync()
     {
         if (IsProcessing) return;
+        if (IsSalesLocked)
+        {
+            _dialogService?.ShowWarning("Ventas Cerradas", ShiftOperationalLockConstants.SalesLockedMessage);
+            return;
+        }
 
         var (target, cartLine) = ResolveManualPriceTargetWithLine();
         if (target == null) return;
@@ -269,6 +274,12 @@ public partial class PosViewModel
 
     private async Task AddSelectedSuggestionCoreAsync(ProductQuickInfoDto? value, decimal? manualPriceUsd = null, decimal? manualPriceLocal = null, decimal quantity = 1m, int? replaceSaleItemId = null)
     {
+        if (IsSalesLocked)
+        {
+            _dialogService?.ShowWarning("Ventas Cerradas", ShiftOperationalLockConstants.SalesLockedMessage);
+            return;
+        }
+
         // Lazy-start: If sale is null, start one now
         if (Cart.CurrentSale == null)
         {
@@ -505,6 +516,12 @@ public partial class PosViewModel
     private async Task CheckoutAsync()
     {
         if (IsProcessing) return;
+        if (IsSalesLocked)
+        {
+            _dialogService?.ShowWarning("Ventas Cerradas", ShiftOperationalLockConstants.SalesLockedMessage);
+            return;
+        }
+
         if (Cart.CurrentSale == null) return;
 
         await Cart.FlushAllQuantitiesAsync();
@@ -533,7 +550,10 @@ public partial class PosViewModel
             dialogService: _dialogService,
             customerCreditService: _customerCreditService,
             exchangeContext: ActiveExchangeContext,
-            salesReturnService: _salesReturnService);
+            salesReturnService: _salesReturnService,
+            lockService: _lockService,
+            isSalesLocked: IsSalesLocked,
+            isCashOperationsLocked: IsCashOperationsLocked);
         object? result = null;
         bool wasCreditSale = false;
         bool wasPendingPickup = false;
@@ -645,6 +665,12 @@ public partial class PosViewModel
     private async Task HoldOrderAsync()
     {
         if (IsProcessing) return;
+        if (IsSalesLocked)
+        {
+            _dialogService?.ShowWarning("Ventas Cerradas", ShiftOperationalLockConstants.SalesLockedMessage);
+            return;
+        }
+
         if (Cart.CurrentSale == null) return;
 
         await Cart.FlushAllQuantitiesAsync();
@@ -742,6 +768,11 @@ public partial class PosViewModel
     private async Task ClearCartAsync()
     {
         if (Cart.CurrentSale == null || !Cart.CartItems.Any() || IsProcessing) return;
+        if (IsSalesLocked)
+        {
+            _dialogService?.ShowWarning("Ventas Cerradas", ShiftOperationalLockConstants.SalesLockedMessage);
+            return;
+        }
 
         bool confirmed = _dialogService != null
             ? _dialogService.ShowConfirm("Cancelar Venta (F8)", "¿Está seguro de que desea cancelar la venta actual y limpiar el carrito?")

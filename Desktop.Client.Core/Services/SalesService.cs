@@ -236,6 +236,17 @@ public partial class SalesService : ISalesService, IIdempotentSalesAttempts
                 throw new CheckoutPreviewValidationException(message);
             }
 
+            // S9/S10: un bloqueo operativo (423) o conflicto de reclamo (409) responde en el
+            // preview con ProblemDetails; el POS muestra el mensaje español exacto, no un error de red.
+            if (_response.StatusCode is System.Net.HttpStatusCode.Locked
+                or System.Net.HttpStatusCode.Conflict
+                or System.Net.HttpStatusCode.Forbidden)
+            {
+                var errorContent = await _response.Content.ReadAsStringAsync();
+                var message = ApiErrorParser.FromBody(errorContent, $"Error de validación del servidor ({(int)_response.StatusCode}).");
+                throw new CheckoutPreviewValidationException(message);
+            }
+
             _response.EnsureSuccessStatusCode();
         }
         return await _response.Content.ReadFromJsonAsync<CheckoutPreviewClientDto>()

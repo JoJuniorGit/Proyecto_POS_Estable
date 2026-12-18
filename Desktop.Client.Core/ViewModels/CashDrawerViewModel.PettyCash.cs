@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Desktop.Client.Helpers;
+using Desktop.Client.Navigation;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -47,65 +48,27 @@ public partial class CashDrawerViewModel
 
     /// <summary>Roles habilitados por el contrato del endpoint (Driver queda fuera).</summary>
     public bool CanUsePettyCash => IsSessionActive
+        && !IsCashOperationsLocked
         && (_userSession?.IsAdmin == true || _userSession?.IsManager == true || _userSession?.IsCashier == true);
 
     /// <summary>
-    /// Model A (S3) + S1: manual drawer/session close is restricted to Admin/Manager with an
-    /// active session; Cashier is never allowed even if a stale CanCloseCashDrawer flag is true.
-    /// Legacy null-session direct constructions keep the previous behavior.
+    /// S10: Caja ya no realiza cierre monetario para ningún rol; "Ir a Cierre" navega al Cierre
+    /// Diario unificado para los roles con acceso a la sección de cierre.
     /// </summary>
-    public bool CanCloseCashDrawer => IsSessionActive
+    public bool CanNavigateToDailyClosure => IsSessionActive
         && (_userSession == null
-            || _userSession.IsAdmin
-            || _userSession.IsManager);
+            || WpfNavigationPolicy.CanAccess(_userSession.CurrentUser?.Role, WpfNavigationPolicy.Closing));
 
-    /// <summary>S1: Cashier's active session exposes the unified blind "Cerrar turno" action.</summary>
-    public bool CanStartBlindShiftClose => IsSessionActive && _userSession?.IsCashier == true;
+    public bool ShowNavigateToDailyClosureAction => CanNavigateToDailyClosure;
 
-    /// <summary>S1: single visible close action; Cashier routes to Daily Closure, others use the manual dialog.</summary>
-    public bool ShowCloseCashDrawerAction => CanCloseCashDrawer || CanStartBlindShiftClose;
+    public string NavigateToDailyClosureToolTip => "Ir al Cierre Diario para consolidar el cierre del turno";
 
-    public string CloseCashDrawerActionLabel => _userSession?.IsCashier == true ? "Cerrar turno" : "Cerrar caja";
-
-    public string CloseCashDrawerActionToolTip => _userSession?.IsCashier == true
-        ? "Abrir el cierre de turno a ciegas en Cierre Diario"
-        : "Arqueo y cierre de la sesión de caja (Administrador/Gerente)";
-
-    /// <summary>Model A (S2): fallback headless del fondo inicial siguiente turno (la fuente real es el resultado del diálogo; vacío = legacy).</summary>
-    [ObservableProperty]
-    private string _nextOpeningFundLocalText = string.Empty;
-
-    [ObservableProperty]
-    private string _nextOpeningFundUsdText = string.Empty;
-
-    private bool TryParseNextOpeningFunds(out decimal? nextOpeningFundLocal, out decimal? nextOpeningFundUsd)
+    [RelayCommand]
+    private Task NavigateToDailyClosureAsync()
     {
-        nextOpeningFundLocal = null;
-        nextOpeningFundUsd = null;
-
-        if (!string.IsNullOrWhiteSpace(NextOpeningFundLocalText))
-        {
-            if (!DesktopMoneyParser.TryParse(NextOpeningFundLocalText, out decimal parsedLocal) || parsedLocal < 0m)
-            {
-                _dialogService?.ShowWarning("Cierre de Caja", "Ingrese un fondo inicial siguiente turno válido en moneda local (mayor o igual a cero) o déjelo vacío.");
-                return false;
-            }
-
-            nextOpeningFundLocal = parsedLocal;
-        }
-
-        if (!string.IsNullOrWhiteSpace(NextOpeningFundUsdText))
-        {
-            if (!DesktopMoneyParser.TryParse(NextOpeningFundUsdText, out decimal parsedUsd) || parsedUsd < 0m)
-            {
-                _dialogService?.ShowWarning("Cierre de Caja", "Ingrese un fondo inicial siguiente turno válido en USD (mayor o igual a cero) o déjelo vacío.");
-                return false;
-            }
-
-            nextOpeningFundUsd = parsedUsd;
-        }
-
-        return true;
+        if (!CanNavigateToDailyClosure) return Task.CompletedTask;
+        WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.NavigateToDailyClosureMessage());
+        return Task.CompletedTask;
     }
 
     public bool HasPettyCashExpenses => PettyCashExpenses.Count > 0;
@@ -162,7 +125,11 @@ public partial class CashDrawerViewModel
     {
         if (!CanUsePettyCash)
         {
-            _dialogService?.ShowWarning("Caja Chica", "La caja chica requiere una sesión de caja activa y un rol Admin, Gerente o Cajero.");
+            _dialogService?.ShowWarning(
+                "Caja Chica",
+                IsCashOperationsLocked
+                    ? ShiftOperationalLockConstants.CashOperationsLockedMessage
+                    : "La caja chica requiere una sesión de caja activa y un rol Admin, Gerente o Cajero.");
             return;
         }
 
@@ -256,6 +223,12 @@ public partial class CashDrawerViewModel
     private async Task RegisterPettyCashExpenseAsync()
     {
         if (ActiveSession is null || _dialogService is null) return;
+        if (IsCashOperationsLocked)
+        {
+            _dialogService.ShowWarning("Caja Chica", ShiftOperationalLockConstants.CashOperationsLockedMessage);
+            return;
+        }
+
         if (!CanUsePettyCash)
         {
             _dialogService.ShowWarning("Caja Chica", "No tiene permisos para registrar gastos de caja chica en esta sesión.");
@@ -303,6 +276,11 @@ public partial class CashDrawerViewModel
     private async Task CancelPettyCashExpenseAsync(PettyCashExpenseRowViewModel? row)
     {
         if (row is null || ActiveSession is null || _dialogService is null) return;
+        if (IsCashOperationsLocked)
+        {
+            _dialogService.ShowWarning("Caja Chica", ShiftOperationalLockConstants.CashOperationsLockedMessage);
+            return;
+        }
 
         if (!row.CanCancel)
         {
@@ -356,99 +334,6 @@ public partial class CashDrawerViewModel
         catch (Exception ex)
         {
             _dialogService?.ShowError("Vale de Caja Chica", $"No se pudo generar el vale: {ex.Message}");
-        }
-    }
-
-    [RelayCommand]
-    private async Task CloseCashDrawerAsync()
-    {
-        // S1: Cashier never opens the manual close dialog or calls /api/cashdrawer/close; its
-        // close action routes to the unified blind Daily Closure flow instead.
-        if (_userSession?.IsCashier == true)
-        {
-            if (!CanStartBlindShiftClose)
-            {
-                return;
-            }
-
-            WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.NavigateToDailyClosureMessage());
-            return;
-        }
-
-        if (ActiveSession is null || _dialogService is null) return;
-
-        if (!CanCloseCashDrawer)
-        {
-            _dialogService.ShowWarning("Cierre de Caja", "Su usuario no tiene el permiso «Puede cerrar caja de efectivo». Solicite a un Administrador que lo habilite.");
-            return;
-        }
-
-        var rate = _exchangeRateService.CurrentRate;
-        if (rate <= 0m)
-        {
-            _dialogService.ShowWarning("Cierre de Caja", "Configure la tasa de cambio vigente antes de cerrar la caja.");
-            return;
-        }
-
-        if (!TryParseNextOpeningFunds(out decimal? nextOpeningFundLocal, out decimal? nextOpeningFundUsd))
-        {
-            return;
-        }
-
-        try
-        {
-            // El teórico USD del arqueo se consulta al abrir el diálogo; el panel puede estar
-            // cerrado y el conteo debe reflejar la gaveta dura real del turno.
-            decimal? theoreticalUsd = null;
-            if (CanViewTheoreticalBalance && ActiveSession is { } session)
-            {
-                try
-                {
-                    var balances = await _cashDrawerService.GetPhysicalBalancesAsync(session.Id);
-                    if (balances is not null)
-                    {
-                        PettyCashPhysicalBalanceBsS = balances.BsS;
-                        PettyCashPhysicalBalanceUsd = balances.Usd;
-                    }
-                }
-                catch (Exception)
-                {
-                    // Informativo: un fallo de lectura no bloquea el cierre; el servidor valida.
-                }
-
-                theoreticalUsd = PettyCashPhysicalBalanceUsd;
-            }
-
-            var result = await _dialogService.ShowCashDrawerCloseDialogAsync(
-                rate,
-                CurrentBalanceBsS,
-                theoreticalUsd,
-                CanViewTheoreticalBalance);
-            if (result is null) return;
-
-            // Model A (S2): the dialog result is the single source of truth for the next-shift
-            // fund; the VM texts only back headless/legacy dialog doubles that return no funds.
-            decimal? effectiveNextOpeningFundLocal = result.NextOpeningFundLocal ?? nextOpeningFundLocal;
-            decimal? effectiveNextOpeningFundUsd = result.NextOpeningFundUsd ?? nextOpeningFundUsd;
-            if (effectiveNextOpeningFundLocal < 0m || effectiveNextOpeningFundUsd < 0m)
-            {
-                _dialogService.ShowWarning("Cierre de Caja", "Ingrese un fondo inicial siguiente turno válido (mayor o igual a cero) o déjelo vacío.");
-                return;
-            }
-
-            await _cashDrawerService.CloseSessionAsync(
-                result.ActualClosingBalanceLocal,
-                rate,
-                result.ActualClosingBalanceUsd,
-                ActiveSession?.Id,
-                effectiveNextOpeningFundLocal,
-                effectiveNextOpeningFundUsd);
-            await LoadSessionAsync();
-            _dialogService.ShowInfo("Cierre de Caja", "La sesión de caja se cerró correctamente.");
-        }
-        catch (Exception ex)
-        {
-            _dialogService.ShowError("Cierre de Caja", $"No se pudo cerrar la sesión de caja: {ex.Message}");
         }
     }
 

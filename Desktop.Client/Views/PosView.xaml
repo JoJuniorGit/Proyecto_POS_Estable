@@ -218,6 +218,30 @@
 
     
     <DockPanel LastChildFill="True" Background="#F8FAFC">
+        <!-- S10: banners de bloqueos operativos del turno; se actualizan por SignalR sin sondeo. -->
+        <Border DockPanel.Dock="Top" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="0,0,0,1" Padding="16,8"
+                Visibility="{Binding ShowSalesLockedBanner, Converter={StaticResource PosExchangeBoolToVis}}"
+                AutomationProperties.AutomationId="Pos_SalesLockedBanner">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <materialDesign:PackIcon Kind="LockOutline" Width="18" Height="18" Foreground="#B91C1C" VerticalAlignment="Center"/>
+                <StackPanel Margin="8,0,0,0">
+                    <TextBlock Text="{Binding SalesLockedBannerText}" FontSize="12.5" FontWeight="Bold" Foreground="#991B1B"/>
+                    <TextBlock Text="{Binding SalesLockedBannerDetail}" FontSize="11.5" Foreground="#991B1B"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <Border DockPanel.Dock="Top" Background="#FFFBEB" BorderBrush="#FDE68A" BorderThickness="0,0,0,1" Padding="16,8"
+                Visibility="{Binding ShowCashOperationsLockedBanner, Converter={StaticResource PosExchangeBoolToVis}}"
+                AutomationProperties.AutomationId="Pos_CashOperationsLockedBanner">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <materialDesign:PackIcon Kind="LockOutline" Width="18" Height="18" Foreground="#B45309" VerticalAlignment="Center"/>
+                <StackPanel Margin="8,0,0,0">
+                    <TextBlock Text="{Binding CashOperationsLockedBannerText}" FontSize="12.5" FontWeight="Bold" Foreground="#92400E"/>
+                    <TextBlock Text="{Binding CashOperationsLockedBannerDetail}" FontSize="11.5" Foreground="#92400E"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
         <!-- BANNER MODO CAMBIO POR MERCANCIA (FASE 2 DEVOLUCIONES) -->
         <Border DockPanel.Dock="Top" Background="#EDE9FE" BorderBrush="#DDD6FE" BorderThickness="0,0,0,1" Padding="16,8"
                 Visibility="{Binding IsExchangeMode, Converter={StaticResource PosExchangeBoolToVis}}"
@@ -794,6 +818,9 @@
                                              <DataTrigger Binding="{Binding Cart.IsEmpty}" Value="True">
                                                 <Setter Property="IsEnabled" Value="False"/>
                                             </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSalesLocked}" Value="True">
+                                                <Setter Property="IsEnabled" Value="False"/>
+                                            </DataTrigger>
                                             <Trigger Property="IsEnabled" Value="False">
                                                 <Setter Property="Opacity" Value="1"/>
                                                 <Setter Property="Foreground" Value="#334155"/>
@@ -823,6 +850,9 @@
                                         <Setter Property="Foreground" Value="White"/>
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Cart.IsEmpty}" Value="True">
+                                                <Setter Property="IsEnabled" Value="False"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSalesLocked}" Value="True">
                                                 <Setter Property="IsEnabled" Value="False"/>
                                             </DataTrigger>
                                             <Trigger Property="IsEnabled" Value="False">

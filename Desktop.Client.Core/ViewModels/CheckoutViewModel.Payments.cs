@@ -24,6 +24,18 @@ public partial class CheckoutViewModel
             return;
         }
 
+        if (IsSalesLocked)
+        {
+            ShowWarning("Ventas Cerradas", ShiftOperationalLockConstants.SalesLockedMessage);
+            return;
+        }
+
+        if (IsCashOperationsLocked && SelectedMethod.IsCash)
+        {
+            ShowWarning("Efectivo Bloqueado", ShiftOperationalLockConstants.CashOperationsLockedMessage);
+            return;
+        }
+
         var rawInput = ParseAmount(AmountBsSText);
         if (rawInput <= 0) return;
         decimal rate = ResolvePreviewRate();
@@ -264,7 +276,7 @@ public partial class CheckoutViewModel
         }
 
         var viewModel = new ChangeDistributionViewModel(
-            AvailableMethods,
+            SelectablePaymentMethods,
             ChangeDueLocal,
             ChangeDueUsd,
             ResolvePreviewRate(),

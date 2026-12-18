@@ -145,7 +145,8 @@ public partial class PosViewModel : ObservableObject, IDisposable, ISessionReset
         ISaleRecoveryStore? recoveryStore = null,
         ISettingsService? settingsService = null,
         ICustomerCreditClientService? customerCreditService = null,
-        ISalesReturnClientService? salesReturnService = null)
+        ISalesReturnClientService? salesReturnService = null,
+        IDailyClosureClientService? lockService = null)
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _productService = productService ?? throw new ArgumentNullException(nameof(productService));
@@ -160,7 +161,9 @@ public partial class PosViewModel : ObservableObject, IDisposable, ISessionReset
         // rigen los defaults del sistema — ExactMath + piso activo ⇒ techo canónico, S7).
         _settingsService = settingsService;
         _customerCreditService = customerCreditService;
+        _lockService = lockService;
         AttachSalesReturnService(salesReturnService);
+        RegisterOperationalLocksMessaging();
 
         WeakReferenceMessenger.Default.Register<CartUpdatedMessage>(this, (r, _) =>
         {
@@ -326,6 +329,7 @@ public partial class PosViewModel : ObservableObject, IDisposable, ISessionReset
             HasSuggestions = false;
             HasSearchNotFound = false;
             SearchNotFoundMessage = string.Empty;
+            ResetOperationalLocksState();
         };
 
         Cart.PreserveRecoverySnapshotOnNextClear();
@@ -353,10 +357,12 @@ public partial class PosViewModel : ObservableObject, IDisposable, ISessionReset
             Task? methodsTask = ActivePaymentMethods.Count == 0
                 ? LoadPaymentMethodsAsync()
                 : null;
+            Task locksTask = RefreshOperationalLocksAsync();
 
             await Task.WhenAll(
                 rateTask ?? Task.CompletedTask,
-                methodsTask ?? Task.CompletedTask);
+                methodsTask ?? Task.CompletedTask,
+                locksTask);
 
             if (rateTask != null)
             {
@@ -499,6 +505,11 @@ public partial class PosViewModel : ObservableObject, IDisposable, ISessionReset
     private async Task StartNewSaleAsync()
     {
         if (_userSession != null && !_userSession.IsLoggedIn) return;
+        if (IsSalesLocked)
+        {
+            _dialogService?.ShowWarning("Ventas Cerradas", ShiftOperationalLockConstants.SalesLockedMessage);
+            return;
+        }
 
         IsProcessing = true;
         try

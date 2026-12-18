@@ -188,6 +188,19 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
             StopAfterForceDisconnectAsync().SafeFireAndForget("ExchangeRateService.ForceDisconnect");
         });
 
+        // S9/S10: los bloqueos operativos del turno cambian desde Cierre; el bus los propaga a
+        // Cierre, Caja, POS y Checkout sin sondeo.
+        connection.On<int, bool, bool>("ShiftOperationalLocksChanged", (sessionId, isCashOperationsLocked, isSalesLocked) =>
+        {
+            _dispatcherInvoker.Invoke(() =>
+            {
+                WeakReferenceMessenger.Default.Send(new ShiftOperationalLocksChangedMessage(
+                    sessionId,
+                    isCashOperationsLocked,
+                    isSalesLocked));
+            });
+        });
+
         Volatile.Write(ref _hubBaseAddress, DynamicBaseAddressHandler.EnsureTrailingSlash(baseAddress));
         return connection;
     }

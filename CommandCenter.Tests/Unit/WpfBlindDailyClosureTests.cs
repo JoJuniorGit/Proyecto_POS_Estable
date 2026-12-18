@@ -673,7 +673,7 @@ public class WpfBlindDailyClosureTests
     }
 
     [Fact]
-    public async Task CashDrawer_CashierClose_RoutesNavigationMessage_WithoutManualDialogOrCloseSession()
+    public async Task CashDrawer_CashierNavigateToClosure_SendsMessage_WithoutMonetaryCloseDialogOrSessionClose()
     {
         var active = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
         var cash = new Mock<ICashDrawerService>();
@@ -695,12 +695,11 @@ public class WpfBlindDailyClosureTests
         WeakReferenceMessenger.Default.Register<NavigateToDailyClosureMessage>(sink);
         try
         {
-            Assert.False(vm.CanCloseCashDrawer);
-            Assert.True(vm.CanStartBlindShiftClose);
-            Assert.True(vm.ShowCloseCashDrawerAction);
-            Assert.Equal("Cerrar turno", vm.CloseCashDrawerActionLabel);
+            Assert.Null(typeof(CashDrawerViewModel).GetProperty("CloseCashDrawerCommand"));
+            Assert.True(vm.CanNavigateToDailyClosure);
+            Assert.True(vm.ShowNavigateToDailyClosureAction);
 
-            await vm.CloseCashDrawerCommand.ExecuteAsync(null);
+            await vm.NavigateToDailyClosureCommand.ExecuteAsync(null);
 
             Assert.True(sink.Received);
             dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
@@ -718,8 +717,8 @@ public class WpfBlindDailyClosureTests
                 It.IsAny<decimal?>()), Times.Never);
 
             vm.ActiveSession = null;
-            Assert.False(vm.CanStartBlindShiftClose);
-            Assert.False(vm.ShowCloseCashDrawerAction);
+            Assert.False(vm.CanNavigateToDailyClosure);
+            Assert.False(vm.ShowNavigateToDailyClosureAction);
         }
         finally
         {
@@ -730,20 +729,12 @@ public class WpfBlindDailyClosureTests
     [Theory]
     [InlineData(UserRole.Admin)]
     [InlineData(UserRole.Manager)]
-    public async Task CashDrawer_AdminAndManager_RetainManualCloseWithCajaLabel(UserRole role)
+    public async Task CashDrawer_AdminAndManager_OnlyNavigateToClosure_WithoutMonetaryClose(UserRole role)
     {
         var active = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
         var cash = new Mock<ICashDrawerService>();
         cash.Setup(s => s.GetActiveSessionAsync()).ReturnsAsync(active);
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, null, null))
-            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
         var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(
-                It.IsAny<decimal>(),
-                It.IsAny<decimal>(),
-                It.IsAny<decimal?>(),
-                It.IsAny<bool>()))
-            .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m));
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(r => r.CurrentRate).Returns(50m);
 
@@ -756,16 +747,33 @@ public class WpfBlindDailyClosureTests
         WeakReferenceMessenger.Default.UnregisterAll(vm);
         vm.ActiveSession = active;
 
-        Assert.True(vm.CanCloseCashDrawer);
-        Assert.False(vm.CanStartBlindShiftClose);
-        Assert.True(vm.ShowCloseCashDrawerAction);
-        Assert.Equal("Cerrar caja", vm.CloseCashDrawerActionLabel);
+        var sink = new NavigateToDailyClosureSink();
+        WeakReferenceMessenger.Default.Register<NavigateToDailyClosureMessage>(sink);
+        try
+        {
+            Assert.Null(typeof(CashDrawerViewModel).GetProperty("CloseCashDrawerCommand"));
+            Assert.True(vm.ShowNavigateToDailyClosureAction);
 
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
+            await vm.NavigateToDailyClosureCommand.ExecuteAsync(null);
 
-        dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
-            50m, 0m, It.IsAny<decimal?>(), role == UserRole.Admin), Times.Once);
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, null, null), Times.Once);
+            Assert.True(sink.Received);
+            dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
+                It.IsAny<decimal>(),
+                It.IsAny<decimal>(),
+                It.IsAny<decimal?>(),
+                It.IsAny<bool>()), Times.Never);
+            cash.Verify(s => s.CloseSessionAsync(
+                It.IsAny<decimal>(),
+                It.IsAny<decimal>(),
+                It.IsAny<decimal?>(),
+                It.IsAny<int?>(),
+                It.IsAny<decimal?>(),
+                It.IsAny<decimal?>()), Times.Never);
+        }
+        finally
+        {
+            WeakReferenceMessenger.Default.Unregister<NavigateToDailyClosureMessage>(sink);
+        }
     }
 
     [Fact]

@@ -396,4 +396,20 @@ public interface IDailyClosureClientService
 
     /// <summary>Model A (S4): Admin-only breakdown by closure date; null when no closure exists that day.</summary>
     Task<DailyClosureCashierBreakdownClientDto?> GetCashierBreakdownByDateAsync(DateTime date, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// S9/S10: shift-scoped operational locks snapshot. Without an active session the server
+    /// returns sessionId null and both flags false.
+    /// </summary>
+    Task<ShiftOperationalLocksClientDto> GetCurrentOperationalLocksAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// S9/S10: lock or unlock sales/cash operations for the active shift. Unlocking requires an
+    /// Admin session and a non-empty reason; server ProblemDetails messages are surfaced verbatim.
+    /// </summary>
+    Task<ShiftOperationalLocksClientDto> SetOperationalLockAsync(
+        string lockType,
+        bool locked,
+        string? reason = null,
+        CancellationToken cancellationToken = default);
 }

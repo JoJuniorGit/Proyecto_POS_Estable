@@ -271,6 +271,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     }
 
     public bool CanAddPayment => SelectedMethod != null
+        && !IsSalesLocked
+        && !(IsCashOperationsLocked && SelectedMethod.IsCash)
         && ParseAmount(AmountBsSText) > 0m
         && ResolvePreviewRate() > 0m
         && CreditPaymentReferencePolicy.HasValidReference(SelectedMethod, CurrentReference);
@@ -881,7 +883,10 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         IDialogService? dialogService = null,
         ICustomerCreditClientService? customerCreditService = null,
         PendingExchangeContext? exchangeContext = null,
-        ISalesReturnClientService? salesReturnService = null)
+        ISalesReturnClientService? salesReturnService = null,
+        IDailyClosureClientService? lockService = null,
+        bool isSalesLocked = false,
+        bool isCashOperationsLocked = false)
     {
         _sale = sale;
         _salesService = salesService ?? throw new System.ArgumentNullException(nameof(salesService));
@@ -890,6 +895,9 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         _customerCreditService = customerCreditService;
         _exchangeContext = exchangeContext;
         _salesReturnService = salesReturnService;
+        _lockService = lockService;
+        _isSalesLocked = isSalesLocked;
+        _isCashOperationsLocked = isCashOperationsLocked;
         CurrentExchangeRate = currentExchangeRate;
         AvailableMethods = availableMethods ?? new();
         OverrideSale = overrideSale;
@@ -904,6 +912,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         WeakReferenceMessenger.Default.Register(this);
 
         // Paridad con el web: el modal abre con la primera validación canónica ya disparada.
+        InitializeOperationalLocks();
         TriggerPreviewFetch();
         TriggerCreditBalancesFetch();
     }
@@ -989,6 +998,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(IsPreviewFresh));
         OnPropertyChanged(nameof(IsFullLiquidation));
         OnPropertyChanged(nameof(IsCustodyAllowed));
+        OnPropertyChanged(nameof(HasCashPaymentsWhileLocked));
         OnPropertyChanged(nameof(CanFinalize));
         OnPropertyChanged(nameof(FinalizeSaleButtonLabel));
         OnPropertyChanged(nameof(ValidationHelperMessage));
@@ -1195,7 +1205,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         _sale.CustomerName);
     public bool IsCustodyAllowed => (IsExchangeMode ? ComputeExchangeIsFullLiquidation() : IsFullLiquidation) && !IsDefaultCustomer;
 
-    public bool CanFinalize => IsExchangeMode
+    public bool CanFinalize => !IsSalesLocked && !HasCashPaymentsWhileLocked && (IsExchangeMode
         ? ComputeExchangeIsFullLiquidation() && (!IsPendingPickup || IsCustodyAllowed)
         : IsCreditMode
             ? CanUseCreditMode
@@ -1207,12 +1217,22 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             : HasValidPayments &&
                 IsPreviewFresh &&
                 (IsOverrideMode ? true : IsFullLiquidation) &&
-                (!IsPendingPickup || IsCustodyAllowed);
+                (!IsPendingPickup || IsCustodyAllowed));
 
     public string? ValidationHelperMessage
     {
         get
         {
+            if (IsSalesLocked)
+            {
+                return ShiftOperationalLockConstants.SalesLockedMessage;
+            }
+
+            if (HasCashPaymentsWhileLocked)
+            {
+                return ShiftOperationalLockConstants.CashOperationsLockedMessage;
+            }
+
             if (IsExchangeMode)
             {
                 if (ExchangeSurplusBlockedByGeneralCustomer)
@@ -1269,6 +1289,12 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
     [RelayCommand(CanExecute = nameof(CanFinalizeSale))]
     private async Task FinalizeSale()
     {
+        if (IsSalesLocked)
+        {
+            ShowWarning("Ventas Cerradas", ShiftOperationalLockConstants.SalesLockedMessage);
+            return;
+        }
+
         // 8.156 (CLEAN-05): sin validación canónica fresca no se cierra la transacción.
         // S7: tampoco se duplica el cierre mientras el modal de vuelto o el POST están en curso.
         if (!CanFinalize || IsProcessing) return;
@@ -1361,6 +1387,12 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             {
                 await HandleUncertainCheckoutAsync(targetSale);
             }
+        }
+        catch (System.Exception ex) when (IsOperationalLockRejection(ex))
+        {
+            // S9/S10: rechazo 423/409 definitivo del servidor; el texto ProblemDetails es exacto.
+            _attemptKey.Reset();
+            ShowError("Operaciones Bloqueadas", ex.Message);
         }
         catch (System.Net.Http.HttpRequestException)
         {

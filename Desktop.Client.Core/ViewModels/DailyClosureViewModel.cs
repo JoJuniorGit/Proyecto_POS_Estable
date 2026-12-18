@@ -661,6 +661,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         _dialogService = dialogService;
         _filePicker = filePicker ?? new NoopFilePicker();
         UserSession = userSession;
+        RegisterOperationalLocksMessaging();
 
         // Forced true for cashiers, default false for admins
         _isBlindClosing = UserSession?.IsCashier == true;
@@ -725,6 +726,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         TotalExpectedBsS = 0m;
         TotalActualBsS = 0m;
         TotalDifferenceBsS = 0m;
+        ClearOperationalLocksState();
         RecalculateTotals();
         RefreshSessionPermissions();
     }
@@ -761,6 +763,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         OnPropertyChanged(nameof(DifferenceUsdDisplay));
         OnPropertyChanged(nameof(CanConfirmClosure));
         ConfirmClosureCommand.NotifyCanExecuteChanged();
+        NotifyOperationalLockPermissionsChanged();
 
         if (!CanViewCashierBreakdown)
         {
@@ -1206,6 +1209,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         NextOpeningFundUsdText = string.Empty;
         ResetRecountState();
         IsSaved = false;
+        ClearOperationalLocksState();
         OnPropertyChanged(nameof(IsDailyClosurePermissionDenied));
     }
 
@@ -1235,6 +1239,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable, ISes
         IsSaved = false;
         try
         {
+            await RefreshOperationalLocksAsync();
             if (IsCashierBlindClosure)
             {
                 // S2/S3: Cashier blind closure uses only the blind metadata endpoint; expected

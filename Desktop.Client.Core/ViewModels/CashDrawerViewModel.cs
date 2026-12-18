@@ -45,9 +45,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
                 OnPropertyChanged(nameof(IsSessionInactive));
                 OnPropertyChanged(nameof(CanOpenCashDrawer));
                 OnPropertyChanged(nameof(CanUsePettyCash));
-                OnPropertyChanged(nameof(CanCloseCashDrawer));
-                OnPropertyChanged(nameof(CanStartBlindShiftClose));
-                OnPropertyChanged(nameof(ShowCloseCashDrawerAction));
+                NotifyOperationalLockPermissionsChanged();
                 if (value is null)
                 {
                     IsPettyCashPanelOpen = false;
@@ -265,7 +263,8 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         IDialogService? dialogService = null,
         IPaymentService? paymentService = null,
         UserSession? userSession = null,
-        IDispatcherInvoker? dispatcherInvoker = null)
+        IDispatcherInvoker? dispatcherInvoker = null,
+        IDailyClosureClientService? lockService = null)
     {
         _cashDrawerService = cashDrawerService;
         _exchangeRateService = exchangeRateService;
@@ -273,6 +272,8 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         _paymentService = paymentService;
         _userSession = userSession;
         _dispatcherInvoker = dispatcherInvoker ?? new InlineDispatcherInvoker();
+        _lockService = lockService;
+        RegisterOperationalLocksMessaging();
 
         RecentIncomes.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRecentIncomes));
         PettyCashExpenses.CollectionChanged += (_, _) => NotifyPettyCashChanged();
@@ -478,6 +479,8 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         {
             StartupTimeline.Mark("Wpf.CashDrawer.Load.Start");
             ActiveSession = await _cashDrawerService.GetActiveSessionAsync();
+            ApplyOperationalLocksFromSession(ActiveSession);
+            await RefreshOperationalLocksAsync();
 
             // Model A (S1): drop any Admin petty-cash rows cached by this singleton VM so a
             // non-Admin session (or a user switch without restart) never sees stale counts.
@@ -813,6 +816,12 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
             return;
         }
 
+        if (IsCashOperationsLocked)
+        {
+            _dialogService.ShowWarning("Operaciones en Efectivo Bloqueadas", ShiftOperationalLockConstants.CashOperationsLockedMessage);
+            return;
+        }
+
         var defaultMethod = await ResolveDefaultPhysicalPaymentMethodAsync();
         var dialogRes = await _dialogService.ShowCashTransactionDialogAsync(
             "Cash In (Add Funds)",
@@ -888,6 +897,12 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         if (!IsAdmin)
         {
             _dialogService.ShowError("Acceso Denegado", "Solo los usuarios Administradores tienen permiso para realizar operaciones de CASH OUT.");
+            return;
+        }
+
+        if (IsCashOperationsLocked)
+        {
+            _dialogService.ShowWarning("Operaciones en Efectivo Bloqueadas", ShiftOperationalLockConstants.CashOperationsLockedMessage);
             return;
         }
 
@@ -1013,6 +1028,12 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
     private async Task ProcessCashAdvanceAsync()
     {
         if (ActiveSession == null || _dialogService == null) return;
+        if (IsCashOperationsLocked)
+        {
+            _dialogService.ShowWarning("Operaciones en Efectivo Bloqueadas", ShiftOperationalLockConstants.CashOperationsLockedMessage);
+            return;
+        }
+
         // Re-entrancy guard: double-clicks, key repeat or concurrent invocations must not stack
         // a second modal while the dialog is loading or open.
         if (Interlocked.CompareExchange(ref _cashAdvanceDialogInFlight, 1, 0) != 0) return;
@@ -1154,8 +1175,6 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         _isOpeningSession = false;
         _openingBalanceLocalText = "0";
         _openingBalanceUsdText = "0";
-        NextOpeningFundLocalText = string.Empty;
-        NextOpeningFundUsdText = string.Empty;
 
         _currentBalanceBsS = 0m;
         _formattedBalanceBsS = "0";
@@ -1189,8 +1208,6 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         OnPropertyChanged(nameof(IsOpeningSession));
         OnPropertyChanged(nameof(OpeningBalanceLocalText));
         OnPropertyChanged(nameof(OpeningBalanceUsdText));
-        OnPropertyChanged(nameof(NextOpeningFundLocalText));
-        OnPropertyChanged(nameof(NextOpeningFundUsdText));
         OnPropertyChanged(nameof(PettyCashFilter));
         OnPropertyChanged(nameof(PettyCashSearchText));
         OnPropertyChanged(nameof(IsPettyCashPanelOpen));
@@ -1204,6 +1221,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         OnPropertyChanged(nameof(IsCashMovementsSectionVisible));
         NotifyPettyCashChanged();
         NotifyPaginationState();
+        ResetOperationalLocksState();
 
         RefreshSessionPermissions();
     }
@@ -1226,17 +1244,13 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         OnPropertyChanged(nameof(CanViewTheoreticalBalance));
         OnPropertyChanged(nameof(CanViewCashMovements));
         OnPropertyChanged(nameof(CanUsePettyCash));
-        OnPropertyChanged(nameof(CanCloseCashDrawer));
-        OnPropertyChanged(nameof(CanStartBlindShiftClose));
-        OnPropertyChanged(nameof(ShowCloseCashDrawerAction));
-        OnPropertyChanged(nameof(CloseCashDrawerActionLabel));
-        OnPropertyChanged(nameof(CloseCashDrawerActionToolTip));
         OnPropertyChanged(nameof(CanOpenCashDrawer));
         OnPropertyChanged(nameof(IsSessionActive));
         OnPropertyChanged(nameof(IsSessionInactive));
         OnPropertyChanged(nameof(IsCashMovementsSectionVisible));
         OnPropertyChanged(nameof(PettyCashPhysicalBalanceBsSDisplay));
         OnPropertyChanged(nameof(PettyCashPhysicalBalanceUsdDisplay));
+        NotifyOperationalLockPermissionsChanged();
     }
 
     private void NotifyPaginationState()

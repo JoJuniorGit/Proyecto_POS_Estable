@@ -5,8 +5,10 @@ using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.DTOs;
 using Core.Entities;
+using Desktop.Client.Messages;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
@@ -271,86 +273,57 @@ public class ModelAWpfPermissionsAndBreakdownTests
     }
 
     [Fact]
-    public async Task CloseCashDrawer_ManagerWithGrant_ForwardsNextOpeningFunds()
+    public async Task CashDrawer_ManagerNavigateToClosure_SendsMessage_WithoutMonetaryCloseDialog()
     {
         var cash = new Mock<ICashDrawerService>();
         cash.Setup(s => s.GetActiveSessionAsync())
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open });
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, 100m, 10m))
-            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
-
         var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()))
-            .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m));
-
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(r => r.CurrentRate).Returns(50m);
 
         var vm = NewCashDrawerViewModel(cash, rate, dialog, Session(UserRole.Manager, canCloseCashDrawer: true));
         vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
-        vm.NextOpeningFundLocalText = "100";
-        vm.NextOpeningFundUsdText = "10";
 
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
+        var sink = new WpfBlindDailyClosureTests.NavigateToDailyClosureSink();
+        WeakReferenceMessenger.Default.Register<NavigateToDailyClosureMessage>(sink);
+        try
+        {
+            Assert.True(vm.CanNavigateToDailyClosure);
+            Assert.True(vm.ShowNavigateToDailyClosureAction);
+            await vm.NavigateToDailyClosureCommand.ExecuteAsync(null);
+            Assert.True(sink.Received);
+        }
+        finally
+        {
+            WeakReferenceMessenger.Default.Unregister<NavigateToDailyClosureMessage>(sink);
+        }
 
-        // Non-Admin closers get a blind dialog: expected/available cash strip stays hidden.
         dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
-            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), false), Times.Once);
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, 100m, 10m), Times.Once);
-    }
-
-    [Fact]
-    public async Task CloseCashDrawer_DialogResultFunds_WinOverVmTexts_SingleForward()
-    {
-        var cash = new Mock<ICashDrawerService>();
-        cash.Setup(s => s.GetActiveSessionAsync())
-            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open });
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, 250m, 5m))
-            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
-
-        var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()))
-            .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m, NextOpeningFundLocal: 250m, NextOpeningFundUsd: 5m));
-
-        var rate = new Mock<IExchangeRateService>();
-        rate.SetupGet(r => r.CurrentRate).Returns(50m);
-
-        var vm = NewCashDrawerViewModel(cash, rate, dialog, Session(UserRole.Manager, canCloseCashDrawer: true));
-        vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
-        // Stale VM fallback texts must not win over (or double-send with) the dialog result.
-        vm.NextOpeningFundLocalText = "100";
-        vm.NextOpeningFundUsdText = "10";
-
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
-
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, 250m, 5m), Times.Once);
+            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()), Times.Never);
         cash.Verify(s => s.CloseSessionAsync(
             It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<int?>(),
-            It.IsAny<decimal?>(), It.IsAny<decimal?>()), Times.Once);
+            It.IsAny<decimal?>(), It.IsAny<decimal?>()), Times.Never);
     }
 
     [Fact]
-    public async Task CloseCashDrawer_ManagerRole_UsesManualDialogAndClosesSession()
+    public void CashDrawer_AdminHasNoMonetaryCloseCommand_AndDriverCannotNavigateToClosure()
     {
+        Assert.Null(typeof(CashDrawerViewModel).GetProperty("CloseCashDrawerCommand"));
+
         var cash = new Mock<ICashDrawerService>();
         cash.Setup(s => s.GetActiveSessionAsync())
             .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open });
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, null, 3, null, null))
-            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
-        var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, null, false))
-            .ReturnsAsync(new CashDrawerCloseResult(700m, null));
         var rate = new Mock<IExchangeRateService>();
-        rate.SetupGet(r => r.CurrentRate).Returns(50m);
 
-        var vm = NewCashDrawerViewModel(cash, rate, dialog, Session(UserRole.Manager));
-        vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
+        var adminVm = NewCashDrawerViewModel(cash, rate, new Mock<IDialogService>(), Session(UserRole.Admin));
+        adminVm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
+        Assert.True(adminVm.ShowNavigateToDailyClosureAction);
 
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
-
-        dialog.Verify(d => d.ShowWarning("Cierre de Caja", It.IsAny<string>()), Times.Never);
-        dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, null, false), Times.Once);
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, null, 3, null, null), Times.Once);
+        var driverVm = NewCashDrawerViewModel(cash, rate, new Mock<IDialogService>(), Session(UserRole.Driver));
+        driverVm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
+        Assert.False(driverVm.CanNavigateToDailyClosure);
+        Assert.False(driverVm.ShowNavigateToDailyClosureAction);
     }
 
     private static (DailyClosureViewModel Vm, Mock<IDailyClosureClientService> Closure, Mock<IDialogService> Dialog)

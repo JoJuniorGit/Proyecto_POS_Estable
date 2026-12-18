@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.DTOs;
 using Core.Entities;
+using Desktop.Client.Messages;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
@@ -189,53 +191,10 @@ public class PettyCashWpfViewModelTests
     }
 
     [Fact]
-    public async Task CloseCashDrawer_WithUsd_PersistsClosingBalanceUsd()
+    public async Task NavigateToDailyClosure_SendsMessage_InsteadOfRemovedMonetaryClose()
     {
         var cash = IdleCash();
-        var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>(), It.IsAny<bool>()))
-            .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m));
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, null, null))
-            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
-
-        var rate = new Mock<IExchangeRateService>();
-        rate.SetupGet(r => r.CurrentRate).Returns(50m);
-
-        var vm = NewViewModel(cash, rate, dialog, LoggedUser(UserRole.Admin));
-        vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
-
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
-
-        dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>(), true), Times.Once);
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m, 3, null, null), Times.Once);
-    }
-
-    [Fact]
-    public async Task CloseCashDrawer_WithoutUsd_KeepsLegacyBehavior()
-    {
-        var cash = IdleCash();
-        var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>(), It.IsAny<bool>()))
-            .ReturnsAsync(new CashDrawerCloseResult(700m, null));
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, (decimal?)null, 3, null, null))
-            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
-
-        var rate = new Mock<IExchangeRateService>();
-        rate.SetupGet(r => r.CurrentRate).Returns(50m);
-
-        // Model A (S3): a Manager may close only with the per-user grant enabled.
-        var vm = NewViewModel(cash, rate, dialog, LoggedUser(UserRole.Manager, canCloseCashDrawer: true));
-        vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
-
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
-
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, (decimal?)null, 3, null, null), Times.Once);
-    }
-
-    [Fact]
-    public async Task CloseCashDrawer_CashierCannotCloseSession()
-    {
-        var cash = IdleCash();
+        cash.Setup(s => s.GetActiveSessionAsync()).ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open });
         var dialog = new Mock<IDialogService>();
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(r => r.CurrentRate).Returns(50m);
@@ -243,19 +202,59 @@ public class PettyCashWpfViewModelTests
         var vm = NewViewModel(cash, rate, dialog, LoggedUser(UserRole.Cashier));
         vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
 
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
+        var sink = new WpfBlindDailyClosureTests.NavigateToDailyClosureSink();
+        WeakReferenceMessenger.Default.Register<NavigateToDailyClosureMessage>(sink);
+        try
+        {
+            Assert.Null(typeof(CashDrawerViewModel).GetProperty("CloseCashDrawerCommand"));
+            Assert.True(vm.ShowNavigateToDailyClosureAction);
+            await vm.NavigateToDailyClosureCommand.ExecuteAsync(null);
+            Assert.True(sink.Received);
+        }
+        finally
+        {
+            WeakReferenceMessenger.Default.Unregister<NavigateToDailyClosureMessage>(sink);
+        }
 
         dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
-            It.IsAny<decimal>(),
-            It.IsAny<decimal>(),
-            It.IsAny<decimal?>(),
-            It.IsAny<bool>()), Times.Never);
+            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<bool>()), Times.Never);
         cash.Verify(s => s.CloseSessionAsync(
-            It.IsAny<decimal>(),
-            It.IsAny<decimal>(),
-            It.IsAny<decimal?>(),
-            It.IsAny<int?>(),
-            It.IsAny<decimal?>(),
-            It.IsAny<decimal?>()), Times.Never);
+            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<int?>(),
+            It.IsAny<decimal?>(), It.IsAny<decimal?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CashOperationsLock_DisablesPettyCashAndBlocksRegister()
+    {
+        var cash = IdleCash();
+        cash.Setup(s => s.GetActiveSessionAsync()).ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open });
+        var lockService = new Mock<IDailyClosureClientService>();
+        lockService.Setup(s => s.GetCurrentOperationalLocksAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ShiftOperationalLocksClientDto { SessionId = 3, IsCashOperationsLocked = true });
+        var dialog = new Mock<IDialogService>();
+        var rate = new Mock<IExchangeRateService>();
+        rate.SetupGet(r => r.CurrentRate).Returns(50m);
+
+        var vm = new CashDrawerViewModel(
+            cash.Object,
+            rate.Object,
+            dialog.Object,
+            new Mock<IPaymentService>().Object,
+            LoggedUser(UserRole.Admin),
+            lockService: lockService.Object);
+        WeakReferenceMessenger.Default.UnregisterAll(vm);
+        vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
+        await vm.RefreshOperationalLocksAsync();
+
+        Assert.True(vm.IsCashOperationsLocked);
+        Assert.False(vm.CanUsePettyCash);
+        Assert.False(vm.CanProcessCashIn);
+
+        await vm.RegisterPettyCashExpenseCommand.ExecuteAsync(null);
+
+        dialog.Verify(d => d.ShowPettyCashExpenseDialogAsync(It.IsAny<PettyCashExpenseDialogViewModel>()), Times.Never);
+        dialog.Verify(
+            d => d.ShowWarning("Caja Chica", ShiftOperationalLockConstants.CashOperationsLockedMessage),
+            Times.Once);
     }
 }

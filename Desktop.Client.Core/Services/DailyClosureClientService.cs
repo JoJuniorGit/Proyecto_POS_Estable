@@ -94,6 +94,58 @@ public class DailyClosureClientService : IDailyClosureClientService
         return await response.Content.ReadFromJsonAsync<DailyClosureCashierBreakdownClientDto>(cancellationToken: cancellationToken);
     }
 
+    public async Task<ShiftOperationalLocksClientDto> GetCurrentOperationalLocksAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync("api/shifts/current/locks", cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            await ThrowOperationalLockErrorAsync(response, "No se pudo consultar el estado de bloqueo del turno.", cancellationToken);
+        }
+
+        return await response.Content.ReadFromJsonAsync<ShiftOperationalLocksClientDto>(cancellationToken: cancellationToken)
+            ?? new ShiftOperationalLocksClientDto();
+    }
+
+    public async Task<ShiftOperationalLocksClientDto> SetOperationalLockAsync(
+        string lockType,
+        bool locked,
+        string? reason = null,
+        CancellationToken cancellationToken = default)
+    {
+        var request = new ShiftOperationalLockRequest
+        {
+            LockType = lockType,
+            Locked = locked,
+            Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
+        };
+
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/shifts/current/operational-locks")
+        {
+            Content = JsonContent.Create(request)
+        };
+
+        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            await ThrowOperationalLockErrorAsync(response, "No se pudo actualizar el bloqueo operativo del turno.", cancellationToken);
+        }
+
+        return await response.Content.ReadFromJsonAsync<ShiftOperationalLocksClientDto>(cancellationToken: cancellationToken)
+            ?? new ShiftOperationalLocksClientDto();
+    }
+
+    private static async Task ThrowOperationalLockErrorAsync(
+        HttpResponseMessage response,
+        string fallback,
+        CancellationToken cancellationToken)
+    {
+        string body = response.Content is null
+            ? string.Empty
+            : await response.Content.ReadAsStringAsync(cancellationToken);
+        string message = ApiErrorParser.FromBody(body, fallback);
+        throw new InvalidOperationException(message);
+    }
+
     public async Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request, string? idempotencyKey = null)
     {
         using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/dailyclosure")
