@@ -218,6 +218,10 @@ internal sealed class SalesCustomerService
         if (string.IsNullOrWhiteSpace(request.CedulaOrRif) || string.IsNullOrWhiteSpace(request.Name))
             throw new ArgumentException("Cédula/RIF y Nombre son campos obligatorios.");
 
+        var trimmedName = request.Name.Trim();
+        if (trimmedName.Length < 2 || trimmedName.Length > 50)
+            throw new ArgumentException("El nombre debe tener entre 2 y 50 caracteres.");
+
         var normalizedCedula = request.CedulaOrRif.Trim().ToUpperInvariant();
         var exists = _context.Database.IsNpgsql()
             ? await _context.Customers.AnyAsync(c => EF.Functions.ILike(c.CedulaOrRif, normalizedCedula), cancellationToken)
@@ -228,7 +232,7 @@ internal sealed class SalesCustomerService
         var customer = new Customer
         {
             CedulaOrRif = normalizedCedula,
-            Name = request.Name.Trim(),
+            Name = trimmedName,
             Phone = request.Phone?.Trim() ?? string.Empty,
             Address = NormalizeOptionalAddress(request.Address),
             // 8.188: el alta de contacto NO administra crédito. La línea (habilitación, cupo,
@@ -278,6 +282,10 @@ internal sealed class SalesCustomerService
         if (string.IsNullOrWhiteSpace(request.CedulaOrRif) || string.IsNullOrWhiteSpace(request.Name))
             throw new ArgumentException("Cédula/RIF y Nombre son campos obligatorios.");
 
+        var trimmedName = request.Name.Trim();
+        if (trimmedName.Length < 2 || trimmedName.Length > 50)
+            throw new ArgumentException("El nombre debe tener entre 2 y 50 caracteres.");
+
         var normalizedCedula = request.CedulaOrRif.Trim().ToUpperInvariant();
         var exists = _context.Database.IsNpgsql()
             ? await _context.Customers.AnyAsync(c => c.Id != id && EF.Functions.ILike(c.CedulaOrRif, normalizedCedula), cancellationToken)
@@ -286,7 +294,7 @@ internal sealed class SalesCustomerService
             throw new InvalidOperationException($"Ya existe otro cliente registrado con la Cédula/RIF '{request.CedulaOrRif}'.");
 
         customer.CedulaOrRif = normalizedCedula;
-        customer.Name = request.Name.Trim();
+        customer.Name = trimmedName;
         customer.Phone = request.Phone?.Trim() ?? string.Empty;
         // Dirección opcional: null = omitida por el cliente (se conserva la actual para no
         // romper llamadores previos); ""/solo-espacios limpia el valor a null.

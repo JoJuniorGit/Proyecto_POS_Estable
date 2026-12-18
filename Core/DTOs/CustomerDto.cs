@@ -23,11 +23,11 @@ public class CreateCustomerDto
     public string CedulaOrRif { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "El nombre del cliente es obligatorio.")]
-    [StringLength(100, MinimumLength = 2, ErrorMessage = "El nombre debe tener entre 2 y 100 caracteres.")]
+    [StringLength(50, MinimumLength = 2, ErrorMessage = "El nombre debe tener entre 2 y 50 caracteres.")]
     public string Name { get; set; } = string.Empty;
 
     [StringLength(20, ErrorMessage = "El teléfono no puede exceder 20 caracteres.")]
-    [RegularExpression(@"^(?:0(?:412|414|416|424|426)\d{7}|\+?\d{10,15}|)$", ErrorMessage = "Formato de teléfono inválido.")]
+    [RegularExpression(@"^\s*(?:(?:0(?:212|241|242|243|244|245|251|261|276|412|414|416|424|426))-?\d{7}|\+?\d{10,15})?\s*$", ErrorMessage = "Formato de teléfono inválido. Use 11 dígitos, por ejemplo 0412-1234567.")]
     public string Phone { get; set; } = string.Empty;
 
     [StringLength(300, ErrorMessage = "La dirección no puede exceder 300 caracteres.")]
@@ -50,11 +50,11 @@ public class UpdateCustomerDto
     public string CedulaOrRif { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "El nombre del cliente es obligatorio.")]
-    [StringLength(100, MinimumLength = 2, ErrorMessage = "El nombre debe tener entre 2 y 100 caracteres.")]
+    [StringLength(50, MinimumLength = 2, ErrorMessage = "El nombre debe tener entre 2 y 50 caracteres.")]
     public string Name { get; set; } = string.Empty;
 
     [StringLength(20, ErrorMessage = "El teléfono no puede exceder 20 caracteres.")]
-    [RegularExpression(@"^(?:0(?:412|414|416|424|426)\d{7}|\+?\d{10,15}|)$", ErrorMessage = "Formato de teléfono inválido.")]
+    [RegularExpression(@"^\s*(?:(?:0(?:212|241|242|243|244|245|251|261|276|412|414|416|424|426))-?\d{7}|\+?\d{10,15})?\s*$", ErrorMessage = "Formato de teléfono inválido. Use 11 dígitos, por ejemplo 0412-1234567.")]
     public string Phone { get; set; } = string.Empty;
 
     [StringLength(300, ErrorMessage = "La dirección no puede exceder 300 caracteres.")]
