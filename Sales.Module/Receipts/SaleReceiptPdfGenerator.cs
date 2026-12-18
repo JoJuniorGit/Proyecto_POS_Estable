@@ -81,7 +81,7 @@ public static class SaleReceiptPdfGenerator
         }
         WriteRight(sb, $"Total {context.PrimaryCurrencyCode}: {MoneyFormat.Number(context.EffectiveTotalUSD, format)}", 555, y, "/F1 8.5 Tf", "0.3 0.3 0.3 rg", true);
         y -= 14;
-        if (context.RoundingAdjustment != 0m)
+        if (!context.IsCreditSale && context.RoundingAdjustment != 0m)
         {
             string roundingSymbol = context.IsSingleCurrency
                 ? context.PrimaryCurrencySymbol

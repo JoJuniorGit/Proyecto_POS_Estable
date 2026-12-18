@@ -51,6 +51,7 @@ public class CreditSaleCheckoutTests
         Assert.Equal(100.00m, persisted.TotalUSD);
         Assert.Equal(5000.00m, persisted.TotalBsS);
         Assert.Equal(0m, persisted.FinalPaidAmountBsS);
+        Assert.Equal(0m, persisted.RoundingAdjustment);
         Assert.Empty(persisted.Payments);
 
         var receivable = await context.Receivables.AsNoTracking().SingleAsync(candidate => candidate.SaleId == sale.Id);
@@ -150,6 +151,7 @@ public class CreditSaleCheckoutTests
         Assert.Equal(20m, payment.Amount);
         Assert.Equal(1000m, payment.AmountBsS);
         Assert.Equal(1000m, persisted.FinalPaidAmountBsS);
+        Assert.Equal(0m, persisted.RoundingAdjustment);
 
         var receivable = await context.Receivables.AsNoTracking().SingleAsync(candidate => candidate.SaleId == sale.Id);
         Assert.Equal(80.0000m, receivable.OriginalUSD);
@@ -239,12 +241,12 @@ public class CreditSaleCheckoutTests
     }
 
     [Fact]
-    public async Task CompleteCreditSale_FullyUsdPaidWithOnlyBsSRoundingGap_CompletesWithoutReceivable()
+    public async Task CompleteCreditSale_UsdPaidWithFiveBsSRoundingGap_FinancesUnpaidRemainderWithoutRoundingAdjustment()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         var customer = await SeedCustomerAsync(context);
-        // 1.05 × 100 = 105.00 → escalón ×10 superior = 110.00 Bs.S; el pago exacto en USD
-        // ($1.05 → 105.00 Bs.S) deja solo una brecha de redondeo en el dominio Bs.S.
+        // 1.05 × 100 = 105.00 → escalón ×10 superior = 110.00 Bs.S; Audit 1 P2-1 exige cubrir
+        // ambos dominios (USD y Bs.S <= 0.01), por lo que 5.00 Bs.S impagos se financian como CxC.
         var sale = await SeedPendingSaleAsync(
             context,
             customer.Id,
@@ -273,8 +275,11 @@ public class CreditSaleCheckoutTests
 
         Assert.Equal(SaleStatus.Completed, persisted.Status);
         Assert.Equal(110.00m, persisted.TotalBsS);
+        Assert.Equal(0m, persisted.RoundingAdjustment);
         Assert.Single(persisted.Payments);
-        Assert.Equal(0, await context.Receivables.AsNoTracking().CountAsync(candidate => candidate.SaleId == sale.Id));
+        var receivable = await context.Receivables.AsNoTracking().SingleAsync(candidate => candidate.SaleId == sale.Id);
+        Assert.Equal(5.00m, receivable.OriginalBsS);
+        Assert.Equal(0.0500m, receivable.OriginalUSD);
     }
 
     [Fact]

@@ -56,7 +56,8 @@ public partial class SalesService
         SaleDeliveryStatus? deliveryStatus = null,
         Func<Task>? beforeStockDeduction = null,
         string? idempotencyKey = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        decimal financedBsS = 0m)
     {
         if (_inventoryService == null)
         {
@@ -83,11 +84,11 @@ public partial class SalesService
         ApplyLocalCostSnapshots(sale);
 
         _ = totalPaidUsd;
-        // El ajuste persistido es el residuo real tras descontar el vuelto entregado: negativo
-        // cuando se perdonó efectivo físico Bs.S (<= tolerancia), positivo cuando se retuvieron
-        // centavos de vuelto físico; nunca incluye vuelto ni IGTF.
+        // El ajuste persistido es el residuo real tras descontar el vuelto entregado y el monto
+        // financiado a crédito: negativo cuando se perdonó efectivo físico Bs.S (<= tolerancia),
+        // positivo cuando se retuvieron centavos de vuelto físico; nunca incluye vuelto, crédito ni IGTF.
         sale.RoundingAdjustment = CheckoutCalculationService.ComputeRoundingAdjustment(
-            totalPaidBsS,
+            totalPaidBsS + financedBsS,
             sale.TotalBsS,
             changeGivenBsS);
 

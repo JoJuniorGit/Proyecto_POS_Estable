@@ -82,7 +82,10 @@ public class CheckoutPreviewClientGateTests
             paidUsd += System.Math.Round(pUsd, 2, MidpointRounding.AwayFromZero);
             paidBsS += System.Math.Round(pBsS, 2, MidpointRounding.AwayFromZero);
         }
+        const decimal minorRoundingToleranceBsS = 0.01m;
         decimal remainingUsd = System.Math.Max(0m, totalUsd - paidUsd);
+        decimal remainingBsS = System.Math.Max(0m, totalBsS - paidBsS);
+        bool isFullyPaid = remainingUsd <= 0m && remainingBsS <= minorRoundingToleranceBsS;
 
         return new CheckoutPreviewClientDto
         {
@@ -91,9 +94,9 @@ public class CheckoutPreviewClientGateTests
             TotalPaidUSD = paidUsd,
             TotalPaidBsS = paidBsS,
             RemainingBalanceUSD = remainingUsd,
-            RemainingBalanceBsS = System.Math.Max(0m, totalBsS - paidBsS),
-            RoundingAdjustment = remainingUsd <= 0.01m ? 0.35m : 0m,
-            IsFullyPaid = remainingUsd <= 0.05m
+            RemainingBalanceBsS = remainingBsS,
+            RoundingAdjustment = isFullyPaid ? 0.35m : 0m,
+            IsFullyPaid = isFullyPaid
         };
     }
 

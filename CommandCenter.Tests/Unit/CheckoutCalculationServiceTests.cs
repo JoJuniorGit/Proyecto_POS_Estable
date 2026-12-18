@@ -890,4 +890,21 @@ public class CheckoutCalculationServiceTests
 
         Assert.Equal("El monto aplicado desde Saldo a Favor no puede exceder el total por pagar de la venta.", ex.Message);
     }
+
+    [Theory]
+    [InlineData(null, 1.00)]
+    [InlineData("", 1.00)]
+    [InlineData("invalid", 1.00)]
+    [InlineData("-1.00", 0.00)]
+    [InlineData("0", 0.00)]
+    [InlineData("0.50", 0.50)]
+    [InlineData("1.00", 1.00)]
+    [InlineData("1.01", 1.00)]
+    [InlineData("5.00", 1.00)]
+    [InlineData("99.99", 1.00)]
+    public void ResolveCashBsSSettlementToleranceBsS_ClampsToZeroThroughOneBsS(string? raw, decimal expected)
+    {
+        Assert.Equal(1.00m, CheckoutCalculationService.MaxCashBsSSettlementToleranceBsS);
+        Assert.Equal(expected, CheckoutCalculationService.ResolveCashBsSSettlementToleranceBsS(raw));
+    }
 }

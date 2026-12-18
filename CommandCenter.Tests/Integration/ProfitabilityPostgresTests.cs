@@ -106,6 +106,155 @@ public class ProfitabilityPostgresTests
     }
 
     [Fact]
+    public async Task GetSummaryAsync_RealPostgres_RoundingAdjustmentsRoundInSqlAndExcludeLegacyCreditSales()
+    {
+        const decimal rate = 940m;
+        await using var database = await IsolatedPostgresDatabase.CreateAsync(applyMigrations: true);
+        await using (var seed = database.CreateSalesDbContext())
+        {
+            seed.Users.Add(new User
+            {
+                Id = CashierId,
+                Cedula = "V-101",
+                Name = "Ana",
+                Username = "ana",
+                FullName = "Ana Vendedora",
+                Role = UserRole.Cashier,
+                IsActive = true
+            });
+            seed.Customers.Add(new Customer
+            {
+                Id = CustomerId,
+                CedulaOrRif = "V-99999999",
+                Name = "Cliente Redondeo",
+                Phone = "000-0000000",
+                IsActive = true,
+                CreditStatus = CreditStatus.Active
+            });
+            seed.Sales.AddRange(
+                new Sale
+                {
+                    Id = 1011,
+                    InvoiceNumber = 9101,
+                    Date = InWindow,
+                    Status = SaleStatus.Completed,
+                    SaleType = SaleType.Merchandise,
+                    PriceListType = "Retail",
+                    TotalUSD = 0.81m,
+                    TotalBsS = 763m,
+                    Subtotal = 0.81m,
+                    SubtotalBsS = 763m,
+                    AppliedRate = rate,
+                    RoundingAdjustment = -6.00m,
+                    FinalPaidAmountBsS = 757m,
+                    CashierId = CashierId,
+                    CustomerId = CustomerId
+                },
+                new Sale
+                {
+                    Id = 1012,
+                    InvoiceNumber = 9102,
+                    Date = InWindow.AddMinutes(5),
+                    Status = SaleStatus.Completed,
+                    SaleType = SaleType.Merchandise,
+                    PriceListType = "Retail",
+                    TotalUSD = 1.00m,
+                    TotalBsS = 940m,
+                    Subtotal = 1.00m,
+                    SubtotalBsS = 940m,
+                    AppliedRate = rate,
+                    RoundingAdjustment = 0.46m,
+                    FinalPaidAmountBsS = 940.46m,
+                    CashierId = CashierId,
+                    CustomerId = CustomerId
+                },
+                new Sale
+                {
+                    Id = 1013,
+                    InvoiceNumber = 9103,
+                    Date = InWindow.AddMinutes(10),
+                    Status = SaleStatus.Completed,
+                    SaleType = SaleType.Merchandise,
+                    PriceListType = "Retail",
+                    TotalUSD = 2.00m,
+                    TotalBsS = 1880m,
+                    Subtotal = 2.00m,
+                    SubtotalBsS = 1880m,
+                    AppliedRate = rate,
+                    RoundingAdjustment = -800.00m,
+                    FinalPaidAmountBsS = 1080m,
+                    CashierId = CashierId,
+                    CustomerId = CustomerId
+                },
+                new Sale
+                {
+                    Id = 1014,
+                    InvoiceNumber = 9104,
+                    Date = InWindow.AddMinutes(15),
+                    Status = SaleStatus.Completed,
+                    SaleType = SaleType.Merchandise,
+                    PriceListType = "Retail",
+                    TotalUSD = 0m,
+                    TotalBsS = 0m,
+                    Subtotal = 0m,
+                    SubtotalBsS = 0m,
+                    AppliedRate = 0m,
+                    RoundingAdjustment = 5.00m,
+                    FinalPaidAmountBsS = 0m,
+                    CashierId = CashierId,
+                    CustomerId = CustomerId
+                });
+            await seed.SaveChangesAsync();
+
+            seed.Receivables.Add(new Receivable
+            {
+                Id = 4013,
+                SaleId = 1013,
+                CustomerId = CustomerId,
+                OriginalUSD = 0.8511m,
+                BalanceUSD = 0.8511m,
+                OriginalBsS = 800m,
+                HistoricalRate = rate,
+                IssuedAtUtc = InWindow.AddMinutes(10),
+                DueDateUtc = InWindow.AddDays(30),
+                Status = ReceivableStatus.Vigente
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        // Dual mode exercises PostgreSQL SQL round(numeric / numeric, 4), CASE WHEN AppliedRate > 0,
+        // and NOT EXISTS against Receivables.
+        await using (var dualContext = database.CreateSalesDbContext())
+        {
+            var dualSummary = await CreateService(dualContext).GetSummaryAsync(CreateWindowFilter());
+            decimal expectedUsd =
+                Math.Round(-6.00m / rate, 4, MidpointRounding.AwayFromZero)
+                + Math.Round(0.46m / rate, 4, MidpointRounding.AwayFromZero);
+            Assert.Equal(-0.0059m, expectedUsd);
+            Assert.Equal(expectedUsd, dualSummary.Accrued.SettlementAdjustments);
+        }
+
+        // Single mode verifies direct SQL sum still excludes legacy credit RoundingAdjustment (-800).
+        await using (var singleContext = database.CreateSalesDbContext())
+        {
+            var singleProfile = new Mock<IMonetaryProfileService>();
+            singleProfile
+                .Setup(service => service.GetAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new MonetaryProfileDto
+                {
+                    Mode = MonetaryMode.Single,
+                    PrimaryCurrencyCode = "VES",
+                    PrimaryCurrencySymbol = "Bs.S",
+                    SecondaryCurrencyCode = null,
+                    SecondaryCurrencySymbol = null
+                });
+            var singleService = new ProfitabilityService(singleContext, new StubTimeZoneProvider(), singleProfile.Object);
+            var singleSummary = await singleService.GetSummaryAsync(CreateWindowFilter());
+            Assert.Equal(-0.54m, singleSummary.Accrued.SettlementAdjustments);
+        }
+    }
+
+    [Fact]
     public async Task ExplainAnalyze_KeyProfitabilityQueries_UseIndexScans()
     {
         await using var database = await IsolatedPostgresDatabase.CreateAsync(applyMigrations: true);

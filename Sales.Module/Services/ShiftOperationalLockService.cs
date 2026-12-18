@@ -16,10 +16,12 @@ public sealed class ShiftOperationalLockService : IShiftOperationalLockService
     public const string SalesLockType = "Sales";
 
     private readonly SalesDbContext _context;
+    private readonly ICashDrawerService _cashDrawerService;
 
-    public ShiftOperationalLockService(SalesDbContext context)
+    public ShiftOperationalLockService(SalesDbContext context, ICashDrawerService? cashDrawerService = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
+        _cashDrawerService = cashDrawerService ?? new CashDrawerService(_context);
     }
 
     public async Task<ShiftOperationalLocksDto> GetCurrentAsync(CancellationToken cancellationToken = default)
@@ -47,19 +49,104 @@ public sealed class ShiftOperationalLockService : IShiftOperationalLockService
             throw new ArgumentException("El tipo de bloqueo debe ser 'Cash' o 'Sales'.", nameof(lockType));
         }
 
-        var session = await _context.CashDrawerSessions
-            .FirstOrDefaultAsync(candidate => candidate.Status == CashDrawerStatus.Open, cancellationToken);
-        if (session is null)
+        bool isCash = string.Equals(lockType, CashLockType, StringComparison.Ordinal);
+        string? securityAuditMessage = null;
+        ShiftOperationalLockChangeResult? result;
+
+        if (_context.Database.CurrentTransaction is not null)
         {
-            return null;
+            (result, securityAuditMessage) = await ApplySetAsync(
+                lockType,
+                isCash,
+                locked,
+                reason,
+                userId,
+                userName,
+                cancellationToken);
+        }
+        else
+        {
+            int attempt = 0;
+            (result, securityAuditMessage) = await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                if (attempt++ > 0 || _context.Database.IsRelational())
+                {
+                    _context.ChangeTracker.Clear();
+                }
+
+                await using var transaction = _context.Database.IsRelational()
+                    ? await _context.Database.BeginTransactionAsync(cancellationToken)
+                    : null;
+
+                var applied = await ApplySetAsync(
+                    lockType,
+                    isCash,
+                    locked,
+                    reason,
+                    userId,
+                    userName,
+                    cancellationToken);
+
+                if (transaction is not null && applied.Result is { Changed: true })
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                return applied;
+            });
         }
 
-        bool isCash = string.Equals(lockType, CashLockType, StringComparison.Ordinal);
+        if (securityAuditMessage is not null)
+        {
+            // Best-effort structured security audit; the persisted audit row is authoritative.
+            try
+            {
+                Core.Logging.AppLogger.LogSecurityAudit(securityAuditMessage);
+            }
+            catch
+            {
+                // Never fail a committed transition because of logging.
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<(ShiftOperationalLockChangeResult? Result, string? AuditLogMessage)> ApplySetAsync(
+        string lockType,
+        bool isCash,
+        bool locked,
+        string? reason,
+        int userId,
+        string userName,
+        CancellationToken cancellationToken)
+    {
+        int? openSessionId = await _context.CashDrawerSessions
+            .AsNoTracking()
+            .Where(candidate => candidate.Status == CashDrawerStatus.Open)
+            .Select(candidate => (int?)candidate.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (!openSessionId.HasValue)
+        {
+            return (null, null);
+        }
+
+        // Session-only advisory lock preserves global ordering (sale/customer -> session) and
+        // serializes flag changes against closing/checkout/cash advances.
+        await _cashDrawerService.LockOpenSessionForWriteAsync(openSessionId.Value, cancellationToken);
+
+        var session = await _context.CashDrawerSessions
+            .FirstOrDefaultAsync(candidate => candidate.Id == openSessionId.Value, cancellationToken);
+        if (session is null || session.Status != CashDrawerStatus.Open)
+        {
+            return (null, null);
+        }
+
         bool currentState = isCash ? session.IsCashOperationsLocked : session.IsSalesLocked;
         if (currentState == locked)
         {
             // Already in the requested state: no duplicate audit row, no timestamp overwrite.
-            return new ShiftOperationalLockChangeResult(await MapAsync(session, cancellationToken), Changed: false);
+            return (new ShiftOperationalLockChangeResult(await MapAsync(session, cancellationToken), Changed: false), null);
         }
 
         DateTime timestampUtc = DateTime.UtcNow;
@@ -95,18 +182,9 @@ public sealed class ShiftOperationalLockService : IShiftOperationalLockService
         });
         await _context.SaveChangesAsync(cancellationToken);
 
-        // Best-effort structured security audit; the persisted audit row is authoritative.
-        try
-        {
-            Core.Logging.AppLogger.LogSecurityAudit(
-                $"[SHIFT_OPERATIONAL_LOCK] Action={auditAction} SessionId={session.Id} LockType={lockType} UserId={userId} UserName='{userName}' Reason='{trimmedReason ?? string.Empty}' TimestampUtc={timestampUtc:O}");
-        }
-        catch
-        {
-            // Never fail a committed transition because of logging.
-        }
-
-        return new ShiftOperationalLockChangeResult(await MapAsync(session, cancellationToken), Changed: true);
+        string auditMessage =
+            $"[SHIFT_OPERATIONAL_LOCK] Action={auditAction} SessionId={session.Id} LockType={lockType} UserId={userId} UserName='{userName}' Reason='{trimmedReason ?? string.Empty}' TimestampUtc={timestampUtc:O}";
+        return (new ShiftOperationalLockChangeResult(await MapAsync(session, cancellationToken), Changed: true), auditMessage);
     }
 
     private async Task<ShiftOperationalLocksDto> MapAsync(CashDrawerSession session, CancellationToken cancellationToken)

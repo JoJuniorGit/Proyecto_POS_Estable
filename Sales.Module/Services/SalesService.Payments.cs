@@ -430,11 +430,10 @@ public partial class SalesService
         var (resolvedAmountUsd, resolvedAmountBsS) = ResolveConsistentPaymentAmounts(amountUsd, request.AmountBsS, rate);
 
         // 8.185-T3 (decisión mantenedor): guard DUAL — el exceso en USD que proviene del escalón de
-        // la política cash no rechaza si el dominio Bs.S todavía cubre el total EFECTIVO (misma
-        // familia que el gate de cobertura del completar venta). Con ExactMath (efectivo == canónico)
-        // el comportamiento queda como hoy; subpagos y lote conservan su semántica.
-        bool exceedsUsd = runningPaidUsd + resolvedAmountUsd > saleTotalUsd + 0.05m;
-        bool exceedsBsS = runningPaidBsS + resolvedAmountBsS > saleTotalBsS + 0.05m * rate;
+        // la política cash no rechaza si el dominio Bs.S todavía cubre el total EFECTIVO. Con ExactMath
+        // (efectivo == canónico) ambos dominios exigen las tolerancias compartidas (0.0001 USD / 0.01 Bs.S).
+        bool exceedsUsd = runningPaidUsd + resolvedAmountUsd > saleTotalUsd + PaymentAmountConsistencyToleranceUsd;
+        bool exceedsBsS = runningPaidBsS + resolvedAmountBsS > saleTotalBsS + CheckoutPaymentTotals.MinorRoundingToleranceBsS;
         if (exceedsUsd && exceedsBsS)
         {
             throw new ArgumentException("El monto del abono excede el total pendiente de la venta.");

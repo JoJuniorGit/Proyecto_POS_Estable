@@ -95,7 +95,10 @@ public class SalesReceiptService : ISalesReceiptService
 
         if (sale == null) return null;
         var profile = await GetProfileAsync(cancellationToken);
-        return new SaleReceiptData(SaleReceiptContext.CreateFrom(sale, profile), sale.CashierId, sale.InvoiceNumber.HasValue);
+        bool isCreditSale = await _db.Receivables
+            .AsNoTracking()
+            .AnyAsync(r => r.SaleId == sale.Id, cancellationToken);
+        return new SaleReceiptData(SaleReceiptContext.CreateFrom(sale, profile, isCreditSale), sale.CashierId, sale.InvoiceNumber.HasValue);
     }
 
     public async Task<CreditPaymentReceiptData?> GetCreditPaymentReceiptDataAsync(int paymentId, decimal todayRate, CancellationToken cancellationToken = default)

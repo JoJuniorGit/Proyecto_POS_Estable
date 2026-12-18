@@ -40,6 +40,7 @@ public sealed class SaleReceiptContext
     public decimal TotalBsS { get; init; }
     public decimal AppliedRate { get; init; }
     public decimal RoundingAdjustment { get; init; }
+    public bool IsCreditSale { get; init; }
     public decimal FinalPaidAmountBsS { get; init; }
 
     // 8.211-T4a (S10/F4a): códigos persistidos de la venta y etiquetas seguras del perfil.
@@ -56,7 +57,7 @@ public sealed class SaleReceiptContext
     public IReadOnlyList<ReceiptLine> Lines { get; init; } = Array.Empty<ReceiptLine>();
     public IReadOnlyList<ReceiptPayment> Payments { get; init; } = Array.Empty<ReceiptPayment>();
 
-    public static SaleReceiptContext CreateFrom(Sale sale, MonetaryProfileDto? profile = null)
+    public static SaleReceiptContext CreateFrom(Sale sale, MonetaryProfileDto? profile = null, bool isCreditSale = false)
     {
         ArgumentNullException.ThrowIfNull(sale);
 
@@ -89,7 +90,8 @@ public sealed class SaleReceiptContext
             EffectiveTotalUSD = sale.EffectiveTotalUSD,
             TotalBsS = sale.TotalBsS,
             AppliedRate = sale.AppliedRate,
-            RoundingAdjustment = sale.RoundingAdjustment,
+            RoundingAdjustment = isCreditSale ? 0m : sale.RoundingAdjustment,
+            IsCreditSale = isCreditSale,
             FinalPaidAmountBsS = sale.FinalPaidAmountBsS,
             Lines = sale.Items.Select(i => new ReceiptLine(
                 i.ProductName,

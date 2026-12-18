@@ -25,7 +25,7 @@ namespace Sales.Module.Services;
 public class CheckoutCalculationService : ICheckoutCalculationService
 {
     public const decimal DefaultCashBsSSettlementToleranceBsS = 1.00m;
-    public const decimal MaxCashBsSSettlementToleranceBsS = 5.00m;
+    public const decimal MaxCashBsSSettlementToleranceBsS = 1.00m;
     public const decimal MinorRoundingToleranceBsS = CheckoutPaymentTotals.MinorRoundingToleranceBsS;
     public const decimal MinorRoundingToleranceUsd = CheckoutPaymentTotals.MinorRoundingToleranceUsd;
 

@@ -714,9 +714,10 @@ public class Phase4FinancialIntegrityAndPreviewTests
         Assert.Equal(SaleStatus.Pending, saved.Status);
     }
 
-    // Caso 5: el pago USD exacto del TotalUSD pasa aunque el total efectivo Bs.S lo exceda.
+    // Caso 5 (Audit 1 P2-1): incluso en liquidación USD nativa, un faltante Bs.S > MinorRoundingToleranceBsS (0.01)
+    // frente al total efectivo Bs.S debe rechazarse (antes bastaba remainingUsd <= 0).
     [Fact]
-    public async Task CompleteSale_DualDomainGate_UsdExactPaymentOfTotalUsd_Passes_EvenWhenEffectiveBsSExceedsIt()
+    public async Task CompleteSale_DualDomainGate_UsdExactPaymentOfTotalUsd_Rejects_WhenEffectiveBsSExceedsTolerance()
     {
         using var context = CreateInMemoryContext();
         var (service, cashDrawer) = CreateSalesServiceWithCashPolicy(context, neverRoundDownSetting: "true");
@@ -727,19 +728,15 @@ public class Phase4FinancialIntegrityAndPreviewTests
         context.Sales.Add(sale);
         await context.SaveChangesAsync();
 
-        // Efectivo USD exacto: 2.70 -> 27.00 Bs.S a tasa 10 (monto local entero, válido para cash).
+        // Efectivo USD exacto: 2.70 -> 27.00 Bs.S a tasa 10 (faltante Bs.S = 1.00 > 0.01).
         var payments = new List<PaymentInfo> { new PaymentInfo(1, 2.70m, 0m, null) };
 
-        await service.CompleteSaleAsync(sale.Id, 10m, payments);
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => service.CompleteSaleAsync(sale.Id, 10m, payments));
+        Assert.Contains("no cubre la totalidad de la venta", ex.Message);
 
-        var saved = await context.Sales.AsNoTracking().Include(s => s.Payments).FirstAsync(s => s.Id == sale.Id);
-        Assert.Equal(SaleStatus.Completed, saved.Status);
-        Assert.Equal(28.00m, saved.TotalBsS);
-        Assert.Equal(27.00m, saved.FinalPaidAmountBsS);
-        // Comportamiento definido (vuelto dual): el pago USD cubre el TotalUSD exacto pero acredita
-        // 27.00 Bs.S < 28.00 efectivo; NO hay sobrepago contra el efectivo -> sin vuelto, y el ajuste
-        // literal RoundingAdjustment = paidBsS − TotalBsS queda -1.00 (diferencia canónico/efectivo).
-        Assert.Equal(-1.00m, saved.RoundingAdjustment);
+        context.ChangeTracker.Clear();
+        var saved = await context.Sales.AsNoTracking().FirstAsync(s => s.Id == sale.Id);
+        Assert.Equal(SaleStatus.Pending, saved.Status);
         cashDrawer.Verify(
             c => c.RecordSaleChangeAsync(
                 It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal>(),

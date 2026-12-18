@@ -1,8 +1,10 @@
+using Backend.API.Middleware;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.Constants;
 using Core.DTOs;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Moq;
@@ -12,7 +14,9 @@ using Sales.Module.Interfaces;
 using Sales.Module.Services;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -493,5 +497,33 @@ public class PaymentMethodManagementTests
 
         Assert.Equal("Pago Móvil Renombrado", vm.PaymentMethods.First().Name);
         Assert.Equal("Bs.S", vm.PaymentMethods.First().Currency);
+    }
+
+    [Fact]
+    public async Task GlobalExceptionHandler_MapsDeletedPaymentMethodConflict_To409ProblemJson()
+    {
+        using var context = CreateInMemoryDbContext();
+        context.PaymentMethods.Add(new PaymentMethod { Id = 7, Name = "Antiguo", IsDeleted = true, IsActive = false });
+        await context.SaveChangesAsync();
+
+        var service = new PaymentMethodService(context);
+        var middleware = new GlobalExceptionHandlerMiddleware(async _ =>
+        {
+            await service.DeleteAsync(7);
+        });
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Method = "DELETE";
+        httpContext.Request.Path = "/api/PaymentMethods/7";
+        httpContext.Response.Body = new MemoryStream();
+
+        await middleware.InvokeAsync(httpContext);
+
+        Assert.Equal(StatusCodes.Status409Conflict, httpContext.Response.StatusCode);
+        Assert.Equal("application/problem+json", httpContext.Response.ContentType);
+        httpContext.Response.Body.Position = 0;
+        using var doc = await JsonDocument.ParseAsync(httpContext.Response.Body);
+        Assert.Equal(StatusCodes.Status409Conflict, doc.RootElement.GetProperty("status").GetInt32());
+        Assert.Contains("ya fue eliminado", doc.RootElement.GetProperty("detail").GetString());
     }
 }

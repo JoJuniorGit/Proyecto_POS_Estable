@@ -218,6 +218,57 @@ public sealed class CheckoutSettlementIntegrityAndReturnCapTests
     }
 
     [Fact]
+    public void UsdNativeSettlement_Rejects0806On763BsS_AndPreservesExactOneDollarSale()
+    {
+        // Audit 1 P2-1: 0.806 USD rounds to 0.81 USD, leaving 763.00 - 757.64 = 5.36 Bs.S unpaid.
+        var shortUsdResult = CheckoutCalculationService.EvaluateCheckoutSettlement(new CheckoutSettlementRequest
+        {
+            TotalBsS = 763m,
+            TotalUsd = 0.81m,
+            ExchangeRate = Rate,
+            CashBsSSettlementToleranceBsS = 1.00m,
+            Payments = new[]
+            {
+                new CheckoutSettlementTender(
+                    AmountUsd: 0.806m,
+                    AmountBsS: 757.64m,
+                    IsCash: true,
+                    IsWallet: false,
+                    IsPhysicalBsSCash: false,
+                    IsUsdNative: true)
+            }
+        });
+
+        Assert.True(shortUsdResult.UsedUsdSettlement);
+        Assert.Equal(0m, shortUsdResult.RemainingBalanceUsd);
+        Assert.Equal(5.36m, shortUsdResult.RemainingBalanceBsS);
+        Assert.False(shortUsdResult.IsFullyPaid);
+
+        var exactDollarResult = CheckoutCalculationService.EvaluateCheckoutSettlement(new CheckoutSettlementRequest
+        {
+            TotalBsS = 940m,
+            TotalUsd = 1.00m,
+            ExchangeRate = Rate,
+            CashBsSSettlementToleranceBsS = 1.00m,
+            Payments = new[]
+            {
+                new CheckoutSettlementTender(
+                    AmountUsd: 1.00m,
+                    AmountBsS: 940m,
+                    IsCash: true,
+                    IsWallet: false,
+                    IsPhysicalBsSCash: false,
+                    IsUsdNative: true)
+            }
+        });
+
+        Assert.True(exactDollarResult.UsedUsdSettlement);
+        Assert.True(exactDollarResult.IsFullyPaid);
+        Assert.Equal(0m, exactDollarResult.RemainingBalanceUsd);
+        Assert.Equal(0m, exactDollarResult.RemainingBalanceBsS);
+    }
+
+    [Fact]
     public async Task SplitTender_81LegsOf470BsS_CannotLiquidate763Sale()
     {
         using var h = await CheckoutHarness.CreateAsync();

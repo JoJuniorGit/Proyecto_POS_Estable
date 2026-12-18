@@ -116,6 +116,8 @@ public partial class CashAdvanceCoordinator
         try
         {
             await _cashDrawerService.LockOpenSessionForWriteAsync(sessionId, cancellationToken);
+            // Revalidate under the session lock so a concurrent cash lock cannot slip past ProcessAsync.
+            await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
 
             // Lote 14A (S6): a USD dispensed/received amount must be persisted in the local
             // columns at the applicable rate. Example: $100 + $5 @ 40 => 4200 Bs.S and 200 Bs.S.

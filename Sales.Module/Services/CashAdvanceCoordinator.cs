@@ -207,6 +207,8 @@ public partial class CashAdvanceCoordinator
             // El adelanto no toma locks de venta/cliente previos: crea una venta nueva, por lo que
             // el orden canónico (venta/cliente -> sesión) no se invierte.
             await _cashDrawerService.LockOpenSessionForWriteAsync(sessionId, cancellationToken);
+            // Revalidate under the session lock so a concurrent cash lock cannot slip past line 68.
+            await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
 
             if (idempotency is not null)
             {

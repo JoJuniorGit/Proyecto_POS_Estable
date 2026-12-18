@@ -69,9 +69,10 @@ public class CheckoutUxEffectivePricePaymentsTests
             paidUsd += Math.Round(pUsd, 2, MidpointRounding.AwayFromZero);
             paidBsS += Math.Round(pBsS, 2, MidpointRounding.AwayFromZero);
         }
+        const decimal minorRoundingToleranceBsS = 0.01m;
         decimal remainingUsd = Math.Max(0m, totalUsd - paidUsd);
         decimal remainingBsS = Math.Max(0m, effectiveTotalBsS - paidBsS);
-        bool fullyPaid = !(remainingUsd > 0.05m && remainingBsS > 0.05m * rate);
+        bool fullyPaid = remainingUsd <= 0m && remainingBsS <= minorRoundingToleranceBsS;
         decimal paidBsSExcess = Math.Round(paidBsS - effectiveTotalBsS, 2, MidpointRounding.AwayFromZero);
 
         return new CheckoutPreviewClientDto
@@ -82,9 +83,9 @@ public class CheckoutUxEffectivePricePaymentsTests
             TotalPaidBsS = paidBsS,
             RemainingBalanceUSD = remainingUsd,
             RemainingBalanceBsS = remainingBsS,
-            RoundingAdjustment = remainingUsd <= 0.01m ? paidBsSExcess : 0m,
-            ChangeDueUSD = paidBsSExcess > 0.05m * rate ? Math.Round(paidBsSExcess / rate, 2, MidpointRounding.AwayFromZero) : 0m,
-            ChangeDueBsS = paidBsSExcess > 0.05m * rate ? paidBsSExcess : 0m,
+            RoundingAdjustment = fullyPaid ? paidBsSExcess : 0m,
+            ChangeDueUSD = paidBsSExcess > minorRoundingToleranceBsS ? Math.Round(paidBsSExcess / rate, 2, MidpointRounding.AwayFromZero) : 0m,
+            ChangeDueBsS = paidBsSExcess > minorRoundingToleranceBsS ? paidBsSExcess : 0m,
             IsFullyPaid = fullyPaid
         };
     }

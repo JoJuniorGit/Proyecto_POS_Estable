@@ -381,6 +381,92 @@ public class ProfitabilityRoundingAdjustmentTests
         Assert.Equal(757m, history.FinalPaidAmountBsS);
     }
 
+    [Fact]
+    public async Task LegacyCreditSale_SuppressesRoundingAdjustmentInHistoryAndPdfReceipt()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        context.PaymentMethods.Add(new PaymentMethod
+        {
+            Id = 3,
+            Name = "Punto de Venta",
+            IsCash = false,
+            IsActive = true,
+            DisplayOrder = 3,
+            Currency = "Bs.S"
+        });
+        var sale = CreateSale(
+            id: 42,
+            totalUsd: 20m,
+            totalBsS: 1000m,
+            rate: 50m,
+            roundingAdjustment: -800m,
+            finalPaidAmountBsS: 200m,
+            CreateItem(
+                id: 1,
+                productId: 10,
+                quantity: 1m,
+                subtotalUsd: 20m,
+                subtotalBsS: 1000m,
+                unitCostUsd: 8m,
+                unitCostLocal: 400m));
+        sale.Payments.Add(CreatePayment(
+            id: 1,
+            saleId: 42,
+            createdAt: InWindow,
+            amountUsd: 4m,
+            amountBsS: 200m,
+            rate: 50m));
+        context.Sales.Add(sale);
+        context.Receivables.Add(new Receivable
+        {
+            Id = 1,
+            SaleId = 42,
+            CustomerId = 1,
+            OriginalUSD = 16m,
+            BalanceUSD = 16m,
+            OriginalBsS = 800m,
+            HistoricalRate = 50m,
+            IssuedAtUtc = InWindow,
+            DueDateUtc = InWindow.AddDays(30),
+            Status = ReceivableStatus.Vigente
+        });
+        await context.SaveChangesAsync();
+
+        var historyService = new SalesHistoryService(context);
+        var (items, _) = await historyService.GetSalesHistoryAsync(1, 10, null, null, null, null, null);
+        Assert.Equal(0m, Assert.Single(items).RoundingAdjustment);
+
+        var detail = await historyService.GetSaleHistoryDetailAsync(42);
+        Assert.Equal(0m, detail.RoundingAdjustment);
+        Assert.Equal(0m, SalesHistoryService.MapToHistoryDetail(sale, isCreditSale: true).RoundingAdjustment);
+
+        var receiptContext = SaleReceiptContext.CreateFrom(sale, isCreditSale: true);
+        Assert.True(receiptContext.IsCreditSale);
+        Assert.Equal(0m, receiptContext.RoundingAdjustment);
+
+        byte[] pdf = SaleReceiptPdfGenerator.BuildPdf(
+            receiptContext,
+            ReceiptDocumentKind.NonFiscalSaleReceipt,
+            MoneyDisplayFormat.Venezuelan);
+        Assert.DoesNotContain("Ajuste redondeo", Encoding.ASCII.GetString(pdf));
+
+        // Direct guard: even a manually built credit context with non-zero RoundingAdjustment omits the line.
+        byte[] directPdf = SaleReceiptPdfGenerator.BuildPdf(
+            new SaleReceiptContext
+            {
+                SaleId = 42,
+                TotalBsS = 1000m,
+                EffectiveTotalUSD = 20m,
+                FinalPaidAmountBsS = 200m,
+                AppliedRate = 50m,
+                RoundingAdjustment = -800m,
+                IsCreditSale = true
+            },
+            ReceiptDocumentKind.NonFiscalSaleReceipt,
+            MoneyDisplayFormat.Venezuelan);
+        Assert.DoesNotContain("Ajuste redondeo", Encoding.ASCII.GetString(directPdf));
+    }
+
     private static ProfitabilityFilterDto CreateWindowFilter() => new()
     {
         Preset = ProfitabilityPeriodPreset.Custom,

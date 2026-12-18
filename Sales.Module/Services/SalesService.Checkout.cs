@@ -698,6 +698,12 @@ public partial class SalesService
             if (hasNewPaymentWrite || requiresCashDrawerWrite)
             {
                 await _cashDrawerService.LockOpenSessionForWriteAsync(activeSession.Id, cancellationToken);
+                // Revalidate under the session lock so a concurrent shift lock cannot slip past
+                // the pre-transaction guards.
+                await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+                await _shiftOperationalLockGuard.EnsureCashOperationsAllowedForPaymentMethodsAsync(
+                    cashPaymentMethodIds,
+                    cancellationToken);
             }
 
             var addedCashIncomeTransactions = await PersistCheckoutPaymentsAsync(
@@ -784,7 +790,8 @@ public partial class SalesService
                     ? () => CreateCreditReceivableAsync(sale, financedBsS, financedUsd, creditOverLimitAuthorized, consumeCreditAuthorization, cancellationToken)
                     : null,
                 idempotencyKey: idempotencyKey,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken,
+                financedBsS: hasFinancedRemainder ? financedBsS : 0m);
 
             // Persistencia de IdempotentRequest dentro de la transacción compartida si se proveyó clave y hash
             if (!string.IsNullOrWhiteSpace(idempotencyKey) && idempotencyPayloadHash != null)

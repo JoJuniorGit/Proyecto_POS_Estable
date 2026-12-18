@@ -393,7 +393,7 @@ internal sealed class SalesHistoryService
                 TotalUSD = s.TotalUSD,
                 AppliedRate = s.AppliedRate,
                 TotalBsS = s.TotalBsS,
-                RoundingAdjustment = s.RoundingAdjustment,
+                RoundingAdjustment = _context.Receivables.Any(r => r.SaleId == s.Id) ? 0m : s.RoundingAdjustment,
                 Status = s.Status.ToString(),
                 FinalPaidAmountBsS = s.FinalPaidAmountBsS,
                 CashierName = s.Cashier != null ? (!string.IsNullOrWhiteSpace(s.Cashier.Name) ? s.Cashier.Name : (!string.IsNullOrWhiteSpace(s.Cashier.FullName) ? s.Cashier.FullName : s.Cashier.Cedula)) : "Usuario Desconocido",
@@ -541,6 +541,13 @@ internal sealed class SalesHistoryService
         if (receivable != null)
         {
             ApplyCreditFields(dto, receivable.Status, receivable.BalanceUSD, receivable.HistoricalRate);
+            dto.RoundingAdjustment = 0m;
+        }
+        else if (await _context.Receivables
+            .AsNoTracking()
+            .AnyAsync(r => r.SaleId == sale.Id, cancellationToken))
+        {
+            dto.RoundingAdjustment = 0m;
         }
 
         // Multi-leg Change (S6): change legs are the SalePayment Expense CashTransactions
@@ -623,7 +630,7 @@ internal sealed class SalesHistoryService
 
     // 8.9-M17: mapeo único a SaleHistoryDto para que ConfirmPickup y el detalle produzcan
     // exactamente el mismo DTO.
-    internal static SaleHistoryDto MapToHistoryDetail(Sale sale)
+    internal static SaleHistoryDto MapToHistoryDetail(Sale sale, bool isCreditSale = false)
     {
         return new SaleHistoryDto
         {
@@ -633,7 +640,7 @@ internal sealed class SalesHistoryService
             TotalUSD = sale.TotalUSD,
             AppliedRate = sale.AppliedRate,
             TotalBsS = sale.TotalBsS,
-            RoundingAdjustment = sale.RoundingAdjustment,
+            RoundingAdjustment = isCreditSale ? 0m : sale.RoundingAdjustment,
             Status = sale.Status.ToString(),
             FinalPaidAmountBsS = sale.FinalPaidAmountBsS,
             CashierName = sale.Cashier != null ? (!string.IsNullOrWhiteSpace(sale.Cashier.Name) ? sale.Cashier.Name : (!string.IsNullOrWhiteSpace(sale.Cashier.FullName) ? sale.Cashier.FullName : sale.Cashier.Cedula)) : "Usuario Desconocido",

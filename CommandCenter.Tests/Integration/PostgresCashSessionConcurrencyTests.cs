@@ -15,6 +15,7 @@ using Moq;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
+using Sales.Module.Exceptions;
 using Sales.Module.Interfaces;
 using Sales.Module.Services;
 using Xunit;
@@ -255,6 +256,202 @@ public class PostgresCashSessionConcurrencyTests
                 Assert.Empty(cashMovements);
                 Assert.Contains("sesión de caja cerrada", checkout.Error!, StringComparison.OrdinalIgnoreCase);
             }
+        }
+    }
+
+    [Fact]
+    public async Task SetOperationalLockAndClose_RunInParallel_ReturnsCleanStateOrConflictWithoutOrphanAudit()
+    {
+        await using var database = await IsolatedPostgresDatabase.CreateAsync(seedStandardSalesData: true);
+
+        for (int iteration = 0; iteration < 5; iteration++)
+        {
+            int sessionId;
+            await using (var setup = database.CreateSalesDbContext())
+            {
+                var drawer = new CashDrawerService(setup);
+                sessionId = (await drawer.OpenSessionAsync(1000m, 50m)).Id;
+                setup.DailyClosures.Add(new DailyClosure
+                {
+                    SessionId = sessionId,
+                    ClosureDate = DateTime.UtcNow,
+                    ExchangeRate = 50m
+                });
+                await setup.SaveChangesAsync();
+            }
+
+            var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var closeTask = Task.Run(async () =>
+            {
+                await gate.Task;
+                await using var context = database.CreateSalesDbContext();
+                var drawer = new CashDrawerService(context);
+                await drawer.CloseSessionAsync(1000m, 50m);
+            });
+
+            var lockTask = Task.Run(async () =>
+            {
+                await gate.Task;
+                await using var context = database.CreateSalesDbContext();
+                var service = new ShiftOperationalLockService(context);
+                try
+                {
+                    var change = await service.SetAsync(
+                        ShiftOperationalLockService.CashLockType,
+                        locked: true,
+                        reason: $"lock-close-race-{iteration}",
+                        userId: 1,
+                        userName: "Admin");
+                    return (Succeeded: change is { Changed: true }, ReturnedNull: change is null, Error: (string?)null);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    // Mapped to HTTP 409 Conflict by GlobalExceptionHandlerMiddleware; never 500.
+                    return (Succeeded: false, ReturnedNull: false, Error: ex.Message);
+                }
+            });
+
+            gate.SetResult(true);
+            await Task.WhenAll(closeTask, lockTask);
+            var lockOutcome = await lockTask;
+
+            await using var verify = database.CreateSalesDbContext();
+            var session = await verify.CashDrawerSessions
+                .AsNoTracking()
+                .SingleAsync(candidate => candidate.Id == sessionId);
+            var audits = await verify.ShiftOperationalLockAudits
+                .AsNoTracking()
+                .Where(audit => audit.SessionId == sessionId)
+                .ToListAsync();
+
+            Assert.Equal(CashDrawerStatus.Closed, session.Status);
+            if (lockOutcome.Succeeded)
+            {
+                Assert.True(session.IsCashOperationsLocked);
+                Assert.Single(audits);
+            }
+            else
+            {
+                Assert.False(session.IsCashOperationsLocked);
+                Assert.Empty(audits);
+                Assert.True(
+                    lockOutcome.ReturnedNull
+                    || (lockOutcome.Error?.Contains("sesión de caja cerrada", StringComparison.OrdinalIgnoreCase) ?? false),
+                    $"Resultado inesperado en Set/Close: null={lockOutcome.ReturnedNull}, error={lockOutcome.Error}");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task SetOperationalLockAndCheckout_RunInParallel_SerializesCleanlyWithout500()
+    {
+        await using var database = await IsolatedPostgresDatabase.CreateAsync(seedStandardSalesData: true);
+
+        for (int iteration = 0; iteration < 5; iteration++)
+        {
+            int sessionId;
+            int saleId;
+            await using (var setup = database.CreateSalesDbContext())
+            {
+                var drawer = new CashDrawerService(setup);
+                sessionId = (await drawer.GetOrCreateActiveSessionAsync(50m)).Id;
+
+                var sale = new SaleBuilder()
+                    .WithId(100 + iteration)
+                    .WithAppliedRate(50m)
+                    .WithStatus(SaleStatus.Pending)
+                    .WithItem(101, "Producto lock race", 1m, 20m)
+                    .Build();
+                sale.Items[0].Id = 0;
+                setup.Sales.Add(sale);
+                await setup.SaveChangesAsync();
+                saleId = sale.Id;
+            }
+
+            var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var lockTask = Task.Run(async () =>
+            {
+                await gate.Task;
+                await using var context = database.CreateSalesDbContext();
+                var service = new ShiftOperationalLockService(context);
+                return await service.SetAsync(
+                    ShiftOperationalLockService.SalesLockType,
+                    locked: true,
+                    reason: $"lock-checkout-race-{iteration}",
+                    userId: 1,
+                    userName: "Admin");
+            });
+
+            var checkoutTask = Task.Run(async () =>
+            {
+                await gate.Task;
+                await using var context = database.CreateSalesDbContext();
+                var drawer = new CashDrawerService(context);
+                var salesService = CreateSalesService(context, drawer);
+                try
+                {
+                    int invoice = await salesService.CompleteSaleAsync(
+                        saleId,
+                        50m,
+                        new[] { new PaymentInfo(1, 20m, 1000m, null) },
+                        cancellationToken: CancellationToken.None);
+                    return (Succeeded: true, Invoice: (int?)invoice, BlockedByLock: false, Conflict: false);
+                }
+                catch (ShiftOperationalLockedException)
+                {
+                    return (Succeeded: false, Invoice: (int?)null, BlockedByLock: true, Conflict: false);
+                }
+                catch (InvalidOperationException)
+                {
+                    return (Succeeded: false, Invoice: (int?)null, BlockedByLock: false, Conflict: true);
+                }
+            });
+
+            gate.SetResult(true);
+            await Task.WhenAll(lockTask, checkoutTask);
+            var lockChange = await lockTask;
+            var checkout = await checkoutTask;
+
+            Assert.NotNull(lockChange);
+            Assert.True(lockChange!.Locks.IsSalesLocked);
+
+            await using var verify = database.CreateSalesDbContext();
+            var session = await verify.CashDrawerSessions
+                .AsNoTracking()
+                .SingleAsync(candidate => candidate.Id == sessionId);
+            var saleRow = await verify.Sales
+                .AsNoTracking()
+                .SingleAsync(candidate => candidate.Id == saleId);
+            var cashMovements = await verify.CashTransactions
+                .AsNoTracking()
+                .Where(movement => movement.SaleId == saleId)
+                .ToListAsync();
+
+            Assert.True(session.IsSalesLocked);
+            if (checkout.Succeeded)
+            {
+                Assert.Equal(SaleStatus.Completed, saleRow.Status);
+                Assert.Equal(checkout.Invoice, saleRow.InvoiceNumber);
+                Assert.Single(cashMovements);
+            }
+            else
+            {
+                Assert.True(checkout.BlockedByLock || checkout.Conflict);
+                Assert.NotEqual(SaleStatus.Completed, saleRow.Status);
+                Assert.Empty(cashMovements);
+            }
+
+            // Reset sales lock for the next iteration.
+            await using var unlockContext = database.CreateSalesDbContext();
+            var unlockService = new ShiftOperationalLockService(unlockContext);
+            await unlockService.SetAsync(
+                ShiftOperationalLockService.SalesLockType,
+                locked: false,
+                reason: $"reset-{iteration}",
+                userId: 1,
+                userName: "Admin");
         }
     }
 

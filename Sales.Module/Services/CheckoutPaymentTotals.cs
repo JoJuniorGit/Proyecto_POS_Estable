@@ -149,7 +149,7 @@ internal static class CheckoutPaymentTotals
         bool isFullyPaid;
         if (usedUsdSettlement)
         {
-            isFullyPaid = remainingUsd <= 0m;
+            isFullyPaid = remainingUsd <= 0m && remainingBsS <= MinorRoundingToleranceBsS;
         }
         else
         {

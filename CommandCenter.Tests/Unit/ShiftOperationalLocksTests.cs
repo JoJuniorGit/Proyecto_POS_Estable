@@ -418,6 +418,77 @@ public class ShiftOperationalLocksTests
         sales.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task SalesLock_DoesNotBlockCreateCustomerOrCashAdvance_ByDesign()
+    {
+        using var context = await CreateContextWithLockedSessionAsync(cashLocked: false, salesLocked: true);
+        var salesService = CreateSalesService(context);
+
+        var customer = await salesService.CreateCustomerAsync(new CreateCustomerDto
+        {
+            CedulaOrRif = "V-55667788",
+            Name = "Cliente Bajo Bloqueo Ventas",
+            Phone = "0414-0000000"
+        });
+        Assert.True(customer.Id > 0);
+
+        var drawer = new Mock<ICashDrawerService>();
+        drawer.Setup(d => d.GetCurrentBalanceLocalAsync(1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(5000m);
+        drawer.Setup(d => d.LockOpenSessionForWriteAsync(1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 1, Status = CashDrawerStatus.Open, IsSalesLocked = true });
+        drawer.Setup(d => d.AddTransactionAsync(
+                It.IsAny<int>(),
+                It.IsAny<CashTransactionType>(),
+                It.IsAny<CashTransactionSource>(),
+                It.IsAny<decimal>(),
+                It.IsAny<decimal>(),
+                It.IsAny<decimal>(),
+                It.IsAny<string>(),
+                It.IsAny<int?>(),
+                It.IsAny<bool>(),
+                It.IsAny<int?>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<CashTransactionIdempotency?>(),
+                It.IsAny<string?>()))
+            .ReturnsAsync(new CashTransactionResponseDto { Id = 1, SessionId = 1 });
+
+        var advanceSales = new Mock<ISalesService>();
+        advanceSales.Setup(s => s.CreateCashAdvanceSaleAsync(
+                It.IsAny<decimal>(),
+                It.IsAny<decimal>(),
+                It.IsAny<int>(),
+                It.IsAny<string>(),
+                It.IsAny<bool>(),
+                It.IsAny<decimal>(),
+                It.IsAny<int?>(),
+                It.IsAny<string?>(),
+                It.IsAny<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?>(),
+                It.IsAny<CancellationToken>(),
+                It.IsAny<decimal?>(),
+                It.IsAny<decimal?>(),
+                It.IsAny<decimal?>(),
+                It.IsAny<decimal?>(),
+                It.IsAny<string?>(),
+                It.IsAny<decimal?>()))
+            .ReturnsAsync(new SaleDto { Id = 99, AppliedRate = Rate, InvoiceNumber = 99 });
+
+        var settings = new Mock<ISystemSettingsService>();
+        settings.Setup(s => s.GetSettingAsync(Core.Constants.SettingKeys.CashAdvanceTransferCommissionPct))
+            .ReturnsAsync("5");
+
+        var coordinator = new CashAdvanceCoordinator(context, advanceSales.Object, drawer.Object, settings.Object);
+        var result = await coordinator.ProcessAsync(
+            sessionId: 1,
+            requestedAmountLocal: 100m,
+            paymentMethodId: 4,
+            paymentMethodName: "Pago Móvil",
+            isTransfer: true,
+            exchangeRate: Rate);
+
+        Assert.Equal(100m, result.RequestedAmountLocal);
+    }
+
     // ------------------------------------------------------------------ S5 PettyCashService
 
     [Fact]
