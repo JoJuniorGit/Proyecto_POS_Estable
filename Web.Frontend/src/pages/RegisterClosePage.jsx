@@ -43,6 +43,8 @@ import {
 import RoleGuard from '../navigation/RoleGuard';
 import DailyClosureRefundsSection from '../components/register/DailyClosureRefundsSection.jsx';
 import DenominationCalculator from '../components/register/DenominationCalculator.jsx';
+import ShiftCloseControls from '../components/register/ShiftCloseControls.jsx';
+import { useShiftOperationalLocks } from '../hooks/useShiftOperationalLocks';
 
 /**
  * Bloque 5 (S2): en `Single` solo existen métodos de la moneda del perfil; declarar un método USD
@@ -301,6 +303,11 @@ function RegisterClosePageContent() {
   if (!keyHolderRef.current) {
     keyHolderRef.current = createIdempotentAttemptHolder();
   }
+  const {
+    locks: operationalLocks,
+    applyLocks: applyOperationalLocks,
+    refresh: refreshOperationalLocks,
+  } = useShiftOperationalLocks();
 
   // Modal states
   const [isZeroConfirmOpen, setIsZeroConfirmOpen] = useState(false);
@@ -395,6 +402,13 @@ function RegisterClosePageContent() {
   useEffect(() => {
     loadInitialData();
   }, [loadInitialData]);
+
+  // Successful or recovered closure rolls over to a fresh shift: refresh canonical lock state.
+  useEffect(() => {
+    if (zReport) {
+      void refreshOperationalLocks();
+    }
+  }, [zReport, refreshOperationalLocks]);
 
   // 2. Higiene de Estado: Cleanup function on unmount
   useEffect(() => {
@@ -997,6 +1011,12 @@ function RegisterClosePageContent() {
 
         </div>
       </div>
+
+      <ShiftCloseControls
+        locks={operationalLocks}
+        user={user}
+        onLocksUpdated={applyOperationalLocks}
+      />
 
       {/* ── Requisito 1, 2, 3 & 4: Formulario de Declaración con Islas Independientes y Foco Resaltado ── */}
       <div className="card mb-4 p-3.5 sm:p-4">

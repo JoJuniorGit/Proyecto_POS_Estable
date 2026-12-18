@@ -1,0 +1,53 @@
+:root .shift-lock-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+:root .shift-lock-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border, #CBD5E1);
+  border-radius: 10px;
+  background: var(--bg-primary, #F8FAFC);
+  color: var(--text-primary, #0F172A);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+:root .shift-lock-banner.is-sales {
+  border-color: var(--danger, #B71C1C);
+  background: var(--danger-light, #FFCDD2);
+  color: var(--danger, #B71C1C);
+}
+
+:root .shift-lock-banner.is-cash {
+  border-color: var(--warning, #F59E0B);
+  background: var(--warning-light, #FEF3C7);
+  color: var(--warning, #F59E0B);
+}
+
+:root .shift-lock-banner-icon {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+:root .shift-lock-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+:root .shift-lock-banner-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+:root .shift-lock-banner-copy span {
+  font-size: 12.5px;
+  font-weight: 500;
+}

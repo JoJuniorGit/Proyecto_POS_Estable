@@ -27,6 +27,18 @@ const DUAL_USD_VES = {
   isConfigured: true,
 };
 
+const UNLOCKED_LOCKS = {
+  sessionId: 77,
+  isCashOperationsLocked: false,
+  cashLockedAtUtc: null,
+  cashLockedByUserId: null,
+  cashLockedByName: null,
+  isSalesLocked: false,
+  salesLockedAtUtc: null,
+  salesLockedByUserId: null,
+  salesLockedByName: null,
+};
+
 const METHODS = [
   {
     id: 1,
@@ -598,12 +610,16 @@ describe('RegisterClosePage — Cashier blind flow', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return METHODS;
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       throw new Error(`Unexpected GET ${value}`);
     };
 
     await mountPage();
 
-    assert.deepStrictEqual(getCalls, ['/api/shifts/current/payment-methods']);
+    assert.deepStrictEqual(
+      [...getCalls].sort(),
+      ['/api/shifts/current/locks', '/api/shifts/current/payment-methods']
+    );
     assert.ok(!getCalls.some((url) => url.includes('expected-totals')));
     assert.ok(!getCalls.some((url) => url.includes('preview')));
     assert.ok(!getCalls.some((url) => url.includes('exchange-rate/today')));
@@ -636,6 +652,7 @@ describe('RegisterClosePage — Cashier blind flow', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return METHODS;
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       throw new Error(`Unexpected GET ${value}`);
     };
     api.post = async (url, body, options) => {
@@ -728,6 +745,7 @@ describe('RegisterClosePage — Cashier blind flow', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return intradayUsdMethods;
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       throw new Error(`Unexpected GET ${value}`);
     };
     api.post = async (url, body, options) => {
@@ -768,6 +786,7 @@ describe('RegisterClosePage — Cashier blind flow', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return [METHODS[0]];
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       throw new Error(`Unexpected GET ${value}`);
     };
     let attempts = 0;
@@ -836,6 +855,7 @@ describe('RegisterClosePage — Cashier blind flow', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return [METHODS[0]];
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       throw new Error(`Unexpected GET ${value}`);
     };
     const server400 = 'Debe ingresar una observación explicando la diferencia antes de confirmar el cierre.';
@@ -884,6 +904,7 @@ describe('RegisterClosePage — Cashier blind flow', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return METHODS;
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       throw new Error(`Unexpected GET ${value}`);
     };
     api.post = async (url, body, options) => {
@@ -942,6 +963,7 @@ describe('RegisterClosePage — Cashier blind flow', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return [METHODS[0]];
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       throw new Error(`Unexpected GET ${value}`);
     };
 
@@ -962,5 +984,39 @@ describe('RegisterClosePage — Cashier blind flow', () => {
       setCheckbox(zeroCheckbox, true);
     });
     assert.strictEqual(getButton('Sí, Continuar').disabled, false);
+  });
+
+  it('7. mounts ShiftCloseControls, loads canonical locks on mount and refreshes after closure', async () => {
+    api.get = async (url) => {
+      const value = String(url);
+      getCalls.push(value);
+      if (value === '/api/shifts/current/payment-methods') return [METHODS[0]];
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
+      throw new Error(`Unexpected GET ${value}`);
+    };
+    api.post = async (url, body, options) => {
+      postCalls.push({ url, body, options });
+      return buildCashierReport();
+    };
+
+    await mountPage();
+
+    const beforeCloseText = container.textContent;
+    assert.match(beforeCloseText, /Cerrar ventas/);
+    assert.match(beforeCloseText, /Bloquear ventas del sistema/);
+    assert.match(beforeCloseText, /Ventas abiertas/);
+    assert.match(beforeCloseText, /Bloquear operaciones en efectivo/);
+    assert.match(beforeCloseText, /Efectivo operativo/);
+    assert.match(beforeCloseText, /Cierre Diario/);
+    const initialLockCalls = getCalls.filter((url) => url === '/api/shifts/current/locks').length;
+    assert.strictEqual(initialLockCalls, 1, 'canonical lock GET must run on mount');
+
+    await typeAmount('Bs.S', '100,00');
+    await submitAndConfirmCount();
+
+    assert.strictEqual(postCalls.length, 1);
+    assert.match(container.textContent, /REPORTE Z — CIERRE DE CAJA/);
+    const refreshedLockCalls = getCalls.filter((url) => url === '/api/shifts/current/locks').length;
+    assert.strictEqual(refreshedLockCalls, 2, 'canonical lock GET must refresh after successful closure');
   });
 });

@@ -4,6 +4,11 @@
   font-size: 1.2rem;
 }
 
+:root .chk-lock-banners {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
+
 :root .chk-font-paid {
   font-size: 1.05rem;
 }

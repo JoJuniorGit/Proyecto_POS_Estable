@@ -2,9 +2,10 @@ import { CreditCard, Loader2, Clock } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { MONETARY_MODE_DUAL } from '../../utils/monetaryProfile';
+import { SHIFT_LOCK_MESSAGES } from '../../hooks/useShiftOperationalLocks';
 import './SummaryPanel.css';
 
-export default function SummaryPanel({ onCheckout, onHold }) {
+export default function SummaryPanel({ onCheckout, onHold, salesLocked = false }) {
   // 8.211-T4b2b1 (S9): el total grande es la moneda local (secundaria en Dual, primaria en
   // Single). La referencia USD solo existe cuando el perfil es bimonetario.
   const { mode, formatPrimary, formatSecondary } = useMonetaryProfile();
@@ -85,7 +86,8 @@ export default function SummaryPanel({ onCheckout, onHold }) {
         <button
           type="button"
           className="btn btn-primary btn-lg btn-block checkout-btn"
-          disabled={isEmpty || loading}
+          disabled={isEmpty || loading || salesLocked}
+          title={salesLocked ? SHIFT_LOCK_MESSAGES.salesLocked : undefined}
           onClick={onCheckout}
         >
           {loading ? (
@@ -104,7 +106,8 @@ export default function SummaryPanel({ onCheckout, onHold }) {
         <button
           type="button"
           className="btn btn-block btn-hold-action"
-          disabled={isEmpty || loading}
+          disabled={isEmpty || loading || salesLocked}
+          title={salesLocked ? SHIFT_LOCK_MESSAGES.salesLocked : undefined}
           onClick={onHold}
         >
           <Clock size={18} />

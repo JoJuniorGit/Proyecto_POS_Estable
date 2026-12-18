@@ -264,6 +264,20 @@ const rewireHandlers = (onRateUpdate, onHoldSalesUpdated, onPaymentMethodsUpdate
     }
   });
 
+  // Unified closure control center (S9): broadcast lock state changes to every open page.
+  connection.off('ShiftOperationalLocksChanged');
+  connection.on('ShiftOperationalLocksChanged', (sessionId, isCashOperationsLocked, isSalesLocked) => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('onShiftOperationalLocksChanged', {
+        detail: {
+          sessionId: sessionId ?? null,
+          isCashOperationsLocked: isCashOperationsLocked === true,
+          isSalesLocked: isSalesLocked === true,
+        },
+      }));
+    }
+  });
+
   connection.off('PendingPickupsUpdated');
   connection.on('PendingPickupsUpdated', () => {
     if (typeof window !== 'undefined') {

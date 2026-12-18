@@ -4,7 +4,10 @@ import { api } from './api.js';
 import {
   buildCloseShiftPayload,
   closeShift,
+  getCurrentShiftOperationalLocks,
   getCurrentShiftPaymentMethods,
+  normalizeShiftOperationalLocks,
+  setCurrentShiftOperationalLock,
   validateActualClosingBalanceUsd,
 } from './shiftApi.js';
 
@@ -105,6 +108,106 @@ describe('shiftApi - conteo USD del cierre diario', () => {
 
       await closeShift([], '', 'key-2');
       assert.deepStrictEqual(calls[1].body, { declaredAmounts: [] });
+    } finally {
+      api.post = originalPost;
+    }
+  });
+});
+
+describe('shiftApi - bloqueos operativos del turno (S9/S11)', () => {
+  it('normalizes the lock DTO with safe defaults and PascalCase tolerance', () => {
+    assert.deepStrictEqual(normalizeShiftOperationalLocks(null), {
+      sessionId: null,
+      isCashOperationsLocked: false,
+      cashLockedAtUtc: null,
+      cashLockedByUserId: null,
+      cashLockedByName: null,
+      isSalesLocked: false,
+      salesLockedAtUtc: null,
+      salesLockedByUserId: null,
+      salesLockedByName: null,
+    });
+
+    const normalized = normalizeShiftOperationalLocks({
+      SessionId: 7,
+      IsCashOperationsLocked: true,
+      CashLockedAtUtc: '2026-12-18T10:00:00Z',
+      CashLockedByUserId: 3,
+      CashLockedByName: 'Ana Admin',
+      IsSalesLocked: true,
+      SalesLockedAtUtc: '2026-12-18T10:05:00Z',
+      SalesLockedByUserId: 3,
+      SalesLockedByName: 'Ana Admin',
+    });
+    assert.strictEqual(normalized.sessionId, 7);
+    assert.strictEqual(normalized.isCashOperationsLocked, true);
+    assert.strictEqual(normalized.isSalesLocked, true);
+    assert.strictEqual(normalized.cashLockedByName, 'Ana Admin');
+    assert.strictEqual(normalized.salesLockedAtUtc, '2026-12-18T10:05:00Z');
+  });
+
+  it('loads the canonical lock state from GET /api/shifts/current/locks', async () => {
+    const originalGet = api.get;
+    const calls = [];
+    api.get = async (url) => {
+      calls.push(url);
+      return {
+        sessionId: 12,
+        isCashOperationsLocked: true,
+        cashLockedAtUtc: '2026-12-18T10:00:00Z',
+        cashLockedByUserId: 1,
+        cashLockedByName: 'Admin Uno',
+        isSalesLocked: false,
+        salesLockedAtUtc: null,
+        salesLockedByUserId: null,
+        salesLockedByName: null,
+      };
+    };
+
+    try {
+      const locks = await getCurrentShiftOperationalLocks();
+      assert.deepStrictEqual(calls, ['/api/shifts/current/locks']);
+      assert.strictEqual(locks.sessionId, 12);
+      assert.strictEqual(locks.isCashOperationsLocked, true);
+      assert.strictEqual(locks.isSalesLocked, false);
+      assert.strictEqual(locks.cashLockedByName, 'Admin Uno');
+    } finally {
+      api.get = originalGet;
+    }
+  });
+
+  it('posts lock and unlock payloads to /api/shifts/current/operational-locks', async () => {
+    const originalPost = api.post;
+    const calls = [];
+    api.post = async (url, body) => {
+      calls.push({ url, body });
+      return {
+        sessionId: 12,
+        isCashOperationsLocked: body.lockType === 'Cash' ? body.locked : false,
+        isSalesLocked: body.lockType === 'Sales' ? body.locked : false,
+      };
+    };
+
+    try {
+      const locked = await setCurrentShiftOperationalLock({ lockType: 'Sales', locked: true });
+      assert.deepStrictEqual(calls[0], {
+        url: '/api/shifts/current/operational-locks',
+        body: { lockType: 'Sales', locked: true, reason: null },
+      });
+      assert.strictEqual(locked.isSalesLocked, true);
+      assert.strictEqual(locked.isCashOperationsLocked, false);
+
+      const unlocked = await setCurrentShiftOperationalLock({
+        lockType: 'Cash',
+        locked: false,
+        reason: '  Reapertura autorizada  ',
+      });
+      assert.deepStrictEqual(calls[1].body, {
+        lockType: 'Cash',
+        locked: false,
+        reason: '  Reapertura autorizada  ',
+      });
+      assert.strictEqual(unlocked.isCashOperationsLocked, false);
     } finally {
       api.post = originalPost;
     }

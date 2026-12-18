@@ -11,7 +11,17 @@ import {
 } from '../../utils/paymentReference';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode, MONETARY_MODE_DUAL, normalizeCurrencyCode } from '../../utils/monetaryProfile';
+import { SHIFT_LOCK_MESSAGES } from '../../hooks/useShiftOperationalLocks';
 import './PaymentForm.css';
+
+/**
+ * Physical cash (isCash === true) is not selectable while cash operations are locked;
+ * electronic methods stay available untouched.
+ */
+export function filterSelectablePaymentMethods(methods, { cashDisabled = false } = {}) {
+  const list = Array.isArray(methods) ? methods : [];
+  return cashDisabled ? list.filter((method) => method?.isCash !== true) : list;
+}
 
 /**
  * Legacy helper kept for the cash-drawer register modals. Checkout payments no longer apply an
@@ -120,7 +130,15 @@ export function buildPaymentFormEntry({
   };
 }
 
-export default function PaymentForm({ methods, remainingBsS, remainingUsd, exchangeRate, onAddPayment }) {
+export default function PaymentForm({
+  methods,
+  remainingBsS,
+  remainingUsd,
+  exchangeRate,
+  onAddPayment,
+  cashDisabled = false,
+  disabled = false,
+}) {
   const {
     mode,
     primaryCurrencyCode,
@@ -148,14 +166,21 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
   const inputRef = useRef(null);
   const refInputRef = useRef(null);
 
-  // Seleccionar automáticamente el primer método activo
-  useEffect(() => {
-    if (methods && methods.length > 0 && !selectedMethodId) {
-      setSelectedMethodId(methods[0].id.toString());
-    }
-  }, [methods, selectedMethodId]);
+  const availableMethods = filterSelectablePaymentMethods(methods, { cashDisabled });
 
-  const selectedMethod = (methods || []).find((m) => m.id.toString() === selectedMethodId);
+  // Seleccionar automáticamente el primer método activo (electrónico cuando el efectivo está bloqueado)
+  useEffect(() => {
+    const selectable = filterSelectablePaymentMethods(methods, { cashDisabled });
+    if (selectable.length === 0) {
+      if (selectedMethodId) setSelectedMethodId('');
+      return;
+    }
+    if (!selectable.some((method) => method.id.toString() === selectedMethodId)) {
+      setSelectedMethodId(selectable[0].id.toString());
+    }
+  }, [methods, cashDisabled, selectedMethodId]);
+
+  const selectedMethod = availableMethods.find((m) => m.id.toString() === selectedMethodId);
   const isCashSelected = !!selectedMethod?.isCash;
   const requiresReference = Boolean(selectedMethod?.requiresReference);
   const {
@@ -207,6 +232,8 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (disabled) return;
+    if (cashDisabled && selectedMethod?.isCash === true) return;
 
     // Disparar la burbuja de validación nativa de HTML5 si el campo es inválido
     if (inputRef.current && !inputRef.current.checkValidity()) {
@@ -245,6 +272,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
           id="pf-method"
           className="form-select"
           value={selectedMethodId}
+          disabled={disabled || availableMethods.length === 0}
           onChange={(e) => {
             isManuallyEditedRef.current = false;
             setSelectedMethodId(e.target.value);
@@ -252,13 +280,23 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
             setReferenceError(null);
           }}
         >
-          {methods.map((method) => (
+          {availableMethods.length === 0 ? (
+            <option value="">
+              {cashDisabled ? 'Sin métodos electrónicos disponibles' : 'Sin métodos de pago disponibles'}
+            </option>
+          ) : availableMethods.map((method) => (
             <option key={method.id} value={method.id}>
               {method.name}
             </option>
           ))}
         </select>
       </div>
+
+      {cashDisabled && (
+        <small className="pf-hint pf-hint--cash-locked" role="status" data-testid="pf-cash-lock-hint">
+          {SHIFT_LOCK_MESSAGES.cashLocked} Solo se aceptan pagos electrónicos.
+        </small>
+      )}
 
       <div className={`pf-amount-row${showUsdEquivalent ? ' pf-amount-row--two' : ''}`}>
         <div className="form-group">
@@ -274,6 +312,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
               data-autofocus=""
               className="pf-input"
               placeholder="0.00"
+              disabled={disabled}
               value={amountText}
               onChange={(e) => {
                 isManuallyEditedRef.current = true;
@@ -329,6 +368,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
             }}
             required
             aria-required="true"
+            disabled={disabled}
           />
           {referenceError && (
             <small className="pf-error-hint">
@@ -341,7 +381,7 @@ export default function PaymentForm({ methods, remainingBsS, remainingUsd, excha
       <button
         type="submit"
         className="pf-add-btn"
-        disabled={!isAmountValid}
+        disabled={disabled || !isAmountValid || !selectedMethod}
       >
         <Plus size={16} /> Agregar pago
       </button>

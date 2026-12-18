@@ -119,6 +119,16 @@
   font-weight: 600;
 }
 
+.pf-hint--cash-locked {
+  padding: 6px 8px;
+  border: 1px solid var(--warning, #F59E0B);
+  border-radius: 8px;
+  background: var(--warning-light, #FEF3C7);
+  color: var(--warning, #F59E0B);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 [data-theme="dark"] .pf-hint--error {
   color: #F87171;
 }

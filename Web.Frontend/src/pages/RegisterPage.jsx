@@ -30,12 +30,10 @@ import CashAdvanceModal from '../components/register/CashAdvanceModal';
 import PettyCashPanel from '../components/register/PettyCashPanel';
 import PettyCashExpenseModal from '../components/register/PettyCashExpenseModal';
 import PettyCashCancelModal from '../components/register/PettyCashCancelModal';
-import CashDrawerCloseModal from '../components/register/CashDrawerCloseModal';
 import CashDrawerOpenModal from '../components/register/CashDrawerOpenModal';
 import { getPettyCashExpenses, getPettyCashPhysicalBalances } from '../services/pettyCashApi';
 import { getPhysicalMethodBalances } from '../services/cashDrawerApi';
 import {
-  canCloseCashDrawerSession,
   canUsePettyCash,
   resolveLocalCurrencyProfile,
   buildCashDrawerSessionSummary,
@@ -45,6 +43,8 @@ import EnterprisePagination from '../components/ui/enterprise/EnterprisePaginati
 import RoleGuard from '../navigation/RoleGuard';
 import { normalizeRole } from '../navigation/roleViews';
 import { CashTransactionSource, getSourceLabel, matchesSourceFilter } from '../constants/cashTransactionSource';
+import { SHIFT_LOCK_MESSAGES, useShiftOperationalLocks } from '../hooks/useShiftOperationalLocks';
+import ShiftLockBanners from '../components/shared/ShiftLockBanners';
 
 export function navigateToDailyClosure() {
   if (typeof window !== 'undefined' && window.location) {
@@ -52,15 +52,15 @@ export function navigateToDailyClosure() {
   }
 }
 
-export default function RegisterPage() {
+export default function RegisterPage({ initialOperationalLocks = null }) {
   return (
     <RoleGuard view="register" message="No tienes permisos para ver el registro de caja.">
-      <RegisterPageContent />
+      <RegisterPageContent initialOperationalLocks={initialOperationalLocks} />
     </RoleGuard>
   );
 }
 
-function RegisterPageContent() {
+function RegisterPageContent({ initialOperationalLocks = null }) {
   const { exchangeRate } = useExchangeRate();
   const { user } = useAuth();
   const {
@@ -74,14 +74,17 @@ function RegisterPageContent() {
 
   const role = normalizeRole(user?.role);
   const isAdmin = role === 'Admin';
-  const isCashier = role === 'Cashier';
   // Model A (S1/S3): balances, cash cards, movements and the petty-cash list are
-  // Admin-only; manual drawer close is Admin/Manager-only (S1: Cashier closes the
-  // shift through the unified blind Daily Closure view). The petty expense/cancel
-  // modals keep their roles, but no list is fetched.
+  // Admin-only. Everything closes through the unified blind Daily Closure view
+  // (RegisterClosePage); Caja no longer opens a monetary drawer-close modal.
   const showPettyCash = canUsePettyCash(role);
-  const showCloseCashDrawer = !isCashier && canCloseCashDrawerSession(user);
   const canViewTheoreticalBalance = role === 'Admin';
+  const {
+    locks: operationalLocks,
+    refresh: refreshOperationalLocks,
+  } = useShiftOperationalLocks({ initialLocks: initialOperationalLocks });
+  const isCashOperationsLocked = operationalLocks.isCashOperationsLocked === true;
+  const cashLockMessage = SHIFT_LOCK_MESSAGES.cashLocked;
 
   const [session, setSession] = useState(null);
   const [physicalMethodBalances, setPhysicalMethodBalances] = useState([]);
@@ -115,9 +118,18 @@ function RegisterPageContent() {
   const [isPettyCashPanelOpen, setIsPettyCashPanelOpen] = useState(false);
   const [isPettyCashExpenseOpen, setIsPettyCashExpenseOpen] = useState(false);
   const [cancelTargetExpense, setCancelTargetExpense] = useState(null);
-  const [isCloseCashDrawerOpen, setIsCloseCashDrawerOpen] = useState(false);
   const [isOpenCashDrawerOpen, setIsOpenCashDrawerOpen] = useState(false);
   const pettyCashSummary = summarizePettyCashExpenses(pettyCashExpenses);
+
+  // Live SignalR lock arrivals must immediately close any in-flight cash operation modal.
+  useEffect(() => {
+    if (!isCashOperationsLocked) return;
+    setIsCashInOpen(false);
+    setIsCashOutOpen(false);
+    setIsCashAdvanceOpen(false);
+    setIsPettyCashExpenseOpen(false);
+    setCancelTargetExpense(null);
+  }, [isCashOperationsLocked]);
 
   // Si la sesión o el permiso desaparecen, no dejar la subsección activa sin contenido.
   useEffect(() => {
@@ -207,6 +219,11 @@ function RegisterPageContent() {
     loadSession();
   }, [loadSession]);
 
+  const refreshCashData = useCallback(() => {
+    loadSession();
+    refreshOperationalLocks();
+  }, [loadSession, refreshOperationalLocks]);
+
   useTopbarConfig(() => ({
     icon: Landmark,
     title: 'Caja Registradora',
@@ -237,11 +254,11 @@ function RegisterPageContent() {
       </span>
     ) : null,
     actions: (
-      <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadSession} disabled={loading}>
+      <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={refreshCashData} disabled={loading}>
         <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" /> Actualizar
       </button>
     ),
-  }), [canViewTheoreticalBalance, session, isPettyCashPanelOpen, pettyCashSummary.activeCount, loadPettyCash, loadSession, loading]);
+  }), [canViewTheoreticalBalance, session, isPettyCashPanelOpen, pettyCashSummary.activeCount, loadPettyCash, refreshCashData, loading]);
 
   // 8.212-WU5: the server publishes CashDrawerChanged after a committed drawer operation.
   useEffect(() => {
@@ -367,9 +384,11 @@ function RegisterPageContent() {
           <button
             type="button"
             className={`btn ${isAdmin ? 'reg-btn-income' : 'btn-outline text-muted'} flex-align-center justify-content-center gap-2 register-action-btn`}
-            onClick={() => isAdmin ? setIsCashInOpen(true) : null}
-            disabled={!session || !isAdmin}
-            title={isAdmin ? 'Ingresar dinero a caja' : 'Solo usuarios Administradores'}
+            onClick={() => (isAdmin && !isCashOperationsLocked ? setIsCashInOpen(true) : null)}
+            disabled={!session || !isAdmin || isCashOperationsLocked}
+            title={isCashOperationsLocked
+              ? cashLockMessage
+              : (isAdmin ? 'Ingresar dinero a caja' : 'Solo usuarios Administradores')}
           >
             <ArrowDownLeft size={18} /> Ingreso de caja {!isAdmin && <span className="text-xs font-normal opacity-75">(Admin)</span>}
           </button>
@@ -377,9 +396,11 @@ function RegisterPageContent() {
           <button
             type="button"
             className={`btn ${isAdmin ? 'reg-btn-outcome' : 'btn-outline text-muted'} flex-align-center justify-content-center gap-2 register-action-btn`}
-            onClick={() => isAdmin ? setIsCashOutOpen(true) : null}
-            disabled={!session || !isAdmin}
-            title={isAdmin ? 'Retirar dinero de caja' : 'Solo usuarios Administradores'}
+            onClick={() => (isAdmin && !isCashOperationsLocked ? setIsCashOutOpen(true) : null)}
+            disabled={!session || !isAdmin || isCashOperationsLocked}
+            title={isCashOperationsLocked
+              ? cashLockMessage
+              : (isAdmin ? 'Retirar dinero de caja' : 'Solo usuarios Administradores')}
           >
             <ArrowUpRight size={18} /> Retiro de caja {!isAdmin && <span className="text-xs font-normal opacity-75">(Admin)</span>}
           </button>
@@ -387,8 +408,9 @@ function RegisterPageContent() {
           <button
             type="button"
             className="btn reg-btn-advance flex-align-center justify-content-center gap-2 register-action-btn"
-            onClick={() => setIsCashAdvanceOpen(true)}
-            disabled={!session}
+            onClick={() => (isCashOperationsLocked ? null : setIsCashAdvanceOpen(true))}
+            disabled={!session || isCashOperationsLocked}
+            title={isCashOperationsLocked ? cashLockMessage : 'Adelanto de efectivo'}
           >
             <FastForward size={18} /> Adelanto de efectivo
           </button>
@@ -397,43 +419,29 @@ function RegisterPageContent() {
             <button
               type="button"
               className="btn btn-outline flex-align-center justify-content-center gap-2 register-action-btn"
-              onClick={() => setIsPettyCashExpenseOpen(true)}
-              disabled={!session}
-              title="Registrar gasto de caja chica"
+              onClick={() => (isCashOperationsLocked ? null : setIsPettyCashExpenseOpen(true))}
+              disabled={!session || isCashOperationsLocked}
+              title={isCashOperationsLocked ? cashLockMessage : 'Registrar gasto de caja chica'}
               data-testid="register-petty-cash-action"
             >
               <HandCoins size={18} /> Caja chica
             </button>
           )}
 
-          {showCloseCashDrawer && (
-            <button
-              type="button"
-              className="btn btn-outline flex-align-center justify-content-center gap-2 register-action-btn"
-              onClick={() => setIsCloseCashDrawerOpen(true)}
-              disabled={!session}
-              title={isDual
-                ? `Arqueo y cierre de la sesión de caja (conteo ${primaryCurrencyLabel} opcional)`
-                : 'Arqueo y cierre de la sesión de caja'}
-            >
-              <Lock size={18} /> Cerrar caja
-            </button>
-          )}
-
-          {isCashier && (
-            <button
-              type="button"
-              className="btn btn-outline flex-align-center justify-content-center gap-2 register-action-btn"
-              onClick={navigateToDailyClosure}
-              disabled={!session}
-              title="Cerrar turno (cierre ciego de caja)"
-              data-testid="register-close-shift-action"
-            >
-              <Lock size={18} /> Cerrar turno
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn-outline flex-align-center justify-content-center gap-2 register-action-btn"
+            onClick={navigateToDailyClosure}
+            disabled={!session}
+            title="Cerrar turno / Cerrar ventas — Ir a Cierre ciego de caja"
+            data-testid="register-close-shift-action"
+          >
+            <Lock size={18} /> Ir a Cierre
+          </button>
         </div>
       </div>
+
+      <ShiftLockBanners locks={operationalLocks} testIdPrefix="register" />
 
       {/* ── Requisito 2: Aviso de Acceso Limitado (Alineado al Inicio Superior con la Primera Línea del Texto) ── */}
       {!isAdmin && (
@@ -466,8 +474,10 @@ function RegisterPageContent() {
               balances={pettyCashBalances}
               canViewBalances={canViewTheoreticalBalance}
               loading={pettyCashLoading}
-              onRegister={() => setIsPettyCashExpenseOpen(true)}
-              onCancelExpense={(expense) => setCancelTargetExpense(expense)}
+              actionsDisabled={isCashOperationsLocked}
+              disabledReason={cashLockMessage}
+              onRegister={() => (isCashOperationsLocked ? null : setIsPettyCashExpenseOpen(true))}
+              onCancelExpense={(expense) => (isCashOperationsLocked ? null : setCancelTargetExpense(expense))}
               dedicated
             />
           )}
@@ -779,70 +789,55 @@ function RegisterPageContent() {
 
       {/* Modales de Operaciones */}
       <CashInModal
-        isOpen={isCashInOpen}
+        isOpen={isCashInOpen && !isCashOperationsLocked}
         onClose={() => setIsCashInOpen(false)}
         sessionId={session?.id}
         exchangeRate={exchangeRate}
         user={user}
-        onSuccess={loadSession}
+        onSuccess={refreshCashData}
       />
 
       <CashOutModal
-        isOpen={isCashOutOpen}
+        isOpen={isCashOutOpen && !isCashOperationsLocked}
         onClose={() => setIsCashOutOpen(false)}
         sessionId={session?.id}
         availableCashBsS={expectedCashBsS}
         exchangeRate={exchangeRate}
         user={user}
-        onSuccess={loadSession}
+        onSuccess={refreshCashData}
       />
 
       <CashAdvanceModal
-        isOpen={isCashAdvanceOpen}
+        isOpen={isCashAdvanceOpen && !isCashOperationsLocked}
         onClose={() => setIsCashAdvanceOpen(false)}
         sessionId={session?.id}
         availableCashBsS={expectedCashBsS}
         exchangeRate={exchangeRate}
         user={user}
         physicalMethodBalances={physicalMethodBalances}
-        onSuccess={loadSession}
+        onSuccess={refreshCashData}
       />
 
-      {/* T5 (Paso 13 / 8.188): registro/anulación de caja chica y cierre de la sesión con
-          conteo USD opcional. Estas acciones no recalculan políticas: el servidor decide. */}
+      {/* T5 (Paso 13 / 8.188): registro/anulación de caja chica. El cierre de dinero se realiza
+          únicamente desde la sección de Cierre (RegisterClosePage). */}
       {showPettyCash && (
         <PettyCashExpenseModal
-          isOpen={isPettyCashExpenseOpen}
+          isOpen={isPettyCashExpenseOpen && !isCashOperationsLocked}
           onClose={() => setIsPettyCashExpenseOpen(false)}
           sessionId={session?.id}
           exchangeRate={exchangeRate}
           role={role}
-          onSuccess={loadSession}
+          onSuccess={refreshCashData}
         />
       )}
 
       {showPettyCash && (
         <PettyCashCancelModal
-          isOpen={Boolean(cancelTargetExpense)}
+          isOpen={Boolean(cancelTargetExpense) && !isCashOperationsLocked}
           onClose={() => setCancelTargetExpense(null)}
           expense={cancelTargetExpense}
           role={role}
-          onSuccess={loadSession}
-        />
-      )}
-
-      {showCloseCashDrawer && (
-        <CashDrawerCloseModal
-          isOpen={isCloseCashDrawerOpen}
-          onClose={() => setIsCloseCashDrawerOpen(false)}
-          sessionId={session?.id}
-          exchangeRate={exchangeRate}
-          expectedCashBsS={expectedCashBsS}
-          expectedCashUsd={pettyCashBalances?.usd ?? null}
-          physicalMethodBalances={physicalMethodBalances}
-          role={role}
-          user={user}
-          onSuccess={loadSession}
+          onSuccess={refreshCashData}
         />
       )}
 
@@ -850,7 +845,7 @@ function RegisterPageContent() {
         isOpen={isOpenCashDrawerOpen}
         onClose={() => setIsOpenCashDrawerOpen(false)}
         exchangeRate={exchangeRate}
-        onSuccess={loadSession}
+        onSuccess={refreshCashData}
       />
     </div>
   );

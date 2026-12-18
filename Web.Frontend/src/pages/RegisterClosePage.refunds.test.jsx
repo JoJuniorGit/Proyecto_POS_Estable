@@ -250,6 +250,18 @@ function buildRefundsSummary(itemOverrides = {}) {
   };
 }
 
+const UNLOCKED_LOCKS = {
+  sessionId: 55,
+  isCashOperationsLocked: false,
+  cashLockedAtUtc: null,
+  cashLockedByUserId: null,
+  cashLockedByName: null,
+  isSalesLocked: false,
+  salesLockedAtUtc: null,
+  salesLockedByUserId: null,
+  salesLockedByName: null,
+};
+
 function buildCloseReport() {
   const item = buildPreviewRefund({
     returnNumber: 'DEV-2026-000042',
@@ -420,6 +432,7 @@ describe('RegisterClosePage — Daily Closure refunds parity (S4/S6)', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return methods;
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       if (value === '/api/exchange-rate/today') return { Value: 50 };
       if (value.startsWith('/api/dailyclosure/preview?dateUtc=')) return preview;
       if (value === '/api/shifts/current/report') return { shiftId: 10 };
@@ -468,6 +481,7 @@ describe('RegisterClosePage — Daily Closure refunds parity (S4/S6)', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return methods;
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       if (value === '/api/exchange-rate/today') return { Value: 50 };
       if (value.startsWith('/api/dailyclosure/preview?dateUtc=')) {
         throw new Error('preview unavailable');
@@ -549,6 +563,7 @@ describe('RegisterClosePage — Daily Closure refunds parity (S4/S6)', () => {
       const value = String(url);
       getCalls.push(value);
       if (value === '/api/shifts/current/payment-methods') return methods;
+      if (value === '/api/shifts/current/locks') return UNLOCKED_LOCKS;
       if (value === '/api/exchange-rate/today') return { Value: 50 };
       if (value.startsWith('/api/dailyclosure/preview?dateUtc=')) {
         return {

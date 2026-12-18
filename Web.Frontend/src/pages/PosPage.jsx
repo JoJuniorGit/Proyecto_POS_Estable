@@ -2,6 +2,8 @@ import { useRef, useState, useCallback } from 'react';
 import { useCartState, useCartActions } from '../context/CartContext';
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { usePosHotkeys } from '../hooks/usePosHotkeys';
+import { resolveShiftOperationalLockFlags, SHIFT_LOCK_MESSAGES, useShiftOperationalLocks } from '../hooks/useShiftOperationalLocks';
+import ShiftLockBanners from '../components/shared/ShiftLockBanners';
 import './PosPage.css';
 import { useScannerTrap } from '../hooks/useScannerTrap';
 import { usePosModalFlow, resolveIsAnyModalOpen } from '../hooks/usePosModalFlow';
@@ -74,6 +76,8 @@ function PosPageContent({
   const abortControllerRef = useRef(null);
   const resolveScannedProduct = useCallback((code) => resolveProductRefDeduped(code), []);
   const { exchangeRate, syncBcvRate } = useExchangeRate();
+  const { locks: operationalLocks } = useShiftOperationalLocks();
+  const { isSalesLocked } = resolveShiftOperationalLockFlags(operationalLocks);
   const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
 
   const {
@@ -138,6 +142,10 @@ function PosPageContent({
       setSelectedItemId(null);
     },
     onCheckout: () => {
+      if (isSalesLocked) {
+        setError(SHIFT_LOCK_MESSAGES.salesLocked);
+        return;
+      }
       if (items.length > 0) onOpenCheckout();
     },
     onSearchFocus: () => {
@@ -147,6 +155,10 @@ function PosPageContent({
       if (currentSale?.id) setIsCustomerModalOpen(true);
     },
     onHold: () => {
+      if (isSalesLocked) {
+        setError(SHIFT_LOCK_MESSAGES.salesLocked);
+        return;
+      }
       if (items.length > 0) onOpenHold();
     },
     onSyncRate: async () => {
@@ -157,6 +169,10 @@ function PosPageContent({
       }
     },
     onManualPrice: () => {
+      if (isSalesLocked) {
+        setError(SHIFT_LOCK_MESSAGES.salesLocked);
+        return;
+      }
       setIsManualPriceOpen(true);
     },
     onTogglePriceList: () => togglePriceListSafely({ currentSale, changePriceList, setError }),
@@ -195,11 +211,31 @@ function PosPageContent({
   });
 
   const handleSelectProduct = (product) => {
+    if (isSalesLocked) {
+      setError(SHIFT_LOCK_MESSAGES.salesLocked);
+      return;
+    }
     if (product?.isGroupHeader) {
       setVariantParentProduct(product);
     } else {
       addItem(product, 1);
     }
+  };
+
+  const handleOpenCheckout = () => {
+    if (isSalesLocked) {
+      setError(SHIFT_LOCK_MESSAGES.salesLocked);
+      return;
+    }
+    onOpenCheckout?.();
+  };
+
+  const handleOpenHold = () => {
+    if (isSalesLocked) {
+      setError(SHIFT_LOCK_MESSAGES.salesLocked);
+      return;
+    }
+    onOpenHold?.();
   };
 
   const handleSelectCustomer = async (customerId) => {
@@ -213,6 +249,11 @@ function PosPageContent({
   };
 
   const handleScannedCode = async (code) => {
+    if (isSalesLocked) {
+      setError(SHIFT_LOCK_MESSAGES.salesLocked);
+      searchBarRef.current?.setQuery('');
+      return;
+    }
     if (!isValidBarcode(code)) {
       searchBarRef.current?.setQuery('');
       return;
@@ -265,6 +306,7 @@ return (
           </button>
         </div>
       )}
+      <ShiftLockBanners locks={operationalLocks} testIdPrefix="pos" />
       {error && (
         <div className="alert alert-danger mb-4">
           {error}
@@ -347,8 +389,9 @@ return (
               type="button"
               className="pos-manual-price-btn"
               data-testid="pos-manual-price-btn"
-              title="Precio manual (F6)"
+              title={isSalesLocked ? SHIFT_LOCK_MESSAGES.salesLocked : 'Precio manual (F6)'}
               aria-label="Precio manual (F6)"
+              disabled={isSalesLocked}
               onClick={() => setIsManualPriceOpen(true)}
             >
               <svg
@@ -386,9 +429,10 @@ return (
           </div>
 
           <SummaryPanel
-            onCheckout={onOpenCheckout}
-            onHold={onOpenHold}
+            onCheckout={handleOpenCheckout}
+            onHold={handleOpenHold}
             onOpenScanner={() => setIsScannerOpen(true)}
+            salesLocked={isSalesLocked}
           />
         </div>
       </div>
@@ -412,7 +456,13 @@ return (
         isOpen={!!variantParentProduct}
         onClose={() => setVariantParentProduct(null)}
         parentProduct={variantParentProduct}
-        onSelectVariant={(variant) => addItem(variant, 1)}
+        onSelectVariant={(variant) => {
+          if (isSalesLocked) {
+            setError(SHIFT_LOCK_MESSAGES.salesLocked);
+            return;
+          }
+          addItem(variant, 1);
+        }}
       />
 
       <ManualPriceModal

@@ -39,6 +39,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { useExchangeReturn } from '../../context/ExchangeReturnContext';
 import { useOptionalAuthorization } from '../authorization/AuthorizationProvider';
+import {
+  SHIFT_LOCK_MESSAGES,
+  resolveShiftOperationalLockFlags,
+  useShiftOperationalLocks,
+} from '../../hooks/useShiftOperationalLocks';
+import ShiftLockBanners from '../shared/ShiftLockBanners';
 import { executeSalesReturnWithAuthorization } from '../../services/salesReturnAuthorization';
 import {
   RETURN_RESOLUTION_TYPES,
@@ -208,6 +214,26 @@ function extractBodyValidationMessage(body) {
  * @param {any} err
  * @returns {{ isBusinessError: boolean, message: string | null }}
  */
+/**
+ * Surfaces the exact backend ProblemDetails detail/message for locked (423) and conflict
+ * (409) responses even when the transport wrapped them in a generic HTTP error string.
+ */
+export function resolveCheckoutServerError(err, fallback = 'Ocurrió un error al procesar la transacción.') {
+  if (!err) return fallback;
+  const status = Number(err.status);
+  const body = err.body && typeof err.body === 'object' ? err.body : null;
+  const bodyMessage = body
+    ? (body.message || body.Message || body.detail || body.Detail)
+    : '';
+  const direct = typeof err.message === 'string' ? err.message.trim() : '';
+  const genericHttp = /^Error\s+\d{3}\s*:/i.test(direct) || /^Conflict$/i.test(direct);
+  if ((status === 423 || status === 409 || !direct || genericHttp)
+      && typeof bodyMessage === 'string' && bodyMessage.trim()) {
+    return bodyMessage.trim();
+  }
+  return direct || fallback;
+}
+
 export function resolvePreviewFailureError(err) {
   if (!err) return { isBusinessError: false, message: null };
 
@@ -296,6 +322,23 @@ export function computeCheckoutGate({
  */
 export function shouldSwitchCreditToCash({ isCreditMode = false, isFullLiquidation = false } = {}) {
   return Boolean(isCreditMode) && Boolean(isFullLiquidation);
+}
+
+/**
+ * Lock matrix for checkout: sales lock blocks every sale and payment method; cash-only lock
+ * blocks physical cash tenders/change while electronic methods remain fully usable.
+ */
+export function resolveCheckoutLockConstraints(locks) {
+  const flags = resolveShiftOperationalLockFlags(locks);
+  return {
+    isSalesLocked: flags.isSalesLocked,
+    isCashOperationsLocked: flags.isCashOperationsLocked,
+    blockSales: flags.isSalesLocked,
+    blockCashPayments: flags.isCashOperationsLocked,
+    blockCashChange: flags.isCashOperationsLocked,
+    allowElectronicPayments: flags.canAcceptElectronicPayments,
+    allowCashPayments: flags.canAcceptCashPayments,
+  };
 }
 
 /**
@@ -681,10 +724,13 @@ export function CheckoutCreditPanel({
   );
 }
 
-const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuccess, overrideSale = null, onCompleteSale = null }, ref) {
+const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuccess, overrideSale = null, onCompleteSale = null, initialOperationalLocks = null }, ref) {
   const { currentSale, totalBsS: cartTotalBsS, totalUSD: cartTotalUSD, effectiveTotalUSD: cartEffectiveTotalUSD, resetCart, updateCustomer } = useCart();
   const { exchangeRate } = useExchangeRate();
   const { user } = useAuth();
+  const { locks: operationalLocks } = useShiftOperationalLocks({ initialLocks: initialOperationalLocks });
+  const lockConstraints = resolveCheckoutLockConstraints(operationalLocks);
+  const { isSalesLocked, isCashOperationsLocked } = lockConstraints;
   const exchangeCtx = useExchangeReturn();
   const authCtx = useOptionalAuthorization();
   // 8.211-T4b2b1 (S9): los totales grandes usan la moneda local del perfil; la referencia
@@ -774,6 +820,24 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       checkoutAttemptRef.current = null;
     }
   }, [activeSale?.id]);
+
+  // A live cash lock removes already-selected physical cash tenders so only electronic
+  // payments remain usable; a sales lock cancels any open change-distribution step.
+  useEffect(() => {
+    if (!isCashOperationsLocked) return;
+    setPayments((prev) => (
+      prev.some((p) => p?.isCash === true)
+        ? prev.filter((p) => p?.isCash !== true)
+        : prev
+    ));
+  }, [isCashOperationsLocked]);
+
+  useEffect(() => {
+    if (isSalesLocked) {
+      setChangeDistributionOpen(false);
+    }
+  }, [isSalesLocked]);
+
   const pendingExchange = !overrideSale ? (exchangeCtx?.pendingExchange ?? null) : null;
   const isExchangeMode = Boolean(pendingExchange);
   
@@ -1171,6 +1235,14 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const displayError = error || pendingPickupError || previewBusinessError;
 
   const handleAddPayment = (newPayment) => {
+    if (isSalesLocked) {
+      setError(SHIFT_LOCK_MESSAGES.salesLocked);
+      return;
+    }
+    if (isCashOperationsLocked && newPayment?.isCash === true) {
+      setError(SHIFT_LOCK_MESSAGES.cashLocked);
+      return;
+    }
     setPayments((prev) => [...prev, newPayment]);
   };
 
@@ -1191,6 +1263,10 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
    * traduce a un mensaje claro que pide la autorización presencial desde una caja WPF.
    */
   const handleFinalizeCreditSale = async () => {
+    if (isSalesLocked) {
+      setError(SHIFT_LOCK_MESSAGES.salesLocked);
+      return;
+    }
     if (!activeSale?.id || !creditView.canFinalize) {
       setError('Revise el perfil crediticio y el monto financiado antes de continuar.');
       return;
@@ -1283,9 +1359,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         } catch (reconcileErr) {
           console.warn('[CheckoutModal] No se pudo reconciliar la venta a crédito:', reconcileErr);
         }
-        setError(outcome.message || 'Ocurrió un error al registrar la venta a crédito.');
+        setError(resolveCheckoutServerError(err, outcome.message || 'Ocurrió un error al registrar la venta a crédito.'));
       } else {
-        setError(outcome.message || 'Ocurrió un error al registrar la venta a crédito.');
+        setError(resolveCheckoutServerError(err, outcome.message || 'Ocurrió un error al registrar la venta a crédito.'));
       }
 
       if (isConfirmedCheckoutRejection(err)) {
@@ -1298,6 +1374,10 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   };
 
   const handleFinalizeExchange = async () => {
+    if (isSalesLocked) {
+      setError(SHIFT_LOCK_MESSAGES.salesLocked);
+      return;
+    }
     if (!pendingExchange || !exchangeView.canFinalize) {
       setError('Verifique el cliente y el monto de diferencia antes de confirmar el cambio.');
       return;
@@ -1389,7 +1469,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
             console.warn('[CheckoutModal] No se pudo reconciliar el cambio por mercancía:', reconcileErr);
           }
         }
-        setError(outcome.message || 'No se pudo completar el cambio por mercancía.');
+        setError(resolveCheckoutServerError(outcome.error, outcome.message || 'No se pudo completar el cambio por mercancía.'));
         return;
       }
 
@@ -1410,7 +1490,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       }
     } catch (err) {
       console.error('[CheckoutModal] Error al procesar cambio por mercancía:', err);
-      setError(err?.message || 'Ocurrió un error al procesar el cambio por mercancía.');
+      setError(resolveCheckoutServerError(err, 'Ocurrió un error al procesar el cambio por mercancía.'));
     } finally {
       setIsProcessing(false);
     }
@@ -1534,7 +1614,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         checkoutKeyHolderRef.current.reset();
         checkoutAttemptRef.current = null;
       }
-      setError(err.message || 'Ocurrió un error al procesar la transacción.');
+      setError(resolveCheckoutServerError(err, 'Ocurrió un error al procesar la transacción.'));
     } finally {
       setIsProcessing(false);
     }
@@ -1544,10 +1624,26 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     try {
+      if (isSalesLocked) {
+        setChangeDistributionOpen(false);
+        setError(SHIFT_LOCK_MESSAGES.salesLocked);
+        return;
+      }
       if (!activeSale?.id || !canFinalize || !hasValidPayments) {
         setChangeDistributionOpen(false);
         setError('Debe agregar al menos un método de pago con monto válido antes de continuar.');
         return;
+      }
+      if (isCashOperationsLocked) {
+        const legsUsePhysicalCash = (changeLegs || []).some((leg) => {
+          const method = (methods || []).find((candidate) => String(candidate?.id) === String(leg?.paymentMethodId));
+          return method?.isCash === true;
+        });
+        if (legsUsePhysicalCash) {
+          setChangeDistributionOpen(false);
+          setError(SHIFT_LOCK_MESSAGES.cashLocked);
+          return;
+        }
       }
       setChangeDistributionOpen(false);
       setIsProcessing(true);
@@ -1567,6 +1663,14 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     if (submitLockRef.current) return;
     submitLockRef.current = true;
     try {
+      if (isSalesLocked) {
+        setError(SHIFT_LOCK_MESSAGES.salesLocked);
+        return;
+      }
+      if (isCashOperationsLocked && payments.some((p) => p?.isCash === true)) {
+        setError(SHIFT_LOCK_MESSAGES.cashLocked);
+        return;
+      }
       if (isExchangeMode) {
         await handleFinalizeExchange();
         return;
@@ -1631,6 +1735,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   };
 
   const finalizeDisabled = isProcessing
+    || isSalesLocked
     || (isExchangeMode
       ? !exchangeView.canFinalize
       : (effectiveCreditMode
@@ -1709,13 +1814,15 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const coversTotal = !effectiveCreditMode && hasValidPayments && !hasRemaining;
   const footerMessage = displayError
     ? { tone: 'error', text: displayError }
-    : (noPaymentsNotice
-      ? { tone: 'neutral', text: noPaymentsNotice }
-      : (hasCashRoundingAdjustment
-        ? { tone: 'ok', text: cashRoundingAdjustmentText }
-        : (coversTotal
-          ? { tone: 'ok', text: 'Los pagos cubren el total. Ya puede finalizar.' }
-          : { tone: 'neutral', text: 'Agregue los pagos y confirme para finalizar.' })));
+    : (isSalesLocked
+      ? { tone: 'error', text: SHIFT_LOCK_MESSAGES.salesLocked }
+      : (noPaymentsNotice
+        ? { tone: 'neutral', text: noPaymentsNotice }
+        : (hasCashRoundingAdjustment
+          ? { tone: 'ok', text: cashRoundingAdjustmentText }
+          : (coversTotal
+            ? { tone: 'ok', text: 'Los pagos cubren el total. Ya puede finalizar.' }
+            : { tone: 'neutral', text: 'Agregue los pagos y confirme para finalizar.' }))));
   const pickupBlocked = !effectiveIsFullLiquidation || isDefaultCust;
 
   return (
@@ -1773,6 +1880,11 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         </div>
 
         <div className="chk-body">
+          <ShiftLockBanners
+            locks={operationalLocks}
+            testIdPrefix="checkout"
+            className="chk-lock-banners"
+          />
           <div className="chk-col chk-col--left">
             {isExchangeMode && (
               <div className="sr-card">
@@ -1970,6 +2082,8 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
                 remainingUsd={effectiveRemainingUsd}
                 exchangeRate={rateToUse}
                 onAddPayment={handleAddPayment}
+                cashDisabled={isCashOperationsLocked}
+                disabled={isSalesLocked}
               />
             ) : (
               <div className="sr-banner sr-banner--info">
@@ -2052,6 +2166,8 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       localCurrencyCode={localCurrencyCode}
       cashBsSSettlementToleranceBsS={cashBsSSettlementToleranceBsS}
       processing={isProcessing}
+      cashDisabled={isCashOperationsLocked}
+      cashDisabledReason={SHIFT_LOCK_MESSAGES.cashLocked}
     />
 
     {/* Confirmación personalizada si intenta salir con al menos 1 pago registrado */}

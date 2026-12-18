@@ -88,7 +88,7 @@ describe('RegisterPage — Bloque 4 (10): shell, acciones y cifras [S3-S6]', () 
       'Ingreso de caja',
       'Retiro de caja',
       'Adelanto de efectivo',
-      'Cerrar caja',
+      'Ir a Cierre',
       'Todos los tipos',
       'Todos los orígenes',
     ]) {

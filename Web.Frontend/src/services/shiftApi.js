@@ -114,6 +114,48 @@ export async function getCurrentShiftReport() {
 }
 
 /**
+ * Normalizes the shift operational lock DTO (camelCase/PascalCase tolerant) so the UI always
+ * works with booleans and null metadata even when there is no active session.
+ */
+export function normalizeShiftOperationalLocks(payload) {
+  const source = payload && typeof payload === 'object' ? payload : {};
+  const pick = (camel, pascal) => (source[camel] !== undefined ? source[camel] : source[pascal]);
+  return {
+    sessionId: pick('sessionId', 'SessionId') ?? null,
+    isCashOperationsLocked: pick('isCashOperationsLocked', 'IsCashOperationsLocked') === true,
+    cashLockedAtUtc: pick('cashLockedAtUtc', 'CashLockedAtUtc') ?? null,
+    cashLockedByUserId: pick('cashLockedByUserId', 'CashLockedByUserId') ?? null,
+    cashLockedByName: pick('cashLockedByName', 'CashLockedByName') ?? null,
+    isSalesLocked: pick('isSalesLocked', 'IsSalesLocked') === true,
+    salesLockedAtUtc: pick('salesLockedAtUtc', 'SalesLockedAtUtc') ?? null,
+    salesLockedByUserId: pick('salesLockedByUserId', 'SalesLockedByUserId') ?? null,
+    salesLockedByName: pick('salesLockedByName', 'SalesLockedByName') ?? null,
+  };
+}
+
+/**
+ * Canonical shift-scoped lock state used by Caja, Cierre, POS and Checkout. With no active
+ * session the backend returns sessionId null and both flags false.
+ */
+export async function getCurrentShiftOperationalLocks() {
+  const data = await api.get('/api/shifts/current/locks');
+  return normalizeShiftOperationalLocks(data);
+}
+
+/**
+ * Locks or unlocks cash operations / system sales for the active shift. Manual unlock is
+ * Admin-only and requires a non-empty reason; the server remains the authority.
+ */
+export async function setCurrentShiftOperationalLock({ lockType, locked, reason = null } = {}) {
+  const data = await api.post('/api/shifts/current/operational-locks', {
+    lockType,
+    locked: locked === true,
+    reason: reason === undefined ? null : reason,
+  });
+  return normalizeShiftOperationalLocks(data);
+}
+
+/**
  * Blind metadata of payment methods with opening float or shift activity: identity, currency,
  * isCash/hasActivity, active exchange rate and tolerances. The pre-close form never receives
  * expected amounts (blind closure).

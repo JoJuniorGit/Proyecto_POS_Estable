@@ -70,6 +70,19 @@
   color: #DDD6FE;
 }
 
+.chm-lock-note {
+  border-color: #FDE68A;
+  background: #FEF3C7;
+  color: #B45309;
+  font-weight: 600;
+}
+
+[data-theme="dark"] .chm-lock-note {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(245, 158, 11, 0.16);
+  color: #FDE68A;
+}
+
 .chm-form {
   display: flex;
   flex-direction: column;

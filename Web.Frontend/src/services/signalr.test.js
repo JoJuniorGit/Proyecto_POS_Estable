@@ -55,8 +55,8 @@ function createFakeConnection() {
       if (handler) set.delete(handler);
       else set.clear();
     },
-    emit(name, payload) {
-      for (const handler of [...(handlers.get(name) ?? [])]) handler(payload);
+    emit(name, ...args) {
+      for (const handler of [...(handlers.get(name) ?? [])]) handler(...args);
     },
     handlerCount(name) {
       return handlers.get(name)?.size ?? 0;
@@ -144,6 +144,37 @@ describe('signalr connectRateHub CashDrawerChanged integration', () => {
       assert.strictEqual(dispatched.length, 1);
       assert.strictEqual(dispatched[0].type, 'onCashDrawerChanged');
       assert.deepStrictEqual(dispatched[0].detail, { sessionId: 42 });
+    } finally {
+      delete globalThis.window;
+      await disconnectRateHub();
+    }
+  });
+
+  it('6. registers ShiftOperationalLocksChanged and dispatches the three-argument detail', async () => {
+    const connection = createFakeConnection();
+    const dispatched = [];
+
+    globalThis.window = { dispatchEvent: (event) => dispatched.push(event) };
+    try {
+      await connectRateHub(() => {}, undefined, undefined, { connectionFactory: () => connection });
+      assert.strictEqual(connection.handlerCount('ShiftOperationalLocksChanged'), 1);
+
+      connection.emit('ShiftOperationalLocksChanged', 42, true, false);
+
+      assert.strictEqual(dispatched.length, 1);
+      assert.strictEqual(dispatched[0].type, 'onShiftOperationalLocksChanged');
+      assert.deepStrictEqual(dispatched[0].detail, {
+        sessionId: 42,
+        isCashOperationsLocked: true,
+        isSalesLocked: false,
+      });
+
+      connection.emit('ShiftOperationalLocksChanged', null, false, true);
+      assert.deepStrictEqual(dispatched[1].detail, {
+        sessionId: null,
+        isCashOperationsLocked: false,
+        isSalesLocked: true,
+      });
     } finally {
       delete globalThis.window;
       await disconnectRateHub();

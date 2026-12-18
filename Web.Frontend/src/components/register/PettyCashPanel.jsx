@@ -45,6 +45,8 @@ export default function PettyCashPanel({
   onCancelExpense,
   onDownloadVoucher,
   dedicated = false,
+  actionsDisabled = false,
+  disabledReason = '',
 }) {
   const {
     profile,
@@ -148,7 +150,13 @@ export default function PettyCashPanel({
         </div>
 
         <div className="pc-actions">
-          <button type="button" className="btn pc-action-register flex-align-center gap-2" onClick={onRegister}>
+          <button
+            type="button"
+            className="btn pc-action-register flex-align-center gap-2"
+            onClick={actionsDisabled ? undefined : onRegister}
+            disabled={actionsDisabled}
+            title={actionsDisabled ? disabledReason : undefined}
+          >
             <Plus size={16} /> Registrar gasto
           </button>
         </div>
@@ -312,7 +320,9 @@ export default function PettyCashPanel({
                           <button
                             type="button"
                             className="btn btn-outline pc-icon-btn pc-icon-btn-danger"
-                            onClick={() => onCancelExpense?.(expense)}
+                            onClick={actionsDisabled ? undefined : () => onCancelExpense?.(expense)}
+                            disabled={actionsDisabled}
+                            title={actionsDisabled ? disabledReason : undefined}
                             aria-label="Anular gasto (solo activos)"
                           >
                             <CircleX size={15} />

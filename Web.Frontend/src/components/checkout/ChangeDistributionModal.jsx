@@ -12,6 +12,7 @@ import {
 } from '../../utils/paymentReference';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
+import { SHIFT_LOCK_MESSAGES } from '../../hooks/useShiftOperationalLocks';
 import './ChangeDistributionModal.css';
 
 /**
@@ -103,6 +104,7 @@ export function filterChangeMethods({
   payments = [],
   paymentsAreBsSOnly: onlyLocalOverride,
   localCurrencyCode = DEFAULT_LOCAL_CURRENCY,
+  cashOperationsLocked = false,
 } = {}) {
   const localCode = normalizeLocalCode(localCurrencyCode);
   const activeMethods = (Array.isArray(methods) ? methods : []).filter(
@@ -112,11 +114,13 @@ export function filterChangeMethods({
     ? onlyLocalOverride
     : arePaymentsBsSOnly(payments, localCode, activeMethods);
 
-  return activeMethods.filter((method) => {
+  const eligibleMethods = activeMethods.filter((method) => {
     const currency = resolveChangeMethodCurrency(method, localCode);
     if (onlyLocal) return currency === localCode;
     return currency === VALID_METHODS_CURRENCY_USD || currency === localCode;
   });
+  if (!cashOperationsLocked) return eligibleMethods;
+  return eligibleMethods.filter((method) => method.isCash !== true);
 }
 
 /**
@@ -437,6 +441,8 @@ export default function ChangeDistributionModal({
   localCurrencyCode = DEFAULT_LOCAL_CURRENCY,
   cashBsSSettlementToleranceBsS = DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S,
   processing = false,
+  cashDisabled = false,
+  cashDisabledReason = '',
 }) {
   const { symbolFor } = useMonetaryProfile();
   const [selectedMethodId, setSelectedMethodId] = useState('');
@@ -449,8 +455,13 @@ export default function ChangeDistributionModal({
   const localCode = normalizeLocalCode(localCurrencyCode);
   const localLabel = displayCurrencyCode(localCode) || 'Bs.S';
   const activeMethods = useMemo(
-    () => filterChangeMethods({ methods, payments, localCurrencyCode: localCode }),
-    [methods, payments, localCode]
+    () => filterChangeMethods({
+      methods,
+      payments,
+      localCurrencyCode: localCode,
+      cashOperationsLocked: cashDisabled,
+    }),
+    [methods, payments, localCode, cashDisabled]
   );
   const paymentsOnlyLocal = useMemo(
     () => arePaymentsBsSOnly(payments, localCode, methods),
@@ -596,6 +607,12 @@ export default function ChangeDistributionModal({
             : `Los pagos con USD permiten entregar vuelto en métodos en USD o ${localLabel}.`}
         </p>
 
+        {cashDisabled && (
+          <p className="chm-rule-note chm-lock-note" role="status" data-testid="chm-cash-lock-note">
+            {cashDisabledReason || SHIFT_LOCK_MESSAGES.cashLocked} Solo se permite vuelto por métodos electrónicos.
+          </p>
+        )}
+
         <form
           className="chm-form"
           onSubmit={(event) => {
@@ -614,7 +631,9 @@ export default function ChangeDistributionModal({
               disabled={processing || activeMethods.length === 0}
             >
               {activeMethods.length === 0 ? (
-                <option value="">Sin métodos activos disponibles</option>
+                <option value="">
+                  {cashDisabled ? 'Sin métodos de pago electrónicos disponibles' : 'Sin métodos activos disponibles'}
+                </option>
               ) : activeMethods.map((method) => {
                 const methodCurrency = resolveChangeMethodCurrency(method, localCode);
                 return (
