@@ -451,11 +451,31 @@ export function CheckoutBalanceCard({
   changeDueBsS = 0,
   changeDueUsd = 0,
   hasChangeDue = false,
+  isFullyPaid = false,
+  roundingAdjustment = 0,
+  cashBsSSettlementToleranceBsS = 1,
   isDual = false,
   primaryCurrencyCode = 'USD',
   formatPrimary,
   formatSecondary,
 }) {
+  const numericRoundingAdjustment = Number(roundingAdjustment);
+  const parsedCardCashTolerance = Number(cashBsSSettlementToleranceBsS);
+  const cardCashTolerance = Number.isFinite(parsedCardCashTolerance) && parsedCardCashTolerance >= 0
+    ? parsedCardCashTolerance
+    : 1;
+  const hasRoundingAdjustment = Boolean(isFullyPaid)
+    && !hasChangeDue
+    && Number.isFinite(numericRoundingAdjustment)
+    && Math.abs(numericRoundingAdjustment) >= 0.005
+    && Math.abs(numericRoundingAdjustment) <= cardCashTolerance + 0.005;
+  const displayRemainingBsS = hasRoundingAdjustment ? 0 : remainingBsS;
+  const displayRemainingUsd = hasRoundingAdjustment ? 0 : effectiveRemainingUsd;
+  const hasDisplayRemaining = hasRemaining && !hasRoundingAdjustment;
+  const roundingAdjustmentText = hasRoundingAdjustment
+    ? `Ajuste redondeo efectivo: ${numericRoundingAdjustment < 0 ? '-' : '+'}${formatSecondary(Math.abs(numericRoundingAdjustment))}`
+    : null;
+
   return (
     <div className="chk-card chk-balance">
       <div className="chk-balance-row">
@@ -482,13 +502,19 @@ export function CheckoutBalanceCard({
 
       <div className="chk-balance-row">
         <span className="chk-balance-label">Restante tras cobro</span>
-        <div className={`chk-balance-values ${hasRemaining ? 'chk-tone-danger' : 'chk-tone-ok'}`}>
-          <div className="font-bold chk-balance-main chk-font-remaining">{formatSecondary(remainingBsS)}</div>
+        <div className={`chk-balance-values ${hasDisplayRemaining ? 'chk-tone-danger' : 'chk-tone-ok'}`}>
+          <div className="font-bold chk-balance-main chk-font-remaining">{formatSecondary(displayRemainingBsS)}</div>
           {isDual && (
-            <div className="text-xs text-muted font-medium">Ref: {formatPrimary(effectiveRemainingUsd)} {primaryCurrencyCode}</div>
+            <div className="text-xs text-muted font-medium">Ref: {formatPrimary(displayRemainingUsd)} {primaryCurrencyCode}</div>
           )}
         </div>
       </div>
+
+      {hasRoundingAdjustment && (
+        <div className="chk-balance-row chk-rounding-adjustment" data-testid="checkout-cash-rounding-adjustment" role="status">
+          <span className="chk-balance-label">{roundingAdjustmentText}</span>
+        </div>
+      )}
 
       {hasChangeDue && (
         <div className="chk-balance-row chk-balance-row--change" data-testid="checkout-change-due">
@@ -945,6 +971,21 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     overrideSale,
     effectiveCreditMode,
   });
+  const parsedCashTolerance = Number(preview?.cashBsSSettlementToleranceBsS);
+  const cashBsSSettlementToleranceBsS = Number.isFinite(parsedCashTolerance) && parsedCashTolerance >= 0
+    ? parsedCashTolerance
+    : 1;
+  const isServerFullyPaid = hasFreshPreview && preview?.isFullyPaid === true;
+  const rawRoundingAdjustment = hasFreshPreview && Number.isFinite(Number(roundingAdjustment))
+    ? Number(roundingAdjustment)
+    : 0;
+  const hasCashRoundingAdjustment = isServerFullyPaid
+    && !hasChangeDue
+    && Math.abs(rawRoundingAdjustment) >= 0.005
+    && Math.abs(rawRoundingAdjustment) <= cashBsSSettlementToleranceBsS + 0.005;
+  const cashRoundingAdjustmentText = hasCashRoundingAdjustment
+    ? `Ajuste redondeo efectivo: ${rawRoundingAdjustment < 0 ? '-' : '+'}${formatSecondary(Math.abs(rawRoundingAdjustment))}`
+    : null;
 
   useEffect(() => {
     if (shouldSwitchCreditToCash({ isCreditMode, isFullLiquidation })) {
@@ -1664,15 +1705,17 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const modalTitle = isExchangeMode
     ? `Cambio por Mercancía · Factura origen N° ${String(pendingExchange.originalInvoiceNumber || pendingExchange.originalSaleId).padStart(6, '0')}`
     : (overrideSale ? 'Liquidar / Registrar Abono' : 'Cobranza');
-  const hasRemaining = remainingBsS > 0.009;
+  const hasRemaining = remainingBsS > 0.009 && !isServerFullyPaid;
   const coversTotal = !effectiveCreditMode && hasValidPayments && !hasRemaining;
   const footerMessage = displayError
     ? { tone: 'error', text: displayError }
     : (noPaymentsNotice
       ? { tone: 'neutral', text: noPaymentsNotice }
-      : (coversTotal
-        ? { tone: 'ok', text: 'Los pagos cubren el total. Ya puede finalizar.' }
-        : { tone: 'neutral', text: 'Agregue los pagos y confirme para finalizar.' }));
+      : (hasCashRoundingAdjustment
+        ? { tone: 'ok', text: cashRoundingAdjustmentText }
+        : (coversTotal
+          ? { tone: 'ok', text: 'Los pagos cubren el total. Ya puede finalizar.' }
+          : { tone: 'neutral', text: 'Agregue los pagos y confirme para finalizar.' })));
   const pickupBlocked = !effectiveIsFullLiquidation || isDefaultCust;
 
   return (
@@ -1789,6 +1832,9 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
               changeDueBsS={changeDueBsS}
               changeDueUsd={changeDueUsd}
               hasChangeDue={hasChangeDue}
+              isFullyPaid={isServerFullyPaid}
+              roundingAdjustment={rawRoundingAdjustment}
+              cashBsSSettlementToleranceBsS={cashBsSSettlementToleranceBsS}
               isDual={isDual}
               primaryCurrencyCode={primaryCurrencyCode}
               formatPrimary={formatPrimary}
@@ -2004,6 +2050,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       methods={methods}
       payments={payments}
       localCurrencyCode={localCurrencyCode}
+      cashBsSSettlementToleranceBsS={cashBsSSettlementToleranceBsS}
       processing={isProcessing}
     />
 

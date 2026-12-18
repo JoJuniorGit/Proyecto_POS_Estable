@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import React from 'react';
 import ChangeDistributionModal, {
-  CHANGE_TOLERANCE_USD,
+  CHANGE_EXACT_TOLERANCE_BS_S,
+  CHANGE_EXACT_TOLERANCE_USD,
+  DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S,
   arePaymentsBsSOnly,
   buildChangeLegsPayload,
   convertChangeLegAmount,
@@ -173,7 +175,9 @@ describe('ChangeDistributionModal — decimals and no artificial cap (S1)', () =
   });
 
   it('3. $1 change at 8460 Bs.S per USD is allowed — no 1000 Bs.S cap', () => {
-    assert.strictEqual(CHANGE_TOLERANCE_USD, 0.05);
+    assert.strictEqual(CHANGE_EXACT_TOLERANCE_BS_S, 0.01);
+    assert.strictEqual(CHANGE_EXACT_TOLERANCE_USD, 0.01);
+    assert.strictEqual(DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S, 1);
     const legResult = validateChangeLeg({
       method: CASH_VES,
       amountText: '8460',
@@ -330,10 +334,21 @@ describe('ChangeDistributionModal — multi-leg assignment, references and toler
     assert.match(source, /setSelectedMethodId\(event\.target\.value\);\s*\n\s*setReference\(''\);\s*\n\s*setError\(null\);/);
   });
 
-  it('3. confirms only within the 0.05 USD * rate tolerance and rejects over-assignment beyond it', () => {
-    assert.strictEqual(resolveChangeToleranceBsS(50), 2.5);
-    assert.strictEqual(resolveChangeToleranceBsS(8460), 423);
-    assert.strictEqual(resolveChangeToleranceBsS(0), 0.05);
+  it('3. enforces 0.01 exact for electronic/USD legs and 1.00 Bs.S only for physical Bs.S cash', () => {
+    const physicalLeg = { paymentMethodId: 1, currencyCode: 'VES', isCash: true, amount: 499 };
+    const electronicLeg = { paymentMethodId: 2, currencyCode: 'VES', isCash: false, amount: 499.5 };
+
+    assert.strictEqual(resolveChangeToleranceBsS({}), 0.01);
+    assert.strictEqual(resolveChangeToleranceBsS({ legs: [physicalLeg], localCurrencyCode: 'VES' }), 1);
+    assert.strictEqual(resolveChangeToleranceBsS({ legs: [electronicLeg], localCurrencyCode: 'VES' }), 0.01);
+    assert.strictEqual(
+      resolveChangeToleranceBsS({
+        legs: [physicalLeg],
+        localCurrencyCode: 'VES',
+        cashBsSSettlementToleranceBsS: 2.5,
+      }),
+      2.5
+    );
 
     const noLegs = summarizeChangeAssignment({
       changeDueBsS: 500,
@@ -344,29 +359,46 @@ describe('ChangeDistributionModal — multi-leg assignment, references and toler
     assert.strictEqual(noLegs.canConfirm, false);
     assert.strictEqual(noLegs.isUnderAssigned, true);
 
-    const within = summarizeChangeAssignment({
+    const physicalWithin = summarizeChangeAssignment({
       changeDueBsS: 500,
       changeDueUsd: 10,
       exchangeRate: 50,
-      legs: [{ paymentMethodId: 1, currencyCode: 'VES', amount: 498 }],
+      legs: [physicalLeg],
     });
-    assert.strictEqual(within.remainingBsS, 2);
-    assert.strictEqual(within.withinTolerance, true);
-    assert.strictEqual(within.canConfirm, true);
+    assert.strictEqual(physicalWithin.remainingBsS, 1);
+    assert.strictEqual(physicalWithin.withinTolerance, true);
+    assert.strictEqual(physicalWithin.canConfirm, true);
 
-    const under = summarizeChangeAssignment({
+    const physicalUnder = summarizeChangeAssignment({
       changeDueBsS: 500,
       changeDueUsd: 10,
       exchangeRate: 50,
-      legs: [{ paymentMethodId: 1, currencyCode: 'VES', amount: 497 }],
+      legs: [{ ...physicalLeg, amount: 498.99 }],
     });
-    assert.strictEqual(under.remainingBsS, 3);
-    assert.strictEqual(under.withinTolerance, false);
-    assert.strictEqual(under.canConfirm, false);
+    assert.strictEqual(physicalUnder.remainingBsS, 1.01);
+    assert.strictEqual(physicalUnder.withinTolerance, false);
+    assert.strictEqual(physicalUnder.canConfirm, false);
+
+    const electronicUnder = summarizeChangeAssignment({
+      changeDueBsS: 500,
+      changeDueUsd: 10,
+      exchangeRate: 50,
+      legs: [electronicLeg],
+    });
+    assert.strictEqual(electronicUnder.isUnderAssigned, true);
+    assert.strictEqual(electronicUnder.canConfirm, false);
+
+    const electronicExact = summarizeChangeAssignment({
+      changeDueBsS: 500,
+      changeDueUsd: 10,
+      exchangeRate: 50,
+      legs: [{ ...electronicLeg, amount: 499.99 }],
+    });
+    assert.strictEqual(electronicExact.canConfirm, true);
 
     const overBeyond = validateChangeLeg({
       method: CASH_VES,
-      amountText: '103',
+      amountText: '100.02',
       exchangeRate: 50,
       remainingBsS: 100,
       localCurrencyCode: 'VES',
@@ -376,7 +408,7 @@ describe('ChangeDistributionModal — multi-leg assignment, references and toler
 
     const overWithin = validateChangeLeg({
       method: CASH_VES,
-      amountText: '102',
+      amountText: '100.01',
       exchangeRate: 50,
       remainingBsS: 100,
       localCurrencyCode: 'VES',

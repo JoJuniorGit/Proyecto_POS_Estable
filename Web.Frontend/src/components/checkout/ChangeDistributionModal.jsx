@@ -14,10 +14,18 @@ import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetary
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import './ChangeDistributionModal.css';
 
-/** Tolerancia de redondeo del checkout: 0.05 USD expresados en la moneda local a la tasa vigente. */
-export const CHANGE_TOLERANCE_USD = 0.05;
+/**
+ * Tolerancias de vuelto (Block A):
+ * - Piernas electrónicas / USD y cualquier combinación sin efectivo físico Bs.S: exacto a 0.01
+ *   en la moneda nativa (0.01 USD equivale a 0.01 × tasa en Bs.S).
+ * - Solo efectivo físico Bs.S: hasta `CashBsSSettlementToleranceBsS` (default 1.00 Bs.S) de
+ *   faltante de redondeo.
+ */
+export const CHANGE_EXACT_TOLERANCE_BS_S = 0.01;
+export const CHANGE_EXACT_TOLERANCE_USD = 0.01;
+export const DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S = 1.0;
 
-const MINOR_ROUNDING_EPSILON_BS_S = 0.009;
+const MINOR_ROUNDING_EPSILON_BS_S = 0.000001;
 const VALID_METHODS_CURRENCY_USD = 'USD';
 const DEFAULT_LOCAL_CURRENCY = 'VES';
 
@@ -129,13 +137,46 @@ export function shouldOpenChangeDistribution({
 }
 
 /**
- * Tolerancia de redondeo del vuelto en Bs.S: 0.05 USD convertidos a la tasa vigente.
- * @param {number|string} exchangeRate
+ * Indica si una pierna de vuelto es efectivo físico en la moneda local Bs.S (VES).
+ * @param {object | null | undefined} leg
+ * @param {string} [localCurrencyCode]
+ * @returns {boolean}
+ */
+export function isPhysicalBsSCashLeg(leg, localCurrencyCode = DEFAULT_LOCAL_CURRENCY) {
+  const localCode = normalizeLocalCode(localCurrencyCode);
+  if (localCode !== 'VES') return false;
+  const legCurrency = normalizeCurrencyCode(leg?.currencyCode) || localCode;
+  return Boolean(leg?.isCash) && legCurrency === 'VES';
+}
+
+/**
+ * True solo si todas las piernas de vuelto son efectivo físico Bs.S.
+ * @param {Array} legs
+ * @param {string} [localCurrencyCode]
+ * @returns {boolean}
+ */
+export function legsUseOnlyPhysicalBsSCash(legs = [], localCurrencyCode = DEFAULT_LOCAL_CURRENCY) {
+  const list = Array.isArray(legs) ? legs : [];
+  return list.length > 0 && list.every((leg) => isPhysicalBsSCashLeg(leg, localCurrencyCode));
+}
+
+/**
+ * Tolerancia de faltante permitida para la asignación de vuelto, en Bs.S.
+ * @param {{ legs?: Array, localCurrencyCode?: string, cashBsSSettlementToleranceBsS?: number }} [options]
  * @returns {number}
  */
-export function resolveChangeToleranceBsS(exchangeRate) {
-  const rate = Number(exchangeRate) || 0;
-  return roundBs(rate > 0 ? CHANGE_TOLERANCE_USD * rate : CHANGE_TOLERANCE_USD);
+export function resolveChangeToleranceBsS({
+  legs = [],
+  localCurrencyCode = DEFAULT_LOCAL_CURRENCY,
+  cashBsSSettlementToleranceBsS,
+} = {}) {
+  const parsedCashTolerance = Number(cashBsSSettlementToleranceBsS);
+  const cashTolerance = Number.isFinite(parsedCashTolerance) && parsedCashTolerance >= 0
+    ? roundBs(parsedCashTolerance)
+    : DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S;
+  return legsUseOnlyPhysicalBsSCash(legs, normalizeLocalCode(localCurrencyCode))
+    ? cashTolerance
+    : CHANGE_EXACT_TOLERANCE_BS_S;
 }
 
 /**
@@ -223,7 +264,6 @@ export function validateChangeLeg({
   reference = '',
   exchangeRate = 0,
   remainingBsS = 0,
-  toleranceBsS,
   localCurrencyCode = DEFAULT_LOCAL_CURRENCY,
 } = {}) {
   if (!method || method.id == null) {
@@ -249,11 +289,11 @@ export function validateChangeLeg({
   }
 
   const conversion = convertChangeLegAmount({ amount, currencyCode, exchangeRate: rate, localCurrencyCode });
-  const tolerance = toleranceBsS == null
-    ? resolveChangeToleranceBsS(rate)
-    : Number(toleranceBsS) || 0;
+  const overageToleranceBsS = isUsd && rate > 0
+    ? Math.max(CHANGE_EXACT_TOLERANCE_BS_S, CHANGE_EXACT_TOLERANCE_USD * rate)
+    : CHANGE_EXACT_TOLERANCE_BS_S;
   const nextRemainingBsS = roundBs((Number(remainingBsS) || 0) - conversion.amountBsS);
-  if (nextRemainingBsS < -(tolerance + MINOR_ROUNDING_EPSILON_BS_S)) {
+  if (nextRemainingBsS < -(overageToleranceBsS + MINOR_ROUNDING_EPSILON_BS_S)) {
     return { valid: false, error: 'El monto asignado supera el vuelto restante.' };
   }
 
@@ -285,6 +325,7 @@ export function summarizeChangeAssignment({
   exchangeRate = 0,
   legs = [],
   localCurrencyCode = DEFAULT_LOCAL_CURRENCY,
+  cashBsSSettlementToleranceBsS,
 } = {}) {
   const rate = Number(exchangeRate) || 0;
   const localCode = normalizeLocalCode(localCurrencyCode);
@@ -313,9 +354,33 @@ export function summarizeChangeAssignment({
   const remainingUsd = rate > 0
     ? roundUsd(remainingBsS / rate)
     : roundUsd(totalUsd - assignedUsd);
-  const toleranceBsS = resolveChangeToleranceBsS(rate);
-  const withinTolerance = Math.abs(remainingBsS) <= toleranceBsS + MINOR_ROUNDING_EPSILON_BS_S;
+
+  const toleranceBsS = resolveChangeToleranceBsS({
+    legs: list,
+    localCurrencyCode: localCode,
+    cashBsSSettlementToleranceBsS,
+  });
+  const hasUsdLeg = list.some((leg) => normalizeCurrencyCode(leg?.currencyCode) === VALID_METHODS_CURRENCY_USD);
   const hasPositiveLeg = list.some((leg) => Number(leg?.amount) > 0);
+
+  let isOverAssigned;
+  let isUnderAssigned;
+  if (hasUsdLeg && rate > 0) {
+    const usdExactTolerance = CHANGE_EXACT_TOLERANCE_USD;
+    const crossCurrencyToleranceBsS = Math.max(CHANGE_EXACT_TOLERANCE_BS_S, CHANGE_EXACT_TOLERANCE_USD * rate);
+    const bssOver = assignedBsS - totalBsS;
+    const usdOver = assignedUsd - totalUsd;
+    const bssShortfall = Math.max(0, remainingBsS);
+    const usdShortfall = Math.max(0, roundUsd(totalUsd - assignedUsd));
+    isOverAssigned = bssOver > crossCurrencyToleranceBsS + MINOR_ROUNDING_EPSILON_BS_S
+      || usdOver > usdExactTolerance + MINOR_ROUNDING_EPSILON_BS_S;
+    isUnderAssigned = bssShortfall > crossCurrencyToleranceBsS + MINOR_ROUNDING_EPSILON_BS_S
+      || usdShortfall > usdExactTolerance + MINOR_ROUNDING_EPSILON_BS_S;
+  } else {
+    isOverAssigned = remainingBsS < -(CHANGE_EXACT_TOLERANCE_BS_S + MINOR_ROUNDING_EPSILON_BS_S);
+    isUnderAssigned = remainingBsS > (toleranceBsS + MINOR_ROUNDING_EPSILON_BS_S);
+  }
+  const withinTolerance = !isOverAssigned && !isUnderAssigned;
 
   return {
     totalBsS,
@@ -326,8 +391,8 @@ export function summarizeChangeAssignment({
     remainingUsd,
     toleranceBsS,
     withinTolerance,
-    isOverAssigned: remainingBsS < -(toleranceBsS + MINOR_ROUNDING_EPSILON_BS_S),
-    isUnderAssigned: remainingBsS > (toleranceBsS + MINOR_ROUNDING_EPSILON_BS_S),
+    isOverAssigned,
+    isUnderAssigned,
     canConfirm: hasPositiveLeg && withinTolerance,
   };
 }
@@ -370,6 +435,7 @@ export default function ChangeDistributionModal({
   methods = [],
   payments = [],
   localCurrencyCode = DEFAULT_LOCAL_CURRENCY,
+  cashBsSSettlementToleranceBsS = DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S,
   processing = false,
 }) {
   const { symbolFor } = useMonetaryProfile();
@@ -397,8 +463,9 @@ export default function ChangeDistributionModal({
       exchangeRate,
       legs,
       localCurrencyCode: localCode,
+      cashBsSSettlementToleranceBsS,
     }),
-    [changeDueBsS, changeDueUsd, exchangeRate, legs, localCode]
+    [changeDueBsS, changeDueUsd, exchangeRate, legs, localCode, cashBsSSettlementToleranceBsS]
   );
 
   useEffect(() => {
@@ -474,7 +541,6 @@ export default function ChangeDistributionModal({
       reference,
       exchangeRate,
       remainingBsS: summary.remainingBsS,
-      toleranceBsS: summary.toleranceBsS,
       localCurrencyCode: localCode,
     });
     if (!result.valid) {
