@@ -1139,18 +1139,10 @@ public class BlindDailyClosureFlowTests
     // ------------------------------------------------------------------ S1 manual drawer close
 
     [Fact]
-    public async Task ManualDrawerClose_CashierWithGrantIsForbidden_ManagerAndAdminSucceed()
+    public async Task ManualDrawerClose_IsRetiredForAllRoles_Returns409ConflictAndNeverCloses()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         var drawer = new Mock<ICashDrawerService>();
-        drawer.Setup(service => service.CloseSessionAsync(
-                It.IsAny<decimal>(),
-                It.IsAny<decimal>(),
-                It.IsAny<decimal?>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<int?>(),
-                It.IsAny<CashDrawerSessionIdempotency?>()))
-            .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 3, Status = CashDrawerStatus.Closed });
 
         var request = new Sales.Module.DTOs.CloseSessionRequest
         {
@@ -1158,22 +1150,9 @@ public class BlindDailyClosureFlowTests
             CurrentExchangeRate = Rate
         };
 
-        var cashier = CreateCashDrawerController(context, drawer, CashierId.ToString(), "Cashier", UserRole.Cashier, canCloseCashDrawer: true);
-        var denied = await cashier.CloseSessionAsync(request, CancellationToken.None);
-        var forbidden = Assert.IsType<ObjectResult>(denied.Result);
-        Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
-        drawer.Verify(
-            service => service.CloseSessionAsync(
-                It.IsAny<decimal>(),
-                It.IsAny<decimal>(),
-                It.IsAny<decimal?>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<int?>(),
-                It.IsAny<CashDrawerSessionIdempotency?>()),
-            Times.Never);
-
         foreach (var (role, enumRole) in new[]
                  {
+                     ("Cashier", UserRole.Cashier),
                      ("Manager", UserRole.Manager),
                      ("Admin", UserRole.Admin)
                  })
@@ -1184,17 +1163,23 @@ public class BlindDailyClosureFlowTests
                 CashierId.ToString(),
                 role,
                 enumRole,
-                canCloseCashDrawer: false);
+                canCloseCashDrawer: true);
             var result = await controller.CloseSessionAsync(request, CancellationToken.None);
-            Assert.IsType<OkObjectResult>(result.Result);
+            var conflict = Assert.IsType<ConflictObjectResult>(result.Result);
+            Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
+            var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+            Assert.Equal(CashDrawerController.LegacyCloseRetiredMessage, problem.Detail);
+            Assert.Equal(CashDrawerController.LegacyCloseRetiredMessage, problem.Extensions["message"]);
         }
 
-        var attribute = typeof(CashDrawerController).GetMethod(nameof(CashDrawerController.CloseSessionAsync))!
-            .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
-            .Cast<AuthorizeAttribute>()
+        drawer.VerifyNoOtherCalls();
+
+        var action = typeof(CashDrawerController).GetMethod(nameof(CashDrawerController.CloseSessionAsync))!;
+        var route = action.GetCustomAttributes(typeof(HttpPostAttribute), inherit: true)
+            .Cast<HttpPostAttribute>()
             .Single();
-        Assert.Equal("Admin,Manager,Supervisor", attribute.Roles);
-        Assert.DoesNotContain("Cashier", attribute.Roles!, StringComparison.Ordinal);
+        Assert.Equal("close", route.Template);
+        Assert.Equal(typeof(Task<ActionResult<CashDrawerSessionResponseDto>>), action.ReturnType);
     }
 
     // ------------------------------------------------------------------ Shifts close blind mapping

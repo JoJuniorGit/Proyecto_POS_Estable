@@ -10,6 +10,8 @@ public partial class SalesService
 {
     public async Task<SaleDto> UpdateSaleCustomerAsync(int saleId, int customerId, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         var sale = await GetSaleEntityAsync(saleId);
         EnsureHoldClaimAccess(sale, actingUserId);
 

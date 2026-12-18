@@ -28,6 +28,7 @@ public partial class CashAdvanceCoordinator
     private readonly IMonetaryProfileService? _monetaryProfileService;
     // Lote 12 (S9): TTL configurado de idempotencia; el fallback sin registro es 24 h.
     private readonly TimeSpan _idempotencyTtl;
+    private readonly IShiftOperationalLockGuard _shiftOperationalLockGuard;
 
     public CashAdvanceCoordinator(
         SalesDbContext context,
@@ -35,7 +36,8 @@ public partial class CashAdvanceCoordinator
         ICashDrawerService cashDrawerService,
         ISystemSettingsService settingsService,
         IMonetaryProfileService? monetaryProfileService = null,
-        IdempotencyTtl? idempotencyTtl = null)
+        IdempotencyTtl? idempotencyTtl = null,
+        IShiftOperationalLockGuard? shiftOperationalLockGuard = null)
     {
         _context = context;
         _salesService = salesService;
@@ -43,6 +45,7 @@ public partial class CashAdvanceCoordinator
         _settingsService = settingsService;
         _monetaryProfileService = monetaryProfileService;
         _idempotencyTtl = idempotencyTtl?.Value ?? IdempotencyTtl.Default;
+        _shiftOperationalLockGuard = shiftOperationalLockGuard ?? new ShiftOperationalLockGuard(_context);
     }
 
     public async Task<CashAdvanceResultDto> ProcessAsync(
@@ -61,6 +64,9 @@ public partial class CashAdvanceCoordinator
         int? receivedPaymentMethodId = null,
         string? referenceNumber = null)
     {
+        // Cash advances always hand physical cash from the drawer (legacy and method-aware paths).
+        await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+
         // 8.212-WU3: the method-aware path is opt-in. Legacy callers keep the historical
         // single-local-drawer behavior even when WU1 method rows exist.
         if (dispensedCashPaymentMethodId.HasValue || dispensedAmount.HasValue || receivedPaymentMethodId.HasValue)

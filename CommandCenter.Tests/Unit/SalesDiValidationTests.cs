@@ -32,7 +32,7 @@ public class SalesDiValidationTests
         Assert.NotNull(publicCtor.GetCustomAttribute<ActivatorUtilitiesConstructorAttribute>());
 
         var parameters = publicCtor.GetParameters();
-        Assert.Equal(15, parameters.Length);
+        Assert.Equal(16, parameters.Length);
         Assert.All(parameters, parameter =>
         {
             Assert.False(parameter.IsOptional);
@@ -148,7 +148,8 @@ public class SalesDiValidationTests
             Mock.Of<ISalesClaimNotifier>(),
             Mock.Of<ICustomerCreditService>(),
             new IdempotencyTtl(IdempotencyTtl.Default),
-            Mock.Of<ITimeZoneProvider>()
+            Mock.Of<ITimeZoneProvider>(),
+            Mock.Of<IShiftOperationalLockGuard>()
         };
 
         args[nullIndex] = null;
@@ -201,7 +202,8 @@ public class SalesDiValidationTests
         typeof(ISalesClaimNotifier),
         typeof(ICustomerCreditService),
         typeof(IdempotencyTtl),
-        typeof(ITimeZoneProvider)
+        typeof(ITimeZoneProvider),
+        typeof(IShiftOperationalLockGuard)
     };
 
     public static TheoryData<Type> SalesControllerRequiredDependencies() => new()
@@ -218,7 +220,7 @@ public class SalesDiValidationTests
     public static TheoryData<int> SalesServiceConstructorParameterIndices()
     {
         var data = new TheoryData<int>();
-        for (int i = 0; i < 15; i++)
+        for (int i = 0; i < 16; i++)
         {
             data.Add(i);
         }
@@ -254,6 +256,7 @@ public class SalesDiValidationTests
         services.AddScoped(_ => Mock.Of<ICustomerCreditService>());
         services.AddSingleton(new IdempotencyTtl(IdempotencyTtl.Default));
         services.AddScoped(_ => Mock.Of<ITimeZoneProvider>());
+        services.AddScoped(_ => Mock.Of<IShiftOperationalLockGuard>());
         services.AddScoped<ISalesService, SalesService>();
 
         services.AddScoped(_ => Mock.Of<ICurrentUserService>());

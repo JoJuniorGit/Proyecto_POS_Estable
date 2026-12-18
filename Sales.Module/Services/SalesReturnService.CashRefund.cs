@@ -404,6 +404,9 @@ public partial class SalesReturnService
 
         if (resolvedSelection.IsPhysicalCash)
         {
+            // Defense in depth: every physical cash payout route obeys the cash lock.
+            await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+
             decimal refundRequiredAmount = refundCurrency == PettyCashCurrency.Usd
                 ? plan.RefundUsd
                 : plan.RefundBsS;

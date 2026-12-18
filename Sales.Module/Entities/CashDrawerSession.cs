@@ -51,4 +51,13 @@ public class CashDrawerSession
 
     // 8.212-WU1: per-method physical opening/closing snapshot. Empty on legacy sessions.
     public List<CashDrawerSessionMethodBalance> MethodBalances { get; set; } = new();
+
+    // Unified closure control center: shift-scoped operational locks. Newly opened shifts always
+    // default to unlocked; Daily Closure rollover opens the next session with both flags false.
+    public bool IsCashOperationsLocked { get; set; }
+    public DateTime? CashLockedAtUtc { get; set; }
+    public int? CashLockedByUserId { get; set; }
+    public bool IsSalesLocked { get; set; }
+    public DateTime? SalesLockedAtUtc { get; set; }
+    public int? SalesLockedByUserId { get; set; }
 }

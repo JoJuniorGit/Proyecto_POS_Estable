@@ -119,6 +119,16 @@ public class ModelAClosurePermissionsAndBreakdownTests
         Assert.Equal(StatusCodes.Status403Forbidden, objectResult.StatusCode);
     }
 
+    // Unified closure control center (S8): legacy manual monetary close returns clean 409.
+    private static void AssertLegacyCloseRetired<T>(ActionResult<T> result)
+    {
+        var conflict = Assert.IsType<ConflictObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.Equal(CashDrawerController.LegacyCloseRetiredMessage, problem.Detail);
+        Assert.Equal(CashDrawerController.LegacyCloseRetiredMessage, problem.Extensions["message"]);
+    }
+
     private static void AssertAdminOnly(MethodInfo? method)
     {
         Assert.NotNull(method);
@@ -209,7 +219,7 @@ public class ModelAClosurePermissionsAndBreakdownTests
     // ------------------------------------------------------------------ S3 live permissions, independent toggles
 
     [Fact]
-    public async Task CloseCashDrawer_CashierWithoutDrawerGrant_Returns403AndNeverCloses()
+    public async Task CloseCashDrawer_CashierWithoutDrawerGrant_ReturnsRetired409AndNeverCloses()
     {
         var drawer = new Mock<ICashDrawerService>();
         var (controller, _) = CreateCashDrawerController(
@@ -220,13 +230,12 @@ public class ModelAClosurePermissionsAndBreakdownTests
             new CloseSessionRequest { ActualClosingBalanceLocal = 500m, CurrentExchangeRate = 60m },
             CancellationToken.None);
 
-        AssertForbidden(result);
-        drawer.Verify(service => service.CloseSessionAsync(
-            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<CancellationToken>()), Times.Never);
+        AssertLegacyCloseRetired(result);
+        drawer.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task CloseCashDrawer_CashierWithDrawerGrantOnly_Returns403AndNeverCloses()
+    public async Task CloseCashDrawer_CashierWithDrawerGrantOnly_ReturnsRetired409AndNeverCloses()
     {
         var drawer = new Mock<ICashDrawerService>();
         var (controller, _) = CreateCashDrawerController(
@@ -237,18 +246,14 @@ public class ModelAClosurePermissionsAndBreakdownTests
             new CloseSessionRequest { ActualClosingBalanceLocal = 500m, CurrentExchangeRate = 60m },
             CancellationToken.None);
 
-        AssertForbidden(result);
-        drawer.Verify(service => service.CloseSessionAsync(
-            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<CancellationToken>()), Times.Never);
+        AssertLegacyCloseRetired(result);
+        drawer.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task CloseCashDrawer_WithNextOpeningFund_PassesFundsToServiceOverload()
+    public async Task CloseCashDrawer_WithNextOpeningFund_IsRetiredAndNeverCallsService()
     {
         var drawer = new Mock<ICashDrawerService>();
-        drawer.Setup(service => service.CloseSessionAsync(
-                It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), 100m, null, It.IsAny<CancellationToken>(), null, null))
-            .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 3, Status = CashDrawerStatus.Closed });
         var (controller, _) = CreateCashDrawerController(
             drawer,
             UserServiceReturning(UserWithFlags(UserRole.Manager, canCloseCashDrawer: true, canCloseDailySales: false)).Object,
@@ -263,13 +268,12 @@ public class ModelAClosurePermissionsAndBreakdownTests
             },
             CancellationToken.None);
 
-        Assert.IsType<OkObjectResult>(result.Result);
-        drawer.Verify(service => service.CloseSessionAsync(
-            500m, 60m, null, 100m, null, It.IsAny<CancellationToken>(), null, null), Times.Once);
+        AssertLegacyCloseRetired(result);
+        drawer.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task CloseCashDrawer_NegativeNextOpeningFund_Returns400()
+    public async Task CloseCashDrawer_NegativeNextOpeningFund_IsRetired409()
     {
         var drawer = new Mock<ICashDrawerService>();
         var (controller, _) = CreateCashDrawerController(
@@ -281,8 +285,8 @@ public class ModelAClosurePermissionsAndBreakdownTests
             new CloseSessionRequest { ActualClosingBalanceLocal = 500m, CurrentExchangeRate = 60m, NextOpeningFundUsd = -1m },
             CancellationToken.None);
 
-        var objectResult = Assert.IsType<BadRequestObjectResult>(result.Result);
-        Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
+        AssertLegacyCloseRetired(result);
+        drawer.VerifyNoOtherCalls();
     }
 
     private static (DailyClosureController Controller, Mock<IDailyClosureService> Service) CreateDailyClosureController(
@@ -310,7 +314,7 @@ public class ModelAClosurePermissionsAndBreakdownTests
         };
 
     [Fact]
-    public async Task CloseSession_UnknownUser_FailsClosedAndNeverCloses()
+    public async Task CloseSession_LegacyEndpointRetired_Returns409EvenForUnknownUserAndNeverCloses()
     {
         var drawer = new Mock<ICashDrawerService>();
         var users = new Mock<IUserService>();
@@ -322,9 +326,8 @@ public class ModelAClosurePermissionsAndBreakdownTests
             new CloseSessionRequest { ActualClosingBalanceLocal = 500m, CurrentExchangeRate = 60m },
             CancellationToken.None);
 
-        AssertForbidden(result);
-        drawer.Verify(service => service.CloseSessionAsync(
-            It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<CancellationToken>()), Times.Never);
+        AssertLegacyCloseRetired(result);
+        drawer.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -519,7 +522,7 @@ public class ModelAClosurePermissionsAndBreakdownTests
     }
 
     [Fact]
-    public async Task CloseCashDrawer_AdminWithPersistedFalseFlags_StillAllowed()
+    public async Task CloseCashDrawer_AdminWithPersistedFalseFlags_ReceivesRetired409AndNeverCloses()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         context.Users.Add(new User
@@ -537,9 +540,6 @@ public class ModelAClosurePermissionsAndBreakdownTests
         await context.SaveChangesAsync();
 
         var drawer = new Mock<ICashDrawerService>();
-        drawer.Setup(service => service.CloseSessionAsync(
-                It.IsAny<decimal>(), It.IsAny<decimal>(), It.IsAny<decimal?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CashDrawerSessionResponseDto { Id = 3, Status = CashDrawerStatus.Closed });
         var settings = new Mock<ISystemSettingsService>();
         settings.Setup(s => s.GetSettingAsync(It.IsAny<string>())).ReturnsAsync((string?)null);
         var inventory = new Mock<IInventoryService>();
@@ -565,7 +565,8 @@ public class ModelAClosurePermissionsAndBreakdownTests
             new CloseSessionRequest { ActualClosingBalanceLocal = 500m, CurrentExchangeRate = 60m },
             CancellationToken.None);
 
-        Assert.IsType<OkObjectResult>(result.Result);
+        AssertLegacyCloseRetired(result);
+        drawer.VerifyNoOtherCalls();
     }
 
     // ------------------------------------------------------------------ S2 next opening fund (service level)

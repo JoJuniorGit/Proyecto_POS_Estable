@@ -106,6 +106,11 @@ public partial class CustomerCreditService
                     throw new ArgumentException($"Método de pago inválido o inactivo (ID {request.PaymentMethodId}).");
                 }
 
+                if (method.IsCash)
+                {
+                    await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+                }
+
                 paymentReference = PaymentValidationHelper.NormalizeAndValidateReference(method, paymentReference);
 
                 var ctx = await ResolveProfileContextAsync(cancellationToken);
@@ -422,6 +427,11 @@ public partial class CustomerCreditService
                     throw new InvalidOperationException($"El anticipo {lot.ReceiptNumber} ya se encuentra vencido.");
                 }
 
+                if (lot.PaymentMethod?.IsCash == true)
+                {
+                    await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+                }
+
                 // Non-retroactive: a void reverses an existing lot; it must not fail because the
                 // method was later toggled to RequiresReference=true. Preserve the stored optional
                 // reference normalized (trim; null when blank) without requiring a new one.
@@ -572,6 +582,9 @@ public partial class CustomerCreditService
         Func<CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null)
     {
         ArgumentNullException.ThrowIfNull(request);
+        // Cash refund of advance balances is always a physical cash payout.
+        await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+
         decimal amount = Math.Round(request.Amount, 2, MidpointRounding.AwayFromZero);
         if (amount <= 0m)
         {

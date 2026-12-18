@@ -16,6 +16,8 @@ public partial class SalesService
 
     public async Task<SaleHistoryDto> ConfirmPickupAsync(int saleId, int? actingUserId, ClaimExecutionContext? claimContext, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         // PERF-R03: proyección liviana para la validación previa. No se materializa el grafo
         // completo de la venta; DeliverPartialAsync hace su propia carga transaccional.
         var pickup = await _context.Sales

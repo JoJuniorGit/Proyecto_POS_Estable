@@ -14,7 +14,8 @@ public sealed class SignalRStoreEventNotifier :
     ICashDrawerChangedNotifier,
     IHoldOrderNotifier,
     IPaymentMethodNotifier,
-    ISalesClaimNotifier
+    ISalesClaimNotifier,
+    IShiftOperationalLockNotifier
 {
     private readonly IHubContext<ExchangeRateHub> _hubContext;
 
@@ -26,6 +27,18 @@ public sealed class SignalRStoreEventNotifier :
     public async Task NotifyCashDrawerChangedAsync(int sessionId, CancellationToken cancellationToken = default)
     {
         await _hubContext.Clients.All.SendAsync("CashDrawerChanged", sessionId, cancellationToken);
+    }
+
+    public async Task NotifyShiftOperationalLocksChangedAsync(
+        int sessionId,
+        bool isCashOperationsLocked,
+        bool isSalesLocked,
+        CancellationToken cancellationToken = default)
+    {
+        await _hubContext.Clients.All.SendCoreAsync(
+            "ShiftOperationalLocksChanged",
+            new object?[] { sessionId, isCashOperationsLocked, isSalesLocked },
+            cancellationToken);
     }
 
     public async Task NotifyHoldOrdersChangedAsync(CancellationToken cancellationToken = default)

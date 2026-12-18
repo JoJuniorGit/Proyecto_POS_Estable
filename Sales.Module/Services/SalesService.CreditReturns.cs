@@ -55,6 +55,8 @@ public partial class SalesService
         ClaimExecutionContext? claimContext,
         CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         if (!string.IsNullOrWhiteSpace(reason) && reason.Trim().Length > 500)
         {
             throw new ArgumentException("El motivo de la anulación excede la longitud máxima permitida (500 caracteres).");

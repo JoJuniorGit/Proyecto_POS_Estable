@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Sales.Module.DTOs;
 using Sales.Module.Interfaces;
+using Sales.Module.Data;
+using Sales.Module.Entities;
 using Sales.Module.Services;
 using Core.Interfaces;
 using Core.Helpers;
@@ -28,6 +30,14 @@ public class ShiftsController : ControllerBase
     private readonly IUserService? _userService;
     private readonly ISystemSettingsService? _systemSettingsService;
     private readonly Backend.API.Services.IdempotencyRequestResolver _idempotencyResolver;
+    private readonly IShiftOperationalLockNotifier? _shiftOperationalLockNotifier;
+    private readonly IShiftOperationalLockService? _shiftOperationalLockService;
+
+    // Unified closure control center: exact API messages (contract-tested).
+    public const string UnlockAdminOnlyMessage =
+        "Solo un Administrador puede desbloquear antes del cierre.";
+    public const string UnlockReasonRequiredMessage =
+        "Debe indicar un motivo para desbloquear manualmente antes del cierre.";
 
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public ShiftsController(
@@ -35,12 +45,16 @@ public class ShiftsController : ControllerBase
         ICurrentUserService currentUserService,
         IIdempotencyService? idempotencyService = null,
         IUserService? userService = null,
-        ISystemSettingsService? systemSettingsService = null)
+        ISystemSettingsService? systemSettingsService = null,
+        IShiftOperationalLockNotifier? shiftOperationalLockNotifier = null,
+        IShiftOperationalLockService? shiftOperationalLockService = null)
     {
         _dailyClosureService = dailyClosureService;
         _currentUserService = currentUserService;
         _userService = userService;
         _systemSettingsService = systemSettingsService;
+        _shiftOperationalLockNotifier = shiftOperationalLockNotifier;
+        _shiftOperationalLockService = shiftOperationalLockService;
         _idempotencyResolver = new Backend.API.Services.IdempotencyRequestResolver(idempotencyService, currentUserService);
     }
 
@@ -488,6 +502,258 @@ public class ShiftsController : ControllerBase
             NetRoundingAdjustmentUsd = closure.NetRoundingAdjustmentUsd,
             Details = details
         });
+    }
+
+    // ------------------------------------------------------------------ Unified closure control center (S2)
+
+    private sealed record LockActorContext(
+        int UserId,
+        string UserName,
+        Core.DTOs.UserDto? LiveUser,
+        bool LiveLookupAvailable);
+
+    private bool IsDriverDenied()
+        => User?.IsInRole("Driver") == true
+            || _currentUserService.UserRole == Core.Entities.UserRole.Driver;
+
+    private IShiftOperationalLockService? ResolveShiftOperationalLockService()
+        => _shiftOperationalLockService
+            ?? HttpContext?.RequestServices?.GetService(typeof(IShiftOperationalLockService)) as IShiftOperationalLockService;
+
+    private IShiftOperationalLockNotifier? ResolveShiftOperationalLockNotifier()
+        => _shiftOperationalLockNotifier
+            ?? HttpContext?.RequestServices?.GetService(typeof(IShiftOperationalLockNotifier)) as IShiftOperationalLockNotifier;
+
+    private static string? NormalizeLockType(string? lockType)
+    {
+        if (string.IsNullOrWhiteSpace(lockType))
+        {
+            return null;
+        }
+
+        string trimmed = lockType.Trim();
+        if (string.Equals(trimmed, "Cash", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Cash";
+        }
+
+        if (string.Equals(trimmed, "Sales", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Sales";
+        }
+
+        return null;
+    }
+
+    private async Task<LockActorContext> ResolveLockActorAsync(CancellationToken cancellationToken)
+    {
+        string? actorId = ClosureAuthorizationPolicy.ResolveActorId(_currentUserService.UserId, User);
+        int.TryParse(actorId, out int parsedUserId);
+        int userId = parsedUserId > 0 ? parsedUserId : 0;
+
+        string fallbackName = User?.FindFirst(System.Security.Claims.ClaimTypes.Name)?.Value
+            ?? User?.Identity?.Name
+            ?? (userId > 0 ? $"Usuario #{userId}" : "Usuario");
+
+        Core.DTOs.UserDto? liveUser = null;
+        bool liveLookupAvailable = false;
+        if (userId > 0)
+        {
+            var userService = ResolveUserService();
+            if (userService is not null)
+            {
+                liveLookupAvailable = true;
+                liveUser = await userService.GetUserAsync(userId, cancellationToken);
+            }
+        }
+
+        string userName = !string.IsNullOrWhiteSpace(liveUser?.Name) ? liveUser!.Name : fallbackName;
+        return new LockActorContext(userId, userName, liveUser, liveLookupAvailable);
+    }
+
+    private bool CanLockOperationalLive(LockActorContext actor)
+    {
+        if (IsDriverDenied())
+        {
+            return false;
+        }
+
+        var role = ClosureAuthorizationPolicy.Assess(User, _currentUserService.UserRole);
+        if (role.IsSupervisor)
+        {
+            // Supervisor exists only as a role string claim (enum has no Supervisor member).
+            return true;
+        }
+
+        if (actor.LiveLookupAvailable)
+        {
+            var user = actor.LiveUser;
+            if (user is null || !user.IsActive)
+            {
+                return false;
+            }
+
+            if (user.Role is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager)
+            {
+                return true;
+            }
+
+            return user.Role == Core.Entities.UserRole.Cashier && user.CanCloseDailySales;
+        }
+
+        if (role.HasRoleIdentity)
+        {
+            if (role.IsElevated)
+            {
+                return true;
+            }
+
+            // Legacy direct construction without live user lookup keeps the role-attribute gate.
+            return role.IsCashier;
+        }
+
+        return true;
+    }
+
+    private bool IsAdminLive(LockActorContext actor)
+    {
+        if (IsDriverDenied())
+        {
+            return false;
+        }
+
+        if (actor.LiveLookupAvailable)
+        {
+            return actor.LiveUser is not null
+                && actor.LiveUser.IsActive
+                && actor.LiveUser.Role == Core.Entities.UserRole.Admin;
+        }
+
+        return User?.IsInRole("Admin") == true
+            || _currentUserService.UserRole == Core.Entities.UserRole.Admin;
+    }
+
+    private async Task NotifyShiftOperationalLocksChangedAsync(
+        int sessionId,
+        bool isCashOperationsLocked,
+        bool isSalesLocked,
+        CancellationToken cancellationToken)
+    {
+        var notifier = ResolveShiftOperationalLockNotifier();
+        if (notifier is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await notifier.NotifyShiftOperationalLocksChangedAsync(
+                sessionId,
+                isCashOperationsLocked,
+                isSalesLocked,
+                cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.AppLogger.LogWarn(
+                $"[ShiftOperationalLocks] No se pudo publicar ShiftOperationalLocksChanged para la sesión {sessionId}: {ex.Message}",
+                nameof(ShiftsController));
+        }
+    }
+
+    [HttpGet("current/locks")]
+    [Authorize(Roles = "Admin,Manager,Supervisor,Cashier")]
+    public async Task<ActionResult<ShiftOperationalLocksDto>> GetCurrentOperationalLocksAsync(CancellationToken cancellationToken)
+    {
+        var lockService = ResolveShiftOperationalLockService();
+        if (lockService is null)
+        {
+            // Legacy direct constructions without the service keep the empty payload contract.
+            return Ok(new ShiftOperationalLocksDto());
+        }
+
+        return Ok(await lockService.GetCurrentAsync(cancellationToken));
+    }
+
+    [RequireSecurityStampValidation]
+    [HttpPost("current/operational-locks")]
+    [Authorize(Roles = "Admin,Manager,Supervisor,Cashier")]
+    public async Task<ActionResult<ShiftOperationalLocksDto>> SetCurrentOperationalLockAsync(
+        [FromBody] SetShiftOperationalLockRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request is null)
+        {
+            return this.ApiBadRequest("La solicitud de bloqueo operativo es obligatoria.");
+        }
+
+        string? lockType = NormalizeLockType(request.LockType);
+        if (lockType is null)
+        {
+            return this.ApiBadRequest("El tipo de bloqueo debe ser 'Cash' o 'Sales'.");
+        }
+
+        var actor = await ResolveLockActorAsync(cancellationToken);
+        if (request.Locked)
+        {
+            if (!CanLockOperationalLive(actor))
+            {
+                return this.ApiForbidden("Acceso denegado: no tiene permisos para bloquear operaciones del turno.");
+            }
+        }
+        else
+        {
+            if (!IsAdminLive(actor))
+            {
+                return this.ApiForbidden(UnlockAdminOnlyMessage);
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Reason))
+            {
+                return this.ApiBadRequest(UnlockReasonRequiredMessage);
+            }
+        }
+
+        var lockService = ResolveShiftOperationalLockService();
+        if (lockService is null)
+        {
+            return this.ApiProblem(
+                "No se pudo acceder al contexto de ventas para gestionar los bloqueos operativos del turno.",
+                Microsoft.AspNetCore.Http.StatusCodes.Status500InternalServerError,
+                "Error");
+        }
+
+        ShiftOperationalLockChangeResult? change;
+        try
+        {
+            change = await lockService.SetAsync(
+                lockType,
+                request.Locked,
+                request.Reason,
+                actor.UserId,
+                actor.UserName,
+                cancellationToken);
+        }
+        catch (ArgumentException ex)
+        {
+            return this.ApiBadRequest(ex.Message);
+        }
+
+        if (change is null)
+        {
+            return this.ApiConflict("No existe una sesión de caja activa para gestionar los bloqueos operativos del turno.");
+        }
+
+        if (change.Changed)
+        {
+            await NotifyShiftOperationalLocksChangedAsync(
+                change.Locks.SessionId ?? 0,
+                change.Locks.IsCashOperationsLocked,
+                change.Locks.IsSalesLocked,
+                cancellationToken);
+        }
+
+        return Ok(change.Locks);
     }
 }
 

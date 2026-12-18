@@ -19,16 +19,19 @@ public partial class CashDrawerService : ICashDrawerService
     // 8.211-T3c3b1 (S4/S6): optional profile so local drawer rows snapshot the Single primary
     // currency. Null preserves the historical Bs.S local currency.
     private readonly IMonetaryProfileService? _monetaryProfileService;
+    private readonly IShiftOperationalLockGuard _shiftOperationalLockGuard;
 
     public CashDrawerService(
         SalesDbContext context,
         IMonetaryProfileService? monetaryProfileService = null,
-        IdempotencyTtl? idempotencyTtl = null)
+        IdempotencyTtl? idempotencyTtl = null,
+        IShiftOperationalLockGuard? shiftOperationalLockGuard = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _balances = new CashDrawerBalanceService(_context, monetaryProfileService);
         _idempotency = new CashDrawerIdempotencyStore(_context, idempotencyTtl);
         _monetaryProfileService = monetaryProfileService;
+        _shiftOperationalLockGuard = shiftOperationalLockGuard ?? new ShiftOperationalLockGuard(_context);
     }
 
     private async Task<CashDrawerSessionResponseDto> ExecuteIdempotentSessionOperationAsync(
@@ -146,6 +149,12 @@ public partial class CashDrawerService : ICashDrawerService
         ClosingBalanceLocal = session.ClosingBalanceLocal,
         ClosingBalanceUsd = session.ClosingBalanceUsd,
         ClosingExchangeRate = session.ClosingExchangeRate,
+        IsCashOperationsLocked = session.IsCashOperationsLocked,
+        CashLockedAtUtc = session.CashLockedAtUtc,
+        CashLockedByUserId = session.CashLockedByUserId,
+        IsSalesLocked = session.IsSalesLocked,
+        SalesLockedAtUtc = session.SalesLockedAtUtc,
+        SalesLockedByUserId = session.SalesLockedByUserId,
         Transactions = session.Transactions.Select(MapTransaction).ToList()
     };
 

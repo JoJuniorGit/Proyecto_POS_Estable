@@ -32,6 +32,8 @@ public partial class SalesReturnService
         Func<CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null)
     {
         ArgumentNullException.ThrowIfNull(request);
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         if (!Enum.IsDefined(request.ReasonCategory))
         {
             throw new ArgumentException("El motivo de devolución seleccionado no es válido.");
@@ -40,6 +42,49 @@ public partial class SalesReturnService
         if (!Enum.IsDefined(request.ResolutionType))
         {
             throw new ArgumentException("La modalidad de resolución de devolución no es válida.");
+        }
+
+        // Unified closure control center (cash lock): refund payout routes that hand physical cash
+        // are blocked; explicit electronic payout methods stay usable. Legacy null payout method
+        // resolves the physical cash route. Merchandise exchange inspects its payment legs
+        // (cash payouts/change are also guarded by CashDrawerService.RecordSaleChangeAsync).
+        if (request.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund)
+        {
+            if (!request.RefundPayoutMethodId.HasValue)
+            {
+                await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+            }
+            else
+            {
+                int payoutMethodId = request.RefundPayoutMethodId.Value;
+                bool payoutIsPhysicalCash = await _context.PaymentMethods
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(method => method.Id == payoutMethodId)
+                    .Select(method => (bool?)method.IsCash)
+                    .FirstOrDefaultAsync(cancellationToken) ?? false;
+                if (payoutIsPhysicalCash)
+                {
+                    await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+                }
+            }
+        }
+        else if (request.ResolutionType == SalesReturnResolutionType.MerchandiseExchange)
+        {
+            var exchangePayments = request.ExchangeOrder?.Payments;
+            if (exchangePayments is not null)
+            {
+                var exchangePaymentMethodIds = exchangePayments
+                    .Where(payment => payment is not null
+                        && (payment.Amount > 0m || payment.AmountLocal > 0m)
+                        && string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency)
+                        && payment.PaymentMethodId > 0)
+                    .Select(payment => (int?)payment.PaymentMethodId)
+                    .ToList();
+                await _shiftOperationalLockGuard.EnsureCashOperationsAllowedForPaymentMethodsAsync(
+                    exchangePaymentMethodIds,
+                    cancellationToken);
+            }
         }
 
         string? normalizedNotes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();

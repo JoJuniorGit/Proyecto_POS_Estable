@@ -365,6 +365,8 @@ public partial class SalesService
         int? actingUserId = null,
         IReadOnlyList<CheckoutChangeLegRequest>? changeLegs = null)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         // 8.187-T2 (F2a): el cierre regular delega en el núcleo compartido SIN financiamiento.
         // Comportamiento observable intacto (mismo camino, mismos gates y mismos mensajes).
         return await CompleteSaleCoreAsync(
@@ -410,6 +412,40 @@ public partial class SalesService
         // Multi-leg Change (S2): explicit change distribution; credit-sale path passes null.
         IReadOnlyList<CheckoutChangeLegRequest>? changeLegs = null)
     {
+        // Unified closure control center: every new payment leg or change leg whose catalog
+        // payment method is physical cash is blocked while the cash lock is active (all roles).
+        var cashPaymentMethodIds = new List<int?>();
+        if (payments is not null)
+        {
+            foreach (var payment in payments)
+            {
+                if (payment is not null
+                    && (payment.Amount > 0m || payment.AmountLocal > 0m)
+                    && string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency)
+                    && payment.PaymentMethodId > 0)
+                {
+                    cashPaymentMethodIds.Add(payment.PaymentMethodId);
+                }
+            }
+        }
+
+        if (changeLegs is not null)
+        {
+            foreach (var changeLeg in changeLegs)
+            {
+                if (changeLeg is not null
+                    && (changeLeg.Amount > 0m || changeLeg.AmountBsS is > 0m || changeLeg.AmountUSD is > 0m)
+                    && changeLeg.PaymentMethodId > 0)
+                {
+                    cashPaymentMethodIds.Add(changeLeg.PaymentMethodId);
+                }
+            }
+        }
+
+        await _shiftOperationalLockGuard.EnsureCashOperationsAllowedForPaymentMethodsAsync(
+            cashPaymentMethodIds,
+            cancellationToken);
+
         var correlationId = Guid.NewGuid().ToString("N");
         _logger?.LogInformation("[TX_START] CorrelationId={CorrelationId}, SaleId={SaleId}, IsolationLevel=ReadCommitted", correlationId, saleId);
 

@@ -17,6 +17,8 @@ public partial class SalesService
 {
     public async Task<SaleDto> UpdateExchangeRateAsync(int saleId, decimal exchangeRate, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         int retryAttempt = 0;
         return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -57,6 +59,8 @@ public partial class SalesService
     /// <inheritdoc />
     public async Task<int> RecalculateOnHoldSalesAsync(decimal newExchangeRate, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         if (newExchangeRate <= 0)
             return 0;
 
@@ -142,6 +146,8 @@ public partial class SalesService
 
     public async Task<SaleDto> UpdatePriceListAsync(int saleId, string priceListType, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         if (string.IsNullOrWhiteSpace(priceListType) || (priceListType != "Retail" && priceListType != "Wholesale"))
         {
             throw new ArgumentException("Tipo de lista de precios no válido. Debe ser 'Retail' o 'Wholesale'.");

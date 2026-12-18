@@ -59,6 +59,7 @@ public class SalesDbContext : DbContext
     public DbSet<SalePayment> SalePayments { get; set; } = null!;
     public DbSet<CashDrawerSession> CashDrawerSessions { get; set; } = null!;
     public DbSet<CashDrawerSessionMethodBalance> CashDrawerSessionMethodBalances { get; set; } = null!;
+    public DbSet<ShiftOperationalLockAudit> ShiftOperationalLockAudits { get; set; } = null!;
     public DbSet<CashTransaction> CashTransactions { get; set; } = null!;
     public DbSet<DailyClosure> DailyClosures { get; set; } = null!;
     public DbSet<ClosureDetail> ClosureDetails { get; set; } = null!;
@@ -464,6 +465,30 @@ modelBuilder.Entity<User>().HasData(
         modelBuilder.Entity<CashDrawerSession>().Property(s => s.ClosingExchangeRate).HasColumnType("decimal(18,4)");
         modelBuilder.Entity<CashDrawerSession>().Property(s => s.OpeningBalanceUsd).HasColumnType("decimal(18,4)");
         modelBuilder.Entity<CashDrawerSession>().Property(s => s.ClosingBalanceUsd).HasColumnType("decimal(18,4)");
+
+        // Unified closure control center: shift-scoped operational locks default unlocked.
+        modelBuilder.Entity<CashDrawerSession>()
+            .Property(s => s.IsCashOperationsLocked)
+            .HasDefaultValue(false);
+        modelBuilder.Entity<CashDrawerSession>()
+            .Property(s => s.IsSalesLocked)
+            .HasDefaultValue(false);
+
+        modelBuilder.Entity<ShiftOperationalLockAudit>(entity =>
+        {
+            entity.HasKey(audit => audit.Id);
+            entity.Property(audit => audit.UserName).IsRequired().HasMaxLength(150);
+            entity.Property(audit => audit.LockType).IsRequired().HasMaxLength(20);
+            entity.Property(audit => audit.Action).IsRequired().HasMaxLength(30);
+            entity.Property(audit => audit.Reason).HasMaxLength(500);
+
+            entity.HasIndex(audit => new { audit.SessionId, audit.TimestampUtc })
+                .HasDatabaseName("IX_ShiftOperationalLockAudits_SessionId_TimestampUtc");
+            entity.HasIndex(audit => audit.TimestampUtc)
+                .HasDatabaseName("IX_ShiftOperationalLockAudits_TimestampUtc");
+            entity.HasIndex(audit => new { audit.LockType, audit.Action })
+                .HasDatabaseName("IX_ShiftOperationalLockAudits_LockType_Action");
+        });
 
         // 8.212-WU1: one row per physical payment method in the session snapshot.
         modelBuilder.Entity<CashDrawerSessionMethodBalance>(entity =>

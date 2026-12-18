@@ -22,13 +22,45 @@ public partial class SalesService
 
     public async Task<SaleDto> HoldSaleAsync(int saleId, HoldSaleRequestDto request, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+        ArgumentNullException.ThrowIfNull(request);
+
+        // Initial hold payments are new sale payment legs: physical cash methods are blocked by
+        // the cash lock; customer credit pockets (non-cash) stay allowed.
+        var initialCashMethodIds = new List<int?>();
+        if (request.InitialPayment is { } singleInitial
+            && (singleInitial.AmountUSD > 0m || singleInitial.AmountBsS > 0m)
+            && string.IsNullOrWhiteSpace(singleInitial.CustomerCreditCurrency)
+            && singleInitial.PaymentMethodId > 0)
+        {
+            initialCashMethodIds.Add(singleInitial.PaymentMethodId);
+        }
+
+        if (request.InitialPayments is not null)
+        {
+            foreach (var initialPayment in request.InitialPayments)
+            {
+                if (initialPayment is not null
+                    && (initialPayment.AmountUSD > 0m || initialPayment.AmountBsS > 0m)
+                    && string.IsNullOrWhiteSpace(initialPayment.CustomerCreditCurrency)
+                    && initialPayment.PaymentMethodId > 0)
+                {
+                    initialCashMethodIds.Add(initialPayment.PaymentMethodId);
+                }
+            }
+        }
+
+        await _shiftOperationalLockGuard.EnsureCashOperationsAllowedForPaymentMethodsAsync(
+            initialCashMethodIds,
+            cancellationToken);
+
         // 8.211-T3c3b2 (S7): Single hold support is deferred; reject before any hold mutation.
         var monetaryProfile = await ResolveMonetaryProfileSnapshotAsync(cancellationToken);
         EnsureSupportedCheckoutMonetaryProfile(monetaryProfile, allowSingle: false);
 
         var paymentsToProcess = new List<AddPaymentRequestDto>();
-        if (request.InitialPayment != null) paymentsToProcess.Add(request.InitialPayment);
-        if (request.InitialPayments != null && request.InitialPayments.Any()) paymentsToProcess.AddRange(request.InitialPayments);
+        if (request.InitialPayment is { } initialPaymentToProcess) paymentsToProcess.Add(initialPaymentToProcess);
+        if (request.InitialPayments is { Count: > 0 } initialPaymentsToProcess) paymentsToProcess.AddRange(initialPaymentsToProcess);
 
         foreach (var precheckPayment in paymentsToProcess)
         {
@@ -547,6 +579,8 @@ public partial class SalesService
 
     public async Task<SaleDto> UpdateSaleItemsAsync(int saleId, UpdateSaleItemsRequestDto request, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         int updateRetryAttempt = 0;
         var updatedSale = await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
         {

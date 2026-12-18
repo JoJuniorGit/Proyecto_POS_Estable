@@ -38,6 +38,7 @@ public partial class CustomerCreditService : ICustomerCreditService
     private readonly ICurrencyRateService? _currencyRateService;
     private readonly ITimeZoneProvider? _timeZoneProvider;
     private readonly ILogger<CustomerCreditService>? _logger;
+    private readonly IShiftOperationalLockGuard _shiftOperationalLockGuard;
 
     public CustomerCreditService(
         SalesDbContext context,
@@ -47,7 +48,8 @@ public partial class CustomerCreditService : ICustomerCreditService
         IMonetaryProfileService? monetaryProfileService = null,
         ICurrencyRateService? currencyRateService = null,
         ITimeZoneProvider? timeZoneProvider = null,
-        ILogger<CustomerCreditService>? logger = null)
+        ILogger<CustomerCreditService>? logger = null,
+        IShiftOperationalLockGuard? shiftOperationalLockGuard = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _cashDrawerService = cashDrawerService ?? throw new ArgumentNullException(nameof(cashDrawerService));
@@ -57,6 +59,7 @@ public partial class CustomerCreditService : ICustomerCreditService
         _currencyRateService = currencyRateService;
         _timeZoneProvider = timeZoneProvider;
         _logger = logger;
+        _shiftOperationalLockGuard = shiftOperationalLockGuard ?? new ShiftOperationalLockGuard(_context);
     }
 
     internal sealed record PocketProfileContext(

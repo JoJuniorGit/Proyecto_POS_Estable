@@ -12,6 +12,8 @@ public partial class SalesService
 {
     public async Task<SaleDto> ClaimSaleAsync(int saleId, SaleClaimAction action, int? actingUserId, CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         if (action == SaleClaimAction.None)
         {
             throw new ArgumentException("La acción de reclamo debe ser Editing o Checkout.");
@@ -57,6 +59,8 @@ public partial class SalesService
 
     public async Task<SaleDto> ReleaseSaleAsync(int saleId, int? actingUserId, bool force = false, CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         var sale = await GetSaleEntityAsync(saleId);
 
         if (sale.ClaimedByUserId != null && !force && sale.ClaimedByUserId != actingUserId)

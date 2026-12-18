@@ -127,6 +127,10 @@ public static class ServiceCollectionExtensions
         builder.Services.AddScoped<IMonetaryPaymentMethodSeeder, Sales.Module.Services.MonetaryPaymentMethodSeeder>();
         builder.Services.AddScoped<Sales.Module.Interfaces.IHoldOrderNotifier, Backend.API.Services.SignalRStoreEventNotifier>();
         builder.Services.AddScoped<Sales.Module.Interfaces.ISalesClaimNotifier, Backend.API.Services.SignalRStoreEventNotifier>();
+        // Unified closure control center: shift-scoped operational lock guard + live fan-out.
+        builder.Services.AddScoped<Sales.Module.Interfaces.IShiftOperationalLockGuard, Sales.Module.Services.ShiftOperationalLockGuard>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.IShiftOperationalLockService, Sales.Module.Services.ShiftOperationalLockService>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.IShiftOperationalLockNotifier, Backend.API.Services.SignalRStoreEventNotifier>();
         var managementClaimLeaseSeconds = builder.Configuration.GetValue<int?>("Claims:LeaseSeconds") ?? 90;
         var managementClaimLeaseDuration = TimeSpan.FromSeconds(Math.Max(15, managementClaimLeaseSeconds));
         builder.Services.AddScoped<Sales.Module.Interfaces.IManagementClaimService>(sp =>

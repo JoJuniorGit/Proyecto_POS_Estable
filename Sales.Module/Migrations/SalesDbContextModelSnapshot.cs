@@ -461,6 +461,12 @@ namespace Sales.Module.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("CashLockedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("CashLockedByUserId")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("ClosedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -473,6 +479,16 @@ namespace Sales.Module.Migrations
                     b.Property<decimal?>("ClosingExchangeRate")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<bool>("IsCashOperationsLocked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("IsSalesLocked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime>("OpenedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -484,6 +500,12 @@ namespace Sales.Module.Migrations
 
                     b.Property<decimal>("OpeningExchangeRate")
                         .HasColumnType("decimal(18,4)");
+
+                    b.Property<DateTime?>("SalesLockedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("SalesLockedByUserId")
+                        .HasColumnType("integer");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
@@ -2355,6 +2377,56 @@ namespace Sales.Module.Migrations
                         .HasDatabaseName("IX_SalesReturnItems_SalesReturnId");
 
                     b.ToTable("SalesReturnItems");
+                });
+
+            modelBuilder.Entity("Sales.Module.Entities.ShiftOperationalLockAudit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("LockType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<int>("SessionId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("TimestampUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TimestampUtc")
+                        .HasDatabaseName("IX_ShiftOperationalLockAudits_TimestampUtc");
+
+                    b.HasIndex("LockType", "Action")
+                        .HasDatabaseName("IX_ShiftOperationalLockAudits_LockType_Action");
+
+                    b.HasIndex("SessionId", "TimestampUtc")
+                        .HasDatabaseName("IX_ShiftOperationalLockAudits_SessionId_TimestampUtc");
+
+                    b.ToTable("ShiftOperationalLockAudits");
                 });
 
             modelBuilder.Entity("Sales.Module.Entities.CashDrawerSessionMethodBalance", b =>

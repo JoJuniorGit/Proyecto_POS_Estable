@@ -9,7 +9,7 @@ namespace Sales.Module.Services;
 
 public partial class CashDrawerService
 {
-    public Task<CashTransactionResponseDto> AddTransactionAsync(
+    public async Task<CashTransactionResponseDto> AddTransactionAsync(
         int sessionId,
         CashTransactionType type,
         CashTransactionSource source,
@@ -23,7 +23,15 @@ public partial class CashDrawerService
         CancellationToken cancellationToken = default,
         CashTransactionIdempotency? idempotency = null,
         string? resolvedCurrencyCode = null)
-        => AddTransactionCoreAsync(
+    {
+        // Opening/Closing snapshots belong to the internal open/close/rollover lifecycle and must
+        // keep working while the cash lock is active; every other physical movement is guarded.
+        if (isPhysicalCash && source is not (CashTransactionSource.Opening or CashTransactionSource.Closing))
+        {
+            await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+        }
+
+        return await AddTransactionCoreAsync(
             sessionId: sessionId,
             type: type,
             source: source,
@@ -39,12 +47,13 @@ public partial class CashDrawerService
             cancellationToken: cancellationToken,
             idempotency: idempotency,
             resolvedCurrencyCode: resolvedCurrencyCode);
+    }
 
     /// <summary>
     /// Variante con referencia de pago para movimientos manuales de caja: normaliza/valida la
     /// referencia contra PaymentMethod.RequiresReference y la persiste recortada en el movimiento.
     /// </summary>
-    public Task<CashTransactionResponseDto> AddTransactionWithReferenceAsync(
+    public async Task<CashTransactionResponseDto> AddTransactionWithReferenceAsync(
         int sessionId,
         CashTransactionType type,
         CashTransactionSource source,
@@ -59,7 +68,13 @@ public partial class CashDrawerService
         CancellationToken cancellationToken = default,
         CashTransactionIdempotency? idempotency = null,
         string? resolvedCurrencyCode = null)
-        => AddTransactionCoreAsync(
+    {
+        if (isPhysicalCash && source is not (CashTransactionSource.Opening or CashTransactionSource.Closing))
+        {
+            await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+        }
+
+        return await AddTransactionCoreAsync(
             sessionId: sessionId,
             type: type,
             source: source,
@@ -75,6 +90,7 @@ public partial class CashDrawerService
             cancellationToken: cancellationToken,
             idempotency: idempotency,
             resolvedCurrencyCode: resolvedCurrencyCode);
+    }
 
     private async Task<CashTransactionResponseDto> AddTransactionCoreAsync(
         int sessionId,
@@ -362,6 +378,9 @@ public partial class CashDrawerService
         decimal pendingCashIncomeBsS = 0m,
         CancellationToken cancellationToken = default)
     {
+        // Change is always a physical cash payout from the drawer.
+        await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+
         if (changeBsS <= 0m)
         {
             throw new ArgumentException("El vuelto debe ser mayor a cero.", nameof(changeBsS));

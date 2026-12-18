@@ -46,6 +46,19 @@ public partial class SalesService
 
         var tenderLines = ExtractRequestedTenderLines(request);
 
+        // Unified closure control center: a CxC collection with any physical-cash tender leg is
+        // blocked by the cash lock; electronic-only and credit-pocket collections stay allowed.
+        var cashTenderMethodIds = tenderLines
+            .Where(line => line.PaymentMethodId.HasValue
+                && line.PaymentMethodId.Value > 0
+                && (line.AmountUSD > 0m || line.AmountLocal > 0m)
+                && string.IsNullOrWhiteSpace(line.CustomerCreditCurrency))
+            .Select(line => line.PaymentMethodId)
+            .ToList();
+        await _shiftOperationalLockGuard.EnsureCashOperationsAllowedForPaymentMethodsAsync(
+            cashTenderMethodIds,
+            cancellationToken);
+
         if (!string.IsNullOrWhiteSpace(request.IdempotencyKey) && request.IdempotencyKey.Trim().Length > 100)
         {
             throw new ArgumentException("La clave de idempotencia del abono excede la longitud máxima permitida (100 caracteres).");
@@ -462,6 +475,21 @@ public partial class SalesService
                     .Select(p => new { p.Id, p.CustomerId, p.BatchId })
                     .FirstOrDefaultAsync(cancellationToken)
                     ?? throw new KeyNotFoundException($"Abono CxC #{paymentId} no encontrado.");
+
+                // Unified closure control center: voiding a payment that reversed physical cash is
+                // a cash operation; electronic-only reversals remain usable while cash is locked.
+                bool targetHasPhysicalCashReversal = await (seed.BatchId.HasValue
+                        ? _context.ReceivablePayments.Where(p => p.BatchId == seed.BatchId.Value)
+                        : _context.ReceivablePayments.Where(p => p.Id == paymentId))
+                    .AnyAsync(
+                        p => p.CashTransactionId.HasValue
+                            && p.CashTransaction != null
+                            && p.CashTransaction.IsPhysicalCash,
+                        cancellationToken);
+                if (targetHasPhysicalCashReversal)
+                {
+                    await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+                }
 
                 if (_context.Database.IsNpgsql())
                 {

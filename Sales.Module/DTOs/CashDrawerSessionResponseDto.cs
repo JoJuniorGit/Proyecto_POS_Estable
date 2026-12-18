@@ -43,6 +43,17 @@ public sealed record CashDrawerSessionResponseDto
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<CurrencySessionSummaryDto>? CurrencySummaries { get; init; }
+
+    // Unified closure control center (S3): shift-scoped operational lock state exposed on every
+    // active-session read. Additive properties keep legacy JSON field assertions working.
+    public bool IsCashOperationsLocked { get; init; }
+    public DateTime? CashLockedAtUtc { get; init; }
+    public int? CashLockedByUserId { get; init; }
+    public string? CashLockedByName { get; init; }
+    public bool IsSalesLocked { get; init; }
+    public DateTime? SalesLockedAtUtc { get; init; }
+    public int? SalesLockedByUserId { get; init; }
+    public string? SalesLockedByName { get; init; }
 }
 
 /// <summary>
@@ -58,4 +69,12 @@ public sealed record CashDrawerSessionHeaderDto
     public decimal OpeningBalanceLocal { get; init; }
     public decimal OpeningBalanceUsd { get; init; }
     public decimal OpeningExchangeRate { get; init; }
+    public bool IsCashOperationsLocked { get; init; }
+    public DateTime? CashLockedAtUtc { get; init; }
+    public int? CashLockedByUserId { get; init; }
+    public string? CashLockedByName { get; init; }
+    public bool IsSalesLocked { get; init; }
+    public DateTime? SalesLockedAtUtc { get; init; }
+    public int? SalesLockedByUserId { get; init; }
+    public string? SalesLockedByName { get; init; }
 }

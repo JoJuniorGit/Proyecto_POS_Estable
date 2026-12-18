@@ -36,6 +36,7 @@ public partial class SalesService
         Func<CreditOverLimitAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeCreditAuthorization = null)
     {
         ArgumentNullException.ThrowIfNull(request);
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
 
         // S3 (#13): elevated roles (Admin/Manager) complete an over-limit credit sale directly,
         // matching the manual-price direct-override rule. The persisted role resolves fail-closed.

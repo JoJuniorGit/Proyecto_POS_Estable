@@ -368,6 +368,33 @@ public class GlobalExceptionHandlerMiddleware
             return;
         }
 
+        if (exception is Sales.Module.Exceptions.ShiftOperationalLockedException shiftLockedEx)
+        {
+            AppLogger.LogWarn($"Handled ShiftOperationalLockedException (423) in Request: {requestPath} - {shiftLockedEx.Message}", nameof(GlobalExceptionHandlerMiddleware));
+            if (context.Response.HasStarted)
+            {
+                return;
+            }
+
+            context.Response.ContentType = "application/problem+json";
+            context.Response.StatusCode = 423;
+            var traceId = System.Diagnostics.Activity.Current?.Id ?? context.TraceIdentifier;
+            var payload = new Dictionary<string, object?>
+            {
+                ["type"] = "https://httpstatuses.com/423",
+                ["title"] = "Locked",
+                ["status"] = 423,
+                ["error"] = shiftLockedEx.Code,
+                ["code"] = shiftLockedEx.Code,
+                ["message"] = shiftLockedEx.Message,
+                ["detail"] = shiftLockedEx.Message,
+                ["instance"] = requestPath,
+                ["traceId"] = traceId
+            };
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload));
+            return;
+        }
+
         if (exception is InvalidOperationException)
         {
             AppLogger.LogWarn($"Handled InvalidOperationException (409) in Request: {requestPath} - {exception.Message}", nameof(GlobalExceptionHandlerMiddleware));

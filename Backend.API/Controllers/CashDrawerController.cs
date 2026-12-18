@@ -11,7 +11,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Core.DTOs;
 using Core.Interfaces;
-using Core.Helpers;
 using Backend.API.Attributes;
 using Backend.API.Services;
 
@@ -23,6 +22,10 @@ namespace Backend.API.Controllers;
 [Route("api/[controller]")]
 public class CashDrawerController : ControllerBase
 {
+    // Unified closure control center (S8): monetary drawer closing is consolidated in Cierre Diario.
+    public const string LegacyCloseRetiredMessage =
+        "El cierre de caja y dinero se realiza únicamente desde la sección de Cierre Diario.";
+
     private readonly ICashDrawerService _cashDrawerService;
     private readonly ISystemSettingsService _settingsService;
     private readonly IInventoryService _inventoryService;
@@ -93,6 +96,14 @@ public class CashDrawerController : ControllerBase
                     ClosingBalanceUsd = null,
                     CurrencySummaries = null,
                     PhysicalMethodBalances = null,
+                    IsCashOperationsLocked = header.IsCashOperationsLocked,
+                    CashLockedAtUtc = header.CashLockedAtUtc,
+                    CashLockedByUserId = header.CashLockedByUserId,
+                    CashLockedByName = header.CashLockedByName,
+                    IsSalesLocked = header.IsSalesLocked,
+                    SalesLockedAtUtc = header.SalesLockedAtUtc,
+                    SalesLockedByUserId = header.SalesLockedByUserId,
+                    SalesLockedByName = header.SalesLockedByName,
                     Transactions = null!
                 };
                 return Ok(await MapLocalTimesAsync(lean, cancellationToken));
@@ -148,38 +159,6 @@ public class CashDrawerController : ControllerBase
             PhysicalMethodBalances = null,
             Transactions = null!
         };
-
-    // Model A (S3) + S1 blind closure: manual drawer close is restricted to Admin/Manager (and
-    // claim-only Supervisor/recovery role). A live user row is authoritative and must be active
-    // Admin/Manager; Cashier is rejected even when CanCloseCashDrawer is true. Only an
-    // indeterminate legacy construction without a resolvable actor keeps the role-attribute gate.
-    private async Task<bool> CanCloseCashDrawerLiveAsync(CancellationToken cancellationToken)
-    {
-        var role = ClosureAuthorizationPolicy.Assess(User, _currentUserService.UserRole);
-        if (role.IsSupervisor)
-        {
-            return true;
-        }
-
-        if (role.HasRoleIdentity && !role.IsElevated)
-        {
-            return false;
-        }
-
-        string? actorId = ClosureAuthorizationPolicy.ResolveActorId(_currentUserService.UserId, User);
-        if (!int.TryParse(actorId, out int authUserId))
-        {
-            return true;
-        }
-
-        var user = await _userService.GetUserAsync(authUserId, cancellationToken);
-        if (user is null || !user.IsActive)
-        {
-            return false;
-        }
-
-        return user.Role is Core.Entities.UserRole.Admin or Core.Entities.UserRole.Manager;
-    }
 
     private bool RequireLifecycleIdempotencyKey()
     {
@@ -256,75 +235,17 @@ public class CashDrawerController : ControllerBase
         }
     }
 
+    // Any authenticated caller reaches the retired endpoint and receives the clean 409
+    // (no role filter can mask the retirement behind a 403).
     [RequireSecurityStampValidation]
-    [Authorize(Roles = ClosureAuthorizationPolicy.ManualCloseRoles)]
     [HttpPost("close")]
-    public async Task<ActionResult<CashDrawerSessionResponseDto>> CloseSessionAsync([FromBody] CloseSessionRequest request, CancellationToken cancellationToken)
+    public Task<ActionResult<CashDrawerSessionResponseDto>> CloseSessionAsync([FromBody] CloseSessionRequest request, CancellationToken cancellationToken)
     {
-        // Model A (S3): live per-user permission checked against the database at this HTTP
-        // boundary only (never the JWT snapshot, never inside the drawer/closure services).
-        if (!await CanCloseCashDrawerLiveAsync(cancellationToken))
-        {
-            return this.ApiForbidden("Acceso denegado: no tiene permisos para cerrar la caja.");
-        }
-
-        if (request.NextOpeningFundLocal is < 0m || request.NextOpeningFundUsd is < 0m)
-        {
-            return this.ApiBadRequest("El fondo de apertura del turno siguiente no puede ser negativo.");
-        }
-
-        // SRE-10: idempotencia opcional para reintentos de red del cierre.
-        string requestPath = "/api/cashdrawer/close";
-        string bodyJson = _idempotencyResolver.GetActorUserId() + "|" + System.Text.Json.JsonSerializer.Serialize(request);
-        var idempotency = await _idempotencyResolver.ResolveWithPolicyAsync(
-            this,
-            requestPath,
-            bodyJson,
-            RequireLifecycleIdempotencyKey());
-        if (idempotency.ShouldStop) return idempotency.BlockingResult!;
-
-        try
-        {
-            // 8.168 (SEC-04-RES): anclar la tasa de cierre al valor oficial BCV cuando existe.
-            decimal anchoredRate = await ResolveAnchoredRateAsync(request.CurrentExchangeRate, referenceId: 0, cancellationToken: cancellationToken);
-            var tz = await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
-            var sessionIdempotency = BuildSessionIdempotency(idempotency, requestPath, tz);
-
-            // Model A (S2): both funds null keeps the legacy overload (and its stay-closed
-            // behavior) byte-compatible; either fund present opens the next session clean.
-            var session = request.NextOpeningFundLocal.HasValue || request.NextOpeningFundUsd.HasValue
-                ? await _cashDrawerService.CloseSessionAsync(
-                    request.ActualClosingBalanceLocal,
-                    anchoredRate,
-                    request.ActualClosingBalanceUsd,
-                    request.NextOpeningFundLocal,
-                    request.NextOpeningFundUsd,
-                    cancellationToken,
-                    request.ExpectedSessionId,
-                    sessionIdempotency)
-                : await _cashDrawerService.CloseSessionAsync(
-                    request.ActualClosingBalanceLocal,
-                    anchoredRate,
-                    actualClosingBalanceUsd: request.ActualClosingBalanceUsd,
-                    cancellationToken: cancellationToken,
-                    expectedSessionId: request.ExpectedSessionId,
-                    idempotency: sessionIdempotency);
-            var mapped = MapLocalTimes(session, tz);
-            await NotifyCashDrawerChangedAsync(mapped.Id, cancellationToken);
-            if (sessionIdempotency is not null && HttpContext?.Response?.Headers != null)
-            {
-                HttpContext.Response.Headers["X-Cache-Lookup"] = "MISS";
-            }
-            return Ok(mapped);
-        }
-        catch (Sales.Module.Exceptions.CashDrawerSessionConflictException ex)
-        {
-            return this.ApiConflict(ex.Message);
-        }
-        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
-        {
-            return await _idempotencyResolver.HandleCollisionAsync(this, ex, requestPath, idempotency.Key, idempotency.PayloadHash);
-        }
+        // Unified closure control center (S8): the legacy monetary close endpoint is retired for
+        // every caller (no permission, idempotency or session mutation runs). The internal
+        // CashDrawerService.CloseSessionAsync and Daily Closure rollover remain intact.
+        var conflict = this.ApiConflict(LegacyCloseRetiredMessage);
+        return Task.FromResult<ActionResult<CashDrawerSessionResponseDto>>(conflict);
     }
 
     private CashDrawerSessionIdempotency? BuildSessionIdempotency(

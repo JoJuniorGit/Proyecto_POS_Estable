@@ -50,6 +50,7 @@ public partial class SalesReturnService : ISalesReturnService
     private readonly ISalesClaimNotifier? _salesClaimNotifier;
     private readonly IHoldOrderNotifier? _holdOrderNotifier;
     private readonly ILogger<SalesReturnService>? _logger;
+    private readonly IShiftOperationalLockGuard _shiftOperationalLockGuard;
 
     public SalesReturnService(
         SalesDbContext context,
@@ -63,7 +64,8 @@ public partial class SalesReturnService : ISalesReturnService
         ITimeZoneProvider? timeZoneProvider = null,
         ISalesClaimNotifier? salesClaimNotifier = null,
         IHoldOrderNotifier? holdOrderNotifier = null,
-        ILogger<SalesReturnService>? logger = null)
+        ILogger<SalesReturnService>? logger = null,
+        IShiftOperationalLockGuard? shiftOperationalLockGuard = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _inventoryService = inventoryService ?? throw new ArgumentNullException(nameof(inventoryService));
@@ -77,6 +79,7 @@ public partial class SalesReturnService : ISalesReturnService
         _salesClaimNotifier = salesClaimNotifier;
         _holdOrderNotifier = holdOrderNotifier;
         _logger = logger;
+        _shiftOperationalLockGuard = shiftOperationalLockGuard ?? new ShiftOperationalLockGuard(_context);
     }
 
     public async Task<int> GetReturnWindowDaysAsync(CancellationToken cancellationToken = default)

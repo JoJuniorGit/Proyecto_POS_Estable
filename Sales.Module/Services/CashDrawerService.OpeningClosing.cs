@@ -12,7 +12,7 @@ public partial class CashDrawerService
     /// <inheritdoc />
     public async Task<CashDrawerSessionHeaderDto?> GetActiveSessionHeaderAsync(CancellationToken cancellationToken = default)
     {
-        return await _context.CashDrawerSessions
+        var header = await _context.CashDrawerSessions
             .AsNoTracking()
             .Where(s => s.Status == CashDrawerStatus.Open)
             .Select(s => new CashDrawerSessionHeaderDto
@@ -22,9 +22,57 @@ public partial class CashDrawerService
                 Status = s.Status,
                 OpeningBalanceLocal = s.OpeningBalanceLocal,
                 OpeningBalanceUsd = s.OpeningBalanceUsd,
-                OpeningExchangeRate = s.OpeningExchangeRate
+                OpeningExchangeRate = s.OpeningExchangeRate,
+                IsCashOperationsLocked = s.IsCashOperationsLocked,
+                CashLockedAtUtc = s.CashLockedAtUtc,
+                CashLockedByUserId = s.CashLockedByUserId,
+                IsSalesLocked = s.IsSalesLocked,
+                SalesLockedAtUtc = s.SalesLockedAtUtc,
+                SalesLockedByUserId = s.SalesLockedByUserId
             })
             .FirstOrDefaultAsync(cancellationToken);
+
+        if (header is null)
+        {
+            return null;
+        }
+
+        var (cashLockedByName, salesLockedByName) = await ResolveLockedByNamesAsync(
+            header.CashLockedByUserId,
+            header.SalesLockedByUserId,
+            cancellationToken);
+
+        return header with
+        {
+            CashLockedByName = cashLockedByName,
+            SalesLockedByName = salesLockedByName
+        };
+    }
+
+    private async Task<(string? CashLockedByName, string? SalesLockedByName)> ResolveLockedByNamesAsync(
+        int? cashLockedByUserId,
+        int? salesLockedByUserId,
+        CancellationToken cancellationToken)
+    {
+        var userIds = new[] { cashLockedByUserId, salesLockedByUserId }
+            .Where(userId => userId.HasValue)
+            .Select(userId => userId!.Value)
+            .Distinct()
+            .ToList();
+        if (userIds.Count == 0)
+        {
+            return (null, null);
+        }
+
+        var names = await _context.Users
+            .AsNoTracking()
+            .Where(user => userIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.Name })
+            .ToDictionaryAsync(user => user.Id, user => user.Name, cancellationToken);
+
+        return (
+            cashLockedByUserId.HasValue ? names.GetValueOrDefault(cashLockedByUserId.Value) : null,
+            salesLockedByUserId.HasValue ? names.GetValueOrDefault(salesLockedByUserId.Value) : null);
     }
 
     private async Task<CashDrawerSession?> LoadActiveSessionEntityAsync(CancellationToken cancellationToken = default)
@@ -73,13 +121,19 @@ public partial class CashDrawerService
         var (totalIncomeLocal, totalExpenseLocal) = await GetPhysicalSessionTotalsAsync(session.Id, cancellationToken);
         var methodBalances = await _balances.GetPhysicalMethodBalancesAsync(session.Id, cancellationToken);
         var currencySummaries = await GetCurrencySummaryProjectionAsync(session, cancellationToken);
+        var (cashLockedByName, salesLockedByName) = await ResolveLockedByNamesAsync(
+            session.CashLockedByUserId,
+            session.SalesLockedByUserId,
+            cancellationToken);
         return MapSession(session) with
         {
             Transactions = transactions,
             TotalPhysicalIncomeLocal = totalIncomeLocal,
             TotalPhysicalExpenseLocal = totalExpenseLocal,
             PhysicalMethodBalances = methodBalances.Count == 0 ? null : methodBalances,
-            CurrencySummaries = currencySummaries
+            CurrencySummaries = currencySummaries,
+            CashLockedByName = cashLockedByName,
+            SalesLockedByName = salesLockedByName
         };
     }
 

@@ -13,6 +13,7 @@ using Core.DTOs;
 using Core.Entities;
 using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
@@ -69,16 +70,34 @@ public sealed class CustomerCreditPostgresTests
         return await resp.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private static async Task CloseShiftAsync(HttpClient client, decimal closingLocal, decimal closingUsd)
+    private static async Task CloseShiftAsync(
+        AuthorizationEndToEndApplication app,
+        HttpClient client,
+        decimal closingLocal,
+        decimal closingUsd)
     {
-        using var req = PostJsonWithIdempotency("/api/cashdrawer/close", new
+        // Unified closure control center (S8): the legacy HTTP close route is retired for every
+        // caller; it must answer 409 with the exact Cierre Diario message without closing.
+        using (var legacyReq = PostJsonWithIdempotency("/api/cashdrawer/close", new
         {
             actualClosingBalanceLocal = closingLocal,
             actualClosingBalanceUsd = closingUsd,
             currentExchangeRate = Rate
-        });
-        using var resp = await client.SendAsync(req);
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        }))
+        using (var legacyResp = await client.SendAsync(legacyReq))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, legacyResp.StatusCode);
+            var legacyProblem = await legacyResp.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+            Assert.Equal(
+                "El cierre de caja y dinero se realiza únicamente desde la sección de Cierre Diario.",
+                legacyProblem.GetProperty("detail").GetString());
+        }
+
+        // Internal drawer closing remains intact for Daily Closure rollover; close the shift here
+        // to keep this customer-credit scenario deterministic (no automatic next-shift opening).
+        using var scope = app.Factory.Services.CreateScope();
+        var drawer = scope.ServiceProvider.GetRequiredService<ICashDrawerService>();
+        await drawer.CloseSessionAsync(closingLocal, Rate, actualClosingBalanceUsd: closingUsd);
     }
 
     private static async Task<Customer> SeedCustomerAsync(AuthorizationEndToEndApplication app, bool creditEnabled = true)
@@ -655,7 +674,7 @@ public sealed class CustomerCreditPostgresTests
             await db.SaveChangesAsync();
         }
 
-        await CloseShiftAsync(adminHttp, closingLocal: 300m, closingUsd: 10m);
+        await CloseShiftAsync(app, adminHttp, closingLocal: 300m, closingUsd: 10m);
 
         // 3. Sin caja abierta: anular advAcrossClose debe fallar con 409 Conflict
         using (var noShiftReq = PostJsonWithIdempotency($"/api/customer-credit/advances/{advAcrossClose.Lot.Id}/void",

@@ -82,6 +82,7 @@ public class PettyCashService : IPettyCashService
     // working. Null preserves the legacy Dual USD/VES behavior (Bs.S drawer, BCV rate).
     private readonly IMonetaryProfileService? _monetaryProfileService;
     private readonly ICurrencyRateService? _currencyRateService;
+    private readonly IShiftOperationalLockGuard _shiftOperationalLockGuard;
 
     public PettyCashService(
         SalesDbContext context,
@@ -90,7 +91,8 @@ public class PettyCashService : IPettyCashService
         ISystemSettingsService? settingsService = null,
         ILogger<PettyCashService>? logger = null,
         IMonetaryProfileService? monetaryProfileService = null,
-        ICurrencyRateService? currencyRateService = null)
+        ICurrencyRateService? currencyRateService = null,
+        IShiftOperationalLockGuard? shiftOperationalLockGuard = null)
     {
         _context = context;
         _cashDrawerService = cashDrawerService;
@@ -99,6 +101,7 @@ public class PettyCashService : IPettyCashService
         _logger = logger;
         _monetaryProfileService = monetaryProfileService;
         _currencyRateService = currencyRateService;
+        _shiftOperationalLockGuard = shiftOperationalLockGuard ?? new ShiftOperationalLockGuard(_context);
     }
 
     /// <summary>
@@ -125,6 +128,7 @@ public class PettyCashService : IPettyCashService
         Func<PettyCashAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null)
     {
         ArgumentNullException.ThrowIfNull(request);
+        await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
 
         if (request.Amount <= 0m)
         {
@@ -394,6 +398,8 @@ public class PettyCashService : IPettyCashService
         Func<PettyCashAuthorizationInput, CancellationToken, Task<ConsumeAuthorizationResult>>? consumeAuthorization = null,
         string? idempotencyKey = null)
     {
+        await _shiftOperationalLockGuard.EnsureCashOperationsAllowedAsync(cancellationToken);
+
         string cancellationReason = NormalizeRequired(reason, 500, "El motivo de la anulación del gasto es obligatorio y no puede exceder 500 caracteres.");
 
         if (actingUserId is null)

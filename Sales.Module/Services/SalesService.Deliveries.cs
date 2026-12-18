@@ -47,6 +47,8 @@ public partial class SalesService
         byte[]? idempotencyPayloadHash = null,
         string? requestPath = null)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         var effectiveClaimContext = claimContext ?? new ClaimExecutionContext { ActingUserId = actingUserId };
         var strategy = _context.Database.CreateExecutionStrategy();
         var isRetry = false;

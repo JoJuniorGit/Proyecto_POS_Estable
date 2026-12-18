@@ -44,11 +44,19 @@ public class Lote21CashDrawerLeanReadsTests
         Assert.Equal(
             new[]
             {
+                "CashLockedAtUtc",
+                "CashLockedByName",
+                "CashLockedByUserId",
                 "Id",
+                "IsCashOperationsLocked",
+                "IsSalesLocked",
                 "OpenedAt",
                 "OpeningBalanceLocal",
                 "OpeningBalanceUsd",
                 "OpeningExchangeRate",
+                "SalesLockedAtUtc",
+                "SalesLockedByName",
+                "SalesLockedByUserId",
                 "Status"
             },
             properties);

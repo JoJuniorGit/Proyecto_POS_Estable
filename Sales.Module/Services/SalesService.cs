@@ -46,6 +46,8 @@ public partial class SalesService : ISalesService
     // the historical BCV behavior and fails closed when a manual pair is actually requested.
     private readonly ICurrencyRateService? _currencyRateService;
     private readonly ICustomerCreditService? _customerCreditService;
+    // Unified closure control center: authoritative shift operational lock guard (sales/cash).
+    private readonly IShiftOperationalLockGuard _shiftOperationalLockGuard;
     // Lote 12 (S9): TTL configurado de idempotencia; el fallback sin registro es 24 h.
     private readonly TimeSpan _idempotencyTtl;
     // 8.149 (SEC-02): mensaje único para ambos puntos de mutación de ítems de venta
@@ -68,7 +70,8 @@ public partial class SalesService : ISalesService
         Sales.Module.Interfaces.ISalesClaimNotifier salesClaimNotifier,
         ICustomerCreditService customerCreditService,
         Sales.Module.Services.IdempotencyTtl idempotencyTtl,
-        ITimeZoneProvider timeZoneProvider)
+        ITimeZoneProvider timeZoneProvider,
+        IShiftOperationalLockGuard shiftOperationalLockGuard)
         : this(
             context,
             inventoryService,
@@ -85,7 +88,8 @@ public partial class SalesService : ISalesService
             customerCreditService,
             idempotencyTtl,
             timeZoneProvider,
-            allowOptionalDependencies: true)
+            allowOptionalDependencies: true,
+            shiftOperationalLockGuard: shiftOperationalLockGuard)
     {
         ArgumentNullException.ThrowIfNull(inventoryService);
         ArgumentNullException.ThrowIfNull(domainEventDispatcher);
@@ -101,6 +105,7 @@ public partial class SalesService : ISalesService
         ArgumentNullException.ThrowIfNull(customerCreditService);
         ArgumentNullException.ThrowIfNull(idempotencyTtl);
         ArgumentNullException.ThrowIfNull(timeZoneProvider);
+        ArgumentNullException.ThrowIfNull(shiftOperationalLockGuard);
     }
 
     internal SalesService(
@@ -119,12 +124,14 @@ public partial class SalesService : ISalesService
         ICustomerCreditService? customerCreditService = null,
         Sales.Module.Services.IdempotencyTtl? idempotencyTtl = null,
         ITimeZoneProvider? timeZoneProvider = null,
-        bool allowOptionalDependencies = true)
+        bool allowOptionalDependencies = true,
+        IShiftOperationalLockGuard? shiftOperationalLockGuard = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         _ = allowOptionalDependencies;
 
         _context = context;
+        _shiftOperationalLockGuard = shiftOperationalLockGuard ?? new ShiftOperationalLockGuard(_context);
         _history = new SalesHistoryService(context, timeZoneProvider);
         // 8.211-T3c3b1 (S4): the profile must be assigned before the anchor is built so Single
         // mode resolves identity; the optional parameter keeps historical direct compositions working.
@@ -240,6 +247,8 @@ public partial class SalesService : ISalesService
 
     public async Task<SaleDto> StartSaleAsync(int? cashierId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         // PERF-09: usa el cliente por defecto cacheado en lugar de consultar Customers por venta.
         var defaultCustomer = await _customers.GetDefaultCustomerAsync(cancellationToken);
 
@@ -419,6 +428,8 @@ public partial class SalesService : ISalesService
 
     public async Task<SaleDto> AddItemAsync(int saleId, int productId, decimal quantity, decimal exchangeRate, decimal? customUnitPriceUsd = null, decimal? customUnitPriceLocal = null, bool isPriceOverrideAuthorized = false, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default, string? idempotencyKey = null, byte[]? idempotencyPayloadHash = null, string? requestPath = null, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<ConsumeAuthorizationResult>>? consumeAuthorization = null, int? replaceSaleItemId = null)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         if (consumeAuthorization is null && (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyPayloadHash == null))
         {
             int retryAttempt = 0;
@@ -749,6 +760,8 @@ public partial class SalesService : ISalesService
 
     public async Task<SaleDto> RemoveItemAsync(int saleId, int itemId, decimal exchangeRate, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         int retryAttempt = 0;
         return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -799,6 +812,8 @@ public partial class SalesService : ISalesService
 
     public async Task<SaleDto> UpdateItemQuantityAsync(int saleId, int itemId, decimal quantity, decimal exchangeRate, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         int retryAttempt = 0;
         return await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -867,6 +882,8 @@ public partial class SalesService : ISalesService
 
     public async Task CancelSaleAsync(int saleId, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default)
     {
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+
         int cancelRetryAttempt = 0;
         bool wasCancelled = await _context.Database.CreateExecutionStrategy().ExecuteAsync(async _ =>
         {

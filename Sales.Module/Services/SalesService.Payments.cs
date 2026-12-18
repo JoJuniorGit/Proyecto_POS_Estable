@@ -81,6 +81,20 @@ public partial class SalesService
         string operationName,
         System.Threading.CancellationToken cancellationToken)
     {
+        // Unified closure control center: held-order payment mutations obey the sales lock and
+        // physical-cash legs (non-credit-pocket) obey the cash lock.
+        await _shiftOperationalLockGuard.EnsureSalesOperationsAllowedAsync(cancellationToken);
+        var cashPaymentMethodIds = payments
+            .Where(payment => payment is not null
+                && (payment.AmountUSD > 0m || payment.AmountBsS > 0m)
+                && string.IsNullOrWhiteSpace(payment.CustomerCreditCurrency)
+                && payment.PaymentMethodId > 0)
+            .Select(payment => (int?)payment.PaymentMethodId)
+            .ToList();
+        await _shiftOperationalLockGuard.EnsureCashOperationsAllowedForPaymentMethodsAsync(
+            cashPaymentMethodIds,
+            cancellationToken);
+
         // 8.211-T3c3b2 (S7): Single add-payment support is deferred; reject before any mutation.
         var monetaryProfile = await ResolveMonetaryProfileSnapshotAsync(cancellationToken);
         EnsureSupportedCheckoutMonetaryProfile(monetaryProfile, allowSingle: false);

@@ -441,7 +441,7 @@ public class AuditFindingsClosureAndDrawerTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public async Task CloseSessionAsync_WithMatchingExpectedSessionId_SucceedsAndClosesSession()
+    public async Task CloseSessionAsync_LegacyControllerRoute_ReturnsRetired409AndLeavesSessionOpen()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = CreateInventoryWithRate();
@@ -459,15 +459,19 @@ public class AuditFindingsClosureAndDrawerTests
             },
             CancellationToken.None);
 
-        var ok = Assert.IsType<OkObjectResult>(result.Result);
-        var closed = Assert.IsType<CashDrawerSessionResponseDto>(ok.Value);
-        Assert.Equal(opened.Id, closed.Id);
-        Assert.Equal(CashDrawerStatus.Closed, closed.Status);
-        Assert.Null(await drawerService.GetActiveSessionHeaderAsync());
+        var conflict = Assert.IsType<ConflictObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.Equal(CashDrawerController.LegacyCloseRetiredMessage, problem.Detail);
+        Assert.Equal(CashDrawerController.LegacyCloseRetiredMessage, problem.Extensions["message"]);
+        var stillOpen = await drawerService.GetActiveSessionHeaderAsync();
+        Assert.NotNull(stillOpen);
+        Assert.Equal(opened.Id, stillOpen!.Id);
+        Assert.Equal(0, await salesDb.IdempotentRequests.CountAsync());
     }
 
     [Fact]
-    public async Task CloseSessionAsync_WithMismatchedExpectedSessionId_Returns409ConflictWithoutClosingActiveSession()
+    public async Task CloseSessionAsync_LegacyRoute_MismatchedExpectedSessionReturnsRetired409WithoutClosingActiveSession()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = CreateInventoryWithRate();
@@ -487,7 +491,9 @@ public class AuditFindingsClosureAndDrawerTests
 
         var conflict = Assert.IsType<ConflictObjectResult>(result.Result);
         Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
-        Assert.IsType<ProblemDetails>(conflict.Value);
+        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.Equal(CashDrawerController.LegacyCloseRetiredMessage, problem.Detail);
+        Assert.Equal(CashDrawerController.LegacyCloseRetiredMessage, problem.Extensions["message"]);
 
         var stillOpen = await drawerService.GetActiveSessionHeaderAsync();
         Assert.NotNull(stillOpen);
@@ -560,7 +566,7 @@ public class AuditFindingsClosureAndDrawerTests
     }
 
     [Fact]
-    public async Task CloseSessionAsync_WithSameIdempotencyKey_ReplaysStoredDtoEvenAfterSessionIsClosed()
+    public async Task CloseSessionAsync_WithSameIdempotencyKey_ControllerRetired409_AndServiceReplayStillWorks()
     {
         using var salesDb = TestDatabaseFactory.CreateSalesDbContext();
         using var inventoryDb = CreateInventoryWithRate();
@@ -577,25 +583,34 @@ public class AuditFindingsClosureAndDrawerTests
             ExpectedSessionId = opened.Id
         };
 
+        // Controller route is retired: 409 without closing the session nor registering idempotency.
         AttachHttpContext(controller, CreatePrincipal("1", "Admin"), "/api/cashdrawer/close", "CLOSE-REPLAY-001");
-        var first = await controller.CloseSessionAsync(request, CancellationToken.None);
-        var ok = Assert.IsType<OkObjectResult>(first.Result);
-        var closed = Assert.IsType<CashDrawerSessionResponseDto>(ok.Value);
-        Assert.Equal("MISS", controller.Response.Headers["X-Cache-Lookup"].ToString());
+        var retired = await controller.CloseSessionAsync(request, CancellationToken.None);
+        var conflict = Assert.IsType<ConflictObjectResult>(retired.Result);
+        Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
+        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.Equal(CashDrawerController.LegacyCloseRetiredMessage, problem.Detail);
+        Assert.NotNull(await drawerService.GetActiveSessionHeaderAsync());
+        Assert.Equal(0, await salesDb.IdempotentRequests.CountAsync());
 
-        // Replay vía controlador (pre-check)
-        AttachHttpContext(controller, CreatePrincipal("1", "Admin"), "/api/cashdrawer/close", "CLOSE-REPLAY-001");
-        var replay = await controller.CloseSessionAsync(request, CancellationToken.None);
-        var content = Assert.IsType<ContentResult>(replay.Result);
-        Assert.Equal("HIT", controller.Response.Headers["X-Cache-Lookup"].ToString());
-        var replayedDto = JsonSerializer.Deserialize<CashDrawerSessionResponseDto>(content.Content!);
-        Assert.NotNull(replayedDto);
-        Assert.Equal(closed.Id, replayedDto!.Id);
-        Assert.Equal(CashDrawerStatus.Closed, replayedDto.Status);
-
-        // Replay directo vía servicio (simula carrera cuando la sesión ya pasó a Closed)
+        // Internal service close + idempotent replay remain intact for Daily Closure rollover and
+        // legacy service-level callers.
         string bodyJson = "1|" + JsonSerializer.Serialize(request);
         byte[] hash = IdempotencyService.ComputePayloadHash("POST", "/api/cashdrawer/close", System.Text.Encoding.UTF8.GetBytes(bodyJson));
+        var closed = await drawerService.CloseSessionAsync(
+            800m,
+            Rate,
+            actualClosingBalanceUsd: 15m,
+            CancellationToken.None,
+            expectedSessionId: opened.Id,
+            idempotency: new CashDrawerSessionIdempotency(
+                "CLOSE-REPLAY-001",
+                "/api/cashdrawer/close",
+                hash,
+                1,
+                dto => JsonSerializer.Serialize(dto)));
+        Assert.Equal(CashDrawerStatus.Closed, closed.Status);
+
         var serviceReplay = await drawerService.CloseSessionAsync(
             800m,
             Rate,
