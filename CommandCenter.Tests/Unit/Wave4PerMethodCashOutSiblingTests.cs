@@ -182,6 +182,8 @@ public sealed class Wave4PerMethodCashOutSiblingTests
             credit.VoidAdvanceAsync(advance.Lot.Id, new VoidCustomerAdvanceRequest { Reason = "Error de captura" }, admin.Id));
 
         Assert.Contains("insuficiente", ex.Message, StringComparison.OrdinalIgnoreCase);
+
+        Assert.DoesNotContain("isponible", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("anular el anticipo", ex.Message, StringComparison.OrdinalIgnoreCase);
 
         var balances = await drawer.GetPhysicalMethodBalancesAsync(session.Id);
@@ -423,6 +425,8 @@ public sealed class Wave4PerMethodCashOutSiblingTests
                 admin.Id));
 
         Assert.Contains("insuficiente", ex.Message, StringComparison.OrdinalIgnoreCase);
+
+        Assert.DoesNotContain("isponible", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("reembolsar la devolución", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(tx => tx.Source == CashTransactionSource.CreditRefund));

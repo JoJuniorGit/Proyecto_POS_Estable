@@ -600,6 +600,7 @@ public sealed class SalesReturnCashRefundTests
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             h.ReturnService.ExecuteReturnAsync(sale.Id, CashRefundRequest(sale, 2m), admin.Id, admin.Id));
         Assert.Contains("insuficiente", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("isponible", ex.Message, StringComparison.OrdinalIgnoreCase);
 
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));
@@ -947,6 +948,7 @@ public sealed class SalesReturnCashRefundTests
 
         Assert.Contains("COP", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Bs.S", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("isponible", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));
         Assert.Equal(0m, (await h.SalesDb.Receivables.AsNoTracking().SingleAsync(r => r.Id == receivable.Id)).BalanceUSD);
@@ -971,6 +973,7 @@ public sealed class SalesReturnCashRefundTests
 
         Assert.Contains("COP", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Bs.S", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("isponible", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
         Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));
     }
@@ -1437,6 +1440,7 @@ public sealed class SalesReturnCashRefundTests
                 CashRefundRequest(sale, 2m, refundPayoutMethodId: BsCashMethodId),
                 admin.Id, admin.Id));
         Assert.Contains("insuficiente", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("isponible", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
     }
 

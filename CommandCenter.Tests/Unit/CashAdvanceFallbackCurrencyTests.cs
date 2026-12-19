@@ -105,8 +105,10 @@ public class CashAdvanceFallbackCurrencyTests
                 dispensedAmount: 100m,
                 receivedPaymentMethodId: 4));
 
-        Assert.Contains("Saldo de efectivo en caja insuficiente", ex.Message);
-        Assert.Contains("USD", ex.Message);
+        Assert.Contains("Saldo insuficiente en caja para completar", ex.Message);
+        Assert.DoesNotContain("isponible", ex.Message);
+        Assert.DoesNotContain("USD", ex.Message);
+        Assert.DoesNotContain("$", ex.Message);
         Assert.Equal(0, await context.Sales.CountAsync());
         Assert.Equal(0, await context.CashTransactions.CountAsync());
     }

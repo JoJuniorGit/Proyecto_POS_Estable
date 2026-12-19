@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Core.Common;
 using Core.DTOs;
 using Core.Entities;
@@ -29,6 +31,7 @@ public partial class CashAdvanceCoordinator
     // Lote 12 (S9): TTL configurado de idempotencia; el fallback sin registro es 24 h.
     private readonly TimeSpan _idempotencyTtl;
     private readonly IShiftOperationalLockGuard _shiftOperationalLockGuard;
+    private readonly ILogger _logger;
 
     public CashAdvanceCoordinator(
         SalesDbContext context,
@@ -37,8 +40,10 @@ public partial class CashAdvanceCoordinator
         ISystemSettingsService settingsService,
         IMonetaryProfileService? monetaryProfileService = null,
         IdempotencyTtl? idempotencyTtl = null,
-        IShiftOperationalLockGuard? shiftOperationalLockGuard = null)
+        IShiftOperationalLockGuard? shiftOperationalLockGuard = null,
+        ILogger<CashAdvanceCoordinator>? logger = null)
     {
+        _logger = logger ?? NullLogger<CashAdvanceCoordinator>.Instance;
         _context = context;
         _salesService = salesService;
         _cashDrawerService = cashDrawerService;

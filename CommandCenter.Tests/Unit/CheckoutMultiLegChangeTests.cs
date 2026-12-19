@@ -509,6 +509,8 @@ public class CheckoutMultiLegChangeTests
                 }));
 
         Assert.Contains("Saldo de efectivo en caja insuficiente", ex.Message);
+
+        Assert.DoesNotContain("isponible", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Efectivo Bs.S", ex.Message);
         await AssertSaleAndLedgerNotPersistedAsync(harness, saleId);
     }

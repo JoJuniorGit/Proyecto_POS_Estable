@@ -4,6 +4,7 @@ using Core.Helpers;
 using Core.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
@@ -157,7 +158,7 @@ public partial class CashAdvanceCoordinator
             {
                 if (dispensedBalance.CurrentBalance < sides.DispensedAmount)
                 {
-                    throw InsufficientMethodBalance(sides, dispensedBalance);
+                    throw InsufficientMethodBalance(sessionId, sides, dispensedBalance);
                 }
             }
             else
@@ -175,8 +176,10 @@ public partial class CashAdvanceCoordinator
                     cancellationToken);
                 if (legacyBalance < sides.DispensedAmount)
                 {
-                    throw new InvalidOperationException(
-                        $"Saldo de efectivo en caja insuficiente para el monto solicitado. Disponible: {legacyBalance:N2} {sides.DispensedCurrency}.");
+                    _logger.LogWarning(
+                        "Cash advance rejected (legacy drawer): session {SessionId}, available {Available} {Currency}, requested {Requested}.",
+                        sessionId, legacyBalance, sides.DispensedCurrency, sides.DispensedAmount);
+                    throw new InvalidOperationException("Saldo insuficiente en caja para completar el adelanto.");
                 }
             }
 
@@ -297,13 +300,16 @@ public partial class CashAdvanceCoordinator
         }
     }
 
-    private static InvalidOperationException InsufficientMethodBalance(
+    private InvalidOperationException InsufficientMethodBalance(
+        int sessionId,
         AdvanceSides sides,
         PhysicalMethodBalanceDto balance)
-        => new(
-            $"Existencia insuficiente en {sides.DispensedMethodName} ({sides.DispensedCurrency}): " +
-            $"disponible {balance.CurrencySymbol}{balance.CurrentBalance:N2}, " +
-            $"requerido {balance.CurrencySymbol}{sides.DispensedAmount:N2}.");
+    {
+        _logger.LogWarning(
+            "Cash advance rejected (method {MethodId} {Currency}): session {SessionId}, available {Available}, requested {Requested}.",
+            sides.DispensedMethodId, sides.DispensedCurrency, sessionId, balance.CurrentBalance, sides.DispensedAmount);
+        return new InvalidOperationException("Existencia insuficiente en el método seleccionado.");
+    }
 
     private async Task<AdvanceSides> ResolveAdvanceSidesAsync(
         decimal requestedAmountLocal,

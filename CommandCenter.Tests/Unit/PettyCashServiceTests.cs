@@ -314,6 +314,8 @@ public class PettyCashServiceTests
             actingRole: UserRole.Admin));
 
         Assert.Contains("insuficiente", ex.Message, StringComparison.OrdinalIgnoreCase);
+
+        Assert.DoesNotContain("isponible", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(await stack.Context.PettyCashExpenses.AsNoTracking().ToListAsync());
         Assert.Equal(100m, await stack.Drawer.GetPhysicalBalanceAsync(session.Id, PettyCashCurrency.BsS));
     }
@@ -331,6 +333,8 @@ public class PettyCashServiceTests
             actingRole: UserRole.Admin));
 
         Assert.Contains("insuficiente", ex.Message, StringComparison.OrdinalIgnoreCase);
+
+        Assert.DoesNotContain("isponible", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(await stack.Context.PettyCashExpenses.AsNoTracking().ToListAsync());
     }
 

@@ -9,6 +9,7 @@ using Backend.API.Controllers;
 using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Entities;
+using Core.Helpers;
 using Core.Interfaces;
 using Core.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -432,18 +433,43 @@ public class ModelAClosurePermissionsAndBreakdownTests
     }
 
     [Fact]
-    public async Task ClosureByDate_WithoutDailyGrant_Returns403()
+    public async Task ClosureByDate_CashierEvenWithDailyGrant_Returns403_AdminManagerAllowed()
     {
         var service = new Mock<IDailyClosureService>();
         var (controller, _) = CreateDailyClosureController(
             service,
-            UserServiceReturning(UserWithFlags(UserRole.Manager, canCloseCashDrawer: false, canCloseDailySales: false)).Object,
-            UserRole.Manager);
+            UserServiceReturning(UserWithFlags(UserRole.Cashier, canCloseCashDrawer: true, canCloseDailySales: true)).Object,
+            UserRole.Cashier);
 
         var result = await controller.GetClosureByDateAsync("2026-12-10", CancellationToken.None);
 
         AssertForbidden(result);
         service.Verify(s => s.GetClosureByDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        foreach (var role in new[] { UserRole.Admin, UserRole.Manager })
+        {
+            var allowedService = new Mock<IDailyClosureService>();
+            allowedService.Setup(s => s.GetClosureByDateAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new DailyClosureResponseDto(1, DateTime.UtcNow, null, 1m, 0m, 0m, 0m, null, new List<ClosureDetailResponseDto>()));
+            var (allowedController, _) = CreateDailyClosureController(
+                allowedService,
+                UserServiceReturning(UserWithFlags(role, canCloseCashDrawer: false, canCloseDailySales: false)).Object,
+                role);
+
+            var allowed = await allowedController.GetClosureByDateAsync("2026-12-10", CancellationToken.None);
+
+            Assert.IsType<OkObjectResult>(allowed.Result);
+        }
+    }
+
+    [Fact]
+    public void ClosureById_And_ByDate_AreRoleGated()
+    {
+        var byId = typeof(DailyClosureController).GetMethod(nameof(DailyClosureController.GetClosureAsync));
+        var byDate = typeof(DailyClosureController).GetMethod(nameof(DailyClosureController.GetClosureByDateAsync));
+
+        Assert.Equal("Admin,Manager", byId!.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
+        Assert.Equal(ClosureAuthorizationPolicy.ElevatedRoles, byDate!.GetCustomAttribute<AuthorizeAttribute>()!.Roles);
     }
 
     [Fact]

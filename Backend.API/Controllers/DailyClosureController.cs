@@ -368,6 +368,7 @@ public class DailyClosureController : ControllerBase
     }
 
     [HttpGet("by-date")]
+    [Authorize(Roles = ClosureAuthorizationPolicy.ElevatedRoles)]
     public async Task<ActionResult<DailyClosureResponseDto>> GetClosureByDateAsync(
         [FromQuery] string? date,
         CancellationToken cancellationToken)
@@ -377,7 +378,7 @@ public class DailyClosureController : ControllerBase
             return this.ApiForbidden("El rol Driver no tiene permisos para consultar cierres diarios.");
         }
 
-        if (!await CanCloseDailySalesLiveAsync(cancellationToken))
+        if (!await CanReadExpectedTotalsLiveAsync(cancellationToken))
         {
             return this.ApiForbidden("Acceso denegado: no tiene permisos para consultar cierres diarios.");
         }

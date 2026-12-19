@@ -133,6 +133,36 @@ public class CashAdvanceDispensedMethodTests
         Assert.Equal(0, await context.CashTransactions.CountAsync(t => t.Source == CashTransactionSource.CashAdvance));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HugeAdvance_RejectedWithMessageWithoutBalanceFigures(bool explicitMethod)
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+        var profile = DualUsdVesProfile();
+        var settings = Settings();
+        var (coordinator, drawer) = CreateCoordinator(context, profile.Object, settings.Object);
+        var session = await drawer.OpenSessionAsync(1234m, 40m, openingBalanceUsd: 4321m);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => explicitMethod
+            ? coordinator.ProcessAsync(
+                session.Id, 999999m, 4, "Pago Movil", isTransfer: true, exchangeRate: 40m,
+                dispensedCashPaymentMethodId: 2, dispensedAmount: 999999m, receivedPaymentMethodId: 4)
+            : coordinator.ProcessAsync(
+                session.Id, 999999m, 4, "Pago Movil", isTransfer: true, exchangeRate: 40m));
+
+        Assert.Contains("insuficiente", exception.Message);
+        Assert.DoesNotContain("isponible", exception.Message);
+        Assert.DoesNotContain("1234", exception.Message);
+        Assert.DoesNotContain("1,234", exception.Message);
+        Assert.DoesNotContain("4321", exception.Message);
+        Assert.DoesNotContain("999999", exception.Message);
+        Assert.DoesNotContain("$", exception.Message);
+        Assert.DoesNotContain("Bs", exception.Message);
+        Assert.Equal(0, await context.Sales.CountAsync());
+    }
+
     [Fact]
     public async Task UsdDispensedToLocalReceiver_ComputesCrossCurrencyAndChargesReceiver()
     {

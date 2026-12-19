@@ -393,7 +393,7 @@ public class DailyClosureBackdatedAndIdentitySnapshotTests
         {
             ControllerContext = new ControllerContext
             {
-                HttpContext = new DefaultHttpContext { User = CreatePrincipal("5", "Cashier") }
+                HttpContext = new DefaultHttpContext { User = CreatePrincipal("5", "Manager") }
             }
         };
 
