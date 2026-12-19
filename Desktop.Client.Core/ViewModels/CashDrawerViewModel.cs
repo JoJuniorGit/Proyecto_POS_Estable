@@ -1236,6 +1236,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         }
         else
         {
+            ClearMonetaryStateForNonAdmin();
             FormattedBalanceBsS = "—";
             FormattedBalanceUsd = string.Empty;
         }
@@ -1251,6 +1252,36 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         OnPropertyChanged(nameof(PettyCashPhysicalBalanceBsSDisplay));
         OnPropertyChanged(nameof(PettyCashPhysicalBalanceUsdDisplay));
         NotifyOperationalLockPermissionsChanged();
+    }
+
+    // Admin→Cashier: drop theoretical balances from memory (not just masked displays). Session identity/locks stay.
+    private void ClearMonetaryStateForNonAdmin()
+    {
+        PhysicalMethodBalances.Clear();
+        CurrencySummaries.Clear();
+        if (ActiveSession is { } session)
+        {
+            session.PhysicalMethodBalances = null;
+            session.CurrencySummaries = null;
+            session.TotalPhysicalIncomeLocal = null;
+            session.TotalPhysicalExpenseLocal = null;
+            session.ClosingBalanceLocal = null;
+            session.ClosingBalanceUsd = null;
+        }
+
+        _currentBalanceBsS = 0m;
+        _totalIncomeBsS = 0m;
+        _totalExpenseBsS = 0m;
+        PettyCashPhysicalBalanceBsS = 0m;
+        PettyCashPhysicalBalanceUsd = 0m;
+        _formattedTotalIncomeBsS = CurrencyDisplay.FormatSecondary(0m, 0);
+        _formattedTotalExpenseBsS = CurrencyDisplay.FormatSecondary(0m, 0);
+
+        OnPropertyChanged(nameof(CurrentBalanceBsS));
+        OnPropertyChanged(nameof(TotalIncomeBsS));
+        OnPropertyChanged(nameof(FormattedTotalIncomeBsS));
+        OnPropertyChanged(nameof(TotalExpenseBsS));
+        OnPropertyChanged(nameof(FormattedTotalExpenseBsS));
     }
 
     private void NotifyPaginationState()
