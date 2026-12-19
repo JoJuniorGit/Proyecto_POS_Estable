@@ -319,6 +319,8 @@ export async function apiFetch(endpoint, options = {}) {
   } = options;
   const config = {
     credentials: 'include',
+    // Evita que el navegador sirva saldos/datos autenticados desde caché HTTP.
+    cache: 'no-store',
     ...restOptions,
     headers: {
       'Content-Type': 'application/json',

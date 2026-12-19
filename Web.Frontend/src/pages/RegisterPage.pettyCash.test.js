@@ -125,4 +125,10 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     assert.doesNotMatch(source, /register-subnav/);
     assert.match(source, /dedicated/);
   });
+
+  it('5. clears session and cash balances on user change/unmount and on a failed load', () => {
+    assert.match(source, /setSession\(null\);\s*setPhysicalMethodBalances\(\[\]\);\s*setPettyCashBalances\(null\);/);
+    assert.match(source, /useEffect\(\(\) => clearCashBalances, \[user\?\.id, clearCashBalances\]\)/);
+    assert.match(source, /Error al obtener sesión de caja:', err\);\s*clearCashBalances\(\);/);
+  });
 });

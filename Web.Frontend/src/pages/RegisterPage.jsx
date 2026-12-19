@@ -170,6 +170,15 @@ function RegisterPageContent({ initialOperationalLocks = null }) {
     }
   }, [canViewTheoreticalBalance]);
 
+  // Saldos de caja nunca sobreviven a un cambio de usuario/sesión ni a una carga fallida.
+  const clearCashBalances = useCallback(() => {
+    setSession(null);
+    setPhysicalMethodBalances([]);
+    setPettyCashBalances(null);
+  }, []);
+
+  useEffect(() => clearCashBalances, [user?.id, clearCashBalances]);
+
   const loadSession = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -203,6 +212,7 @@ function RegisterPageContent({ initialOperationalLocks = null }) {
       await loadPettyCash(sessionData?.id);
     } catch (err) {
       console.error('[RegisterPage] Error al obtener sesión de caja:', err);
+      clearCashBalances();
       const status = err?.status;
       const message = status === 404 || status === 204
         ? 'No hay una sesión de caja activa.'
@@ -213,7 +223,7 @@ function RegisterPageContent({ initialOperationalLocks = null }) {
     } finally {
       setLoading(false);
     }
-  }, [loadPettyCash, canViewTheoreticalBalance]);
+  }, [loadPettyCash, canViewTheoreticalBalance, clearCashBalances]);
 
   useEffect(() => {
     loadSession();

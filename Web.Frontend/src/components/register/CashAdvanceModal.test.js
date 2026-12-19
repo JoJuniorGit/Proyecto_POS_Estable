@@ -129,4 +129,12 @@ describe('CashAdvanceModal — moneda local y precisión [8.211-T4b2b2a]', () =>
     const html = render({ exchangeRate: 0 });
     assert.doesNotMatch(html, /data-testid="cash-advance-missing-rate"/);
   });
+
+  it('6. renders the server 409 message verbatim (neutral, no balances) and parses nothing', () => {
+    assert.match(source, /setError\(typeof err === 'string' \? err : err\.message \|\|/);
+    assert.match(source, /<span>\{error\}<\/span>/);
+    // El cliente no debe fabricar ni extraer saldos del mensaje del servidor.
+    assert.doesNotMatch(source, /err\.(status|response)[^;\n]*409/);
+    assert.doesNotMatch(source, /Existencia insuficiente|Saldo insuficiente en caja/);
+  });
 });

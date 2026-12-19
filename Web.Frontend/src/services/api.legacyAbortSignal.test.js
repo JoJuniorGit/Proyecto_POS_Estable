@@ -69,6 +69,19 @@ describe('api.js — legacy WebView abort signal fallback', () => {
     }
   });
 
+  it("apiFetch sends cache: 'no-store' by default and lets callers override it", async () => {
+    const seen = [];
+    globalThis.fetch = async (url, config) => {
+      seen.push(config.cache);
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    await apiFetch('/api/cashdrawer/active-session');
+    await apiFetch('/api/cashdrawer/active-session', { cache: 'default' });
+
+    assert.deepStrictEqual(seen, ['no-store', 'default']);
+  });
+
   it('caller abort cancels the request and cleanup clears the timer without a late abort', (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     try {
