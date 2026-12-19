@@ -22848,3 +22848,27 @@ D1. Esta ronda no re-ejecuto la lane .NET completa ni la suite Web tras estos ca
 D2. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta compuerta; la migracion de bloqueos y los cambios de tolerancia conviene validarlos en el carril Postgres real.
 D3. Los commits intermedios no se compilaron por separado.
 D4. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXXXIII: RONDA 28 (lecturas de cierre solo Admin/Manager, errores de saldo sin fuga, limpieza de saldos monetarios al perder Admin en WPF/Web y cache HTTP no-store) (2026-12-18)
+
+A. ALCANCE
+A1. Autorizacion: GET /api/dailyclosure/by-date exige [Authorize(Roles = ClosureAuthorizationPolicy.ElevatedRoles)] y valida el permiso de lectura en lugar del de cierre; un Cashier con CanCloseDailySales recibe 403 y Admin/Manager siguen habilitados. El endpoint por id conserva su rol Admin,Manager.
+A2. Sin fuga de saldos en errores: los rechazos de adelanto por existencia insuficiente en el metodo fisico o en la gaveta legacy devuelven un mensaje generico en espanol ('Existencia insuficiente en el metodo seleccionado.' / 'Saldo insuficiente en caja para completar el adelanto.'), mientras el detalle (sesion, disponible, solicitado, metodo) solo se registra en el log del servidor. CashAdvanceCoordinator recibe ILogger opcional con NullLogger por defecto.
+A3. WPF: ClearMonetaryStateForNonAdmin elimina de memoria saldos por metodo, resumen por moneda, totales y saldos de caja chica de la sesion activa cuando el usuario deja de ser Admin (refresh de permisos o cierre de sesion), no solo los textos enmascarados; identidad y bloqueos operativos se conservan.
+A4. Web: RegisterPage descarta sesion, saldos por metodo y caja chica al cambiar user.id, al desmontar o cuando falla la carga de sesion; apiFetch envia cache: 'no-store' por defecto (configurable por opcion) para que el navegador no sirva datos autenticados desde cache HTTP.
+A5. Tests backend, WPF y Web actualizados para las nuevas reglas (incluido que el cliente no fabrica mensajes de saldo desde el servidor).
+
+B. ARCHIVOS
+B1. 28f5b83 fix(cash): Backend.API/Controllers/DailyClosureController.cs, Sales.Module/Services/CashAdvanceCoordinator.cs, CashAdvanceCoordinator.MethodAware.cs, Tests Unit/CashAdvanceDispensedMethodTests.cs, CashAdvanceFallbackCurrencyTests.cs, CheckoutMultiLegChangeTests.cs, DailyClosureBackdatedAndIdentitySnapshotTests.cs, ModelAClosurePermissionsAndBreakdownTests.cs, PettyCashServiceTests.cs, SalesReturnCashRefundTests.cs, Wave4PerMethodCashOutSiblingTests.cs.
+B2. c27f973 fix(desktop): Desktop.Client.Core/ViewModels/CashDrawerViewModel.cs, CommandCenter.Tests/Unit/MainViewModelSessionResetTests.cs.
+B3. 6cf3355 fix(web): Web.Frontend/src/pages/RegisterPage.jsx, RegisterPage.pettyCash.test.js, components/register/CashAdvanceModal.test.js, services/api.js, services/api.legacyAbortSignal.test.js.
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre el arbol completo -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 7024/7024, 12/12 lotes PASS tras re-ejecutar el lote 9 (-ResumeFromBatch 9): el primer pase tuvo 1 fallo intermitente en SalesServiceUnitTests.SalesHistoryViewModel_WhenSelectedSaleChanges_PreloadsImmediately_ThenLoadsFullDetails (Assert.NotEmpty, timing bajo carga), que pasa aislado y al re-correr el lote.
+C3. Web: npm --prefix Web.Frontend test 1743/1743 PASS (4/4 lotes), lint 0 warnings / 0 errores (450 archivos).
+
+D. RESIDUAL
+D1. El fallo intermitente del lote 9 queda documentado; conviene estabilizar ese test de timing en una ronda futura.
+D2. Lane Postgres, Playwright E2E y piloto completo no se re-ejecutaron en esta compuerta.
+D3. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo previo a estos commits (HEAD a1b0abf + trabajo pendiente).
+D4. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
