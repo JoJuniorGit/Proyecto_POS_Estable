@@ -402,18 +402,20 @@ public partial class SalesReturnService
                 Reference: normalizedReference));
         }
 
-        string? cashToleranceRaw = await _settingsService.GetSettingAsync(SettingKeys.Checkout.CashBsSSettlementToleranceBsS);
-        decimal cashBsSTolerance = CheckoutCalculationService.ResolveCashBsSSettlementToleranceBsS(cashToleranceRaw);
+        var tolerances = await CheckoutCalculationService.ResolveCheckoutTolerancesAsync(_settingsService, cancellationToken);
 
-        decimal overageTolerance = hasUsdNativePayment ? CheckoutCalculationService.MinorRoundingToleranceBsS : 0m;
-        decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS);
-        if (nonCashAndWalletPaidBsS > remainingDifferenceBsS + overageTolerance)
+        decimal crossCurrencyOverage = hasUsdNativePayment ? CheckoutCalculationService.MinorRoundingToleranceBsS : 0m;
+        if (walletPaidBsS > remainingDifferenceBsS + crossCurrencyOverage)
         {
-            if (walletPaidBsS > remainingDifferenceBsS + overageTolerance)
-            {
-                throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder la diferencia por pagar del cambio.");
-            }
+            throw new ArgumentException("El monto aplicado desde Saldo a Favor no puede exceder la diferencia por pagar del cambio.");
+        }
 
+        decimal nonCashOverageTolerance = tolerances.ApplySaleTolerancesToElectronicMethods && nonCashCommercialPaidBsS > 0m
+            ? Math.Max(tolerances.SaleOverpaymentToleranceBsS, crossCurrencyOverage)
+            : crossCurrencyOverage;
+        decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashCommercialPaidBsS);
+        if (nonCashAndWalletPaidBsS > remainingDifferenceBsS + nonCashOverageTolerance)
+        {
             throw new ArgumentException("Los pagos electrónicos y/o Saldo a Favor no pueden exceder la diferencia por pagar del cambio ni generar vuelto en efectivo.");
         }
 
@@ -422,7 +424,10 @@ public partial class SalesReturnService
             TotalBsS = remainingDifferenceBsS,
             TotalUsd = 0m,
             ExchangeRate = effectiveRate,
-            CashBsSSettlementToleranceBsS = cashBsSTolerance,
+            CashBsSSettlementToleranceBsS = tolerances.SaleUnderpaymentToleranceBsS,
+            SaleUnderpaymentToleranceBsS = tolerances.SaleUnderpaymentToleranceBsS,
+            SaleOverpaymentToleranceBsS = tolerances.SaleOverpaymentToleranceBsS,
+            ApplySaleTolerancesToElectronicMethods = tolerances.ApplySaleTolerancesToElectronicMethods,
             ForceLocalCurrencyDomain = true,
             Payments = settlementTenders
         });
@@ -438,8 +443,10 @@ public partial class SalesReturnService
             excessBsS,
             settlement.CashPaidBsS,
             effectiveRate,
-            cashBsSTolerance,
-            settlement.HasPhysicalBsSCash);
+            tolerances.SaleOverpaymentToleranceBsS,
+            settlement.HasPhysicalBsSCash,
+            settlement.NonCashPaidBsS > 0m,
+            tolerances.ApplySaleTolerancesToElectronicMethods);
         if (changeBsS > 0m)
         {
             needsCashDrawer = true;

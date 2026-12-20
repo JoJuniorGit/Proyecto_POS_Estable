@@ -398,7 +398,7 @@ public class CheckoutAuditHardeningTests
                 excessBsS: 10m,
                 cashPaidBsS: 0m,
                 exchangeRate: DefaultRate,
-                cashBsSToleranceBsS: 1.00m,
+                saleOverpaymentToleranceBsS: 1.00m,
                 hasPhysicalBsSCashTender: false));
 
         Assert.Equal("El vuelto en efectivo solo puede provenir de efectivo físico entregado y no puede superar el efectivo recibido.", ex.Message);

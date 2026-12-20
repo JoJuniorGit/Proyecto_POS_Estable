@@ -471,11 +471,18 @@ public partial class CreditService : ICreditService
             TotalOverdueUSD = RoundUsd(totals?.OverdueTotalUsd ?? 0m)
         };
 
+        var paymentCountsBySale = await OrderPaymentLimitHelper.CountActivePaymentsBySaleIdsAsync(
+            _context,
+            rows.Select(r => r.SaleId).Distinct().ToList(),
+            cancellationToken);
+        int maxPayments = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
+
         foreach (var row in rows)
         {
             bool isOverdue = row.BalanceUSD > BalanceToleranceUsd
                 && OpenStatuses.Contains(row.Status)
                 && IsOverdueBeyondGrace(row.DueDateUtc, row.GraceDays, today, timeZone);
+            int currentCount = paymentCountsBySale.GetValueOrDefault(row.SaleId);
 
             result.Items.Add(new CreditReceivableListItemDto
             {
@@ -493,7 +500,10 @@ public partial class CreditService : ICreditService
                 IssuedAtUtc = row.IssuedAtUtc,
                 DueDateUtc = row.DueDateUtc,
                 Status = row.Status.ToString(),
-                IsOverdue = isOverdue
+                IsOverdue = isOverdue,
+                CurrentPaymentCount = currentCount,
+                MaxPaymentsPerOrder = maxPayments,
+                RemainingPaymentSlots = Math.Max(0, maxPayments - currentCount)
             });
         }
 
@@ -603,9 +613,20 @@ public partial class CreditService : ICreditService
             TotalOverdueUSD = RoundUsd(overdueTotalUsd)
         };
 
+        var paymentCountsBySale = await OrderPaymentLimitHelper.CountActivePaymentsBySaleIdsAsync(
+            _context,
+            pageRows.Select(r => r.SaleId).Distinct().ToList(),
+            cancellationToken);
+        int maxPayments = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
+
         foreach (var receivable in pageRows)
         {
-            result.Items.Add(MapReceivable(receivable, todayRate, today, timeZone));
+            int currentCount = paymentCountsBySale.GetValueOrDefault(receivable.SaleId);
+            var dto = MapReceivable(receivable, todayRate, today, timeZone);
+            dto.CurrentPaymentCount = currentCount;
+            dto.MaxPaymentsPerOrder = maxPayments;
+            dto.RemainingPaymentSlots = Math.Max(0, maxPayments - currentCount);
+            result.Items.Add(dto);
         }
 
         return result;

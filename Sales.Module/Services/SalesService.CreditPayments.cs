@@ -207,6 +207,11 @@ public partial class SalesService
                 string? trimmedKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
                 Guid? batchId = resolvedTenders.Count > 1 ? Guid.NewGuid() : null;
                 int effectiveReceiverId = actingUserId ?? request.ReceivedByUserId ?? 1;
+                bool isExplicitReceivableSelection = request.ReceivableIds is { Count: > 0 };
+                var activePaymentCountsBySale = await OrderPaymentLimitHelper.CountActivePaymentsBySaleIdsAsync(
+                    _context,
+                    receivables.Select(r => r.SaleId).Distinct().ToList(),
+                    cancellationToken);
 
                 var createdPayments = new List<(ReceivablePayment Entity, IReadOnlyList<int> MovementIds, string MethodName, string CurrencyCode)>();
 
@@ -236,6 +241,17 @@ public partial class SalesService
                             continue;
                         }
 
+                        int currentSalePaymentCount = activePaymentCountsBySale.GetValueOrDefault(receivable.SaleId);
+                        if (currentSalePaymentCount >= Core.Constants.PaymentLimits.MaxPaymentsPerOrder)
+                        {
+                            if (isExplicitReceivableSelection)
+                            {
+                                throw new ArgumentException(Core.Constants.PaymentLimits.MaxPaymentsReachedMessage);
+                            }
+
+                            continue;
+                        }
+
                         decimal appliedUsd = Math.Round(Math.Min(remainingUsd, receivable.BalanceUSD), 4, MidpointRounding.AwayFromZero);
                         if (appliedUsd <= 0m)
                         {
@@ -251,6 +267,13 @@ public partial class SalesService
                         {
                             newBalanceUsd = 0m;
                         }
+
+                        if (currentSalePaymentCount + 1 == Core.Constants.PaymentLimits.MaxPaymentsPerOrder && newBalanceUsd > 0m)
+                        {
+                            throw new ArgumentException(Core.Constants.PaymentLimits.LastPaymentMustSettleReceivableMessage);
+                        }
+
+                        activePaymentCountsBySale[receivable.SaleId] = currentSalePaymentCount + 1;
 
                         receivable.BalanceUSD = newBalanceUsd;
                         receivable.Status = newBalanceUsd == 0m
@@ -276,6 +299,12 @@ public partial class SalesService
 
                     if (allocatedUsd <= 0m)
                     {
+                        if (receivables.All(r => r.BalanceUSD <= CreditService.BalanceToleranceUsd
+                            || activePaymentCountsBySale.GetValueOrDefault(r.SaleId) >= Core.Constants.PaymentLimits.MaxPaymentsPerOrder))
+                        {
+                            throw new ArgumentException(Core.Constants.PaymentLimits.MaxPaymentsReachedMessage);
+                        }
+
                         continue;
                     }
 

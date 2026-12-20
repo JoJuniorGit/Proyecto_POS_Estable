@@ -25,26 +25,62 @@ namespace Sales.Module.Services;
 public class CheckoutCalculationService : ICheckoutCalculationService
 {
     public const decimal DefaultCashBsSSettlementToleranceBsS = 1.00m;
-    public const decimal MaxCashBsSSettlementToleranceBsS = 1.00m;
+    public const decimal MaxCashBsSSettlementToleranceBsS = 50.00m;
+    public const decimal MaxCheckoutToleranceBsS = 50.00m;
     public const decimal MinorRoundingToleranceBsS = CheckoutPaymentTotals.MinorRoundingToleranceBsS;
     public const decimal MinorRoundingToleranceUsd = CheckoutPaymentTotals.MinorRoundingToleranceUsd;
 
-    public static decimal ResolveCashBsSSettlementToleranceBsS(string? raw)
+    public static decimal ResolveToleranceBsS(string? raw, decimal defaultValue = DefaultCashBsSSettlementToleranceBsS)
     {
         if (string.IsNullOrWhiteSpace(raw)
-            || !decimal.TryParse(raw.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
+            || !decimal.TryParse(raw.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed)
+            || parsed < 0m
+            || parsed > MaxCheckoutToleranceBsS)
         {
-            return DefaultCashBsSSettlementToleranceBsS;
+            return defaultValue;
         }
 
-        if (parsed <= 0m)
+        return PricingCalculator.RoundToDigital(parsed);
+    }
+
+    public static decimal ResolveCashBsSSettlementToleranceBsS(string? raw)
+        => ResolveToleranceBsS(raw, DefaultCashBsSSettlementToleranceBsS);
+
+    public static async Task<CheckoutToleranceSettingsDto> ResolveCheckoutTolerancesAsync(
+        ISystemSettingsService? settingsService,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (settingsService == null)
         {
-            return 0m;
+            return new CheckoutToleranceSettingsDto();
         }
 
-        return parsed > MaxCashBsSSettlementToleranceBsS
-            ? MaxCashBsSSettlementToleranceBsS
-            : PricingCalculator.RoundToDigital(parsed);
+        static async Task<string?> ReadSettingAsync(ISystemSettingsService svc, string key)
+        {
+            var task = svc.GetSettingAsync(key);
+            return task is null ? null : await task;
+        }
+
+        var underRaw = await ReadSettingAsync(settingsService, Core.Constants.SettingKeys.Checkout.SaleUnderpaymentToleranceBsS);
+        if (string.IsNullOrWhiteSpace(underRaw))
+        {
+            underRaw = await ReadSettingAsync(settingsService, Core.Constants.SettingKeys.Checkout.CashBsSSettlementToleranceBsS);
+        }
+
+        var overRaw = await ReadSettingAsync(settingsService, Core.Constants.SettingKeys.Checkout.SaleOverpaymentToleranceBsS);
+        var changeShortRaw = await ReadSettingAsync(settingsService, Core.Constants.SettingKeys.Checkout.ChangeShortfallToleranceBsS);
+        var changeOverRaw = await ReadSettingAsync(settingsService, Core.Constants.SettingKeys.Checkout.ChangeOverpaymentToleranceBsS);
+        var electronicRaw = await ReadSettingAsync(settingsService, Core.Constants.SettingKeys.Checkout.ApplySaleTolerancesToElectronicMethods);
+
+        return new CheckoutToleranceSettingsDto
+        {
+            SaleUnderpaymentToleranceBsS = ResolveToleranceBsS(underRaw),
+            SaleOverpaymentToleranceBsS = ResolveToleranceBsS(overRaw),
+            ChangeShortfallToleranceBsS = ResolveToleranceBsS(changeShortRaw),
+            ChangeOverpaymentToleranceBsS = ResolveToleranceBsS(changeOverRaw),
+            ApplySaleTolerancesToElectronicMethods = bool.TryParse(electronicRaw, out bool parsedElectronic) && parsedElectronic
+        };
     }
 
     public static decimal ComputeRoundingAdjustment(decimal totalPaidBsS, decimal saleTotalBsS, decimal changeGivenBsS)
@@ -54,8 +90,10 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         decimal excessBsS,
         decimal cashPaidBsS,
         decimal exchangeRate,
-        decimal cashBsSToleranceBsS,
-        bool hasPhysicalBsSCashTender)
+        decimal saleOverpaymentToleranceBsS,
+        bool hasPhysicalBsSCashTender,
+        bool hasNonCashTender = false,
+        bool applySaleTolerancesToElectronicMethods = false)
     {
         decimal roundedExcessBsS = PricingCalculator.RoundToDigital(excessBsS);
         if (roundedExcessBsS <= 0m)
@@ -63,8 +101,10 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             return (0m, 0m);
         }
 
-        decimal retentionLimit = hasPhysicalBsSCashTender
-            ? Math.Max(0m, cashBsSToleranceBsS)
+        bool toleranceApplies = hasPhysicalBsSCashTender
+            || (applySaleTolerancesToElectronicMethods && hasNonCashTender);
+        decimal retentionLimit = toleranceApplies
+            ? Math.Max(0m, saleOverpaymentToleranceBsS)
             : MinorRoundingToleranceBsS;
         if (roundedExcessBsS <= retentionLimit)
         {
@@ -85,13 +125,16 @@ public class CheckoutCalculationService : ICheckoutCalculationService
     {
         ArgumentNullException.ThrowIfNull(request);
         var payments = CheckoutPaymentTotals.ResolveSettlementTenders(request);
+        decimal underTolerance = request.SaleUnderpaymentToleranceBsS ?? request.CashBsSSettlementToleranceBsS;
         var totals = CheckoutPaymentTotals.Compute(
             payments,
             request.TotalBsS,
             request.TotalUsd,
             request.ExchangeRate,
-            request.CashBsSSettlementToleranceBsS,
-            request.ForceLocalCurrencyDomain);
+            underTolerance,
+            request.ForceLocalCurrencyDomain,
+            request.SaleOverpaymentToleranceBsS,
+            request.ApplySaleTolerancesToElectronicMethods);
         return new CheckoutSettlementResult
         {
             TotalPaidUsd = totals.TotalPaidUsd,
@@ -229,13 +272,16 @@ public class CheckoutCalculationService : ICheckoutCalculationService
                 isUsdNative));
         }
 
-        decimal cashBsSTolerance = await ResolveCashBsSSettlementToleranceBsSAsync();
+        var tolerances = await ResolveCheckoutTolerancesAsync(_settingsService, cancellationToken);
         var paymentTotals = CheckoutPaymentTotals.Compute(
             resolvedPayments,
             totalBsS,
             totalUsd,
             rate,
-            cashBsSTolerance);
+            tolerances.SaleUnderpaymentToleranceBsS,
+            forceLocalCurrencyDomain: false,
+            saleOverpaymentToleranceBsS: tolerances.SaleOverpaymentToleranceBsS,
+            applySaleTolerancesToElectronicMethods: tolerances.ApplySaleTolerancesToElectronicMethods);
         decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
         decimal totalPaidBsS = paymentTotals.TotalPaidBsS;
 
@@ -245,13 +291,15 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         decimal paidBsSMinusTotalBsS = PricingCalculator.RoundToDigital(totalPaidBsS - totalBsS);
 
         // El vuelto se mide contra el total EFECTIVO Bs.S; el exceso solo se devuelve cuando
-        // supera la retención permitida (Bs.S físico <= tolerancia; resto <= 0.01).
+        // supera la tolerancia de sobrepago configurada.
         var (changeUsd, changeBsS) = ComputeValidatedCashChange(
             paidBsSMinusTotalBsS,
             paymentTotals.CashPaidBsS,
             rate,
-            cashBsSTolerance,
-            paymentTotals.HasPhysicalBsSCash);
+            tolerances.SaleOverpaymentToleranceBsS,
+            paymentTotals.HasPhysicalBsSCash,
+            paymentTotals.NonCashPaidBsS > 0m,
+            tolerances.ApplySaleTolerancesToElectronicMethods);
 
         // El vuelto entregado se descuenta; el residuo real (incluido el perdón físico hasta
         // -tolerancia o los centavos retenidos) se expone solo cuando la venta queda liquidada.
@@ -266,11 +314,15 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         // explicit Change modal only when the server would auto-deliver Bs.S change.
         bool autoBsSChangeEnabled = await ResolveAutoBsSChangeEnabledAsync();
 
+        int persistedPaymentCount = OrderPaymentLimitHelper.CountActiveSalePaymentDtos(persistedPayments);
+        int maxPayments = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
+
         return new CheckoutPreviewResponse
         {
             TotalUSD = totalUsd,
             TotalBsS = totalBsS,
             EffectiveTotalUSD = PricingCalculator.EffectiveUsdFromBsS(totalBsS, rate, totalUsd),
+            AppliedRate = rate,
             TotalPaidUSD = totalPaidUsd,
             TotalPaidBsS = totalPaidBsS,
             RemainingBalanceUSD = remainingUsd,
@@ -280,7 +332,15 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             ChangeDueBsS = changeBsS,
             IsFullyPaid = isFullyPaid,
             AutoBsSChangeEnabled = autoBsSChangeEnabled,
-            CashBsSSettlementToleranceBsS = cashBsSTolerance
+            CashBsSSettlementToleranceBsS = tolerances.SaleUnderpaymentToleranceBsS,
+            SaleUnderpaymentToleranceBsS = tolerances.SaleUnderpaymentToleranceBsS,
+            SaleOverpaymentToleranceBsS = tolerances.SaleOverpaymentToleranceBsS,
+            ChangeShortfallToleranceBsS = tolerances.ChangeShortfallToleranceBsS,
+            ChangeOverpaymentToleranceBsS = tolerances.ChangeOverpaymentToleranceBsS,
+            ApplySaleTolerancesToElectronicMethods = tolerances.ApplySaleTolerancesToElectronicMethods,
+            CurrentPaymentCount = persistedPaymentCount,
+            MaxPaymentsPerOrder = maxPayments,
+            RemainingPaymentSlots = Math.Max(0, maxPayments - persistedPaymentCount)
         };
     }
 
@@ -295,18 +355,6 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         var task = _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled);
         var value = task is null ? null : await task;
         return SalesService.ResolveAutoBsSChangeEnabledFrom(value);
-    }
-
-    private async Task<decimal> ResolveCashBsSSettlementToleranceBsSAsync()
-    {
-        if (_settingsService == null)
-        {
-            return DefaultCashBsSSettlementToleranceBsS;
-        }
-
-        var task = _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.CashBsSSettlementToleranceBsS);
-        var raw = task is null ? null : await task;
-        return ResolveCashBsSSettlementToleranceBsS(raw);
     }
 
     private static string? ResolveTenderCurrencyCode(

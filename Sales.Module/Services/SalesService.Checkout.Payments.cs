@@ -28,7 +28,8 @@ public partial class SalesService
         bool IsFullyPaid,
         decimal CashPaidBsS,
         bool HasPhysicalBsSCash,
-        decimal PhysicalBsSCashPaidBsS);
+        decimal PhysicalBsSCashPaidBsS,
+        decimal NonCashPaidBsS);
 
     private async Task<CheckoutPaymentPrevalidation> ValidateAndLoadCheckoutPaymentMethodsAsync(
         Sale sale,
@@ -113,7 +114,7 @@ public partial class SalesService
         IReadOnlyList<PaymentInfo> payments,
         IReadOnlyDictionary<int, PaymentMethod> paymentMethodsDict,
         decimal exchangeRate,
-        decimal cashBsSToleranceBsS)
+        CheckoutToleranceSettingsDto tolerances)
     {
         // 22A-S1 + Audit #4: resolve every tender ONCE into a single list and run the shared
         // method-aware settlement validator used by preview, hold and exchange.
@@ -202,7 +203,10 @@ public partial class SalesService
             sale.TotalBsS,
             sale.TotalUSD,
             exchangeRate,
-            cashBsSToleranceBsS);
+            tolerances.SaleUnderpaymentToleranceBsS,
+            forceLocalCurrencyDomain: false,
+            saleOverpaymentToleranceBsS: tolerances.SaleOverpaymentToleranceBsS,
+            applySaleTolerancesToElectronicMethods: tolerances.ApplySaleTolerancesToElectronicMethods);
 
         return new CheckoutTotalsResult(
             paymentTotals.TotalPaidUsd,
@@ -212,7 +216,8 @@ public partial class SalesService
             paymentTotals.IsFullyPaid,
             paymentTotals.CashPaidBsS,
             paymentTotals.HasPhysicalBsSCash,
-            paymentTotals.PhysicalBsSCashPaidBsS);
+            paymentTotals.PhysicalBsSCashPaidBsS,
+            paymentTotals.NonCashPaidBsS);
     }
 
     private static bool IsUsdCurrency(string? currencyCode)

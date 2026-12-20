@@ -1,4 +1,5 @@
 using Core.Common;
+using Core.DTOs;
 using Core.Helpers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -39,18 +40,8 @@ public partial class SalesService
         return ResolveAutoBsSChangeEnabledFrom(value);
     }
 
-    private async Task<decimal> ResolveCashBsSSettlementToleranceBsSAsync(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (_settingsService == null)
-        {
-            return CheckoutCalculationService.DefaultCashBsSSettlementToleranceBsS;
-        }
-
-        var task = _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.CashBsSSettlementToleranceBsS);
-        var value = task is null ? null : await task;
-        return CheckoutCalculationService.ResolveCashBsSSettlementToleranceBsS(value);
-    }
+    private Task<CheckoutToleranceSettingsDto> ResolveCheckoutTolerancesAsync(CancellationToken cancellationToken = default)
+        => CheckoutCalculationService.ResolveCheckoutTolerancesAsync(_settingsService, cancellationToken);
 
     // H-SAL-3: Registro de vuelto como egreso (Expense) y validación de límites de sobrepago
     // 8.6-C1: El vuelto pasa por CashDrawerService.RecordSaleChangeAsync, que aplica advisory lock
@@ -70,9 +61,10 @@ public partial class SalesService
         IReadOnlyList<CheckoutChangeLegRequest>? changeLegs,
         decimal exchangeRate,
         decimal remainingBalanceBsS,
-        decimal cashBsSToleranceBsS,
+        CheckoutToleranceSettingsDto tolerances,
         decimal cashPaidBsS,
         bool hasPhysicalBsSCashTender,
+        bool hasNonCashTender,
         int activeSessionId,
         CancellationToken cancellationToken)
     {
@@ -80,8 +72,10 @@ public partial class SalesService
             -remainingBalanceBsS,
             cashPaidBsS,
             exchangeRate,
-            cashBsSToleranceBsS,
-            hasPhysicalBsSCashTender);
+            tolerances.SaleOverpaymentToleranceBsS,
+            hasPhysicalBsSCashTender,
+            hasNonCashTender,
+            tolerances.ApplySaleTolerancesToElectronicMethods);
 
         bool hasExplicitLegs = changeLegs is { Count: > 0 };
         if (changeBsS <= 0m)
@@ -124,7 +118,8 @@ public partial class SalesService
             changeUsd,
             changeBsS,
             exchangeRate,
-            cashBsSToleranceBsS,
+            tolerances.ChangeShortfallToleranceBsS,
+            tolerances.ChangeOverpaymentToleranceBsS,
             activeSessionId,
             cancellationToken);
     }
@@ -198,6 +193,11 @@ public partial class SalesService
                     localDrawerCurrency,
                     StringComparison.Ordinal))
             {
+                if (!cashMethod.AllowForChange)
+                {
+                    throw new ArgumentException($"El método de pago '{cashMethod.Name}' no está habilitado para entregar vueltos.");
+                }
+
                 cashMethodId = paymentMethodId;
                 break;
             }
@@ -254,7 +254,8 @@ public partial class SalesService
         decimal changeUsd,
         decimal changeBsS,
         decimal exchangeRate,
-        decimal cashBsSToleranceBsS,
+        decimal changeShortfallToleranceBsS,
+        decimal changeOverpaymentToleranceBsS,
         int activeSessionId,
         CancellationToken cancellationToken)
     {
@@ -298,6 +299,11 @@ public partial class SalesService
                 || method.IsDeleted)
             {
                 throw new ArgumentException($"Método de pago de vuelto inválido o inactivo: PaymentMethodId={leg.PaymentMethodId}. Verifique la configuración de métodos de pago.");
+            }
+
+            if (!method.AllowForChange)
+            {
+                throw new ArgumentException($"El método de pago '{method.Name}' no está habilitado para entregar vueltos.");
             }
 
             string methodCurrency = PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name);
@@ -409,25 +415,23 @@ public partial class SalesService
                 item.Method.IsCash));
         }
 
-        bool allPhysicalBsSCash = resolvedLegs.Count > 0
-            && resolvedLegs.All(leg => leg.IsCash && CurrencyCodeNormalizer.IsLocal(leg.CurrencyCode));
-        decimal allowedShortfallBsS = allPhysicalBsSCash
-            ? Math.Max(0m, cashBsSToleranceBsS)
-            : CheckoutCalculationService.MinorRoundingToleranceBsS;
-        decimal allowedExcessBsS = CheckoutCalculationService.MinorRoundingToleranceBsS;
-        bool hasUsdLeg = resolvedLegs.Any(leg => string.Equals(
-            CurrencyCodeNormalizer.NormalizeToIso(leg.CurrencyCode),
-            PaymentMethodCurrencyResolver.Usd,
-            StringComparison.Ordinal));
-        bool usdMismatch = !allPhysicalBsSCash
-            && hasUsdLeg
-            && Math.Abs(totalLegsUsd - changeUsd) > CheckoutCalculationService.MinorRoundingToleranceUsd;
-        if (totalLegsBsS > changeBsS + allowedExcessBsS
-            || totalLegsBsS < changeBsS - allowedShortfallBsS
-            || usdMismatch)
+        decimal allowedShortfallBsS = Math.Max(0m, changeShortfallToleranceBsS);
+        decimal allowedOverpaymentBsS = Math.Max(0m, changeOverpaymentToleranceBsS);
+        decimal diffBsS = PricingCalculator.RoundToDigital(totalLegsBsS - changeBsS);
+        if (diffBsS < 0m && Math.Abs(diffBsS) > allowedShortfallBsS)
         {
             throw new ArgumentException(
                 "La distribución del vuelto no coincide con el vuelto requerido. " +
+                $"Vuelto faltante fuera de tolerancia (máximo Bs.S {FormatChangeAmount(allowedShortfallBsS)}). " +
+                $"Asignado: Bs.S {FormatChangeAmount(totalLegsBsS)} (USD {FormatChangeAmount(totalLegsUsd)}); " +
+                $"requerido: Bs.S {FormatChangeAmount(changeBsS)} (USD {FormatChangeAmount(changeUsd)}).");
+        }
+
+        if (diffBsS > 0m && diffBsS > allowedOverpaymentBsS)
+        {
+            throw new ArgumentException(
+                "La distribución del vuelto no coincide con el vuelto requerido. " +
+                $"Sobre-vuelto fuera de tolerancia (máximo Bs.S {FormatChangeAmount(allowedOverpaymentBsS)}). " +
                 $"Asignado: Bs.S {FormatChangeAmount(totalLegsBsS)} (USD {FormatChangeAmount(totalLegsUsd)}); " +
                 $"requerido: Bs.S {FormatChangeAmount(changeBsS)} (USD {FormatChangeAmount(changeUsd)}).");
         }

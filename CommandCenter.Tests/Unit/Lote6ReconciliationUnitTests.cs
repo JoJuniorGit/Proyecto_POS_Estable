@@ -152,7 +152,10 @@ public sealed class Lote6ReconciliationUnitTests
                         IsActive = true,
                         IsDeleted = false,
                         Currency = currency,
-                        DisplayOrder = order
+                        DisplayOrder = order,
+                        // Fixture estándar: los métodos canónicos no restringen vueltos ni reembolsos.
+                        AllowForChange = true,
+                        AllowForRefund = true
                     });
                 }
                 else
@@ -163,6 +166,10 @@ public sealed class Lote6ReconciliationUnitTests
                     pm.IsDeleted = false;
                     pm.Currency = currency;
                     pm.DisplayOrder = order;
+                    // La convergencia por Id puede convertir el seed "Card" (banderas false) en
+                    // efectivo; el fixture restaura el comportamiento previo a la feature.
+                    pm.AllowForChange = true;
+                    pm.AllowForRefund = true;
                 }
             }
             SalesDb.SaveChanges();

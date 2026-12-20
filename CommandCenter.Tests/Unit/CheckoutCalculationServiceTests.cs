@@ -895,16 +895,18 @@ public class CheckoutCalculationServiceTests
     [InlineData(null, 1.00)]
     [InlineData("", 1.00)]
     [InlineData("invalid", 1.00)]
-    [InlineData("-1.00", 0.00)]
+    [InlineData("-1.00", 1.00)]
     [InlineData("0", 0.00)]
     [InlineData("0.50", 0.50)]
     [InlineData("1.00", 1.00)]
-    [InlineData("1.01", 1.00)]
-    [InlineData("5.00", 1.00)]
+    [InlineData("5.00", 5.00)]
+    [InlineData("50.00", 50.00)]
+    [InlineData("50.01", 1.00)]
     [InlineData("99.99", 1.00)]
-    public void ResolveCashBsSSettlementToleranceBsS_ClampsToZeroThroughOneBsS(string? raw, decimal expected)
+    public void ResolveCashBsSSettlementToleranceBsS_ValidatesZeroThroughFiftyBsS_AndFallsBackToDefault(string? raw, decimal expected)
     {
-        Assert.Equal(1.00m, CheckoutCalculationService.MaxCashBsSSettlementToleranceBsS);
+        Assert.Equal(50.00m, CheckoutCalculationService.MaxCheckoutToleranceBsS);
+        Assert.Equal(50.00m, CheckoutCalculationService.MaxCashBsSSettlementToleranceBsS);
         Assert.Equal(expected, CheckoutCalculationService.ResolveCashBsSSettlementToleranceBsS(raw));
     }
 }

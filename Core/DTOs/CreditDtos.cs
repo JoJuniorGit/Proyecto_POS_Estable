@@ -167,6 +167,10 @@ public class CreditReceivableListItemDto
 
     /// <summary>Reclamo exclusivo activo sobre la cartera CxC del cliente (si existe).</summary>
     public ResourceClaimDto? ActiveClaim { get; set; }
+
+    public int CurrentPaymentCount { get; set; }
+    public int MaxPaymentsPerOrder { get; set; } = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
+    public int RemainingPaymentSlots { get; set; } = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
 }
 
 /// <summary>

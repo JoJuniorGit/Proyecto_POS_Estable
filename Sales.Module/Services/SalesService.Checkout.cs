@@ -642,13 +642,21 @@ public partial class SalesService
 
                 await RecalculateTotalAsync(sale, cancellationToken: cancellationToken, calculationRate: exchangeRate);
 
-            decimal cashBsSTolerance = await ResolveCashBsSSettlementToleranceBsSAsync(cancellationToken);
+            var tolerances = await ResolveCheckoutTolerancesAsync(cancellationToken);
             var paymentTotals = ComputeCheckoutPaymentTotals(
                 sale,
                 paymentList,
                 paymentMethodsDict,
                 exchangeRate,
-                cashBsSTolerance);
+                tolerances);
+
+            int existingPaymentCount = OrderPaymentLimitHelper.CountActiveSalePayments(sale.Payments);
+            int incomingPaymentCount = paymentList.Count(p => p.Amount > 0m || p.AmountLocal > 0m);
+            OrderPaymentLimitHelper.EnsureCanAddPayments(
+                existingPaymentCount,
+                incomingPaymentCount,
+                isFullLiquidation: paymentTotals.IsFullyPaid,
+                lastSlotMessage: Core.Constants.PaymentLimits.LastPaymentMustSettleHoldMessage);
 
             decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
             decimal totalPaidBsSDomain = paymentTotals.TotalPaidBsSDomain;
@@ -723,9 +731,10 @@ public partial class SalesService
                 changeLegs,
                 exchangeRate,
                 remainingBalanceBsS,
-                cashBsSTolerance,
+                tolerances,
                 cashPaidBsS,
                 paymentTotals.HasPhysicalBsSCash,
+                paymentTotals.NonCashPaidBsS > 0m,
                 activeSession.Id,
                 cancellationToken);
 

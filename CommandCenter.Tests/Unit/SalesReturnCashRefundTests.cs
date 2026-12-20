@@ -305,7 +305,8 @@ public sealed class SalesReturnCashRefundTests
 
     private static async Task AddElectronicPaymentMethodAsync(
         CashRefundHarness h, int id, string name, string currency,
-        bool allowsRefundPayout = true, bool requiresReference = true, bool isActive = true)
+        bool allowsRefundPayout = true, bool requiresReference = true, bool isActive = true,
+        bool allowForChange = true, bool allowForRefund = true)
     {
         h.SalesDb.PaymentMethods.Add(new PaymentMethod
         {
@@ -313,6 +314,8 @@ public sealed class SalesReturnCashRefundTests
             Name = name,
             IsCash = false,
             AllowsRefundPayout = allowsRefundPayout,
+            AllowForChange = allowForChange,
+            AllowForRefund = allowForRefund,
             RequiresReference = requiresReference,
             IsActive = isActive,
             DisplayOrder = id,
@@ -1394,13 +1397,14 @@ public sealed class SalesReturnCashRefundTests
         await AddElectronicPaymentMethodAsync(h, 92, "Transferencia EUR", "EUR", requiresReference: false);
         await h.OpenDrawerWithBsSAsync(2000m);
 
-        // Card (seeded Id 2) has AllowsRefundPayout = false.
+        // Card (seeded Id 2) has AllowsRefundPayout = false and AllowForRefund = false:
+        // the new configurable flag is evaluated first (S17), so it reports its own message.
         var card = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(
                 sale.Id,
                 CashRefundRequest(sale, 1m, refundPayoutMethodId: 2, refundReferenceNumber: "REF-1"),
                 admin.Id, admin.Id));
-        Assert.Contains("no admite reembolso de dinero", card.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("El método de pago 'Card' no está habilitado para devoluciones o reembolsos.", card.Message);
 
         var inactive = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(
@@ -1424,6 +1428,65 @@ public sealed class SalesReturnCashRefundTests
                 admin.Id, admin.Id));
         Assert.Contains("no existe", missing.Message, StringComparison.OrdinalIgnoreCase);
 
+        Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
+    }
+
+    [Fact]
+    public async Task Execute_MoneyRefund_WithAllowForRefundFalse_IsRejectedWithExactMessage()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
+        await AddElectronicPaymentMethodAsync(h, 94, "Biopago", "Bs.S", allowForRefund: false);
+        await h.OpenDrawerWithBsSAsync(2000m);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 2m, refundPayoutMethodId: 94, refundReferenceNumber: "REF-1"),
+                admin.Id, admin.Id));
+
+        Assert.Equal("El método de pago 'Biopago' no está habilitado para devoluciones o reembolsos.", ex.Message);
+        Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
+        Assert.False(await h.SalesDb.CashTransactions.AsNoTracking().AnyAsync(t => t.Source == CashTransactionSource.CreditRefund));
+    }
+
+    [Fact]
+    public async Task Execute_MoneyRefund_WithBothRefundGuardsFalse_ReportsTheNewFlagMessageFirst()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
+        await AddElectronicPaymentMethodAsync(
+            h, 95, "Punto Tarjeta", "Bs.S", allowsRefundPayout: false, allowForRefund: false);
+        await h.OpenDrawerWithBsSAsync(2000m);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 2m, refundPayoutMethodId: 95, refundReferenceNumber: "REF-1"),
+                admin.Id, admin.Id));
+
+        Assert.Equal("El método de pago 'Punto Tarjeta' no está habilitado para devoluciones o reembolsos.", ex.Message);
+        Assert.DoesNotContain("no admite reembolso", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
+    }
+
+    [Fact]
+    public async Task Execute_LegacyPhysicalRefundRoute_WithAllowForRefundFalse_IsRejected()
+    {
+        using var h = new CashRefundHarness();
+        var (_, _, admin, _, _, sale, _) = await h.SeedCxcAsync(paidUsd: 30m, balanceUsd: 0m);
+        var cashMethod = await h.SalesDb.PaymentMethods.SingleAsync(m => m.Id == BsCashMethodId);
+        cashMethod.AllowForRefund = false;
+        await h.SalesDb.SaveChangesAsync();
+        await h.OpenDrawerWithBsSAsync(2000m);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            h.ReturnService.ExecuteReturnAsync(
+                sale.Id,
+                CashRefundRequest(sale, 2m),
+                admin.Id, admin.Id));
+
+        Assert.Equal("El método de pago 'Cash' no está habilitado para devoluciones o reembolsos.", ex.Message);
         Assert.False(await h.SalesDb.SalesReturns.AsNoTracking().AnyAsync());
     }
 

@@ -868,6 +868,9 @@ public sealed class SalesReturnPostgresTests
         await using var db = app.CreateSalesDbContext();
         var method = await db.PaymentMethods.FirstAsync(p => p.Id == pagoMovilId);
         method.AllowsRefundPayout = true;
+        // El helper habilita el método para reembolso: la bandera configurable nueva
+        // también debe quedar habilitada o el guard S17 lo rechazaría.
+        method.AllowForRefund = true;
         method.RequiresReference = true;
         await db.SaveChangesAsync();
     }

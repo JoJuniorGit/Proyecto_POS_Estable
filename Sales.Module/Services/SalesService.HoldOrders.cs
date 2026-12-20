@@ -308,13 +308,16 @@ public partial class SalesService
                         existingIsUsd));
                 }
 
-                decimal cashBsSTolerance = await ResolveCashBsSSettlementToleranceBsSAsync(cancellationToken);
+                var tolerances = await ResolveCheckoutTolerancesAsync(cancellationToken);
                 var paymentTotals = CheckoutPaymentTotals.Compute(
                     resolvedPayments,
                     sale.TotalBsS,
                     sale.TotalUSD,
                     anchoredHoldRate,
-                    cashBsSTolerance);
+                    tolerances.SaleUnderpaymentToleranceBsS,
+                    forceLocalCurrencyDomain: false,
+                    saleOverpaymentToleranceBsS: tolerances.SaleOverpaymentToleranceBsS,
+                    applySaleTolerancesToElectronicMethods: tolerances.ApplySaleTolerancesToElectronicMethods);
                 decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
                 decimal remainingBalanceUsd = paymentTotals.RemainingBalanceUsd;
                 decimal totalPaidBsS = paymentTotals.TotalPaidBsS;
@@ -322,13 +325,23 @@ public partial class SalesService
                 bool isFullyPaid = sale.TotalUSD > 0m
                     && (totalPaidUsd > 0m || totalPaidBsS > 0m)
                     && paymentTotals.IsFullyPaid;
+                int existingHoldPaymentCount = OrderPaymentLimitHelper.CountActiveSalePayments(sale.Payments);
+                int incomingHoldPaymentCount = resolvedCommercialInputs.Count(x => x.AmountUsd > 0m || x.AmountBsS > 0m)
+                    + resolvedWalletInputs.Count(x => x.AmountUsd > 0m || x.AmountBsS > 0m);
+                OrderPaymentLimitHelper.EnsureCanAddPayments(
+                    existingHoldPaymentCount,
+                    incomingHoldPaymentCount,
+                    isFullLiquidation: isFullyPaid,
+                    lastSlotMessage: Core.Constants.PaymentLimits.LastPaymentMustSettleHoldMessage);
                 var (holdChangeUsd, holdChangeBsS) = isFullyPaid
                     ? CheckoutCalculationService.ComputeValidatedCashChange(
                         -remainingBalanceBsS,
                         paymentTotals.CashPaidBsS,
                         anchoredHoldRate,
-                        cashBsSTolerance,
-                        paymentTotals.HasPhysicalBsSCash)
+                        tolerances.SaleOverpaymentToleranceBsS,
+                        paymentTotals.HasPhysicalBsSCash,
+                        paymentTotals.NonCashPaidBsS > 0m,
+                        tolerances.ApplySaleTolerancesToElectronicMethods)
                     : (0m, 0m);
 
                 if (resolvedWalletInputs.Count > 0 && _context.Database.IsNpgsql())

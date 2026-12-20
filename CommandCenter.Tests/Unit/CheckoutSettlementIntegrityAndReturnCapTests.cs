@@ -337,14 +337,14 @@ public sealed class CheckoutSettlementIntegrityAndReturnCapTests
         Assert.Equal(47.00m, preview.ChangeDueBsS);
         Assert.Equal(0m, preview.RoundingAdjustment);
 
-        // Vuelto electrónico por 46.00 (1.00 corto) debe rechazarse; solo se admite 0.01.
+        // Vuelto electrónico por 45.99 (1.01 corto, fuera de ChangeShortfallToleranceBsS default 1.00) debe rechazarse.
         await Assert.ThrowsAsync<ArgumentException>(() => h.Sales.CompleteSaleAsync(
             saleId,
             Rate,
             new[] { new PaymentInfo(BsSCashMethodId, 0m, 810m, null) },
             changeLegs: new List<CheckoutChangeLegRequest>
             {
-                new() { PaymentMethodId = PagoMovilMethodId, Amount = 46.00m, ReferenceNumber = "PM-12345" }
+                new() { PaymentMethodId = PagoMovilMethodId, Amount = 45.99m, ReferenceNumber = "PM-12345" }
             }));
     }
 

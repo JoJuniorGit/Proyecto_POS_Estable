@@ -18,6 +18,9 @@ public sealed class CheckoutSettlementRequest
     public decimal TotalBsS { get; set; }
     public decimal ExchangeRate { get; set; }
     public decimal CashBsSSettlementToleranceBsS { get; set; } = 1.00m;
+    public decimal? SaleUnderpaymentToleranceBsS { get; set; }
+    public decimal? SaleOverpaymentToleranceBsS { get; set; }
+    public bool ApplySaleTolerancesToElectronicMethods { get; set; }
 
     /// <summary>
     /// When true (exchange differences priced in local currency) coverage is always evaluated

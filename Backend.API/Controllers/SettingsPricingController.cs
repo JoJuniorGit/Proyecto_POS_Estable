@@ -214,6 +214,104 @@ public class SettingsPricingController : ControllerBase
         return Ok(new AutoBsSChangeEnabledResponseDto { AutoBsSChangeEnabled = request.AutoBsSChangeEnabled });
     }
 
+    [HttpGet("checkout-tolerances")]
+    [ProducesResponseType(typeof(CheckoutToleranceSettingsDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<CheckoutToleranceSettingsDto>> GetCheckoutTolerancesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var underRaw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.SaleUnderpaymentToleranceBsS);
+        if (string.IsNullOrWhiteSpace(underRaw))
+        {
+            underRaw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.CashBsSSettlementToleranceBsS);
+        }
+
+        var overRaw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.SaleOverpaymentToleranceBsS);
+        var changeShortRaw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.ChangeShortfallToleranceBsS);
+        var changeOverRaw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.ChangeOverpaymentToleranceBsS);
+        var electronicRaw = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.ApplySaleTolerancesToElectronicMethods);
+
+        return Ok(new CheckoutToleranceSettingsDto
+        {
+            SaleUnderpaymentToleranceBsS = ParseCheckoutToleranceOrDefault(underRaw, 1.00m),
+            SaleOverpaymentToleranceBsS = ParseCheckoutToleranceOrDefault(overRaw, 1.00m),
+            ChangeShortfallToleranceBsS = ParseCheckoutToleranceOrDefault(changeShortRaw, 1.00m),
+            ChangeOverpaymentToleranceBsS = ParseCheckoutToleranceOrDefault(changeOverRaw, 1.00m),
+            ApplySaleTolerancesToElectronicMethods = bool.TryParse(electronicRaw, out var parsedElectronic) && parsedElectronic
+        });
+    }
+
+    [HttpPut("checkout-tolerances")]
+    [Authorize(Roles = "Admin")]
+    [ProducesResponseType(typeof(CheckoutToleranceSettingsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<CheckoutToleranceSettingsDto>> SetCheckoutTolerancesAsync(
+        [FromBody] CheckoutToleranceSettingsDto? request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_currentUserService.CanMutateSettings)
+        {
+            return this.ApiForbidden("Su rol no tiene permisos para actualizar las tolerancias de cobro y vuelto.");
+        }
+
+        if (request is null)
+        {
+            return this.ApiBadRequest("La configuración de tolerancias de cobro y vuelto es obligatoria.");
+        }
+
+        if (!IsValidCheckoutTolerance(request.SaleUnderpaymentToleranceBsS)
+            || !IsValidCheckoutTolerance(request.SaleOverpaymentToleranceBsS)
+            || !IsValidCheckoutTolerance(request.ChangeShortfallToleranceBsS)
+            || !IsValidCheckoutTolerance(request.ChangeOverpaymentToleranceBsS))
+        {
+            return this.ApiBadRequest("Cada tolerancia debe estar entre 0.00 y 50.00 Bs.S.");
+        }
+
+        var normalized = new CheckoutToleranceSettingsDto
+        {
+            SaleUnderpaymentToleranceBsS = Core.Helpers.PricingCalculator.RoundToDigital(request.SaleUnderpaymentToleranceBsS),
+            SaleOverpaymentToleranceBsS = Core.Helpers.PricingCalculator.RoundToDigital(request.SaleOverpaymentToleranceBsS),
+            ChangeShortfallToleranceBsS = Core.Helpers.PricingCalculator.RoundToDigital(request.ChangeShortfallToleranceBsS),
+            ChangeOverpaymentToleranceBsS = Core.Helpers.PricingCalculator.RoundToDigital(request.ChangeOverpaymentToleranceBsS),
+            ApplySaleTolerancesToElectronicMethods = request.ApplySaleTolerancesToElectronicMethods
+        };
+
+        await _settingsService.SetSettingsAsync(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [Core.Constants.SettingKeys.Checkout.CashBsSSettlementToleranceBsS] =
+                normalized.SaleUnderpaymentToleranceBsS.ToString("F2", CultureInfo.InvariantCulture),
+            [Core.Constants.SettingKeys.Checkout.SaleUnderpaymentToleranceBsS] =
+                normalized.SaleUnderpaymentToleranceBsS.ToString("F2", CultureInfo.InvariantCulture),
+            [Core.Constants.SettingKeys.Checkout.SaleOverpaymentToleranceBsS] =
+                normalized.SaleOverpaymentToleranceBsS.ToString("F2", CultureInfo.InvariantCulture),
+            [Core.Constants.SettingKeys.Checkout.ChangeShortfallToleranceBsS] =
+                normalized.ChangeShortfallToleranceBsS.ToString("F2", CultureInfo.InvariantCulture),
+            [Core.Constants.SettingKeys.Checkout.ChangeOverpaymentToleranceBsS] =
+                normalized.ChangeOverpaymentToleranceBsS.ToString("F2", CultureInfo.InvariantCulture),
+            [Core.Constants.SettingKeys.Checkout.ApplySaleTolerancesToElectronicMethods] =
+                normalized.ApplySaleTolerancesToElectronicMethods.ToString()
+        });
+
+        return Ok(normalized);
+    }
+
+    private static bool IsValidCheckoutTolerance(decimal value) => value >= 0.00m && value <= 50.00m;
+
+    private static decimal ParseCheckoutToleranceOrDefault(string? raw, decimal defaultValue)
+    {
+        if (string.IsNullOrWhiteSpace(raw)
+            || !decimal.TryParse(raw.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+            || parsed < 0.00m
+            || parsed > 50.00m)
+        {
+            return defaultValue;
+        }
+
+        return Core.Helpers.PricingCalculator.RoundToDigital(parsed);
+    }
+
     [HttpGet("manual-price-override-roles")]
     public async Task<ActionResult<ManualPriceOverridePolicyDto>> GetManualPriceOverrideRolesAsync(CancellationToken cancellationToken = default)
     {

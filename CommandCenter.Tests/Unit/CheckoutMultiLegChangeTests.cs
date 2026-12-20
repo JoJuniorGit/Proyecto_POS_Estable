@@ -8,6 +8,7 @@ using Backend.API.Controllers;
 using CommandCenter.Tests.Builders;
 using Core.DTOs;
 using Core.Events;
+using Core.Helpers;
 using Core.Interfaces;
 using Inventory.Module.Data;
 using Inventory.Module.Services;
@@ -430,6 +431,66 @@ public class CheckoutMultiLegChangeTests
         Assert.True(changeTx.IsPhysicalCash);
     }
 
+    // Paridad de tasa: el preview expone la tasa anclada exacta (4 decimales) y $50 USD + el resto
+    // exacto en Bs.S calculado con ella cuadran el vuelto de USD 85.00 con diferencia 0.00.
+    [Fact]
+    public async Task Checkout_FourDecimalRate_UsdLegPlusExactBsSRemainder_BalancesWithoutGap()
+    {
+        const decimal rate = 947.3788m;
+        using var harness = await CheckoutHarness.CreateAsync(rate: rate, openingBsS: 200000m, openingUsd: 200m);
+        var saleId = await CreateSaleAsync(harness, productId: 21, priceUsd: 15m);
+
+        var preview = await harness.PreviewService.CalculatePreviewAsync(
+            saleId, new CheckoutPreviewRequest { ExchangeRate = rate });
+        Assert.Equal(rate, preview.AppliedRate);
+
+        decimal paidBsS = PricingCalculator.ToBsS(100m, preview.AppliedRate);
+        decimal changeBsS = paidBsS - preview.TotalBsS;
+        decimal usdLegBsS = PricingCalculator.ToBsS(50m, preview.AppliedRate);
+        decimal bsLeg = changeBsS - usdLegBsS;
+
+        int invoice = await harness.Service.CompleteSaleAsync(
+            saleId,
+            rate,
+            new[] { new PaymentInfo(1, 100m, paidBsS, null) },
+            changeLegs: new List<CheckoutChangeLegRequest>
+            {
+                new() { PaymentMethodId = 1, Amount = 50m },
+                new() { PaymentMethodId = 2, Amount = bsLeg }
+            });
+
+        Assert.True(invoice > 0);
+        var legs = await harness.Context.CashTransactions.AsNoTracking()
+            .Where(t => t.SaleId == saleId && t.Type == CashTransactionType.Expense).ToListAsync();
+        Assert.Equal(changeBsS, legs.Sum(t => t.AmountLocal));
+    }
+
+    [Fact]
+    public async Task Checkout_FourDecimalRate_GenuinelyShortChange_IsStillRejected()
+    {
+        const decimal rate = 947.3788m;
+        using var harness = await CheckoutHarness.CreateAsync(rate: rate, openingBsS: 200000m, openingUsd: 200m);
+        var saleId = await CreateSaleAsync(harness, productId: 22, priceUsd: 15m);
+
+        var preview = await harness.PreviewService.CalculatePreviewAsync(
+            saleId, new CheckoutPreviewRequest { ExchangeRate = rate });
+        decimal paidBsS = PricingCalculator.ToBsS(100m, rate);
+        decimal bsLeg = paidBsS - preview.TotalBsS - PricingCalculator.ToBsS(50m, rate) - 1.56m;
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => harness.Service.CompleteSaleAsync(
+            saleId,
+            rate,
+            new[] { new PaymentInfo(1, 100m, paidBsS, null) },
+            changeLegs: new List<CheckoutChangeLegRequest>
+            {
+                new() { PaymentMethodId = 1, Amount = 50m },
+                new() { PaymentMethodId = 2, Amount = bsLeg }
+            }));
+
+        Assert.Contains("La distribución del vuelto no coincide con el vuelto requerido", ex.Message);
+        await AssertSaleAndLedgerNotPersistedAsync(harness, saleId);
+    }
+
     [Fact]
     public async Task Checkout_AutoBsSChangeEnabledTrueAndBsSOnly_SucceedsWithoutChangeLegs()
     {
@@ -574,6 +635,82 @@ public class CheckoutMultiLegChangeTests
 
         Assert.Contains("inválido o inactivo", ex.Message);
         await AssertSaleAndLedgerNotPersistedAsync(harness, saleId);
+    }
+
+    [Fact]
+    public async Task Checkout_ChangeLegMethodWithAllowForChangeFalse_IsRejectedWithExactMessage()
+    {
+        using var harness = await CheckoutHarness.CreateAsync(
+            rate: 50m,
+            openingBsS: 0m,
+            openingUsd: 0m,
+            configureMethods: context =>
+            {
+                context.PaymentMethods.Single(method => method.Id == 4).AllowForChange = false;
+            });
+        var saleId = await CreateSaleAsync(harness, productId: 31, priceUsd: 10m);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            harness.Service.CompleteSaleAsync(
+                saleId,
+                harness.Rate,
+                new[] { new PaymentInfo(2, 0m, 1000m, null) },
+                changeLegs: new List<CheckoutChangeLegRequest>
+                {
+                    new() { PaymentMethodId = 4, Amount = 500m }
+                }));
+
+        Assert.Equal("El método de pago 'Pago Móvil' no está habilitado para entregar vueltos.", ex.Message);
+        await AssertSaleAndLedgerNotPersistedAsync(harness, saleId);
+    }
+
+    [Fact]
+    public async Task Checkout_AutomaticLocalCashChange_WithCashMethodAllowForChangeFalse_IsRejected()
+    {
+        using var harness = await CheckoutHarness.CreateAsync(
+            rate: 50m,
+            openingBsS: 0m,
+            openingUsd: 0m,
+            autoBsSChangeEnabled: "true",
+            configureMethods: context =>
+            {
+                context.PaymentMethods.Single(method => method.Id == 2).AllowForChange = false;
+            });
+        var saleId = await CreateSaleAsync(harness, productId: 32, priceUsd: 1m);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            harness.Service.CompleteSaleAsync(
+                saleId,
+                harness.Rate,
+                new[] { new PaymentInfo(2, 0m, 100m, null) }));
+
+        Assert.Equal("El método de pago 'Efectivo Bs.S' no está habilitado para entregar vueltos.", ex.Message);
+        await AssertSaleAndLedgerNotPersistedAsync(harness, saleId);
+    }
+
+    [Fact]
+    public async Task Checkout_IncomingPaymentWithDisabledChangeAndRefundFlags_IsNotBlocked()
+    {
+        using var harness = await CheckoutHarness.CreateAsync(
+            rate: 50m,
+            openingBsS: 0m,
+            openingUsd: 0m,
+            configureMethods: context =>
+            {
+                var method = context.PaymentMethods.Single(candidate => candidate.Id == 2);
+                method.AllowForChange = false;
+                method.AllowForRefund = false;
+            });
+        var saleId = await CreateSaleAsync(harness, productId: 33, priceUsd: 1m);
+
+        int invoice = await harness.Service.CompleteSaleAsync(
+            saleId,
+            harness.Rate,
+            new[] { new PaymentInfo(2, 0m, 50m, null) });
+
+        Assert.True(invoice > 0);
+        var payment = await harness.Context.SalePayments.AsNoTracking().SingleAsync(p => p.SaleId == saleId);
+        Assert.Equal(50m, payment.AmountBsS);
     }
 
     [Fact]

@@ -47,8 +47,15 @@ public static class SettingKeys
         public const string AutoBsSChangeEnabled = "Checkout.AutoBsSChangeEnabled";
 
         // Maximum physical Bs.S cash settlement forgiveness in Bs.S (fixed local amount, never a
-        // USD figure multiplied by the rate). Default 1.00 Bs.S, clamped to [0, 5.00].
+        // USD figure multiplied by the rate). Legacy compatibility alias for
+        // SaleUnderpaymentToleranceBsS. Default 1.00 Bs.S, range [0.00, 50.00].
         public const string CashBsSSettlementToleranceBsS = "Checkout.CashBsSSettlementToleranceBsS";
+
+        public const string SaleUnderpaymentToleranceBsS = "Checkout.SaleUnderpaymentToleranceBsS";
+        public const string SaleOverpaymentToleranceBsS = "Checkout.SaleOverpaymentToleranceBsS";
+        public const string ChangeShortfallToleranceBsS = "Checkout.ChangeShortfallToleranceBsS";
+        public const string ChangeOverpaymentToleranceBsS = "Checkout.ChangeOverpaymentToleranceBsS";
+        public const string ApplySaleTolerancesToElectronicMethods = "Checkout.ApplySaleTolerancesToElectronicMethods";
     }
 
     // Fase 2 (Devoluciones): plazo máximo en días desde emisión de la factura (0 = sin límite).

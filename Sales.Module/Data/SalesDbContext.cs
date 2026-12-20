@@ -578,6 +578,12 @@ modelBuilder.Entity<User>().HasData(
             .Property(p => p.Currency)
             .HasMaxLength(10);
 
+        // Vueltos/devoluciones configurables: el default true vive en el inicializador de la
+        // entidad y en el defaultValue de la migración aditiva (filas existentes); el backfill
+        // deshabilita los métodos electrónicos tipo tarjeta. No configurar HasDefaultValue aquí:
+        // EF omitiría un false explícito del seed en EnsureCreated (SQLite) y la columna tomaría
+        // el default true.
+
         // Paso 14 (S7): reglas de comision de medios de pago con vigencia. La comision es un
         // costo del negocio: cada cobro snapshotan la regla resuelta y no la re-leen.
         modelBuilder.Entity<PaymentMethodFeeRule>(entity =>
@@ -709,10 +715,11 @@ modelBuilder.Entity<User>().HasData(
                 .IsConcurrencyToken();
         }
 
-        // Seed initial payment methods
+        // Seed initial payment methods. Both capability flags follow the same rule as the
+        // backfill: cash stays enabled; card-like electronic methods are disabled.
         modelBuilder.Entity<PaymentMethod>().HasData(
-            new PaymentMethod { Id = 1, Name = "Cash", IsActive = true, RequiresReference = false, IsCash = true, AllowsRefundPayout = true, IsDeleted = false, Currency = PaymentMethodCurrencyResolver.LocalCurrency },
-            new PaymentMethod { Id = 2, Name = "Card", IsActive = true, RequiresReference = true, IsCash = false, AllowsRefundPayout = false, IsDeleted = false, Currency = PaymentMethodCurrencyResolver.LocalCurrency }
+            new PaymentMethod { Id = 1, Name = "Cash", IsActive = true, RequiresReference = false, IsCash = true, AllowsRefundPayout = true, AllowForChange = true, AllowForRefund = true, IsDeleted = false, Currency = PaymentMethodCurrencyResolver.LocalCurrency },
+            new PaymentMethod { Id = 2, Name = "Card", IsActive = true, RequiresReference = true, IsCash = false, AllowsRefundPayout = false, AllowForChange = false, AllowForRefund = false, IsDeleted = false, Currency = PaymentMethodCurrencyResolver.LocalCurrency }
         );
 
         // Sequences for consecutive invoice numbers (H-SAL-1 / A2) and atomic DisplayOrder (PostgreSQL)

@@ -89,6 +89,33 @@ public class MonetaryPaymentMethodSeederTests
     }
 
     [Fact]
+    public async Task EnsureForProfile_SingleCop_AppliesChangeAndRefundFlagsToCanonicalMethods()
+    {
+        using var db = CreateSalesDb();
+        db.PaymentMethods.AddRange(ProductionLikeSeeds());
+        await db.SaveChangesAsync();
+        var seeder = new MonetaryPaymentMethodSeeder(db);
+
+        await seeder.EnsureForProfileAsync(SingleProfile("COP"));
+
+        var active = await db.PaymentMethods.AsNoTracking()
+            .Where(m => !m.IsDeleted && m.IsActive)
+            .ToListAsync();
+
+        var cash = active.Single(m => m.Name == CashMethod);
+        Assert.True(cash.AllowForChange);
+        Assert.True(cash.AllowForRefund);
+
+        var card = active.Single(m => m.Name == CardMethod);
+        Assert.False(card.AllowForChange);
+        Assert.False(card.AllowForRefund);
+
+        var transfer = active.Single(m => m.Name == TransferMethod);
+        Assert.True(transfer.AllowForChange);
+        Assert.True(transfer.AllowForRefund);
+    }
+
+    [Fact]
     public async Task EnsureForProfile_ProductionLikeSeedsOnSingleCop_ReusesCanonicalAndDeactivatesLegacy()
     {
         using var db = CreateSalesDb();

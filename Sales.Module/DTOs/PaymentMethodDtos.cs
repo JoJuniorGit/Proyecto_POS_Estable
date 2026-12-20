@@ -12,6 +12,12 @@ public class CreatePaymentMethodDto
     public bool RequiresReference { get; set; }
     public bool IsCash { get; set; }
     public bool AllowsRefundPayout { get; set; }
+
+    /// <summary>Habilitado para entregar vueltos. Ausente en el payload = true (default de la entidad).</summary>
+    public bool AllowForChange { get; set; } = true;
+
+    /// <summary>Habilitado para devoluciones/reembolsos. Ausente en el payload = true (default de la entidad).</summary>
+    public bool AllowForRefund { get; set; } = true;
     public int DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
 
@@ -61,6 +67,12 @@ public class UpdatePaymentMethodDto
     public bool RequiresReference { get; set; }
     public bool IsCash { get; set; }
     public bool AllowsRefundPayout { get; set; }
+
+    /// <summary>Habilitado para entregar vueltos. Ausente en el payload = true (default de la entidad).</summary>
+    public bool AllowForChange { get; set; } = true;
+
+    /// <summary>Habilitado para devoluciones/reembolsos. Ausente en el payload = true (default de la entidad).</summary>
+    public bool AllowForRefund { get; set; } = true;
     public int DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
 
@@ -77,6 +89,8 @@ public class PaymentMethodDto
     public bool RequiresReference { get; set; }
     public bool IsCash { get; set; }
     public bool AllowsRefundPayout { get; set; }
+    public bool AllowForChange { get; set; } = true;
+    public bool AllowForRefund { get; set; } = true;
     public string Currency { get; set; } = "Bs.S";
     public int DisplayOrder { get; set; }
     public bool IsDeleted { get; set; }

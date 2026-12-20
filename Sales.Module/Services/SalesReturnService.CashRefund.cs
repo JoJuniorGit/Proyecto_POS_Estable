@@ -307,6 +307,14 @@ public partial class SalesReturnService
             ?? throw new ArgumentException(
                 $"El método de pago de reembolso seleccionado (ID {refundPayoutMethodId}) no existe.");
 
+        // S17: the new configurable flag is evaluated first, but the pre-existing
+        // AllowsRefundPayout guard below is kept (AND): refund security is never weakened.
+        if (!method.AllowForRefund)
+        {
+            throw new ArgumentException(
+                $"El método de pago '{method.Name}' no está habilitado para devoluciones o reembolsos.");
+        }
+
         if (!method.IsActive || method.IsDeleted || !method.AllowsRefundPayout)
         {
             throw new ArgumentException(
@@ -383,6 +391,11 @@ public partial class SalesReturnService
         {
             (PaymentMethod routeMethod, PettyCashCurrency routeCurrency, string routeCurrencyCode) =
                 await ResolveCashRefundRouteAsync(plan.LastPaymentMethodId, cancellationToken);
+            if (!routeMethod.AllowForRefund)
+            {
+                throw new ArgumentException(
+                    $"El método de pago '{routeMethod.Name}' no está habilitado para devoluciones o reembolsos.");
+            }
             string? normalizedLegacyReference = PaymentValidationHelper.NormalizeAndValidateReference(
                 routeMethod,
                 legacyReferenceNumber);

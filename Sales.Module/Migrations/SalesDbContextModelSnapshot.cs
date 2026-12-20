@@ -1312,6 +1312,12 @@ namespace Sales.Module.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AllowForChange")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AllowForRefund")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("AllowsRefundPayout")
                         .HasColumnType("boolean");
 
@@ -1355,6 +1361,8 @@ namespace Sales.Module.Migrations
                         new
                         {
                             Id = 1,
+                            AllowForChange = true,
+                            AllowForRefund = true,
                             AllowsRefundPayout = true,
                             Currency = "Bs.S",
                             DisplayOrder = 0,
@@ -1367,6 +1375,8 @@ namespace Sales.Module.Migrations
                         new
                         {
                             Id = 2,
+                            AllowForChange = false,
+                            AllowForRefund = false,
                             AllowsRefundPayout = false,
                             Currency = "Bs.S",
                             DisplayOrder = 0,

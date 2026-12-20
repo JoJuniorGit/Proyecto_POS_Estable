@@ -74,6 +74,12 @@ public class CheckoutPreviewResponse
     /// </summary>
     public decimal EffectiveTotalUSD { get; set; }
 
+    /// <summary>
+    /// Tasa anclada exacta (sin truncar) usada por el preview y que el cierre aplicará a los
+    /// ChangeLegs USD; los clientes deben convertir tramos y Restante con esta misma tasa.
+    /// </summary>
+    public decimal AppliedRate { get; set; }
+
     public decimal TotalPaidUSD { get; set; }
     public decimal TotalPaidBsS { get; set; }
     public decimal RemainingBalanceUSD { get; set; }
@@ -84,8 +90,16 @@ public class CheckoutPreviewResponse
     public bool IsFullyPaid { get; set; }
     public bool AutoBsSChangeEnabled { get; set; } = true;
 
-    /// <summary>Configured physical Bs.S cash settlement forgiveness (fixed Bs.S amount).</summary>
+    /// <summary>Configured physical Bs.S cash settlement forgiveness (fixed Bs.S amount). Compatibility alias for SaleUnderpaymentToleranceBsS.</summary>
     public decimal CashBsSSettlementToleranceBsS { get; set; } = 1.00m;
+    public decimal SaleUnderpaymentToleranceBsS { get; set; } = 1.00m;
+    public decimal SaleOverpaymentToleranceBsS { get; set; } = 1.00m;
+    public decimal ChangeShortfallToleranceBsS { get; set; } = 1.00m;
+    public decimal ChangeOverpaymentToleranceBsS { get; set; } = 1.00m;
+    public bool ApplySaleTolerancesToElectronicMethods { get; set; }
+    public int CurrentPaymentCount { get; set; }
+    public int MaxPaymentsPerOrder { get; set; } = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
+    public int RemainingPaymentSlots { get; set; } = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
 }
 
 public class ClaimSaleRequest

@@ -23,13 +23,13 @@ namespace Sales.Module.Services;
 /// </summary>
 public class MonetaryPaymentMethodSeeder : IMonetaryPaymentMethodSeeder
 {
-    private sealed record CanonicalMethod(string Name, bool IsCash, bool RequiresReference, int DisplayOrder, bool AllowsRefundPayout);
+    private sealed record CanonicalMethod(string Name, bool IsCash, bool RequiresReference, int DisplayOrder, bool AllowsRefundPayout, bool AllowForChange, bool AllowForRefund);
 
     private static readonly CanonicalMethod[] CanonicalMethods =
     {
-        new("Efectivo", IsCash: true, RequiresReference: false, DisplayOrder: 1, AllowsRefundPayout: true),
-        new("Tarjeta (Punto de Venta)", IsCash: false, RequiresReference: true, DisplayOrder: 2, AllowsRefundPayout: false),
-        new("Transferencia / Pago Móvil", IsCash: false, RequiresReference: true, DisplayOrder: 3, AllowsRefundPayout: true)
+        new("Efectivo", IsCash: true, RequiresReference: false, DisplayOrder: 1, AllowsRefundPayout: true, AllowForChange: true, AllowForRefund: true),
+        new("Tarjeta (Punto de Venta)", IsCash: false, RequiresReference: true, DisplayOrder: 2, AllowsRefundPayout: false, AllowForChange: false, AllowForRefund: false),
+        new("Transferencia / Pago Móvil", IsCash: false, RequiresReference: true, DisplayOrder: 3, AllowsRefundPayout: true, AllowForChange: true, AllowForRefund: true)
     };
 
     private static readonly string[] LegacySeedNames = { "Cash", "Card", "Divisas (USD)" };
@@ -227,6 +227,8 @@ public class MonetaryPaymentMethodSeeder : IMonetaryPaymentMethodSeeder
             IsActive = true,
             IsCash = canonical.IsCash,
             AllowsRefundPayout = canonical.AllowsRefundPayout,
+            AllowForChange = canonical.AllowForChange,
+            AllowForRefund = canonical.AllowForRefund,
             RequiresReference = canonical.RequiresReference,
             DisplayOrder = displayOrder,
             Currency = primaryCurrency,
@@ -283,6 +285,18 @@ public class MonetaryPaymentMethodSeeder : IMonetaryPaymentMethodSeeder
         if (method.AllowsRefundPayout != canonical.AllowsRefundPayout)
         {
             method.AllowsRefundPayout = canonical.AllowsRefundPayout;
+            changed = true;
+        }
+
+        if (method.AllowForChange != canonical.AllowForChange)
+        {
+            method.AllowForChange = canonical.AllowForChange;
+            changed = true;
+        }
+
+        if (method.AllowForRefund != canonical.AllowForRefund)
+        {
+            method.AllowForRefund = canonical.AllowForRefund;
             changed = true;
         }
 

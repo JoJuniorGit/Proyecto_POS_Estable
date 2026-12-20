@@ -745,6 +745,13 @@ public partial class CustomerCreditService
                 var dispensedMethod = await _context.PaymentMethods
                     .AsNoTracking()
                     .FirstOrDefaultAsync(m => m.Id == cashMethodId, cancellationToken);
+
+                if (dispensedMethod is not null && !dispensedMethod.AllowForRefund)
+                {
+                    throw new ArgumentException(
+                        $"El método de pago '{dispensedMethod.Name}' no está habilitado para devoluciones o reembolsos.");
+                }
+
                 string? normalizedRefundReference = PaymentValidationHelper.NormalizeAndValidateReference(
                     dispensedMethod,
                     requestReference);

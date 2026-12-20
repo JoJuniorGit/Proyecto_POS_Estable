@@ -580,8 +580,14 @@ public partial class CashDrawerService
                         }
                     }
 
+                    // El advisory lock sólo serializa la sección crítica: una escritura
+                    // concurrente (lock operativo) pudo commitear después de nuestra lectura
+                    // inicial. Hay que descartar la instancia rastreada (el identity map
+                    // devolvería el xmin viejo) y recargar fresco antes de mutar y guardar.
+                    int sessionId = session.Id;
+                    _context.Entry(session).State = EntityState.Detached;
                     session = await _context.CashDrawerSessions
-                        .FirstOrDefaultAsync(s => s.Id == session.Id && s.Status == CashDrawerStatus.Open, cancellationToken);
+                        .FirstOrDefaultAsync(s => s.Id == sessionId && s.Status == CashDrawerStatus.Open, cancellationToken);
                     if (session == null)
                     {
                         throw expectedSessionId.HasValue

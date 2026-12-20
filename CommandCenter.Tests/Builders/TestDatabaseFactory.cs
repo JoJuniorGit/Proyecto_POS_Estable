@@ -165,6 +165,20 @@ public static class TestDatabaseFactory
         await using var lockCmd = new Npgsql.NpgsqlCommand("SELECT pg_advisory_xact_lock(42000)", conn, tx);
         await lockCmd.ExecuteScalarAsync();
 
+        // Algunos tests migran a un corte previo a las columnas configurables de vuelto/reembolso
+        // (p. ej. la secuencia de anticipos): el fixture sólo las toca si existen en el esquema.
+        bool hasChangeRefundColumns;
+        await using (var columnsCheck = new Npgsql.NpgsqlCommand(
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'PaymentMethods' AND column_name IN ('AllowForChange', 'AllowForRefund')",
+            conn, tx))
+        {
+            hasChangeRefundColumns = (long)(await columnsCheck.ExecuteScalarAsync())! >= 2;
+        }
+        string flagsSet = hasChangeRefundColumns ? ", \"AllowForChange\" = true, \"AllowForRefund\" = true" : string.Empty;
+        string flagsWhere = hasChangeRefundColumns ? " OR \"AllowForChange\" = false OR \"AllowForRefund\" = false" : string.Empty;
+        string flagsInsertColumns = hasChangeRefundColumns ? ", \"AllowForChange\", \"AllowForRefund\"" : string.Empty;
+        string flagsInsertValues = hasChangeRefundColumns ? ", true, true" : string.Empty;
+
         var methods = new (int Id, string Name, bool IsCash, string Currency)[]
         {
             // 8.143: nombres canónicos del fixture, espejo exacto del seed InMemory. Desde 8.201 la
@@ -184,9 +198,12 @@ public static class TestDatabaseFactory
             // Convergencia del Id canónico: si la fila ya existe (p. ej. HasData), se restauran
             // nombre/tipo/moneda y actividad (IsActive/IsDeleted) para que una BD local sucia no
             // degrade el fixture en silencio; se omite si otro registro ya usa el nombre destino.
+            // AllowForChange/AllowForRefund: la convergencia por Id puede convertir el seed
+            // "Card" (banderas false del backfill) en un método de efectivo del fixture; se
+            // restauran en true para conservar el comportamiento previo a la feature.
             await using var convergeCmd = new Npgsql.NpgsqlCommand(
-                "UPDATE \"PaymentMethods\" SET \"Name\" = @name, \"IsCash\" = @isCash, \"Currency\" = @currency, \"IsActive\" = true, \"IsDeleted\" = false, \"RequiresReference\" = false " +
-                "WHERE \"Id\" = @id AND (\"Name\" <> @name OR \"IsCash\" <> @isCash OR \"Currency\" IS DISTINCT FROM @currency OR \"IsActive\" = false OR \"IsDeleted\" = true OR \"RequiresReference\" = true) " +
+                "UPDATE \"PaymentMethods\" SET \"Name\" = @name, \"IsCash\" = @isCash, \"Currency\" = @currency, \"IsActive\" = true, \"IsDeleted\" = false, \"RequiresReference\" = false" + flagsSet + " " +
+                "WHERE \"Id\" = @id AND (\"Name\" <> @name OR \"IsCash\" <> @isCash OR \"Currency\" IS DISTINCT FROM @currency OR \"IsActive\" = false OR \"IsDeleted\" = true OR \"RequiresReference\" = true" + flagsWhere + ") " +
                 "AND NOT EXISTS (SELECT 1 FROM \"PaymentMethods\" p2 WHERE p2.\"Name\" = @name AND p2.\"Id\" <> @id)",
                 conn, tx);
             convergeCmd.Parameters.AddWithValue("@id", id);
@@ -210,7 +227,7 @@ public static class TestDatabaseFactory
             if (nameExists) continue;
 
             await using var insertCmd = new Npgsql.NpgsqlCommand(
-                "INSERT INTO \"PaymentMethods\" (\"Id\", \"Name\", \"IsCash\", \"Currency\", \"IsActive\", \"IsDeleted\", \"RequiresReference\", \"DisplayOrder\") VALUES (@id, @name, @isCash, @currency, true, false, false, @id)",
+                "INSERT INTO \"PaymentMethods\" (\"Id\", \"Name\", \"IsCash\", \"Currency\", \"IsActive\", \"IsDeleted\", \"RequiresReference\", \"DisplayOrder\"" + flagsInsertColumns + ") VALUES (@id, @name, @isCash, @currency, true, false, false, @id" + flagsInsertValues + ")",
                 conn, tx);
             insertCmd.Parameters.AddWithValue("@id", id);
             insertCmd.Parameters.AddWithValue("@name", name);

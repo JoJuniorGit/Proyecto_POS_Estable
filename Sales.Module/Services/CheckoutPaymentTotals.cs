@@ -69,7 +69,9 @@ internal static class CheckoutPaymentTotals
         decimal totalUsd,
         decimal exchangeRate,
         decimal cashBsSToleranceBsS,
-        bool forceLocalCurrencyDomain = false)
+        bool forceLocalCurrencyDomain = false,
+        decimal? saleOverpaymentToleranceBsS = null,
+        bool applySaleTolerancesToElectronicMethods = false)
     {
         ArgumentNullException.ThrowIfNull(payments);
         _ = exchangeRate;
@@ -132,14 +134,22 @@ internal static class CheckoutPaymentTotals
         decimal remainingBsS = PricingCalculator.RoundToDigital(targetAmountBsS - totalPaidBsS);
 
         // Cross-currency conversion can leave a mathematical one-cent rounding gap; never more.
-        decimal nonCashOverageTolerance = hasUsdNativeTender ? MinorRoundingToleranceBsS : 0m;
+        decimal crossCurrencyOverageTolerance = hasUsdNativeTender ? MinorRoundingToleranceBsS : 0m;
+        decimal effectiveOverpaymentTolerance = saleOverpaymentToleranceBsS.HasValue
+            ? Math.Max(0m, saleOverpaymentToleranceBsS.Value)
+            : Math.Max(0m, cashBsSToleranceBsS);
+        decimal nonCashOverageTolerance = applySaleTolerancesToElectronicMethods && nonCashPaidBsS > 0m
+            ? Math.Max(effectiveOverpaymentTolerance, crossCurrencyOverageTolerance)
+            : crossCurrencyOverageTolerance;
         EnsureNonCashAndWalletDoNotExceed(
             walletPaidBsS,
             nonCashPaidBsS,
             targetAmountBsS,
+            crossCurrencyOverageTolerance,
             nonCashOverageTolerance);
 
         bool hasPhysicalBsSCash = physicalBsSCashPaidBsS > 0m;
+        bool hasNonCash = nonCashPaidBsS > 0m;
         bool usedUsdSettlement = !forceLocalCurrencyDomain
             && hasNonZeroPayment
             && allEffectivePaymentsUsdNative
@@ -155,10 +165,22 @@ internal static class CheckoutPaymentTotals
         {
             decimal crossCurrencyAllowance = hasUsdNativeTender ? MinorRoundingToleranceBsS : 0m;
             decimal configuredTolerance = Math.Max(0m, cashBsSToleranceBsS);
-            decimal physicalForgiveness = Math.Min(configuredTolerance, physicalBsSCashPaidBsS);
-            allowedShortfallBsS = hasPhysicalBsSCash
-                ? Math.Max(physicalForgiveness, 0m)
-                : crossCurrencyAllowance;
+            if (applySaleTolerancesToElectronicMethods && (hasPhysicalBsSCash || hasNonCash))
+            {
+                decimal eligiblePaid = PricingCalculator.RoundToDigital(physicalBsSCashPaidBsS + nonCashPaidBsS);
+                decimal forgiveness = Math.Min(configuredTolerance, eligiblePaid);
+                allowedShortfallBsS = configuredTolerance > 0m
+                    ? Math.Max(forgiveness, 0m)
+                    : crossCurrencyAllowance;
+            }
+            else
+            {
+                decimal physicalForgiveness = Math.Min(configuredTolerance, physicalBsSCashPaidBsS);
+                allowedShortfallBsS = hasPhysicalBsSCash
+                    ? Math.Max(physicalForgiveness, 0m)
+                    : crossCurrencyAllowance;
+            }
+
             isFullyPaid = remainingBsS <= allowedShortfallBsS;
         }
 
@@ -181,16 +203,17 @@ internal static class CheckoutPaymentTotals
         decimal walletPaidBsS,
         decimal nonCashPaidBsS,
         decimal targetAmountBsS,
-        decimal toleranceBsS)
+        decimal walletToleranceBsS,
+        decimal nonCashAndWalletToleranceBsS)
     {
-        decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashPaidBsS);
-        if (nonCashAndWalletPaidBsS > targetAmountBsS + toleranceBsS)
+        if (walletPaidBsS > targetAmountBsS + walletToleranceBsS)
         {
-            if (walletPaidBsS > targetAmountBsS + toleranceBsS)
-            {
-                throw new ArgumentException(WalletExceedsTotalMessage);
-            }
+            throw new ArgumentException(WalletExceedsTotalMessage);
+        }
 
+        decimal nonCashAndWalletPaidBsS = PricingCalculator.RoundToDigital(walletPaidBsS + nonCashPaidBsS);
+        if (nonCashAndWalletPaidBsS > targetAmountBsS + nonCashAndWalletToleranceBsS)
+        {
             throw new ArgumentException(NonCashExceedsTotalMessage);
         }
     }
