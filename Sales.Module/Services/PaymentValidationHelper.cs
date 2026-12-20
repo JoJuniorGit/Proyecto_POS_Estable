@@ -17,13 +17,19 @@ internal static class PaymentValidationHelper
 
     /// <summary>
     /// Normaliza la referencia (Trim; null si vacía) y aplica PaymentMethod.RequiresReference como
-    /// única fuente de verdad: si el método la exige, rechaza vacías y menores a 5 caracteres con
-    /// un mensaje en español que nombra el método. Si no la exige, preserva la referencia opcional
-    /// recortada para que el llamador la persista cuando su entidad lo permita.
+    /// única fuente de verdad: toda referencia provista debe contener solo dígitos y, si el método
+    /// la exige, rechaza vacías y menores a 5 dígitos con un mensaje en español que nombra el
+    /// método. Si no la exige, preserva la referencia opcional recortada para que el llamador la
+    /// persista cuando su entidad lo permita.
     /// </summary>
     internal static string? NormalizeAndValidateReference(PaymentMethod? method, string? reference)
     {
         string? normalized = PaymentReferenceRules.Normalize(reference);
+        if (normalized is not null && !PaymentReferenceRules.IsDigitsOnly(normalized))
+        {
+            throw new ArgumentException(PaymentReferenceRules.DigitsOnlyMessageFor(method?.Name));
+        }
+
         if (method is null || !method.RequiresReference)
         {
             return normalized;
@@ -34,7 +40,7 @@ internal static class PaymentValidationHelper
             throw new ArgumentException($"El método de pago '{method.Name}' requiere un número de referencia.");
         }
 
-        if (!PaymentReferenceRules.MeetsMinimumLength(normalized))
+        if (!PaymentReferenceRules.IsValidReference(normalized))
         {
             throw new ArgumentException(PaymentReferenceRules.MinimumLengthMessageFor(method.Name));
         }

@@ -203,7 +203,7 @@ public class CreditReceivablesPaymentTests
         var dialog = new Mock<IDialogService>();
         var vm = Create(sales, dialog, rows: new[] { Row(1, 19.50m) }, rate: 938.41m);
         vm.SelectedMethod = vm.AvailableMethods.First(m => m.Id == 2);
-        vm.Reference = "REF-550";
+        vm.Reference = "55555";
         vm.AmountText = "550.00";
 
         Assert.Equal(0.5861m, vm.AmountUSD);
@@ -273,7 +273,7 @@ public class CreditReceivablesPaymentTests
         Assert.False(vm.CanConfirm);
         Assert.Contains("referencia", vm.ValidationMessage);
 
-        vm.Reference = "REF-99";
+        vm.Reference = "99999";
         Assert.True(vm.CanConfirm);
 
         vm.SelectExplicitModeCommand.Execute(null);
@@ -375,12 +375,12 @@ public class CreditReceivablesPaymentTests
         await vm.ConfirmCommand.ExecuteAsync(null);
         dialog.Verify(d => d.ShowWarning("Abono CxC", It.Is<string>(m => m.Contains("referencia"))), Times.Once);
 
-        vm.Reference = "REF-99";
+        vm.Reference = "99999";
         sales.Setup(s => s.RegisterCreditPaymentAsync(It.IsAny<CreditPaymentRequestClientDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CreditPaymentResultClientDto { PaymentId = 57, CustomerId = 7, AmountUSD = 20m });
 
         await vm.ConfirmCommand.ExecuteAsync(null);
-        sales.Verify(s => s.RegisterCreditPaymentAsync(It.Is<CreditPaymentRequestClientDto>(r => r.ReferenceNumber == "REF-99"), It.IsAny<CancellationToken>()), Times.Once);
+        sales.Verify(s => s.RegisterCreditPaymentAsync(It.Is<CreditPaymentRequestClientDto>(r => r.ReferenceNumber == "99999"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

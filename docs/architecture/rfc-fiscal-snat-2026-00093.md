@@ -614,7 +614,7 @@ WHERE "BranchCode" = @branch AND "DocumentKind" = @kind AND "SeriesPrefix" = @se
 RETURNING "NextValue" - 1;
 ```
 
-A rollback reverts the increment: no gap. A committed number is never reused even if provider emission later permanently fails; the document row records the consumed number and terminal status. SQLite fallback is specified in §3.0.
+A rollback reverts the increment: no gap (unlike the internal, non-fiscal `factura_number_seq`, which is a PostgreSQL sequence and can skip values on rollback). A committed number is never reused even if provider emission later permanently fails; the document row records the consumed number and terminal status. SQLite fallback is specified in §3.0.
 
 ### 3.2 Additive columns on existing entities (zero break when disabled)
 
@@ -627,7 +627,7 @@ A rollback reverts the increment: no gap. A committed number is never reused eve
 | `SalePayments` (Sales.Module) | `IgtfTreatmentSnapshot varchar(16) NULL`, `IgtfRate numeric(5,4) NULL`, `IgtfBaseUsd numeric(18,4) NULL`, `IgtfBaseBsS numeric(18,2) NULL`, `IgtfAmountUsd numeric(18,4) NULL`, `IgtfAmountBsS numeric(18,2) NULL` | All NULL | Separate from fee snapshot columns at `SalePayment.cs:53-81`; existing payments untouched. |
 | `ReceivablePayments` (Sales.Module, credit installments) | Same nullable IGTF snapshot columns as `SalePayments` | All NULL | `ReceivablePayment.cs:22-50`; additive only. |
 
-Legacy `factura_number_seq` (`SalesDbContext.cs:696-698`) and `Sale.InvoiceNumber` (`Sale.cs:49-53`) remain untouched.
+Legacy `factura_number_seq` (`SalesDbContext.cs:696-698`) and `Sale.InvoiceNumber` (`Sale.cs:49-53`) remain untouched. `factura_number_seq` is an internal, **non-fiscal** consecutive that may exhibit gaps after PostgreSQL transaction rollbacks (sequences are non-transactional); gapless fiscal numbering is exclusively assigned via `FiscalNumberSequences` (§3.1).
 
 ### 3.3 New fiscal tables (all in `SalesDbContext`)
 

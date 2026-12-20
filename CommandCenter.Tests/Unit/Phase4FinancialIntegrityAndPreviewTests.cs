@@ -643,7 +643,11 @@ public class Phase4FinancialIntegrityAndPreviewTests
         // (la fórmula previa contra el canónico devolvía 8.80 y regalaba el escalón).
         var payments = new List<PaymentInfo> { new PaymentInfo(1, 0m, 40.00m, null) };
 
-        await service.CompleteSaleAsync(sale.Id, 10m, payments);
+        await service.CompleteSaleAsync(
+            sale.Id,
+            10m,
+            payments,
+            changeLegs: new[] { new CheckoutChangeLegRequest { PaymentMethodId = 1, Amount = 7.00m } });
 
         var saved = await context.Sales.AsNoTracking().Include(s => s.Payments).FirstAsync(s => s.Id == sale.Id);
         Assert.Equal(SaleStatus.Completed, saved.Status);
@@ -651,9 +655,12 @@ public class Phase4FinancialIntegrityAndPreviewTests
         Assert.Equal(40.00m, saved.FinalPaidAmountBsS);
         // Bug 2.3: el vuelto (7.00) se registra como egreso y no como ajuste de redondeo.
         Assert.Equal(0m, saved.RoundingAdjustment);
-        cashDrawer.Verify(
-            c => c.RecordSaleChangeAsync(1, 0.70m, 7.00m, 10m, It.IsAny<string>(), sale.Id, 1, It.IsAny<decimal>(), It.IsAny<System.Threading.CancellationToken>()),
-            Times.Once);
+        var changeTx = await context.CashTransactions
+            .AsNoTracking()
+            .SingleAsync(t => t.SaleId == sale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment);
+        Assert.Equal(0.70m, changeTx.AmountUsd);
+        Assert.Equal(7.00m, changeTx.AmountLocal);
+        Assert.Equal(1, changeTx.PaymentMethodId);
     }
 
     // Caso 3: toggle OFF (nearest puede bajar) con pago exacto del efectivo. Este es el caso que el

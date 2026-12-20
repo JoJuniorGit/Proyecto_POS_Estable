@@ -687,7 +687,7 @@ public sealed class Lote5ConcurrencyAndLiquidityUnitTests
             Category = PettyCashCategory.FletesAcarreo,
             Concept = "Single USD test",
             Beneficiary = "Proveedor",
-            ReferenceNumber = "SUSD-1"
+            ReferenceNumber = "50001"
         }, actingUserId: admin.Id, actingRole: UserRole.Admin);
         Assert.Equal(30m, expense.AmountUsd);
 

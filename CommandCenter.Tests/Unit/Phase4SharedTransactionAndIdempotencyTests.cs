@@ -603,7 +603,7 @@ public class Phase4SharedTransactionAndIdempotencyTests
 
             var payments = new List<PaymentInfo>
             {
-                new PaymentInfo(1, 10m, 450m, "REF-123")
+                new PaymentInfo(1, 10m, 450m, "12345")
             };
 
             var invoiceNumber = await salesService.CompleteSaleAsync(

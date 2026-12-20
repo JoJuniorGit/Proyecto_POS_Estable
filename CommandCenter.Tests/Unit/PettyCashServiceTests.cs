@@ -127,7 +127,7 @@ public class PettyCashServiceTests
         PettyCashCategory category = PettyCashCategory.InsumosLimpieza,
         string concept = "Compra de jabon y cloro",
         string beneficiary = "Limpieza Total C.A.",
-        string reference = "FACT-0001",
+        string reference = "10001",
         string? idempotencyKey = null) => new()
         {
             Currency = currency,
@@ -169,7 +169,7 @@ public class PettyCashServiceTests
         Assert.Null(expense.AuthorizedByUserId);
         Assert.Equal("Compra de jabon y cloro", expense.Concept);
         Assert.Equal("Limpieza Total C.A.", expense.Beneficiary);
-        Assert.Equal("FACT-0001", expense.ReferenceNumber);
+        Assert.Equal("10001", expense.ReferenceNumber);
         Assert.Equal(PettyCashCategory.InsumosLimpieza, expense.Category);
 
         var movement = await stack.Context.CashTransactions.AsNoTracking()

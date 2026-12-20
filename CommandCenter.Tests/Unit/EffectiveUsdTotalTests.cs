@@ -202,7 +202,7 @@ public class EffectiveUsdTotalTests
         var vm = await CreateCheckoutAsync(mockSales, CheckoutSale());
 
         vm.SelectedMethod = vm.AvailableMethods.First(m => m.Id == 2);
-        vm.CurrentReference = "REF-1";
+        vm.CurrentReference = "10001";
         vm.AmountBsSText = "5";
         vm.AddPaymentCommand.Execute(null);
 

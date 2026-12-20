@@ -242,7 +242,7 @@ public class CheckoutMultiLegChangeTests
             changeLegs: new List<CheckoutChangeLegRequest>
             {
                 new() { PaymentMethodId = 1, Amount = 1m },
-                new() { PaymentMethodId = 4, Amount = 7520m, ReferenceNumber = "  PM-REF-123  " }
+                new() { PaymentMethodId = 4, Amount = 7520m, ReferenceNumber = "  12345  " }
             });
 
         Assert.True(invoice > 0);
@@ -265,7 +265,7 @@ public class CheckoutMultiLegChangeTests
         Assert.Equal("Bs.S", electronicLeg.CurrencyCode);
         Assert.Equal(8m, electronicLeg.AmountUsd);
         Assert.Equal(7520m, electronicLeg.AmountLocal);
-        Assert.Equal("PM-REF-123", electronicLeg.ReferenceNumber);
+        Assert.Equal("12345", electronicLeg.ReferenceNumber);
         Assert.Equal($"Vuelto — Venta POS — Factura N° {invoice}", electronicLeg.Description);
 
         // Physical drawers: USD 100 opening + 10 income - 1 change = 109; Bs.S stayed untouched at 0.
@@ -318,7 +318,7 @@ public class CheckoutMultiLegChangeTests
         Assert.Equal(invoice, outflow.InvoiceNumber.GetValueOrDefault());
         Assert.Equal("Pago Móvil", outflow.PaymentMethodName);
         Assert.Equal("Bs.S", outflow.CurrencyCode);
-        Assert.Equal("PM-REF-123", outflow.ReferenceNumber);
+        Assert.Equal("12345", outflow.ReferenceNumber);
         Assert.Equal(8m, outflow.AmountUsd);
         Assert.Equal(7520m, outflow.AmountBsS);
         Assert.DoesNotContain(loadedClosure.Details, detail => detail.PaymentMethodId == 4 && detail.ExpectedAmountBsS < 0m);
@@ -337,7 +337,7 @@ public class CheckoutMultiLegChangeTests
             changeLegs: new List<CheckoutChangeLegRequest>
             {
                 new() { PaymentMethodId = 2, Amount = 300m },
-                new() { PaymentMethodId = 4, Amount = 200m, ReferenceNumber = "PM-200" }
+                new() { PaymentMethodId = 4, Amount = 200m, ReferenceNumber = "200" }
             });
 
         Assert.True(invoice > 0);
@@ -354,7 +354,7 @@ public class CheckoutMultiLegChangeTests
         Assert.False(electronic.IsPhysicalCash);
         Assert.Equal(4m, electronic.AmountUsd);
         Assert.Equal(200m, electronic.AmountLocal);
-        Assert.Equal("PM-200", electronic.ReferenceNumber);
+        Assert.Equal("200", electronic.ReferenceNumber);
 
         var grossPayment = await harness.Context.SalePayments.AsNoTracking().SingleAsync(p => p.SaleId == saleId);
         Assert.Equal(1000m, grossPayment.AmountBsS);
@@ -492,27 +492,19 @@ public class CheckoutMultiLegChangeTests
     }
 
     [Fact]
-    public async Task Checkout_AutoBsSChangeEnabledTrueAndBsSOnly_SucceedsWithoutChangeLegs()
+    public async Task Checkout_AutoBsSChangeEnabledTrueAndBsSOnly_RejectsMissingChangeLegs()
     {
         using var harness = await CheckoutHarness.CreateAsync(rate: 50m, openingBsS: 0m, openingUsd: 0m);
         var saleId = await CreateSaleAsync(harness, productId: 7, priceUsd: 1m);
 
-        int invoice = await harness.Service.CompleteSaleAsync(
-            saleId,
-            harness.Rate,
-            new[] { new PaymentInfo(2, 0m, 100m, null) });
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            harness.Service.CompleteSaleAsync(
+                saleId,
+                harness.Rate,
+                new[] { new PaymentInfo(2, 0m, 100m, null) }));
 
-        Assert.True(invoice > 0);
-        var changeTx = await harness.Context.CashTransactions.AsNoTracking()
-            .SingleAsync(t => t.SaleId == saleId && t.Type == CashTransactionType.Expense);
-        Assert.Equal(50m, changeTx.AmountLocal);
-        Assert.Equal(1m, changeTx.AmountUsd);
-        Assert.Equal($"Vuelto — Venta POS — Factura N° {invoice}", changeTx.Description);
-
-        var detail = await harness.Service.GetSaleHistoryDetailAsync(saleId);
-        Assert.Single(detail.ChangeLegs);
-        Assert.Equal(50m, detail.TotalChangeBsS);
-        Assert.Equal(1m, detail.TotalChangeUSD);
+        Assert.Equal("El vuelto requiere distribución explícita entre métodos de pago (ChangeLegs).", ex.Message);
+        await AssertSaleAndLedgerNotPersistedAsync(harness, saleId);
     }
 
     [Fact]
@@ -630,7 +622,7 @@ public class CheckoutMultiLegChangeTests
                 new[] { new PaymentInfo(1, 2m, 100m, null) },
                 changeLegs: new List<CheckoutChangeLegRequest>
                 {
-                    new() { PaymentMethodId = 4, Amount = 50m, ReferenceNumber = "PM-X" }
+                    new() { PaymentMethodId = 4, Amount = 50m, ReferenceNumber = "777" }
                 }));
 
         Assert.Contains("inválido o inactivo", ex.Message);
@@ -684,7 +676,7 @@ public class CheckoutMultiLegChangeTests
                 harness.Rate,
                 new[] { new PaymentInfo(2, 0m, 100m, null) }));
 
-        Assert.Equal("El método de pago 'Efectivo Bs.S' no está habilitado para entregar vueltos.", ex.Message);
+        Assert.Equal("El vuelto requiere distribución explícita entre métodos de pago (ChangeLegs).", ex.Message);
         await AssertSaleAndLedgerNotPersistedAsync(harness, saleId);
     }
 
@@ -730,7 +722,7 @@ public class CheckoutMultiLegChangeTests
             changeLegs: new List<CheckoutChangeLegRequest>
             {
                 new() { PaymentMethodId = 1, Amount = 0.50m },
-                new() { PaymentMethodId = 4, Amount = 25m, ReferenceNumber = "PM-HIST-1" }
+                new() { PaymentMethodId = 4, Amount = 25m, ReferenceNumber = "24680" }
             });
 
         Assert.True(invoice > 0);
@@ -748,7 +740,7 @@ public class CheckoutMultiLegChangeTests
         Assert.Equal("Bs.S", electronicLeg.CurrencyCode);
         Assert.Equal(25m, electronicLeg.AmountBsS);
         Assert.Equal(0.50m, electronicLeg.AmountUSD);
-        Assert.Equal("PM-HIST-1", electronicLeg.Reference);
+        Assert.Equal("24680", electronicLeg.Reference);
         Assert.False(electronicLeg.IsCash);
 
         Assert.Equal(50m, detail.TotalChangeBsS);
@@ -771,14 +763,14 @@ public class CheckoutMultiLegChangeTests
     }
 
     [Fact]
-    public async Task CheckoutPreview_ExposesAutoBsSChangeEnabledFromSettings()
+    public async Task CheckoutPreview_ExposesAutoBsSChangeEnabledAsFalse()
     {
         using var defaultHarness = await CheckoutHarness.CreateAsync(rate: 50m);
         var defaultSaleId = await CreateSaleAsync(defaultHarness, productId: 15, priceUsd: 1m);
         var defaultPreview = await defaultHarness.PreviewService.CalculatePreviewAsync(
             defaultSaleId,
             new CheckoutPreviewRequest { ExchangeRate = defaultHarness.Rate });
-        Assert.True(defaultPreview.AutoBsSChangeEnabled);
+        Assert.False(defaultPreview.AutoBsSChangeEnabled);
 
         using var disabledHarness = await CheckoutHarness.CreateAsync(
             rate: 50m,

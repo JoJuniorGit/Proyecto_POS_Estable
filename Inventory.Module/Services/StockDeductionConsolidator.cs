@@ -88,7 +88,7 @@ public static class StockDeductionConsolidator
             {
                 targetProductId = productData.ParentId.Value;
                 decimal factor = productData.ConversionFactor > 0 ? productData.ConversionFactor : 1.0000m;
-                effectiveQuantityChange = InventoryService.ApplyConversion(item.QuantityChange, factor, item.QuantityChange < 0);
+                effectiveQuantityChange = InventoryService.ApplyConversion(item.QuantityChange, factor);
                 movementReason = $"Variante: {productData.Name} (SKU: {productData.SKU}, Factor: {factor:G29}) | {item.Reason}";
             }
 

@@ -76,13 +76,17 @@ public class FinancialRobustnessTests
         context.PaymentMethods.Add(new PaymentMethod { Id = 1, Name = "Efectivo Bs.S", IsCash = true, Currency = "Bs.S" });
         await context.SaveChangesAsync();
 
-        // Pago de 5,500 Bs.S (sobrepago respecto al total de 5,000 Bs.S) con vuelto automático local.
+        // Pago de 5,500 Bs.S (sobrepago respecto al total de 5,000 Bs.S) con distribución explícita del vuelto.
         var payments = new List<PaymentInfo>
         {
             new PaymentInfo(1, 0m, 5500m, null)
         };
+        var changeLegs = new List<CheckoutChangeLegRequest>
+        {
+            new() { PaymentMethodId = 1, Amount = 500m }
+        };
 
-        int invoiceNum = await service.CompleteSaleAsync(sale.Id, 50m, payments);
+        int invoiceNum = await service.CompleteSaleAsync(sale.Id, 50m, payments, changeLegs: changeLegs);
         var savedSale = await context.Sales.FindAsync(sale.Id);
 
         Assert.NotNull(savedSale);
@@ -116,7 +120,7 @@ public class FinancialRobustnessTests
 
         var payments = new List<PaymentInfo>
         {
-            new PaymentInfo(1, 75.50m, 3775m, "REF-1234")
+            new PaymentInfo(1, 75.50m, 3775m, "12345")
         };
 
         int invoiceNum = await service.CompleteSaleAsync(sale.Id, 50m, payments);
@@ -191,7 +195,7 @@ public class FinancialRobustnessTests
             AmountUSD = 30m,
             AmountBsS = 1500m,
             ExchangeRate = 50m,
-            ReferenceNumber = "REF-PARTIAL"
+            ReferenceNumber = "12345"
         };
 
         var result = await service.AddPaymentToHoldSaleAsync(sale.Id, request, actingUserId: TestActorId);

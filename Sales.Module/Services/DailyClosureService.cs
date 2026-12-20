@@ -467,58 +467,66 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
                 session.OpeningBalanceUsd
             })
             .ToListAsync(cancellationToken);
-        foreach (var openSession in openSessionsInWindow)
+        if (openSessionsInWindow.Count > 0)
         {
-            var sessionOpeningRows = await _context.CashDrawerSessionMethodBalances
+            var openSessionIds = openSessionsInWindow.Select(session => session.Id).ToList();
+            var openingRowsBySession = (await _context.CashDrawerSessionMethodBalances
                 .AsNoTracking()
-                .Where(balance => balance.CashDrawerSessionId == openSession.Id)
-                .Select(balance => new { balance.PaymentMethodId, balance.OpeningAmount })
-                .ToListAsync(cancellationToken);
-            if (sessionOpeningRows.Count > 0)
+                .Where(balance => openSessionIds.Contains(balance.CashDrawerSessionId))
+                .Select(balance => new { balance.CashDrawerSessionId, balance.PaymentMethodId, balance.OpeningAmount })
+                .ToListAsync(cancellationToken))
+                .GroupBy(row => row.CashDrawerSessionId)
+                .ToDictionary(group => group.Key, group => group.ToList());
+
+            foreach (var openSession in openSessionsInWindow)
             {
-                foreach (var row in sessionOpeningRows.Where(row => row.OpeningAmount > 0m))
+                if (openingRowsBySession.TryGetValue(openSession.Id, out var sessionOpeningRows)
+                    && sessionOpeningRows.Count > 0)
                 {
-                    methodsWithActivity.Add(row.PaymentMethodId);
-                }
-            }
-            else
-            {
-                // Legacy session without per-method rows: mark the methods that would receive
-                // its opening headers under the same currency fallback used by blind closures.
-                var physicalMethods = allMethods.Where(method => method.IsCash).ToList();
-                if (ClosureTolerancePolicy.IsUsdCurrency(localCurrency))
-                {
-                    var usdMethod = physicalMethods.FirstOrDefault(method =>
-                        ClosureTolerancePolicy.IsUsdCurrency(
-                            PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name)));
-                    if (usdMethod is not null && openSession.OpeningBalanceLocal > 0m)
+                    foreach (var row in sessionOpeningRows.Where(row => row.OpeningAmount > 0m))
                     {
-                        methodsWithActivity.Add(usdMethod.Id);
+                        methodsWithActivity.Add(row.PaymentMethodId);
                     }
                 }
                 else
                 {
-                    var localMethod = physicalMethods.FirstOrDefault(method =>
-                        !ClosureTolerancePolicy.IsUsdCurrency(
-                            PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name))
-                        && string.Equals(
-                            PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name),
-                            localCurrency,
-                            StringComparison.OrdinalIgnoreCase))
-                        ?? physicalMethods.FirstOrDefault(method =>
-                            !ClosureTolerancePolicy.IsUsdCurrency(
+                    // Legacy session without per-method rows: mark the methods that would receive
+                    // its opening headers under the same currency fallback used by blind closures.
+                    var physicalMethods = allMethods.Where(method => method.IsCash).ToList();
+                    if (ClosureTolerancePolicy.IsUsdCurrency(localCurrency))
+                    {
+                        var usdMethod = physicalMethods.FirstOrDefault(method =>
+                            ClosureTolerancePolicy.IsUsdCurrency(
                                 PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name)));
-                    if (localMethod is not null && openSession.OpeningBalanceLocal > 0m)
-                    {
-                        methodsWithActivity.Add(localMethod.Id);
+                        if (usdMethod is not null && openSession.OpeningBalanceLocal > 0m)
+                        {
+                            methodsWithActivity.Add(usdMethod.Id);
+                        }
                     }
-
-                    var usdMethod = physicalMethods.FirstOrDefault(method =>
-                        ClosureTolerancePolicy.IsUsdCurrency(
-                            PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name)));
-                    if (usdMethod is not null && openSession.OpeningBalanceUsd > 0m)
+                    else
                     {
-                        methodsWithActivity.Add(usdMethod.Id);
+                        var localMethod = physicalMethods.FirstOrDefault(method =>
+                            !ClosureTolerancePolicy.IsUsdCurrency(
+                                PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name))
+                            && string.Equals(
+                                PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name),
+                                localCurrency,
+                                StringComparison.OrdinalIgnoreCase))
+                            ?? physicalMethods.FirstOrDefault(method =>
+                                !ClosureTolerancePolicy.IsUsdCurrency(
+                                    PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name)));
+                        if (localMethod is not null && openSession.OpeningBalanceLocal > 0m)
+                        {
+                            methodsWithActivity.Add(localMethod.Id);
+                        }
+
+                        var usdMethod = physicalMethods.FirstOrDefault(method =>
+                            ClosureTolerancePolicy.IsUsdCurrency(
+                                PaymentMethodCurrencyResolver.ResolveStoredOrName(method.Currency, method.Name)));
+                        if (usdMethod is not null && openSession.OpeningBalanceUsd > 0m)
+                        {
+                            methodsWithActivity.Add(usdMethod.Id);
+                        }
                     }
                 }
             }
@@ -873,16 +881,6 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             NetRoundingAdjustmentBsS = summary.NetRoundingAdjustmentBsS,
             NetRoundingAdjustmentUsd = summary.NetRoundingAdjustmentUsd
         };
-
-    private async Task<DailyClosureResponseDto> EnrichClosureRoundingSummaryAsync(
-        DailyClosureResponseDto dto,
-        DailyClosure closure,
-        CancellationToken cancellationToken)
-    {
-        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
-        var summary = await BuildShiftRoundingSummaryAsync(startUtc, effectiveEndUtc, endInclusive, cancellationToken);
-        return ApplyShiftRoundingSummary(dto, summary);
-    }
 
     private async Task<DailyClosureCashierBreakdownDto> BuildCashierBreakdownAsync(
         DailyClosure closure,
@@ -1570,10 +1568,11 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         DailyClosure closure,
         CancellationToken cancellationToken)
     {
-        var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, cancellationToken);
-        var creditSummary = await BuildPersistedClosureCustomerCreditSummaryAsync(closure, cancellationToken);
-        var refunds = await BuildPersistedClosureRefundsAsync(closure, cancellationToken);
-        var electronicChangeOutflows = await BuildPersistedClosureElectronicChangeOutflowsAsync(closure, cancellationToken);
+        var window = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
+        var pettyCashSummary = await BuildPersistedClosurePettyCashSummaryAsync(closure, window, cancellationToken);
+        var creditSummary = await BuildCustomerCreditSummaryAsync(window.StartUtc, window.EffectiveEndUtc, cancellationToken, window.EndInclusive);
+        var refunds = await BuildRefundsSnapshotAsync(window.StartUtc, window.EffectiveEndUtc, cancellationToken, window.EndInclusive);
+        var electronicChangeOutflows = await BuildElectronicChangeOutflowsAsync(window.StartUtc, window.EffectiveEndUtc, cancellationToken, window.EndInclusive);
         var dto = ShiftReportMapper.MapClosure(
             closure,
             pettyCashSummary,
@@ -1582,12 +1581,13 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             refunds.Summary,
             refunds.Summary.ByMethod,
             refunds.Summary.Items);
-        if (electronicChangeOutflows is { Count: > 0 })
+        if (electronicChangeOutflows.Count > 0)
         {
             dto = dto with { ElectronicChangeOutflows = electronicChangeOutflows };
         }
 
-        dto = await EnrichClosureRoundingSummaryAsync(dto, closure, cancellationToken);
+        var roundingSummary = await BuildShiftRoundingSummaryAsync(window.StartUtc, window.EffectiveEndUtc, window.EndInclusive, cancellationToken);
+        dto = ApplyShiftRoundingSummary(dto, roundingSummary);
         return await EnrichMissingCashierIdentityAsync(dto, cancellationToken);
     }
 
@@ -1631,6 +1631,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
     /// </summary>
     private async Task<PettyCashSummaryDto> BuildPersistedClosurePettyCashSummaryAsync(
         DailyClosure closure,
+        (DateTime StartUtc, DateTime EffectiveEndUtc, bool EndInclusive) window,
         CancellationToken cancellationToken)
     {
         if (closure.SessionId.HasValue)
@@ -1644,24 +1645,7 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             return ShiftReportMapper.MapPettyCashSummary(sessionExpenses);
         }
 
-        DateTime? previousClosureDate = await _context.DailyClosures
-            .AsNoTracking()
-            .Where(candidate => candidate.Id != closure.Id
-                && candidate.ClosureDate < closure.ClosureDate)
-            .OrderByDescending(candidate => candidate.ClosureDate)
-            .Select(candidate => (DateTime?)candidate.ClosureDate)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var (startUtc, endUtc) = ClosureWindowResolver.Resolve(
-            closure.ClosureDate,
-            activeSessionOpenedAtUtc: null,
-            previousClosureDate,
-            await ResolveClosureTimeZoneAsync(cancellationToken));
-
-        bool endInclusive = closure.ClosureDate < endUtc;
-        var effectiveEndUtc = endInclusive ? closure.ClosureDate : endUtc;
-
-        return await BuildPettyCashSummaryAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
+        return await BuildPettyCashSummaryAsync(window.StartUtc, window.EffectiveEndUtc, cancellationToken, window.EndInclusive);
     }
 
     private async Task<PettyCashSummaryDto> BuildPettyCashSummaryAsync(
@@ -2209,7 +2193,10 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             pettyCashWindowStartUtc,
             pettyCashWindowEndUtc,
             cancellationToken);
-        var refunds = await BuildPersistedClosureRefundsAsync(persisted, cancellationToken);
+        var refunds = await BuildRefundsSnapshotAsync(
+            pettyCashWindowStartUtc,
+            pettyCashWindowEndUtc,
+            cancellationToken);
         var electronicChangeOutflows = await BuildElectronicChangeOutflowsAsync(
             pettyCashWindowStartUtc,
             pettyCashWindowEndUtc,
@@ -2228,7 +2215,12 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             dto = dto with { ElectronicChangeOutflows = electronicChangeOutflows };
         }
 
-        return await EnrichClosureRoundingSummaryAsync(dto, persisted, cancellationToken);
+        var roundingSummary = await BuildShiftRoundingSummaryAsync(
+            pettyCashWindowStartUtc,
+            pettyCashWindowEndUtc,
+            endInclusive: false,
+            cancellationToken);
+        return ApplyShiftRoundingSummary(dto, roundingSummary);
     }
 
     private async Task<(DateTime StartUtc, DateTime EffectiveEndUtc, bool EndInclusive)> ResolvePersistedClosureWindowAsync(
@@ -2254,34 +2246,9 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         return (startUtc, effectiveEndUtc, endInclusive);
     }
 
-    private async Task<CustomerCreditClosureSummaryDto?> BuildPersistedClosureCustomerCreditSummaryAsync(
-        DailyClosure closure,
-        CancellationToken cancellationToken)
-    {
-        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
-        return await BuildCustomerCreditSummaryAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
-    }
-
     private sealed record ClosureRefundsSnapshot(
         IReadOnlyList<ElectronicRefundClosureDto> ElectronicRefunds,
         RefundsSummaryDto Summary);
-
-    private async Task<ClosureRefundsSnapshot> BuildPersistedClosureRefundsAsync(
-        DailyClosure closure,
-        CancellationToken cancellationToken)
-    {
-        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
-        return await BuildRefundsSnapshotAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
-    }
-
-    private async Task<IReadOnlyList<ElectronicChangeClosureDto>?> BuildPersistedClosureElectronicChangeOutflowsAsync(
-        DailyClosure closure,
-        CancellationToken cancellationToken)
-    {
-        var (startUtc, effectiveEndUtc, endInclusive) = await ResolvePersistedClosureWindowAsync(closure, cancellationToken);
-        var outflows = await BuildElectronicChangeOutflowsAsync(startUtc, effectiveEndUtc, cancellationToken, endInclusive);
-        return outflows.Count > 0 ? outflows : null;
-    }
 
     // Multi-leg Change (S5): dedicated electronic-change audit surface for the window. Rows
     // are non-physical SalePayment expenses persisted by checkout's explicit ChangeLegs.

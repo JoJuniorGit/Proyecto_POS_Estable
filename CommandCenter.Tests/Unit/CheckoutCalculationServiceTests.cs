@@ -576,6 +576,66 @@ public class CheckoutCalculationServiceTests
     }
 
     [Fact]
+    public async Task CalculatePreviewAsync_ProfileReadFailure_WhenSaleIsDualWithNullSecondary_MatchesPersistenceVesRules()
+    {
+        var mock = CreateSalesServiceMockWithItems(
+            74,
+            totalUsd: 1.04m,
+            rate: 10m,
+            new SaleItemDto
+            {
+                ProductId = 1,
+                ProductName = "Item",
+                Quantity = 1m,
+                UnitPrice = 1.04m,
+                RoundingRuleCashBs = RoundingRuleType.VesCashFriendlyInteger
+            });
+        mock.Setup(s => s.GetSaleAsync(74, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SaleDto
+            {
+                Id = 74,
+                TotalUSD = 1.04m,
+                AppliedRate = 10m,
+                MonetaryMode = "Dual",
+                SecondaryCurrencyCode = null,
+                Items = new List<SaleItemDto>
+                {
+                    new SaleItemDto
+                    {
+                        ProductId = 1,
+                        ProductName = "Item",
+                        Quantity = 1m,
+                        UnitPrice = 1.04m,
+                        RoundingRuleCashBs = RoundingRuleType.VesCashFriendlyInteger
+                    }
+                }
+            });
+
+        var profile = new Mock<IMonetaryProfileService>();
+        profile.Setup(p => p.GetAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("settings store unavailable"));
+        var service = new CheckoutCalculationService(
+            mock.Object,
+            CreateSettingsMock("true").Object,
+            profile.Object);
+
+        var preview = await service.CalculatePreviewAsync(
+            74,
+            new CheckoutPreviewRequest
+            {
+                ExchangeRate = 10m,
+                Payments = new List<SalePaymentDto>
+                {
+                    new SalePaymentDto { PaymentMethodId = 1, Amount = 0m, AmountBsS = 11.00m }
+                }
+            });
+
+        Assert.Equal("VES", SalesService.ResolveSecondaryCurrencyForVesRules("Dual", null));
+        Assert.True(SalesService.UsesVesCashRules("Dual", null));
+        Assert.Equal(11.00m, preview.TotalBsS);
+    }
+
+    [Fact]
     public async Task CalculatePreviewAsync_WhenBothDomainsShort_IsNotFullyPaid()
     {
         // Arrange: misma venta efectiva 28.00; pago insuficiente en ambos dominios.

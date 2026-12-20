@@ -108,7 +108,7 @@ public class PaymentMethodRequiresReferenceTests
     {
         var method = new PaymentMethod { Name = "Transferencia", RequiresReference = true };
 
-        Assert.Equal("REF-123", PaymentValidationHelper.NormalizeAndValidateReference(method, "  REF-123  "));
+        Assert.Equal("12345", PaymentValidationHelper.NormalizeAndValidateReference(method, "  12345  "));
 
         var shortEx = Assert.Throws<ArgumentException>(() =>
             PaymentValidationHelper.NormalizeAndValidateReference(method, " 1234 "));
@@ -122,7 +122,7 @@ public class PaymentMethodRequiresReferenceTests
         var electronicWithoutFlag = new PaymentMethod { Name = "Pago Móvil", IsCash = false, RequiresReference = false };
         Assert.Null(PaymentValidationHelper.NormalizeAndValidateReference(electronicWithoutFlag, null));
         Assert.Null(PaymentValidationHelper.NormalizeAndValidateReference(electronicWithoutFlag, "   "));
-        Assert.Equal("REF-9", PaymentValidationHelper.NormalizeAndValidateReference(electronicWithoutFlag, "  REF-9  "));
+        Assert.Equal("98765", PaymentValidationHelper.NormalizeAndValidateReference(electronicWithoutFlag, "  98765  "));
 
         var cashWithFlag = new PaymentMethod { Name = "Efectivo Especial", IsCash = true, RequiresReference = true };
         var ex = Assert.Throws<ArgumentException>(() =>
@@ -162,10 +162,10 @@ public class PaymentMethodRequiresReferenceTests
         await service.CompleteSaleAsync(
             sale.Id,
             50m,
-            new[] { new SalesPaymentInfo(1, 100m, 5000m, "  REF-123  ") });
+            new[] { new SalesPaymentInfo(1, 100m, 5000m, "  12345  ") });
 
         var payment = await context.SalePayments.AsNoTracking().SingleAsync();
-        Assert.Equal("REF-123", payment.ReferenceNumber);
+        Assert.Equal("12345", payment.ReferenceNumber);
     }
 
     [Fact]
@@ -279,12 +279,12 @@ public class PaymentMethodRequiresReferenceTests
                 AmountUSD = 10m,
                 AmountBsS = 500m,
                 ExchangeRate = 50m,
-                ReferenceNumber = "  REF-123  "
+                ReferenceNumber = "  12345  "
             },
             actingUserId: 7);
 
         var payment = await context.SalePayments.AsNoTracking().SingleAsync(p => p.SaleId == sale.Id);
-        Assert.Equal("REF-123", payment.ReferenceNumber);
+        Assert.Equal("12345", payment.ReferenceNumber);
     }
 
     // ---------------------------------------------------------------- credit receivable payments
@@ -357,12 +357,12 @@ public class PaymentMethodRequiresReferenceTests
             CustomerId = 2,
             AmountUSD = 10m,
             PaymentMethodId = 10,
-            ReferenceNumber = "  REF-123  "
+            ReferenceNumber = "  12345  "
         });
 
-        Assert.Equal("REF-123", result.ReferenceNumber);
+        Assert.Equal("12345", result.ReferenceNumber);
         var persisted = await context.ReceivablePayments.AsNoTracking().SingleAsync();
-        Assert.Equal("REF-123", persisted.ReferenceNumber);
+        Assert.Equal("12345", persisted.ReferenceNumber);
     }
 
     // ---------------------------------------------------------------- returns / refunds
@@ -530,12 +530,12 @@ public class PaymentMethodRequiresReferenceTests
             Assert.False(await salesDb.SalesReturns.AsNoTracking().AnyAsync());
 
             salesDb.ChangeTracker.Clear();
-            var result = await returnService.ExecuteReturnAsync(sale.Id, BuildRequest("  REF-123  "), admin.Id, admin.Id);
+            var result = await returnService.ExecuteReturnAsync(sale.Id, BuildRequest("  12345  "), admin.Id, admin.Id);
 
-            Assert.Equal("REF-123", result.RefundReferenceNumber);
+            Assert.Equal("12345", result.RefundReferenceNumber);
             var refundTx = await salesDb.CashTransactions.AsNoTracking()
                 .SingleAsync(t => t.Id == result.CashTransactionId!.Value);
-            Assert.Equal("REF-123", refundTx.ReferenceNumber);
+            Assert.Equal("12345", refundTx.ReferenceNumber);
         }
         finally
         {
@@ -609,12 +609,12 @@ public class PaymentMethodRequiresReferenceTests
             paymentMethodName: "Pago Móvil",
             isTransfer: true,
             exchangeRate: 50m,
-            referenceNumber: "  REF-123  ");
+            referenceNumber: "  12345  ");
 
         Assert.NotNull(result.RelatedSaleId);
         var payment = await context.SalePayments.AsNoTracking()
             .SingleAsync(candidate => candidate.SaleId == result.RelatedSaleId);
-        Assert.Equal("REF-123", payment.ReferenceNumber);
+        Assert.Equal("12345", payment.ReferenceNumber);
     }
 
     // ---------------------------------------------------------------- cash drawer manual income/expense
@@ -660,13 +660,13 @@ public class PaymentMethodRequiresReferenceTests
             2m,
             50m,
             "Ingreso manual",
-            referenceNumber: "  REF-123  ",
+            referenceNumber: "  12345  ",
             paymentMethodId: 1);
 
-        Assert.Equal("REF-123", created.ReferenceNumber);
+        Assert.Equal("12345", created.ReferenceNumber);
         var persisted = await context.CashTransactions.AsNoTracking()
             .SingleAsync(t => t.Id == created.Id);
-        Assert.Equal("REF-123", persisted.ReferenceNumber);
+        Assert.Equal("12345", persisted.ReferenceNumber);
     }
 
     // ---------------------------------------------------------------- petty cash
@@ -715,13 +715,13 @@ public class PaymentMethodRequiresReferenceTests
                 Category = PettyCashCategory.InsumosLimpieza,
                 Concept = "Compra de prueba",
                 Beneficiary = "Proveedor Prueba",
-                ReferenceNumber = "  REF-123  "
+                ReferenceNumber = "  12345  "
             }, actingUserId: 1, actingRole: UserRole.Admin);
 
-            Assert.Equal("REF-123", created.ReferenceNumber);
+            Assert.Equal("12345", created.ReferenceNumber);
             var movement = await salesDb.CashTransactions.AsNoTracking()
                 .SingleAsync(t => t.Source == CashTransactionSource.PettyCashExpense);
-            Assert.Equal("REF-123", movement.ReferenceNumber);
+            Assert.Equal("12345", movement.ReferenceNumber);
         }
         finally
         {
@@ -778,16 +778,16 @@ public class PaymentMethodRequiresReferenceTests
                 Category = PettyCashCategory.InsumosLimpieza,
                 Concept = "Compra con referencia",
                 Beneficiary = "Proveedor Prueba",
-                ReferenceNumber = "  REF-123  "
+                ReferenceNumber = "  12345  "
             }, actingUserId: 1, actingRole: UserRole.Admin);
 
-            Assert.Equal("REF-123", padded.ReferenceNumber);
+            Assert.Equal("12345", padded.ReferenceNumber);
             var paddedExpense = await salesDb.PettyCashExpenses.AsNoTracking()
                 .SingleAsync(expense => expense.Id == padded.Id);
-            Assert.Equal("REF-123", paddedExpense.ReferenceNumber);
+            Assert.Equal("12345", paddedExpense.ReferenceNumber);
             var paddedMovement = await salesDb.CashTransactions.AsNoTracking()
                 .SingleAsync(t => t.Id == padded.CashTransactionId!.Value);
-            Assert.Equal("REF-123", paddedMovement.ReferenceNumber);
+            Assert.Equal("12345", paddedMovement.ReferenceNumber);
         }
         finally
         {
@@ -870,12 +870,12 @@ public class PaymentMethodRequiresReferenceTests
                 CustomerId = 2,
                 PaymentMethodId = 4,
                 Amount = 100m,
-                PaymentReference = "  REF-123  "
+                PaymentReference = "  12345  "
             }, actorUserId: 10);
-            Assert.Equal("REF-123", deposit.Lot.PaymentReference);
+            Assert.Equal("12345", deposit.Lot.PaymentReference);
             var depositTx = await salesDb.CashTransactions.AsNoTracking()
                 .SingleAsync(t => t.Source == CashTransactionSource.CustomerAdvance);
-            Assert.Equal("REF-123", depositTx.ReferenceNumber);
+            Assert.Equal("12345", depositTx.ReferenceNumber);
 
             // Advance refund with a physical method enforcing RequiresReference rejects blank or
             // whitespace references, accepts a padded reference persisted trimmed, and keeps
@@ -939,7 +939,7 @@ public class PaymentMethodRequiresReferenceTests
                 Amount = 30m,
                 DispensedCashPaymentMethodId = 1,
                 Reason = "Retiro con referencia",
-                ReferenceNumber = "  REF-123  ",
+                ReferenceNumber = "  12345  ",
                 IdempotencyKey = "advance-refund-ref-1"
             };
             var refund = await creditService.RefundAdvanceCashAsync(
@@ -951,7 +951,7 @@ public class PaymentMethodRequiresReferenceTests
             Assert.False(refund.IsReplay);
             var refundTx = await salesDb.CashTransactions.AsNoTracking()
                 .SingleAsync(t => t.Id == refund.CashTransactionId);
-            Assert.Equal("REF-123", refundTx.ReferenceNumber);
+            Assert.Equal("12345", refundTx.ReferenceNumber);
 
             var replay = await creditService.RefundAdvanceCashAsync(
                 2,
@@ -1056,7 +1056,7 @@ public class PaymentMethodRequiresReferenceTests
                 Currency = "VES",
                 OriginType = CustomerCreditOriginType.CashAdvance,
                 PaymentMethodId = 4,
-                PaymentReference = "  HIST-1  ",
+                PaymentReference = "  54321  ",
                 ExchangeRateAtCreation = 50m,
                 OriginalAmount = 50m,
                 RemainingAmount = 50m,
@@ -1084,7 +1084,7 @@ public class PaymentMethodRequiresReferenceTests
             Assert.Equal(CustomerCreditLotStatus.Voided, voidWithReference.Lot.Status);
             var trimmedVoidTx = await salesDb.CashTransactions.AsNoTracking()
                 .SingleAsync(t => t.Id == voidWithReference.CashTransactionId!.Value);
-            Assert.Equal("HIST-1", trimmedVoidTx.ReferenceNumber);
+            Assert.Equal("54321", trimmedVoidTx.ReferenceNumber);
         }
         finally
         {

@@ -25,18 +25,23 @@ public class PaymentReferenceMinimumLengthTests
     [InlineData(" 1234 ", false)]
     [InlineData("12345", true)]
     [InlineData(" 12345 ", true)]
-    [InlineData("ABCDE", true)]
-    public void PaymentReferenceRules_RequireAtLeastFiveTrimmedCharacters(string? reference, bool expected)
+    [InlineData("ABCDE", false)]
+    [InlineData("1234A", false)]
+    [InlineData("12-345", false)]
+    public void PaymentReferenceRules_RequireAtLeastFiveTrimmedDigits(string? reference, bool expected)
     {
-        Assert.Equal(expected, PaymentReferenceRules.MeetsMinimumLength(reference));
+        Assert.Equal(expected, PaymentReferenceRules.IsValidReference(reference));
     }
 
     [Fact]
-    public void PaymentReferenceRules_NonRequiredMethod_DoesNotBlockShortReference()
+    public void PaymentReferenceRules_DigitsOnly_RejectsLettersEvenWhenOptional()
     {
+        Assert.True(PaymentReferenceRules.IsDigitsOnly("12345"));
+        Assert.False(PaymentReferenceRules.IsDigitsOnly("12A45"));
+        Assert.False(PaymentReferenceRules.IsDigitsOnly("REF-123"));
+
         Assert.True(PaymentReferenceRules.IsValidFor(requiresReference: false, reference: "1"));
-        Assert.False(PaymentReferenceRules.IsValidFor(requiresReference: true, reference: "1234"));
-        Assert.True(PaymentReferenceRules.IsValidFor(requiresReference: true, reference: "12345"));
+        Assert.False(PaymentReferenceRules.IsValidFor(requiresReference: false, reference: "ABC"));
     }
 
     [Fact]
@@ -58,6 +63,10 @@ public class PaymentReferenceMinimumLengthTests
         Assert.Equal("12345", Sales.Module.Services.PaymentValidationHelper.NormalizeAndValidateReference(required, " 12345 "));
         Assert.Equal("1", Sales.Module.Services.PaymentValidationHelper.NormalizeAndValidateReference(optional, " 1 "));
         Assert.Null(Sales.Module.Services.PaymentValidationHelper.NormalizeAndValidateReference(optional, "  "));
+
+        var lettersEx = Assert.Throws<ArgumentException>(() =>
+            Sales.Module.Services.PaymentValidationHelper.NormalizeAndValidateReference(optional, "AB-123"));
+        Assert.Contains("solo números", lettersEx.Message);
 
         var card = new SalesPaymentMethod { Name = "Tarjeta (Punto de Venta)", RequiresReference = true };
         Assert.Throws<ArgumentException>(() =>

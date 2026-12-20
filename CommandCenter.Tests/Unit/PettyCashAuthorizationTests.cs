@@ -210,7 +210,7 @@ public class PettyCashAuthorizationTests
             Category = category,
             Concept = "Compra de jabon y cloro",
             Beneficiary = "Limpieza Total C.A.",
-            ReferenceNumber = "FACT-0001"
+            ReferenceNumber = "10001"
         };
 
     private static async Task<AuthorizationRequest> SeedConsumedGrantAsync(

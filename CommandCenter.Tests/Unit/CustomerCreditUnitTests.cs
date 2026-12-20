@@ -232,7 +232,7 @@ public sealed class CustomerCreditUnitTests
             CustomerId = customer.Id,
             PaymentMethodId = PagoMovilMethodId,
             Amount = 300m,
-            PaymentReference = "PM-001122"
+            PaymentReference = "112200"
         }, cashier.Id);
 
         var usdCash = await harness.CreditService.RegisterAdvanceAsync(new RegisterCustomerAdvanceRequest
@@ -247,7 +247,7 @@ public sealed class CustomerCreditUnitTests
             CustomerId = customer.Id,
             PaymentMethodId = ZelleUsdMethodId,
             Amount = 15m,
-            PaymentReference = "ZEL-8899"
+            PaymentReference = "889900"
         }, cashier.Id);
 
         Assert.Equal("VES", bsCash.Lot.Currency);
@@ -535,14 +535,14 @@ public sealed class CustomerCreditUnitTests
             CustomerId = customer.Id,
             PaymentMethodId = PagoMovilMethodId,
             Amount = 420.50m,
-            PaymentReference = "PM-42050"
+            PaymentReference = "420500"
         }, cashier.Id);
 
         var ticket = await harness.CreditService.GetAdvanceTicketDataAsync(created.Lot.Id);
         Assert.NotNull(ticket);
         Assert.Equal(created.Lot.ReceiptNumber, ticket!.ReceiptNumber);
         Assert.Equal(customer.Name, ticket.CustomerName);
-        Assert.Equal("PM-42050", ticket.PaymentReference);
+        Assert.Equal("420500", ticket.PaymentReference);
         Assert.NotEmpty(ticket.ThermalLines);
         Assert.Contains(ticket.ThermalLines, line => line.Contains(created.Lot.ReceiptNumber, StringComparison.Ordinal));
 

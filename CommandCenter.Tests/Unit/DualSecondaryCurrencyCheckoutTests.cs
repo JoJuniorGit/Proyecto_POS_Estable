@@ -216,7 +216,11 @@ public class DualSecondaryCurrencyCheckoutTests
 
         // 41,000.50 COP for a 40,000.00 COP total: fractional cash is accepted and the 1,000.50
         // excess is returned in the local (COP) drawer.
-        await service.CompleteSaleAsync(sale.Id, CopRate, Payment(32, 10.25m, 41000.50m));
+        await service.CompleteSaleAsync(
+            sale.Id,
+            CopRate,
+            Payment(32, 10.25m, 41000.50m),
+            changeLegs: new[] { new CheckoutChangeLegRequest { PaymentMethodId = 32, Amount = 1000.50m } });
 
         var saved = await context.Sales.AsNoTracking().SingleAsync(s => s.Id == sale.Id);
         Assert.Equal(SaleStatus.Completed, saved.Status);

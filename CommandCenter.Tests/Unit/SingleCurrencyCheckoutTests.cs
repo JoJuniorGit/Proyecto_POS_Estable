@@ -169,7 +169,11 @@ public class SingleCurrencyCheckoutTests
         var service = CreateService(context, profile.Object, cashDrawer);
         var sale = await SeedPendingSaleAsync(context);
 
-        await service.CompleteSaleAsync(sale.Id, 50m, Payment(22, 100.50m, 100.50m));
+        await service.CompleteSaleAsync(
+            sale.Id,
+            50m,
+            Payment(22, 100.50m, 100.50m),
+            changeLegs: new[] { new CheckoutChangeLegRequest { PaymentMethodId = 22, Amount = 0.50m } });
 
         var saved = await context.Sales.AsNoTracking().SingleAsync(s => s.Id == sale.Id);
         Assert.Equal(SaleStatus.Completed, saved.Status);

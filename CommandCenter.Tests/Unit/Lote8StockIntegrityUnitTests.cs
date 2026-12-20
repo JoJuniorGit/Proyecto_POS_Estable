@@ -340,7 +340,7 @@ public sealed class Lote8StockIntegrityUnitTests
 
         // Redondeo a 0 desde cantidad distinta de 0 debe fallar cerrado.
         Assert.Throws<InvalidOperationException>(() =>
-            InventoryService.ApplyConversion(0.0001m, 0.0001m, isDeduction: true));
+            InventoryService.ApplyConversion(0.0001m, 0.0001m));
 
         // !IsFractional rejects decimal quantities in AdjustStockAsync, StockCount and bulk import.
         await Assert.ThrowsAsync<ArgumentException>(() =>

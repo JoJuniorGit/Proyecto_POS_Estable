@@ -24,21 +24,8 @@ public partial class SalesService
         string? Reference,
         bool IsCash);
 
-    // Multi-leg Change (S4): missing/invalid stored values default to true.
-    internal static bool ResolveAutoBsSChangeEnabledFrom(string? value) =>
-        !bool.TryParse(value, out var enabled) || enabled;
-
-    private async Task<bool> ResolveAutoBsSChangeEnabledAsync()
-    {
-        if (_settingsService == null)
-        {
-            return true;
-        }
-
-        var task = _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled);
-        var value = task is null ? null : await task;
-        return ResolveAutoBsSChangeEnabledFrom(value);
-    }
+    // Multi-leg Change: automatic local-cash change is disabled; every change requires explicit ChangeLegs.
+    internal static bool ResolveAutoBsSChangeEnabledFrom(string? value) => false;
 
     private Task<CheckoutToleranceSettingsDto> ResolveCheckoutTolerancesAsync(CancellationToken cancellationToken = default)
         => CheckoutCalculationService.ResolveCheckoutTolerancesAsync(_settingsService, cancellationToken);
@@ -91,22 +78,7 @@ public partial class SalesService
         bool paymentsAreBsSOnly = ResolvePaymentsAreBsSOnly(sale, monetaryProfile, paymentMethodsDict);
         if (!hasExplicitLegs)
         {
-            bool autoBsSChangeEnabled = await ResolveAutoBsSChangeEnabledAsync();
-            if (!autoBsSChangeEnabled || !paymentsAreBsSOnly)
-            {
-                throw new ArgumentException("El vuelto requiere distribución explícita entre métodos de pago (ChangeLegs).");
-            }
-
-            await RecordAutomaticLocalCashChangeAsync(
-                sale,
-                monetaryProfile,
-                paymentMethodsDict,
-                changeUsd,
-                changeBsS,
-                exchangeRate,
-                activeSessionId,
-                cancellationToken);
-            return changeBsS;
+            throw new ArgumentException("El vuelto requiere distribución explícita entre métodos de pago (ChangeLegs).");
         }
 
         return await RecordExplicitChangeLegsAsync(
@@ -163,86 +135,6 @@ public partial class SalesService
         }
 
         return sawTender;
-    }
-
-    private async Task RecordAutomaticLocalCashChangeAsync(
-        Sale sale,
-        MonetaryProfileSnapshot monetaryProfile,
-        IReadOnlyDictionary<int, PaymentMethod> paymentMethodsDict,
-        decimal changeUsd,
-        decimal changeBsS,
-        decimal exchangeRate,
-        int activeSessionId,
-        CancellationToken cancellationToken)
-    {
-        // El vuelto se entrega en la moneda local de la gaveta: Single usa la primaria y
-        // Dual la secundaria normalizada (VES se presenta como Bs.S). Se atribuye al
-        // efectivo de esa moneda, nunca al primer efectivo del pago original (puede ser USD).
-        string localDrawerCurrency = ResolveLocalDrawerCurrency(monetaryProfile);
-
-        int? cashMethodId = null;
-        foreach (var paymentMethodId in sale.Payments
-            .Where(p => p.PaymentMethodId.HasValue)
-            .Select(p => p.PaymentMethodId!.Value)
-            .Distinct())
-        {
-            if (paymentMethodsDict.TryGetValue(paymentMethodId, out var cashMethod)
-                && cashMethod.IsCash
-                && string.Equals(
-                    PaymentMethodCurrencyResolver.ResolveStoredOrName(cashMethod.Currency, cashMethod.Name),
-                    localDrawerCurrency,
-                    StringComparison.Ordinal))
-            {
-                if (!cashMethod.AllowForChange)
-                {
-                    throw new ArgumentException($"El método de pago '{cashMethod.Name}' no está habilitado para entregar vueltos.");
-                }
-
-                cashMethodId = paymentMethodId;
-                break;
-            }
-        }
-
-        // Ingresos cash de la venta aún en el tracker (persistidos junto con todo el cobro): se informan
-        // al chequeo de saldo para que el vuelto NO se rechace por no verlos aún en la BD.
-        // Solo el efectivo de la moneda local de la gaveta financia un vuelto en esa moneda.
-        decimal pendingCashIncomeBsS = _context.CashTransactions.Local
-            .Where(t => t.SessionId == activeSessionId
-                     && t.Type == CashTransactionType.Income
-                     && t.Source == CashTransactionSource.SalePayment
-                     && t.IsPhysicalCash
-                     && t.PaymentMethodId.HasValue
-                     && paymentMethodsDict.TryGetValue(t.PaymentMethodId.Value, out var localCashMethod)
-                     && localCashMethod.IsCash
-                     && string.Equals(
-                         PaymentMethodCurrencyResolver.ResolveStoredOrName(localCashMethod.Currency, localCashMethod.Name),
-                         localDrawerCurrency,
-                         StringComparison.Ordinal))
-            .Sum(t => t.AmountLocal);
-
-        var existingChangeLocalEntries = _context.CashTransactions.Local
-            .Where(t => t.SessionId == activeSessionId && t.SaleId == sale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment)
-            .ToHashSet();
-
-        await _cashDrawerService.RecordSaleChangeAsync(
-            sessionId: activeSessionId,
-            changeUsd: changeUsd,
-            changeBsS: changeBsS,
-            exchangeRate: exchangeRate,
-            description: $"Vuelto Venta #{sale.Id}",
-            saleId: sale.Id,
-            cashPaymentMethodId: cashMethodId,
-            pendingCashIncomeBsS: pendingCashIncomeBsS,
-            cancellationToken: cancellationToken);
-
-        foreach (var changeTx in _context.CashTransactions.Local
-            .Where(t => t.SessionId == activeSessionId && t.SaleId == sale.Id && t.Type == CashTransactionType.Expense && t.Source == CashTransactionSource.SalePayment && !existingChangeLocalEntries.Contains(t)))
-        {
-            changeTx.Description = $"__CHANGE_SALE_{sale.Id}__";
-        }
-
-        _logger?.LogInformation("[SalesService] Vuelto registrado en caja: ${ChangeUsd} USD / Bs. {ChangeBsS} para Venta #{SaleId}",
-            changeUsd, changeBsS, sale.Id);
     }
 
     private async Task<decimal> RecordExplicitChangeLegsAsync(

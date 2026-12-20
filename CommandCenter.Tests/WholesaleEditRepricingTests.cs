@@ -226,7 +226,7 @@ public class WholesaleEditRepricingTests
         await context.SaveChangesAsync();
 
         var service = CreateService(context, inventory.Object);
-        var payments = new List<PaymentInfo> { new(1, Retail * 2m, Retail * 2m * 40m, "REF-1") };
+        var payments = new List<PaymentInfo> { new(1, Retail * 2m, Retail * 2m * 40m, "10001") };
 
         await service.CompleteSaleAsync(1, 40m, payments, 1, actingUserId: TestActorId);
 
@@ -252,7 +252,7 @@ public class WholesaleEditRepricingTests
         await context.SaveChangesAsync();
 
         var service = CreateService(context, inventory.Object);
-        var payments = new List<PaymentInfo> { new(1, Wholesale * MinWholesale, Wholesale * MinWholesale * 40m, "REF-2") };
+        var payments = new List<PaymentInfo> { new(1, Wholesale * MinWholesale, Wholesale * MinWholesale * 40m, "20002") };
 
         await service.CompleteSaleAsync(1, 40m, payments, 1, actingUserId: TestActorId);
 

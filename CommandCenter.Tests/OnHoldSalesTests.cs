@@ -558,7 +558,7 @@ public partial class OnHoldSalesTests
 
         var payments = new System.Collections.Generic.List<PaymentInfo>
         {
-            new PaymentInfo(1, 60m, 2400m, "REF-100")
+            new PaymentInfo(1, 60m, 2400m, "10010")
         };
 
         int invoiceNumber = await service.CompleteSaleAsync(1, 40m, payments, 1, isPendingPickup: true, actingUserId: TestActorId);

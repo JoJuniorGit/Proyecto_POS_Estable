@@ -171,9 +171,9 @@ public partial class InventoryService
                 StockMovement? custodyMovement = null;
                 StockMovement? mermaExitMovement = null;
 
-                decimal goodConverted = ApplyConversion(req.GoodConditionQty, entry.Factor, false);
-                decimal custodyConverted = ApplyConversion(req.CustodyReleasedQty, entry.Factor, false);
-                decimal damagedConverted = ApplyConversion(req.DamagedMermaQty, entry.Factor, false);
+                decimal goodConverted = ApplyConversion(req.GoodConditionQty, entry.Factor);
+                decimal custodyConverted = ApplyConversion(req.CustodyReleasedQty, entry.Factor);
+                decimal damagedConverted = ApplyConversion(req.DamagedMermaQty, entry.Factor);
 
                 if (goodConverted > 0m)
                 {

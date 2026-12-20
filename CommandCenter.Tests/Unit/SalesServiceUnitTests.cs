@@ -182,7 +182,11 @@ public class SalesServiceUnitTests
             new PaymentInfo(2, 0m, 3000m, null)
         };
 
-        int invoiceNum = await service.CompleteSaleAsync(20, 50m, payments);
+        int invoiceNum = await service.CompleteSaleAsync(
+            20,
+            50m,
+            payments,
+            changeLegs: new[] { new CheckoutChangeLegRequest { PaymentMethodId = 2, Amount = 500m } });
 
         var saved = await context.Sales.FindAsync(20);
         Assert.NotNull(saved);

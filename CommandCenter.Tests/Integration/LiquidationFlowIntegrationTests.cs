@@ -96,7 +96,7 @@ public class LiquidationFlowIntegrationTests
         // 4. Liquidate remaining $40.00 USD (Punto de Venta $40.00 = 2000 Bs.S)
         var finalPayments = new List<PaymentInfo>
         {
-            new PaymentInfo(3, 40.00m, 2000.00m, "REF-POS-LIQUIDATE")
+            new PaymentInfo(3, 40.00m, 2000.00m, "987654")
         };
 
         int invoiceNumber = await salesService.CompleteSaleAsync(saleDto.Id, 50.00m, finalPayments, actingUserId: TestActorId);

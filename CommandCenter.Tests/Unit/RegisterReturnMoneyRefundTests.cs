@@ -147,7 +147,7 @@ public class RegisterReturnMoneyRefundTests
         Assert.Contains("número de referencia", vm.ValidationMessage, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Transferencia / Pago Móvil", vm.ValidationMessage);
 
-        vm.RefundReferenceNumber = "REF-123";
+        vm.RefundReferenceNumber = "12345";
         await WaitForPreviewAsync(vm);
         Assert.True(vm.CanConfirm);
 
@@ -203,7 +203,7 @@ public class RegisterReturnMoneyRefundTests
             new HttpResponseMessage(HttpStatusCode.Forbidden)
             {
                 Content = new StringContent(
-                    "{\"authorizationRequired\":true,\"authorizationAction\":\"SalesReturn\",\"detail\":\"Supervisor\",\"authorizationContext\":{\"saleId\":11,\"returnResolutionType\":3,\"returnTotalBsS\":4000,\"customerId\":7,\"refundPayoutMethodId\":3,\"refundCurrencyCode\":\"Bs.S\",\"refundReferenceNumber\":\"REF-9\"}}",
+                    "{\"authorizationRequired\":true,\"authorizationAction\":\"SalesReturn\",\"detail\":\"Supervisor\",\"authorizationContext\":{\"saleId\":11,\"returnResolutionType\":3,\"returnTotalBsS\":4000,\"customerId\":7,\"refundPayoutMethodId\":3,\"refundCurrencyCode\":\"Bs.S\",\"refundReferenceNumber\":\"98765\"}}",
                     Encoding.UTF8, "application/json")
             },
             new HttpResponseMessage(HttpStatusCode.OK)
@@ -217,7 +217,7 @@ public class RegisterReturnMoneyRefundTests
         {
             ResolutionType = SalesReturnResolutionType.CxCDebtReductionWithCashRefund,
             RefundPayoutMethodId = 3,
-            RefundReferenceNumber = "REF-9",
+            RefundReferenceNumber = "98765",
             IdempotencyKey = "fixed-key-1",
             Items = new List<SalesReturnLineRequest> { new() { OriginalOrderItemId = 901, GoodConditionQty = 2m } }
         };
@@ -231,7 +231,7 @@ public class RegisterReturnMoneyRefundTests
         foreach (var (body, _) in handler.Captured)
         {
             Assert.Contains("\"refundPayoutMethodId\":3", body, StringComparison.Ordinal);
-            Assert.Contains("\"refundReferenceNumber\":\"REF-9\"", body, StringComparison.Ordinal);
+            Assert.Contains("\"refundReferenceNumber\":\"98765\"", body, StringComparison.Ordinal);
             // No JSON-node merge: the request DTO has no currency field; the server derives it from the method.
             Assert.DoesNotContain("refundCurrencyCode", body, StringComparison.Ordinal);
         }

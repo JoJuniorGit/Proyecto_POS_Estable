@@ -879,6 +879,8 @@ public class Lote13BIdempotencyTests
                     IsFullyPaid = paid >= sale.TotalBsS
                 });
             });
+        dialog.Setup(d => d.ShowChangeDistributionDialogAsync(It.IsAny<ChangeDistributionViewModel>()))
+            .ReturnsAsync(new[] { new ChangeLegRequestDto { PaymentMethodId = 2, Amount = 100m } });
         sales.Setup(s => s.CompleteSaleAsync(
                 sale.Id, Rate, It.IsAny<IEnumerable<SalePaymentDto>>(), It.IsAny<decimal>(),
                 It.IsAny<int?>(), false, It.IsAny<string?>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlyList<ChangeLegRequestDto>?>()))

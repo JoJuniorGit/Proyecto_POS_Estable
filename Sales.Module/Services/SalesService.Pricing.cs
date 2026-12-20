@@ -329,6 +329,18 @@ public partial class SalesService
     }
 
     /// <summary>
+    /// Contrato único de moneda secundaria para reglas cash VES: Single ⇒ null (sin reglas VES);
+    /// cualquier otro modo (incl. Dual legado) ⇒ código normalizado o "VES" por defecto.
+    /// </summary>
+    internal static string? ResolveSecondaryCurrencyForVesRules(string? monetaryMode, string? secondaryCurrencyCode)
+        => string.Equals(monetaryMode, "Single", StringComparison.Ordinal)
+            ? null
+            : CurrencyCodeNormalizer.NormalizeToIso(secondaryCurrencyCode) ?? "VES";
+
+    internal static bool UsesVesCashRules(string? monetaryMode, string? secondaryCurrencyCode)
+        => string.Equals(ResolveSecondaryCurrencyForVesRules(monetaryMode, secondaryCurrencyCode), "VES", StringComparison.Ordinal);
+
+    /// <summary>
     /// 8.211-T3c3c1 (S5): pricing currency for the secondary domain. Completed sales use their
     /// historical snapshot; pending/on-hold sales prefer the active profile (Single ⇒ null,
     /// Dual ⇒ normalized secondary) and fall back to the snapshot if the profile read fails.
@@ -345,23 +357,15 @@ public partial class SalesService
         {
             // Legacy compositions have no profile: Single never applies VES rules; Dual keeps the
             // historical USD/VES default.
-            if (string.Equals(sale.MonetaryMode, "Single", StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            return CurrencyCodeNormalizer.NormalizeToIso(sale.SecondaryCurrencyCode) ?? "VES";
+            return ResolveSecondaryCurrencyForVesRules(sale.MonetaryMode, sale.SecondaryCurrencyCode);
         }
 
         try
         {
             var profile = await _monetaryProfileService.GetAsync(cancellationToken);
-            if (profile.Mode == MonetaryMode.Single)
-            {
-                return null;
-            }
-
-            return CurrencyCodeNormalizer.NormalizeToIso(profile.SecondaryCurrencyCode) ?? "VES";
+            return ResolveSecondaryCurrencyForVesRules(
+                profile.Mode == MonetaryMode.Single ? "Single" : "Dual",
+                profile.SecondaryCurrencyCode);
         }
         catch (OperationCanceledException)
         {
@@ -370,12 +374,7 @@ public partial class SalesService
         catch (Exception ex)
         {
             _logger?.LogWarning(ex, "[SalesService] No se pudo leer el perfil monetario al recalcular la venta #{SaleId}; se usa el snapshot de la venta.", sale.Id);
-            if (string.Equals(sale.MonetaryMode, "Single", StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            return CurrencyCodeNormalizer.NormalizeToIso(sale.SecondaryCurrencyCode) ?? "VES";
+            return ResolveSecondaryCurrencyForVesRules(sale.MonetaryMode, sale.SecondaryCurrencyCode);
         }
     }
 

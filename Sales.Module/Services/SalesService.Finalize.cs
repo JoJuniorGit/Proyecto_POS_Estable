@@ -47,7 +47,6 @@ public partial class SalesService
         MonetaryProfileSnapshot monetaryProfile,
         decimal anchoredRate,
         decimal? calculationRate,
-        decimal totalPaidUsd,
         decimal totalPaidBsS,
         string? stockUserId,
         IReadOnlyList<CashTransaction> addedCashIncomeTransactions,
@@ -83,7 +82,6 @@ public partial class SalesService
         sale.FinalPaidAmountBsS = PricingCalculator.RoundToDigital(totalPaidBsS);
         ApplyLocalCostSnapshots(sale);
 
-        _ = totalPaidUsd;
         // El ajuste persistido es el residuo real tras descontar el vuelto entregado y el monto
         // financiado a crédito: negativo cuando se perdonó efectivo físico Bs.S (<= tolerancia),
         // positivo cuando se retuvieron centavos de vuelto físico; nunca incluye vuelto, crédito ni IGTF.

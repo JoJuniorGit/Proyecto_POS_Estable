@@ -50,7 +50,7 @@ public class CreditPaymentTests
             CustomerId = customer.Id,
             AmountUSD = 50m,
             PaymentMethodId = 1,
-            ReferenceNumber = "REF-001"
+            ReferenceNumber = "10001"
         });
 
         Assert.Equal(2, result.Allocations.Count);
@@ -86,7 +86,7 @@ public class CreditPaymentTests
         Assert.Equal(3000.00m, payment.AmountBsS);
         Assert.Equal(60.0000m, payment.PaymentRate);
         Assert.Equal(500.00m, payment.FxDifferenceBsS);
-        Assert.Equal("REF-001", payment.ReferenceNumber);
+        Assert.Equal("10001", payment.ReferenceNumber);
         Assert.True((DateTime.UtcNow - payment.ReceivedAtUtc).Duration() < TimeSpan.FromMinutes(1));
     }
 
@@ -744,7 +744,7 @@ public class CreditPaymentTests
             AmountUSD = 40m,
             PaymentMethodId = 1,
             ReceivableIds = new List<int> { current.Id },
-            ReferenceNumber = "TRF-7788"
+            ReferenceNumber = "77888"
         });
 
         var receiptService = new SalesReceiptService(context);
@@ -757,7 +757,7 @@ public class CreditPaymentTests
         Assert.Equal(60.0000m, receipt.PaymentRate);
         Assert.Equal(55m, receipt.TodayRate);
         Assert.Equal("Efectivo USD", receipt.PaymentMethodName);
-        Assert.Equal("TRF-7788", receipt.ReferenceNumber);
+        Assert.Equal("77888", receipt.ReferenceNumber);
         Assert.Equal(40.0000m, receipt.TotalAmountUSD);
         Assert.Equal(2400.00m, receipt.TotalAmountBsS);
         Assert.Equal(400.00m, receipt.FxDifferenceBsS);
@@ -805,7 +805,7 @@ public class CreditPaymentTests
             AmountUSD = 40m,
             PaymentMethodId = 1,
             ReceivableIds = new List<int> { receivable.Id },
-            ReferenceNumber = "TRF-COP"
+            ReferenceNumber = "99000"
         });
 
         var profile = new Mock<IMonetaryProfileService>();

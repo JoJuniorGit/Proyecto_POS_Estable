@@ -143,7 +143,7 @@ public class PettyCashCurrencyTests
             Category = PettyCashCategory.InsumosLimpieza,
             Concept = "Compra operativa",
             Beneficiary = "Proveedor de prueba",
-            ReferenceNumber = "REF-PC-001"
+            ReferenceNumber = "10001"
         };
 
     [Fact]

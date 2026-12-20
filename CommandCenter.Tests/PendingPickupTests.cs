@@ -77,7 +77,7 @@ public class PendingPickupTests
 
         var payments = new List<PaymentInfo>
         {
-            new PaymentInfo(1, 50m, 2000m, "REF-100")
+            new PaymentInfo(1, 50m, 2000m, "10010")
         };
 
         int invoiceNum = await service.CompleteSaleAsync(10, 40m, payments, 1, isPendingPickup: true);

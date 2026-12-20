@@ -1178,7 +1178,7 @@ public sealed class SalesReturnCashRefundTests
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(
                 sale.Id,
-                CashRefundRequest(sale, 2m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "REF-1"),
+                CashRefundRequest(sale, 2m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "10001"),
                 admin.Id, admin.Id));
         Assert.Equal(
             "Las ventas a crédito con deuda pendiente solo permiten rebaja de deuda; no admiten devolución de dinero.",
@@ -1199,7 +1199,7 @@ public sealed class SalesReturnCashRefundTests
 
         var res = await h.ReturnService.ExecuteReturnAsync(
             sale.Id,
-            CashRefundRequest(sale, 2m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "  REF-900  "),
+            CashRefundRequest(sale, 2m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "  90000  "),
             admin.Id, admin.Id);
 
         Assert.Equal(20m, res.RefundedUsd);
@@ -1207,7 +1207,7 @@ public sealed class SalesReturnCashRefundTests
         Assert.Equal(ElectronicMethodId, res.RefundPayoutMethodId);
         Assert.Equal("Transferencia / Pago Móvil", res.RefundPayoutMethodName);
         Assert.Equal("Bs.S", res.RefundCurrencyCode);
-        Assert.Equal("REF-900", res.RefundReferenceNumber);
+        Assert.Equal("90000", res.RefundReferenceNumber);
         Assert.False(res.RefundIsPhysicalCash);
         Assert.Equal(admin.Id, res.AuthorizedByUserId);
 
@@ -1216,10 +1216,10 @@ public sealed class SalesReturnCashRefundTests
         Assert.Equal(CashTransactionType.Expense, cashTx.Type);
         Assert.Equal(CashTransactionSource.CreditRefund, cashTx.Source);
         Assert.False(cashTx.IsPhysicalCash);
-        Assert.Equal("REF-900", cashTx.ReferenceNumber);
+        Assert.Equal("90000", cashTx.ReferenceNumber);
         Assert.Equal(ElectronicMethodId, cashTx.PaymentMethodId);
         Assert.Contains($"[{res.ReturnNumber}]", cashTx.Description, StringComparison.Ordinal);
-        Assert.Contains("Ref: REF-900", cashTx.Description, StringComparison.Ordinal);
+        Assert.Contains("Ref: 90000", cashTx.Description, StringComparison.Ordinal);
 
         var persistedReturn = await h.SalesDb.SalesReturns.AsNoTracking().SingleAsync(r => r.Id == res.Id);
         Assert.Equal(session.Id, persistedReturn.CashShiftId);
@@ -1243,7 +1243,7 @@ public sealed class SalesReturnCashRefundTests
         Assert.False(ticket!.RefundIsPhysicalCash);
         string pdfText = DecodePdfText(SalesReturnReceiptPdfGenerator.BuildPdf(ticket, MoneyDisplayFormat.Venezuelan));
         Assert.Contains("Pago electrónico · sin egreso físico de caja", pdfText, StringComparison.Ordinal);
-        Assert.Contains("Ref: REF-900", pdfText, StringComparison.Ordinal);
+        Assert.Contains("Ref: 90000", pdfText, StringComparison.Ordinal);
 
         // Daily Closure exposes the dedicated ElectronicRefunds audit surface. The closure is
         // seeded persisted (the SQLite harness cannot run the PG drawer rollover) and read
@@ -1278,10 +1278,10 @@ public sealed class SalesReturnCashRefundTests
         Assert.Equal(sale.Id, electronicRefund.SaleId);
         Assert.Equal("Transferencia / Pago Móvil", electronicRefund.RefundPayoutMethodName);
         Assert.Equal("Bs.S", electronicRefund.RefundCurrencyCode);
-        Assert.Equal("REF-900", electronicRefund.RefundReferenceNumber);
+        Assert.Equal("90000", electronicRefund.RefundReferenceNumber);
         // Wave 2 alias bindings resolve to the same snapshot.
         Assert.Equal("Transferencia / Pago Móvil", electronicRefund.PaymentMethodName);
-        Assert.Equal("REF-900", electronicRefund.ReferenceNumber);
+        Assert.Equal("90000", electronicRefund.ReferenceNumber);
         Assert.Equal(1000m, electronicRefund.Amount);
         Assert.Equal(20m, electronicRefund.RefundedUsd);
         Assert.Equal(1000m, electronicRefund.RefundedLocal);
@@ -1290,7 +1290,7 @@ public sealed class SalesReturnCashRefundTests
 
         string receiptText = DailyClosureService.GenerateReceiptContent(loaded);
         Assert.Contains("DEVOLUCIONES ELECTRÓNICAS", receiptText, StringComparison.Ordinal);
-        Assert.Contains("Ref: REF-900", receiptText, StringComparison.Ordinal);
+        Assert.Contains("Ref: 90000", receiptText, StringComparison.Ordinal);
     }
 
     // DEV PDF Minor #4: an electronic payout whose method is not a transfer (e.g. Zelle) must
@@ -1316,14 +1316,14 @@ public sealed class SalesReturnCashRefundTests
             RefundIsPhysicalCash = false,
             RefundPayoutMethodName = "Zelle",
             RefundCurrencyCode = "USD",
-            RefundReferenceNumber = "ZELLE-900"
+            RefundReferenceNumber = "90000"
         };
 
         string pdfText = DecodePdfText(SalesReturnReceiptPdfGenerator.BuildPdf(ticket, MoneyDisplayFormat.Venezuelan));
 
         Assert.Contains("REEMBOLSO DE DINERO (Zelle)", pdfText, StringComparison.Ordinal);
         Assert.Contains("Pago electrónico · sin egreso físico de caja", pdfText, StringComparison.Ordinal);
-        Assert.Contains("Ref: ZELLE-900", pdfText, StringComparison.Ordinal);
+        Assert.Contains("Ref: 90000", pdfText, StringComparison.Ordinal);
         Assert.DoesNotContain("Transferencia / Pago Movil", pdfText, StringComparison.Ordinal);
     }
 
@@ -1402,14 +1402,14 @@ public sealed class SalesReturnCashRefundTests
         var card = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(
                 sale.Id,
-                CashRefundRequest(sale, 1m, refundPayoutMethodId: 2, refundReferenceNumber: "REF-1"),
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: 2, refundReferenceNumber: "10001"),
                 admin.Id, admin.Id));
         Assert.Equal("El método de pago 'Card' no está habilitado para devoluciones o reembolsos.", card.Message);
 
         var inactive = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(
                 sale.Id,
-                CashRefundRequest(sale, 1m, refundPayoutMethodId: 91, refundReferenceNumber: "REF-1"),
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: 91, refundReferenceNumber: "10001"),
                 admin.Id, admin.Id));
         Assert.Contains("no admite reembolso de dinero", inactive.Message, StringComparison.OrdinalIgnoreCase);
 
@@ -1442,7 +1442,7 @@ public sealed class SalesReturnCashRefundTests
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(
                 sale.Id,
-                CashRefundRequest(sale, 2m, refundPayoutMethodId: 94, refundReferenceNumber: "REF-1"),
+                CashRefundRequest(sale, 2m, refundPayoutMethodId: 94, refundReferenceNumber: "10001"),
                 admin.Id, admin.Id));
 
         Assert.Equal("El método de pago 'Biopago' no está habilitado para devoluciones o reembolsos.", ex.Message);
@@ -1462,7 +1462,7 @@ public sealed class SalesReturnCashRefundTests
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(
                 sale.Id,
-                CashRefundRequest(sale, 2m, refundPayoutMethodId: 95, refundReferenceNumber: "REF-1"),
+                CashRefundRequest(sale, 2m, refundPayoutMethodId: 95, refundReferenceNumber: "10001"),
                 admin.Id, admin.Id));
 
         Assert.Equal("El método de pago 'Punto Tarjeta' no está habilitado para devoluciones o reembolsos.", ex.Message);
@@ -1554,7 +1554,7 @@ public sealed class SalesReturnCashRefundTests
 
         var first = await h.ReturnService.ExecuteReturnAsync(
             sale.Id,
-            CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "REF-A"),
+            CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "11111"),
             admin.Id, admin.Id);
         Assert.Equal(10m, first.RefundedUsd);
 
@@ -1562,14 +1562,14 @@ public sealed class SalesReturnCashRefundTests
         // $10 succeeds only if the cap REPLACES (never adds) the linked drawer term.
         var second = await h.ReturnService.ExecuteReturnAsync(
             sale.Id,
-            CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "REF-B"),
+            CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "22222"),
             admin.Id, admin.Id);
         Assert.Equal(10m, second.RefundedUsd);
 
         var exhausted = await Assert.ThrowsAsync<ArgumentException>(() =>
             h.ReturnService.ExecuteReturnAsync(
                 sale.Id,
-                CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "REF-C"),
+                CashRefundRequest(sale, 1m, refundPayoutMethodId: ElectronicMethodId, refundReferenceNumber: "33333"),
                 admin.Id, admin.Id));
         Assert.Contains("excedente", exhausted.Message, StringComparison.OrdinalIgnoreCase);
 

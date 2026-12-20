@@ -31,7 +31,7 @@ public class PettyCashDialogViewModelTests
         HistoricalRate = 50.0000m,
         Concept = "Reparación de vitrina",
         Beneficiary = "Ferretería Central",
-        ReferenceNumber = "FAC-0091",
+        ReferenceNumber = "90091",
         CreatedByUserId = 4,
         AuthorizedByUserId = 9,
         Status = status
@@ -48,7 +48,7 @@ public class PettyCashDialogViewModelTests
         vm.SelectedCategory = vm.CategoryOptions.Single(option => option.Value == PettyCashCategoryClient.MantenimientoReparaciones);
         vm.Concept = "Reparación de vitrina";
         vm.Beneficiary = "Ferretería Central";
-        vm.ReferenceNumber = "FAC-0091";
+        vm.ReferenceNumber = "90091";
         return vm;
     }
 
@@ -93,7 +93,7 @@ public class PettyCashDialogViewModelTests
         vm.ReferenceNumber = string.Empty;
         Assert.Contains("referencia", vm.ValidationMessage!, StringComparison.OrdinalIgnoreCase);
 
-        vm.ReferenceNumber = "FAC-1";
+        vm.ReferenceNumber = "90001";
         vm.SelectedCategory = null;
         Assert.Contains("categoría", vm.ValidationMessage!, StringComparison.OrdinalIgnoreCase);
     }
@@ -125,7 +125,7 @@ public class PettyCashDialogViewModelTests
                 && request.Category == PettyCashCategoryClient.MantenimientoReparaciones
                 && request.Concept == "Reparación de vitrina"
                 && request.Beneficiary == "Ferretería Central"
-                && request.ReferenceNumber == "FAC-0091"
+                && request.ReferenceNumber == "90091"
                 && !string.IsNullOrWhiteSpace(request.IdempotencyKey)),
             null,
             It.IsAny<CancellationToken>()), Times.Once);

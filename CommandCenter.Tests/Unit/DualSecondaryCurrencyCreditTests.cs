@@ -170,7 +170,7 @@ public class DualSecondaryCurrencyCreditTests
             CustomerId = customer.Id,
             AmountUSD = 100m,
             PaymentMethodId = 3,
-            ReferenceNumber = "COP-REF-1"
+            ReferenceNumber = "70001"
         });
 
         Assert.Equal(CopRate, result.PaymentRate);

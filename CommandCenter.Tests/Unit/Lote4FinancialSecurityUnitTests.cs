@@ -313,7 +313,7 @@ public sealed class Lote4FinancialSecurityUnitTests
         var started = await harness.SalesService.StartSaleAsync(admin.Id);
         await harness.SalesService.AddItemAsync(started.Id, prod1.Id, 1m, Rate); // $10 / 500 Bs.S
 
-        var payments = new List<PaymentInfo> { new(4, 12m, 600m, "PM-OVER") }; // Pago Móvil ($12 > $10)
+        var payments = new List<PaymentInfo> { new(4, 12m, 600m, "66666") }; // Pago Móvil ($12 > $10)
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
             harness.SalesService.CompleteSaleAsync(started.Id, Rate, payments));
@@ -360,11 +360,15 @@ public sealed class Lote4FinancialSecurityUnitTests
         // 400 Bs.S card + 150 Bs.S cash = 550 Bs.S -> change = 50 Bs.S (<= 150 Bs.S cash)
         var payments = new List<PaymentInfo>
         {
-            new(3, 8m, 400m, "POS-1"),
+            new(3, 8m, 400m, "10001"),
             new(2, 3m, 150m, null)
         };
 
-        int invoice = await harness.SalesService.CompleteSaleAsync(started.Id, Rate, payments);
+        int invoice = await harness.SalesService.CompleteSaleAsync(
+            started.Id,
+            Rate,
+            payments,
+            changeLegs: new[] { new CheckoutChangeLegRequest { PaymentMethodId = 2, Amount = 50m } });
         Assert.True(invoice > 0);
 
         var changeTx = await harness.SalesDb.CashTransactions
@@ -403,7 +407,7 @@ public sealed class Lote4FinancialSecurityUnitTests
                 PaymentMethodId = 3,
                 Amount = 18m,
                 AmountLocal = 900m,
-                Reference = "POS-900"
+                Reference = "900900"
             }), admin.Id));
         Assert.Contains("no pueden exceder", cardEx.Message);
 
@@ -672,7 +676,7 @@ public sealed class Lote4FinancialSecurityUnitTests
                 Category = PettyCashCategory.FletesAcarreo,
                 Concept = "Intento grant incorrecto",
                 Beneficiary = "MRW",
-                ReferenceNumber = "REF-BAD"
+                ReferenceNumber = "77777"
             }, actingUserId: manager.Id, actingRole: UserRole.Manager, authorizedByUserId: admin.Id, authorizationRequestId: cancelReq.Request!.Id));
 
         // Grant legítimo de Admin sobre monto > umbral ($60 = 3000 Bs.S) SÍ permite RegisterAsync
@@ -683,7 +687,7 @@ public sealed class Lote4FinancialSecurityUnitTests
             Category = PettyCashCategory.FletesAcarreo,
             Concept = "Envío prueba",
             Beneficiary = "MRW",
-            ReferenceNumber = "REF-1"
+            ReferenceNumber = "10001"
         }, actingUserId: cashier.Id, actingRole: UserRole.Cashier, authorizedByUserId: admin.Id, authorizationRequestId: aboveThresholdReq.Request!.Id);
 
         // Lote 10 (S7): la anulacion liga el gasto exacto; se replica el hash que el 403 real

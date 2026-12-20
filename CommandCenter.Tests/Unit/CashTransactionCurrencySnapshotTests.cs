@@ -530,7 +530,7 @@ public class CashTransactionCurrencySnapshotTests
             Category = PettyCashCategory.FletesAcarreo,
             Concept = "Flete en dolares",
             Beneficiary = "Transporte C.A.",
-            ReferenceNumber = "FACT-USD-1"
+            ReferenceNumber = "55501"
         }, actingUserId: 1, actingRole: UserRole.Admin);
 
         var movement = await context.CashTransactions.AsNoTracking()

@@ -658,7 +658,6 @@ public partial class SalesService
                 isFullLiquidation: paymentTotals.IsFullyPaid,
                 lastSlotMessage: Core.Constants.PaymentLimits.LastPaymentMustSettleHoldMessage);
 
-            decimal totalPaidUsd = paymentTotals.TotalPaidUsd;
             decimal totalPaidBsSDomain = paymentTotals.TotalPaidBsSDomain;
             decimal remainingBalanceBsS = paymentTotals.RemainingBalanceBsS;
             bool isFullyPaid = paymentTotals.IsFullyPaid;
@@ -788,7 +787,6 @@ public partial class SalesService
                 monetaryProfile,
                 exchangeRate,
                 calculationRate: exchangeRate,
-                totalPaidUsd,
                 totalPaidBsSDomain,
                 stockUserId: cashierId?.ToString(),
                 addedCashIncomeTransactions,

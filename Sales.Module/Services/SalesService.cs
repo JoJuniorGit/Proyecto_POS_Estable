@@ -859,10 +859,6 @@ public partial class SalesService : ISalesService
                     }
 
                     quantity = await ValidateAndAdjustQuantityForProductAsync(item.ProductId, quantity);
-                    if (item.IsCustomPrice && quantity != item.Quantity)
-                    {
-                        throw new UnauthorizedAccessException("Cannot modify the quantity of an item with an authorized custom price.");
-                    }
 
                     item.Quantity = quantity;
                     await RecalculateTotalAsync(sale, cancellationToken: cancellationToken);

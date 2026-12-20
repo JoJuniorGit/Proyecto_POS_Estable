@@ -436,7 +436,7 @@ public class PartialPaymentFlowIntegrationTests
                 "amountUSD": 25.50,
                 "amountBsS": 1275.00,
                 "exchangeRate": 50.00,
-                "referenceNumber": "REF-WEB-01"
+                "referenceNumber": "12345"
               }
             ]
             """;
@@ -450,7 +450,7 @@ public class PartialPaymentFlowIntegrationTests
         Assert.Equal(25.50m, boundPayment.AmountUSD);
         Assert.Equal(1275.00m, boundPayment.AmountBsS);
         Assert.Equal(50.00m, boundPayment.ExchangeRate);
-        Assert.Equal("REF-WEB-01", boundPayment.ReferenceNumber);
+        Assert.Equal("12345", boundPayment.ReferenceNumber);
 
         var batchResult = await salesService.AddPaymentsBatchToHoldSaleAsync(saleDto.Id, deserializedPayments, actingUserId: TestActorId);
         Assert.Equal(25.50m, batchResult.TotalPaidUSD);
@@ -466,7 +466,7 @@ public class PartialPaymentFlowIntegrationTests
         Assert.Equal(25.50m, persistedPayment.Amount);
         Assert.Equal(1275.00m, persistedPayment.AmountBsS);
         Assert.Equal(50.00m, persistedPayment.ExchangeRate);
-        Assert.Equal("REF-WEB-01", persistedPayment.ReferenceNumber);
+        Assert.Equal("12345", persistedPayment.ReferenceNumber);
 
         // Inconsistencia > $0.01 entre amountUSD y amountBsS/exchangeRate (1276/50 = 25.52 vs 25.50)
         const string inconsistentPayloadJson = """
@@ -476,7 +476,7 @@ public class PartialPaymentFlowIntegrationTests
                 "amountUSD": 25.50,
                 "amountBsS": 1276.00,
                 "exchangeRate": 50.00,
-                "referenceNumber": "REF-WEB-BAD"
+                "referenceNumber": "99999"
               }
             ]
             """;

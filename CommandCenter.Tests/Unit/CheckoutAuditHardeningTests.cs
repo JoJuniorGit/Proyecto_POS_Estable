@@ -237,7 +237,8 @@ public class CheckoutAuditHardeningTests
         int invoice = await salesService.CompleteSaleAsync(
             sale.Id,
             DefaultRate,
-            new[] { new PaymentInfo(2, 200m, 10000m, null) });
+            new[] { new PaymentInfo(2, 200m, 10000m, null) },
+            changeLegs: new[] { new CheckoutChangeLegRequest { PaymentMethodId = 2, Amount = 9750m } });
 
         Assert.True(invoice > 0);
         var changeTx = await context.CashTransactions
@@ -380,7 +381,8 @@ public class CheckoutAuditHardeningTests
         int invoice = await salesService.CompleteSaleAsync(
             sale.Id,
             DefaultRate,
-            new[] { new PaymentInfo(2, 20m, 1000m, null) });
+            new[] { new PaymentInfo(2, 20m, 1000m, null) },
+            changeLegs: new[] { new CheckoutChangeLegRequest { PaymentMethodId = 2, Amount = 500m } });
 
         Assert.True(invoice > 0);
         var changeTx = await context.CashTransactions

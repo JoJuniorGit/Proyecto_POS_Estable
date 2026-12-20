@@ -119,8 +119,8 @@ public class Sprint2PerformanceOptimizationTests
         var payments = new List<PaymentInfo>
         {
             new PaymentInfo(1, 20m, 1000m, null),
-            new PaymentInfo(2, 30m, 1500m, "REF-1234"),
-            new PaymentInfo(3, 50m, 2500m, "ZELLE-5678")
+            new PaymentInfo(2, 30m, 1500m, "12345"),
+            new PaymentInfo(3, 50m, 2500m, "56788")
         };
 
         int invoiceNumber = await salesService.CompleteSaleAsync(sale.Id, 50m, payments);

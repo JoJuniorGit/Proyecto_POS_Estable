@@ -11,7 +11,7 @@ namespace Inventory.Module.Services;
 
 public partial class InventoryService
 {
-    public static decimal ApplyConversion(decimal quantity, decimal factor, bool isDeduction)
+    public static decimal ApplyConversion(decimal quantity, decimal factor)
     {
         if (quantity == 0m)
         {

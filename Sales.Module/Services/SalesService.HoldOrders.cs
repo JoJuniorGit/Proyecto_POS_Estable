@@ -530,7 +530,6 @@ public partial class SalesService
                         monetaryProfile,
                         anchoredHoldRate,
                         calculationRate,
-                        totalPaidUsd,
                         totalPaidBsS,
                         stockUserId: actingUserId?.ToString(),
                         addedCashIncomeTransactions,

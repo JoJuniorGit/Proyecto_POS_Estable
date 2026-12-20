@@ -310,9 +310,8 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         // 8.186-T3 (S2): el USD efectivo es el inverso del MISMO TotalBsS efectivo devuelto, con
         // la MISMA tasa del preview (garantía: EffectiveTotalUSD == round(TotalBsS / rate, 4));
         // el canónico queda como fallback y sigue rigiendo gates/contratos internos.
-        // Multi-leg Change (S4): preview exposes the configured toggle so clients skip the
-        // explicit Change modal only when the server would auto-deliver Bs.S change.
-        bool autoBsSChangeEnabled = await ResolveAutoBsSChangeEnabledAsync();
+        // Multi-leg Change: automatic local-currency change is removed; clients always collect ChangeLegs.
+        const bool autoBsSChangeEnabled = false;
 
         int persistedPaymentCount = OrderPaymentLimitHelper.CountActiveSalePaymentDtos(persistedPayments);
         int maxPayments = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
@@ -342,19 +341,6 @@ public class CheckoutCalculationService : ICheckoutCalculationService
             MaxPaymentsPerOrder = maxPayments,
             RemainingPaymentSlots = Math.Max(0, maxPayments - persistedPaymentCount)
         };
-    }
-
-    // Multi-leg Change (S4): missing/invalid setting defaults to true; null service keeps true.
-    private async Task<bool> ResolveAutoBsSChangeEnabledAsync()
-    {
-        if (_settingsService == null)
-        {
-            return true;
-        }
-
-        var task = _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Checkout.AutoBsSChangeEnabled);
-        var value = task is null ? null : await task;
-        return SalesService.ResolveAutoBsSChangeEnabledFrom(value);
     }
 
     private static string? ResolveTenderCurrencyCode(
@@ -472,27 +458,23 @@ public class CheckoutCalculationService : ICheckoutCalculationService
 
     /// <summary>
     /// 8.211-T3c3c1 (S5): pricing currency for the preview. Single ⇒ no VES rules; Dual ⇒
-    /// normalized secondary; a profile read failure falls back to the sale snapshot (null does
-    /// not apply VES rules). Null profile service preserves the legacy USD/VES behavior.
+    /// normalized secondary (or "VES" fallback, matching persistence). A profile read failure or
+    /// null profile service falls back to the sale snapshot via the shared helper.
     /// </summary>
     private async Task<bool> ResolveUsesVesCashRulesAsync(SaleDto sale, CancellationToken cancellationToken)
     {
         if (_monetaryProfileService is null)
         {
             // Legacy compositions: Single never applies VES rules; Dual USD/VES keeps them.
-            return ResolveUsesVesCashRulesFromSnapshot(sale);
+            return SalesService.UsesVesCashRules(sale.MonetaryMode, sale.SecondaryCurrencyCode);
         }
 
         try
         {
             var profile = await _monetaryProfileService.GetAsync(cancellationToken);
-            if (profile.Mode != MonetaryMode.Dual)
-            {
-                return false;
-            }
-
-            var secondary = CurrencyCodeNormalizer.NormalizeToIso(profile.SecondaryCurrencyCode) ?? "VES";
-            return string.Equals(secondary, "VES", StringComparison.Ordinal);
+            return SalesService.UsesVesCashRules(
+                profile.Mode == MonetaryMode.Dual ? "Dual" : "Single",
+                profile.SecondaryCurrencyCode);
         }
         catch (OperationCanceledException)
         {
@@ -500,19 +482,8 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         }
         catch
         {
-            return ResolveUsesVesCashRulesFromSnapshot(sale);
+            return SalesService.UsesVesCashRules(sale.MonetaryMode, sale.SecondaryCurrencyCode);
         }
-    }
-
-    private static bool ResolveUsesVesCashRulesFromSnapshot(SaleDto sale)
-    {
-        if (string.Equals(sale.MonetaryMode, "Single", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var snapshot = CurrencyCodeNormalizer.NormalizeToIso(sale.SecondaryCurrencyCode);
-        return string.Equals(snapshot, "VES", StringComparison.Ordinal);
     }
 
     /// <summary>Toggle vigente del nunca-hacia-abajo (default true), mismo contrato del completar venta.</summary>

@@ -540,7 +540,7 @@ public partial class SupplierInvoiceService
         var movementUnitCost = line.UnitCostUSD;
         if (sharedParent is not null)
         {
-            appliedQuantity = InventoryService.ApplyConversion(appliedQuantity, product.ConversionFactor, false);
+            appliedQuantity = InventoryService.ApplyConversion(appliedQuantity, product.ConversionFactor);
             movementUnitCost = DivideUnitCost(line.UnitCostUSD, product.ConversionFactor);
         }
 

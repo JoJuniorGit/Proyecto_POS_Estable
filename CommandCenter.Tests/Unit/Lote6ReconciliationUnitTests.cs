@@ -263,7 +263,7 @@ public sealed class Lote6ReconciliationUnitTests
         {
             // Cliente entrega 5000 Bs.S ($100) en efectivo por una venta de $20 (vuelto 4000 Bs.S = $80)
             new PaymentInfo(2, 100m, 5000m, null)
-        });
+        }, changeLegs: new[] { new Sales.Module.DTOs.CheckoutChangeLegRequest { PaymentMethodId = 2, Amount = 4000m } });
 
         var summary = await harness.Profitability.GetSummaryAsync(harness.TodayFilter());
 
@@ -433,7 +433,7 @@ public sealed class Lote6ReconciliationUnitTests
 
         var s = await harness.SalesService.StartSaleAsync(admin.Id);
         await harness.SalesService.AddItemAsync(s.Id, prod.Id, 1m, 50m);
-        await harness.SalesService.CompleteSaleAsync(s.Id, 50m, new[] { new PaymentInfo(5, 100m, 5000m, "ZELLE-1") });
+        await harness.SalesService.CompleteSaleAsync(s.Id, 50m, new[] { new PaymentInfo(5, 100m, 5000m, "100001") });
 
         // Tasa BCV sube a 55 Bs.S/USD a mitad de turno antes del cierre
         await harness.UpdateRateAsync(55m);

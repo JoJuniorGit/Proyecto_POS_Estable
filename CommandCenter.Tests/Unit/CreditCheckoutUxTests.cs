@@ -380,7 +380,7 @@ public class CreditCheckoutUxTests
                 await (vm.PendingCreditProfile ?? Task.CompletedTask);
                 return 321;
             });
-        dialog.Setup(d => d.ShowSuccessDialog(It.IsAny<string>(), "Guardar Comprobante de Crédito")).Returns(false);
+        dialog.Setup(d => d.ShowSuccessDialog(It.IsAny<string>(), "Guardar Comprobante")).Returns(false);
 
         var cart = new CartViewModel(sales.Object, rate.Object);
         WeakReferenceMessenger.Default.UnregisterAll(cart);
@@ -391,7 +391,7 @@ public class CreditCheckoutUxTests
 
         dialog.Verify(d => d.ShowSuccessDialog(
             It.Is<string>(m => m.Contains("crédito") && m.Contains("321")),
-            "Guardar Comprobante de Crédito"), Times.Once);
+            "Guardar Comprobante"), Times.Once);
         dialog.Verify(d => d.ShowSuccessDialog(It.IsAny<string>(), "Guardar Recibo"), Times.Never);
     }
 
