@@ -497,6 +497,8 @@ export function CheckoutBalanceCard({
   isFullyPaid = false,
   roundingAdjustment = 0,
   cashBsSSettlementToleranceBsS = 1,
+  saleUnderpaymentToleranceBsS,
+  saleOverpaymentToleranceBsS,
   isDual = false,
   primaryCurrencyCode = 'USD',
   formatPrimary,
@@ -504,19 +506,31 @@ export function CheckoutBalanceCard({
 }) {
   const numericRoundingAdjustment = Number(roundingAdjustment);
   const parsedCardCashTolerance = Number(cashBsSSettlementToleranceBsS);
-  const cardCashTolerance = Number.isFinite(parsedCardCashTolerance) && parsedCardCashTolerance >= 0
+  const fallbackCashTolerance = Number.isFinite(parsedCardCashTolerance) && parsedCardCashTolerance >= 0
     ? parsedCardCashTolerance
+    : 1;
+  const parsedUnderTol = Number(saleUnderpaymentToleranceBsS);
+  const underTolerance = Number.isFinite(parsedUnderTol) && parsedUnderTol >= 0
+    ? parsedUnderTol
+    : fallbackCashTolerance;
+  const parsedOverTol = Number(saleOverpaymentToleranceBsS);
+  const overTolerance = Number.isFinite(parsedOverTol) && parsedOverTol >= 0
+    ? parsedOverTol
     : 1;
   const hasRoundingAdjustment = Boolean(isFullyPaid)
     && !hasChangeDue
     && Number.isFinite(numericRoundingAdjustment)
     && Math.abs(numericRoundingAdjustment) >= 0.005
-    && Math.abs(numericRoundingAdjustment) <= cardCashTolerance + 0.005;
+    && (numericRoundingAdjustment < 0
+      ? Math.abs(numericRoundingAdjustment) <= underTolerance + 0.005
+      : numericRoundingAdjustment <= overTolerance + 0.005);
   const displayRemainingBsS = hasRoundingAdjustment ? 0 : remainingBsS;
   const displayRemainingUsd = hasRoundingAdjustment ? 0 : effectiveRemainingUsd;
   const hasDisplayRemaining = hasRemaining && !hasRoundingAdjustment;
   const roundingAdjustmentText = hasRoundingAdjustment
-    ? `Ajuste redondeo efectivo: ${numericRoundingAdjustment < 0 ? '-' : '+'}${formatSecondary(Math.abs(numericRoundingAdjustment))}`
+    ? numericRoundingAdjustment < 0
+      ? `Ajuste por impago tolerado: -${formatSecondary(Math.abs(numericRoundingAdjustment))}`
+      : `Sobrepago retenido (sin vuelto): +${formatSecondary(numericRoundingAdjustment)}`
     : null;
 
   return (
@@ -1039,6 +1053,22 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const cashBsSSettlementToleranceBsS = Number.isFinite(parsedCashTolerance) && parsedCashTolerance >= 0
     ? parsedCashTolerance
     : 1;
+  const parsedSaleUnderTol = Number(preview?.saleUnderpaymentToleranceBsS);
+  const saleUnderpaymentToleranceBsS = Number.isFinite(parsedSaleUnderTol) && parsedSaleUnderTol >= 0
+    ? parsedSaleUnderTol
+    : cashBsSSettlementToleranceBsS;
+  const parsedSaleOverTol = Number(preview?.saleOverpaymentToleranceBsS);
+  const saleOverpaymentToleranceBsS = Number.isFinite(parsedSaleOverTol) && parsedSaleOverTol >= 0
+    ? parsedSaleOverTol
+    : 1;
+  const parsedChangeShortTol = Number(preview?.changeShortfallToleranceBsS);
+  const changeShortfallToleranceBsS = Number.isFinite(parsedChangeShortTol) && parsedChangeShortTol >= 0
+    ? parsedChangeShortTol
+    : cashBsSSettlementToleranceBsS;
+  const parsedChangeOverTol = Number(preview?.changeOverpaymentToleranceBsS);
+  const changeOverpaymentToleranceBsS = Number.isFinite(parsedChangeOverTol) && parsedChangeOverTol >= 0
+    ? parsedChangeOverTol
+    : 1;
   const isServerFullyPaid = hasFreshPreview && preview?.isFullyPaid === true;
   const rawRoundingAdjustment = hasFreshPreview && Number.isFinite(Number(roundingAdjustment))
     ? Number(roundingAdjustment)
@@ -1046,9 +1076,13 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
   const hasCashRoundingAdjustment = isServerFullyPaid
     && !hasChangeDue
     && Math.abs(rawRoundingAdjustment) >= 0.005
-    && Math.abs(rawRoundingAdjustment) <= cashBsSSettlementToleranceBsS + 0.005;
+    && (rawRoundingAdjustment < 0
+      ? Math.abs(rawRoundingAdjustment) <= saleUnderpaymentToleranceBsS + 0.005
+      : rawRoundingAdjustment <= saleOverpaymentToleranceBsS + 0.005);
   const cashRoundingAdjustmentText = hasCashRoundingAdjustment
-    ? `Ajuste redondeo efectivo: ${rawRoundingAdjustment < 0 ? '-' : '+'}${formatSecondary(Math.abs(rawRoundingAdjustment))}`
+    ? rawRoundingAdjustment < 0
+      ? `Ajuste por impago tolerado: -${formatSecondary(Math.abs(rawRoundingAdjustment))}`
+      : `Sobrepago retenido (sin vuelto): +${formatSecondary(rawRoundingAdjustment)}`
     : null;
 
   useEffect(() => {
@@ -1234,6 +1268,22 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
 
   const displayError = error || pendingPickupError || previewBusinessError;
 
+  const maxPaymentsPerOrder = Number(preview?.maxPaymentsPerOrder) > 0
+    ? Number(preview.maxPaymentsPerOrder)
+    : 20;
+  const persistedPaymentCount = Number.isFinite(Number(preview?.currentPaymentCount))
+    ? Number(preview.currentPaymentCount)
+    : (Array.isArray(overrideSale?.payments) ? overrideSale.payments.filter((p) => Number(p?.amount) > 0 || Number(p?.amountBsS) > 0).length : 0);
+  const queuedPaymentCount = payments.filter((p) => Number(p?.amountUsd) > 0 || Number(p?.amountBsS) > 0).length;
+  const totalPaymentCount = persistedPaymentCount + queuedPaymentCount;
+  const remainingPaymentSlots = Math.max(0, maxPaymentsPerOrder - totalPaymentCount);
+  const isPaymentLimitReached = totalPaymentCount >= maxPaymentsPerOrder;
+  const paymentLimitNotice = isPaymentLimitReached
+    ? `Este pedido alcanzó el límite máximo de ${maxPaymentsPerOrder} pagos registrados.`
+    : (remainingPaymentSlots === 1
+      ? `Pagos: ${totalPaymentCount} / ${maxPaymentsPerOrder} — el último pago debe liquidar el saldo restante.`
+      : '');
+
   const handleAddPayment = (newPayment) => {
     if (isSalesLocked) {
       setError(SHIFT_LOCK_MESSAGES.salesLocked);
@@ -1241,6 +1291,10 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     }
     if (isCashOperationsLocked && newPayment?.isCash === true) {
       setError(SHIFT_LOCK_MESSAGES.cashLocked);
+      return;
+    }
+    if (isPaymentLimitReached) {
+      setError(`Este pedido alcanzó el límite máximo de ${maxPaymentsPerOrder} pagos registrados.`);
       return;
     }
     setPayments((prev) => [...prev, newPayment]);
@@ -1570,6 +1624,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
           onSuccess(invoiceNumber, cartResetOk);
         }
       }
+      return { ok: true };
     } catch (err) {
       console.error('[CheckoutModal] Error al completar venta:', err);
       if (isUncertainRequestError(err)) {
@@ -1591,7 +1646,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
                 );
                 checkoutKeyHolderRef.current.reset();
                 checkoutAttemptRef.current = null;
-                return;
+                return { ok: true };
               } catch (replayErr) {
                 console.warn('[CheckoutModal] La venta está confirmada; el replay del caller falló:', replayErr);
               }
@@ -1604,7 +1659,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
             if (onSuccess) {
               onSuccess(fresh.invoiceNumber, true);
             }
-            return;
+            return { ok: true };
           }
         } catch (reconcileErr) {
           console.warn('[CheckoutModal] No se pudo reconciliar la venta:', reconcileErr);
@@ -1615,6 +1670,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         checkoutAttemptRef.current = null;
       }
       setError(resolveCheckoutServerError(err, 'Ocurrió un error al procesar la transacción.'));
+      return { ok: false, error: resolveCheckoutServerError(err, 'Ocurrió un error al procesar la transacción.') };
     } finally {
       setIsProcessing(false);
     }
@@ -1625,14 +1681,13 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
     submitLockRef.current = true;
     try {
       if (isSalesLocked) {
-        setChangeDistributionOpen(false);
         setError(SHIFT_LOCK_MESSAGES.salesLocked);
-        return;
+        throw new Error(SHIFT_LOCK_MESSAGES.salesLocked);
       }
       if (!activeSale?.id || !canFinalize || !hasValidPayments) {
-        setChangeDistributionOpen(false);
-        setError('Debe agregar al menos un método de pago con monto válido antes de continuar.');
-        return;
+        const message = 'Debe agregar al menos un método de pago con monto válido antes de continuar.';
+        setError(message);
+        throw new Error(message);
       }
       if (isCashOperationsLocked) {
         const legsUsePhysicalCash = (changeLegs || []).some((leg) => {
@@ -1640,15 +1695,18 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
           return method?.isCash === true;
         });
         if (legsUsePhysicalCash) {
-          setChangeDistributionOpen(false);
-          setError(SHIFT_LOCK_MESSAGES.cashLocked);
-          return;
+          const message = SHIFT_LOCK_MESSAGES.cashLocked;
+          setError(message);
+          throw new Error(message);
         }
       }
-      setChangeDistributionOpen(false);
       setIsProcessing(true);
       setError(null);
-      await completeCashSale(changeLegs);
+      const result = await completeCashSale(changeLegs);
+      if (!result?.ok) {
+        throw new Error(result?.error || 'Ocurrió un error al procesar la transacción.');
+      }
+      setChangeDistributionOpen(false);
     } finally {
       submitLockRef.current = false;
     }
@@ -1947,6 +2005,8 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
               isFullyPaid={isServerFullyPaid}
               roundingAdjustment={rawRoundingAdjustment}
               cashBsSSettlementToleranceBsS={cashBsSSettlementToleranceBsS}
+              saleUnderpaymentToleranceBsS={saleUnderpaymentToleranceBsS}
+              saleOverpaymentToleranceBsS={saleOverpaymentToleranceBsS}
               isDual={isDual}
               primaryCurrencyCode={primaryCurrencyCode}
               formatPrimary={formatPrimary}
@@ -2084,6 +2144,8 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
                 onAddPayment={handleAddPayment}
                 cashDisabled={isCashOperationsLocked}
                 disabled={isSalesLocked}
+                paymentLimitReached={isPaymentLimitReached}
+                paymentLimitNotice={paymentLimitNotice}
               />
             ) : (
               <div className="sr-banner sr-banner--info">
@@ -2160,11 +2222,18 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
       onConfirm={handleConfirmChangeDistribution}
       changeDueBsS={changeDueBsS}
       changeDueUsd={changeDueUsd}
-      exchangeRate={rateToUse}
+      exchangeRate={
+        hasFreshPreview && Number(preview?.appliedRate ?? preview?.exchangeRate) > 0
+          ? Number(preview.appliedRate ?? preview.exchangeRate)
+          : rateToUse
+      }
+      appliedRate={hasFreshPreview && Number(preview?.appliedRate) > 0 ? Number(preview.appliedRate) : null}
       methods={methods}
       payments={payments}
       localCurrencyCode={localCurrencyCode}
       cashBsSSettlementToleranceBsS={cashBsSSettlementToleranceBsS}
+      changeShortfallToleranceBsS={changeShortfallToleranceBsS}
+      changeOverpaymentToleranceBsS={changeOverpaymentToleranceBsS}
       processing={isProcessing}
       cashDisabled={isCashOperationsLocked}
       cashDisabledReason={SHIFT_LOCK_MESSAGES.cashLocked}

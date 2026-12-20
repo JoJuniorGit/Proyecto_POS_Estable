@@ -6,6 +6,7 @@ import { renderToString } from 'react-dom/server';
 import React from 'react';
 import AdvanceCashRefundModal, {
   computeAdvanceRefundProjection,
+  filterAdvanceRefundMethods,
   getAdvanceRefundReasonCounter,
 } from './AdvanceCashRefundModal.jsx';
 
@@ -65,7 +66,19 @@ describe('AdvanceCashRefundModal projection helpers', () => {
     );
   });
 
-  it('3. maps the trimmed reason length to counter text and tone', () => {
+  it('3. keeps only active cash methods enabled for refunds (missing field = true)', () => {
+    const methods = [
+      { id: 1, name: 'Efectivo', isCash: true, isActive: true, allowForRefund: true },
+      { id: 2, name: 'Efectivo bloqueado', isCash: true, isActive: true, allowForRefund: false },
+      { id: 3, name: 'Legacy sin campo', isCash: true, isActive: true },
+      { id: 4, name: 'Tarjeta', isCash: false, isActive: true },
+      { id: 5, name: 'Inactivo', isCash: true, isActive: false },
+    ];
+    assert.deepStrictEqual(filterAdvanceRefundMethods(methods).map((m) => m.id), [1, 3]);
+    assert.deepStrictEqual(filterAdvanceRefundMethods(null), []);
+  });
+
+  it('4. maps the trimmed reason length to counter text and tone', () => {
     assert.deepStrictEqual(
       getAdvanceRefundReasonCounter(''),
       { text: '0 / 5 mín.', tone: 'neutral' }

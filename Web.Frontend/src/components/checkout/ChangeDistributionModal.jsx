@@ -95,8 +95,10 @@ export function arePaymentsBsSOnly(payments = [], localCurrencyCode = DEFAULT_LO
  * Filtra los métodos activos que pueden entregar vuelto según la regla de moneda:
  * - Venta pagada solo en Bs.S/local: únicamente métodos activos en moneda local (físicos y electrónicos).
  * - Venta con USD o mixta: todos los métodos activos en USD y en moneda local (físicos y electrónicos).
- * Los métodos inactivos o eliminados quedan fuera siempre.
- * @param {{ methods?: Array, payments?: Array, paymentsAreBsSOnly?: boolean, localCurrencyCode?: string }} [options]
+ * Los métodos inactivos, eliminados o con `allowForChange: false` quedan fuera siempre; un campo
+ * ausente se interpreta como true (default de la entidad). Con la caja bloqueada, se excluyen los
+ * métodos físicos.
+ * @param {{ methods?: Array, payments?: Array, paymentsAreBsSOnly?: boolean, localCurrencyCode?: string, cashOperationsLocked?: boolean }} [options]
  * @returns {Array}
  */
 export function filterChangeMethods({
@@ -108,7 +110,10 @@ export function filterChangeMethods({
 } = {}) {
   const localCode = normalizeLocalCode(localCurrencyCode);
   const activeMethods = (Array.isArray(methods) ? methods : []).filter(
-    (method) => method && method.isActive !== false && method.isDeleted !== true
+    (method) => method
+      && method.isActive !== false
+      && method.isDeleted !== true
+      && method.allowForChange !== false
   );
   const onlyLocal = typeof onlyLocalOverride === 'boolean'
     ? onlyLocalOverride
@@ -269,6 +274,7 @@ export function validateChangeLeg({
   exchangeRate = 0,
   remainingBsS = 0,
   localCurrencyCode = DEFAULT_LOCAL_CURRENCY,
+  changeOverpaymentToleranceBsS = DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S,
 } = {}) {
   if (!method || method.id == null) {
     return { valid: false, error: 'Seleccione un método de pago para el vuelto.' };
@@ -293,9 +299,13 @@ export function validateChangeLeg({
   }
 
   const conversion = convertChangeLegAmount({ amount, currencyCode, exchangeRate: rate, localCurrencyCode });
+  const parsedOverTol = Number(changeOverpaymentToleranceBsS);
+  const overTol = Number.isFinite(parsedOverTol) && parsedOverTol >= 0
+    ? roundBs(parsedOverTol)
+    : DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S;
   const overageToleranceBsS = isUsd && rate > 0
-    ? Math.max(CHANGE_EXACT_TOLERANCE_BS_S, CHANGE_EXACT_TOLERANCE_USD * rate)
-    : CHANGE_EXACT_TOLERANCE_BS_S;
+    ? Math.max(overTol, CHANGE_EXACT_TOLERANCE_USD * rate)
+    : overTol;
   const nextRemainingBsS = roundBs((Number(remainingBsS) || 0) - conversion.amountBsS);
   if (nextRemainingBsS < -(overageToleranceBsS + MINOR_ROUNDING_EPSILON_BS_S)) {
     return { valid: false, error: 'El monto asignado supera el vuelto restante.' };
@@ -330,6 +340,8 @@ export function summarizeChangeAssignment({
   legs = [],
   localCurrencyCode = DEFAULT_LOCAL_CURRENCY,
   cashBsSSettlementToleranceBsS,
+  changeShortfallToleranceBsS,
+  changeOverpaymentToleranceBsS,
 } = {}) {
   const rate = Number(exchangeRate) || 0;
   const localCode = normalizeLocalCode(localCurrencyCode);
@@ -358,32 +370,22 @@ export function summarizeChangeAssignment({
   const remainingUsd = rate > 0
     ? roundUsd(remainingBsS / rate)
     : roundUsd(totalUsd - assignedUsd);
+  const diffBsS = roundBs(assignedBsS - totalBsS);
 
-  const toleranceBsS = resolveChangeToleranceBsS({
-    legs: list,
-    localCurrencyCode: localCode,
-    cashBsSSettlementToleranceBsS,
-  });
-  const hasUsdLeg = list.some((leg) => normalizeCurrencyCode(leg?.currencyCode) === VALID_METHODS_CURRENCY_USD);
+  const fallbackTolerance = Number.isFinite(Number(cashBsSSettlementToleranceBsS)) && Number(cashBsSSettlementToleranceBsS) >= 0
+    ? roundBs(Number(cashBsSSettlementToleranceBsS))
+    : DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S;
+  const shortfallToleranceBsS = Number.isFinite(Number(changeShortfallToleranceBsS)) && Number(changeShortfallToleranceBsS) >= 0
+    ? roundBs(Number(changeShortfallToleranceBsS))
+    : fallbackTolerance;
+  const overpaymentToleranceBsS = Number.isFinite(Number(changeOverpaymentToleranceBsS)) && Number(changeOverpaymentToleranceBsS) >= 0
+    ? roundBs(Number(changeOverpaymentToleranceBsS))
+    : DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S;
+  const toleranceBsS = shortfallToleranceBsS;
   const hasPositiveLeg = list.some((leg) => Number(leg?.amount) > 0);
 
-  let isOverAssigned;
-  let isUnderAssigned;
-  if (hasUsdLeg && rate > 0) {
-    const usdExactTolerance = CHANGE_EXACT_TOLERANCE_USD;
-    const crossCurrencyToleranceBsS = Math.max(CHANGE_EXACT_TOLERANCE_BS_S, CHANGE_EXACT_TOLERANCE_USD * rate);
-    const bssOver = assignedBsS - totalBsS;
-    const usdOver = assignedUsd - totalUsd;
-    const bssShortfall = Math.max(0, remainingBsS);
-    const usdShortfall = Math.max(0, roundUsd(totalUsd - assignedUsd));
-    isOverAssigned = bssOver > crossCurrencyToleranceBsS + MINOR_ROUNDING_EPSILON_BS_S
-      || usdOver > usdExactTolerance + MINOR_ROUNDING_EPSILON_BS_S;
-    isUnderAssigned = bssShortfall > crossCurrencyToleranceBsS + MINOR_ROUNDING_EPSILON_BS_S
-      || usdShortfall > usdExactTolerance + MINOR_ROUNDING_EPSILON_BS_S;
-  } else {
-    isOverAssigned = remainingBsS < -(CHANGE_EXACT_TOLERANCE_BS_S + MINOR_ROUNDING_EPSILON_BS_S);
-    isUnderAssigned = remainingBsS > (toleranceBsS + MINOR_ROUNDING_EPSILON_BS_S);
-  }
+  const isUnderAssigned = diffBsS < -(shortfallToleranceBsS + MINOR_ROUNDING_EPSILON_BS_S);
+  const isOverAssigned = diffBsS > (overpaymentToleranceBsS + MINOR_ROUNDING_EPSILON_BS_S);
   const withinTolerance = !isOverAssigned && !isUnderAssigned;
 
   return {
@@ -393,7 +395,10 @@ export function summarizeChangeAssignment({
     assignedUsd,
     remainingBsS,
     remainingUsd,
+    diffBsS,
     toleranceBsS,
+    shortfallToleranceBsS,
+    overpaymentToleranceBsS,
     withinTolerance,
     isOverAssigned,
     isUnderAssigned,
@@ -429,6 +434,55 @@ export function buildChangeLegsPayload(legs = []) {
     }));
 }
 
+/**
+ * Extrae un mensaje legible de error (400, 409, 423 ProblemDetails o red) al confirmar el vuelto.
+ * @param {any} err
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+export function resolveChangeSubmitError(err, fallback = 'No se pudo confirmar el vuelto. Intente nuevamente.') {
+  if (!err) return fallback;
+  if (typeof err === 'string' && err.trim()) return err.trim();
+  const body = err.body && typeof err.body === 'object' ? err.body : null;
+  const bodyMsg = body ? (body.detail || body.Detail || body.message || body.Message) : '';
+  const direct = typeof err.message === 'string' ? err.message.trim() : '';
+  const isGenericHttp = /^Error\s+\d{3}\s*:/i.test(direct) || /^Conflict$/i.test(direct);
+  if ((!direct || isGenericHttp) && typeof bodyMsg === 'string' && bodyMsg.trim()) {
+    return bodyMsg.trim();
+  }
+  return direct || (typeof bodyMsg === 'string' && bodyMsg.trim()) || fallback;
+}
+
+/**
+ * Ejecuta el envío asíncrono de la distribución de vuelto sin perder tramos ni cerrar el modal
+ * ante un rechazo del servidor o error de red.
+ * @returns {Promise<{ ok: boolean, skipped?: boolean, error?: string }>}
+ */
+export async function executeChangeDistributionSubmit({
+  onConfirm,
+  legs = [],
+  canConfirm = false,
+  isBusy = false,
+  onSubmittingChange,
+  onSubmitError,
+  onSuccess,
+}) {
+  if (!canConfirm || isBusy) return { ok: false, skipped: true };
+  onSubmittingChange?.(true);
+  onSubmitError?.(null);
+  try {
+    await onConfirm?.(buildChangeLegsPayload(legs));
+    onSuccess?.();
+    return { ok: true };
+  } catch (err) {
+    const message = resolveChangeSubmitError(err);
+    onSubmitError?.(message);
+    return { ok: false, error: message };
+  } finally {
+    onSubmittingChange?.(false);
+  }
+}
+
 export default function ChangeDistributionModal({
   isOpen = false,
   onClose,
@@ -436,10 +490,13 @@ export default function ChangeDistributionModal({
   changeDueBsS = 0,
   changeDueUsd = 0,
   exchangeRate = 0,
+  appliedRate = null,
   methods = [],
   payments = [],
   localCurrencyCode = DEFAULT_LOCAL_CURRENCY,
   cashBsSSettlementToleranceBsS = DEFAULT_CASH_BS_SETTLEMENT_TOLERANCE_BS_S,
+  changeShortfallToleranceBsS,
+  changeOverpaymentToleranceBsS,
   processing = false,
   cashDisabled = false,
   cashDisabledReason = '',
@@ -450,7 +507,16 @@ export default function ChangeDistributionModal({
   const [reference, setReference] = useState('');
   const [legs, setLegs] = useState([]);
   const [error, setError] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
   const amountEditedRef = useRef(false);
+  const submitInFlightRef = useRef(false);
+
+  const isBusy = processing || isSubmitting;
+  // Conserva la precisión exacta (4 decimales) de la tasa aplicada por el preview/servidor.
+  const effectiveExchangeRate = Number(appliedRate) > 0
+    ? Number(appliedRate)
+    : (Number(exchangeRate) || 0);
 
   const localCode = normalizeLocalCode(localCurrencyCode);
   const localLabel = displayCurrencyCode(localCode) || 'Bs.S';
@@ -471,12 +537,14 @@ export default function ChangeDistributionModal({
     () => summarizeChangeAssignment({
       changeDueBsS,
       changeDueUsd,
-      exchangeRate,
+      exchangeRate: effectiveExchangeRate,
       legs,
       localCurrencyCode: localCode,
       cashBsSSettlementToleranceBsS,
+      changeShortfallToleranceBsS,
+      changeOverpaymentToleranceBsS,
     }),
-    [changeDueBsS, changeDueUsd, exchangeRate, legs, localCode, cashBsSSettlementToleranceBsS]
+    [changeDueBsS, changeDueUsd, effectiveExchangeRate, legs, localCode, cashBsSSettlementToleranceBsS, changeShortfallToleranceBsS, changeOverpaymentToleranceBsS]
   );
 
   useEffect(() => {
@@ -486,7 +554,10 @@ export default function ChangeDistributionModal({
       setReference('');
       setLegs([]);
       setError(null);
+      setIsSubmitting(false);
+      setSubmitError(null);
       amountEditedRef.current = false;
+      submitInFlightRef.current = false;
     }
   }, [isOpen]);
 
@@ -498,6 +569,7 @@ export default function ChangeDistributionModal({
       setSelectedMethodId(String(activeMethods[0].id));
       setReference('');
       setError(null);
+      setSubmitError(null);
     }
   }, [isOpen, activeMethods, selectedMethodId]);
 
@@ -513,9 +585,9 @@ export default function ChangeDistributionModal({
     setAmountText(suggestChangeAmountText({
       remainingBsS: summary.remainingBsS,
       currencyCode: selectedCurrency,
-      exchangeRate,
+      exchangeRate: effectiveExchangeRate,
     }));
-  }, [isOpen, selectedMethod, selectedCurrency, summary.remainingBsS, exchangeRate]);
+  }, [isOpen, selectedMethod, selectedCurrency, summary.remainingBsS, effectiveExchangeRate]);
 
   const localSymbol = symbolFor(localCode) || localLabel;
   const usdSymbol = symbolFor(VALID_METHODS_CURRENCY_USD) || '$';
@@ -535,6 +607,7 @@ export default function ChangeDistributionModal({
     setSelectedMethodId(event.target.value);
     setReference('');
     setError(null);
+    setSubmitError(null);
   };
 
   const applyAmountInput = (raw) => {
@@ -543,16 +616,19 @@ export default function ChangeDistributionModal({
       ? sanitizeDecimalInput(raw)
       : sanitizeDecimalInput(raw, { allowLocalThousands: true }));
     if (error) setError(null);
+    if (submitError) setSubmitError(null);
   };
 
   const handleAddLeg = () => {
+    if (isBusy) return;
     const result = validateChangeLeg({
       method: selectedMethod,
       amountText,
       reference,
-      exchangeRate,
+      exchangeRate: effectiveExchangeRate,
       remainingBsS: summary.remainingBsS,
       localCurrencyCode: localCode,
+      changeOverpaymentToleranceBsS: summary.overpaymentToleranceBsS,
     });
     if (!result.valid) {
       setError(result.error);
@@ -562,22 +638,42 @@ export default function ChangeDistributionModal({
     setLegs((prev) => [...prev, { ...result.leg, uid: makeUid('chg') }]);
     setReference('');
     setError(null);
+    setSubmitError(null);
   };
 
   const handleRemoveLeg = (uid) => {
+    if (isBusy) return;
     setLegs((prev) => removeChangeLeg(prev, uid));
     setError(null);
+    setSubmitError(null);
   };
 
-  const handleConfirm = () => {
-    if (!summary.canConfirm || processing) return;
-    onConfirm?.(buildChangeLegsPayload(legs));
+  const handleRequestClose = () => {
+    if (isBusy) return;
+    onClose?.();
+  };
+
+  const handleConfirm = async () => {
+    if (submitInFlightRef.current || !summary.canConfirm || isBusy) return;
+    submitInFlightRef.current = true;
+    try {
+      await executeChangeDistributionSubmit({
+        onConfirm,
+        legs,
+        canConfirm: summary.canConfirm,
+        isBusy,
+        onSubmittingChange: setIsSubmitting,
+        onSubmitError: setSubmitError,
+      });
+    } finally {
+      submitInFlightRef.current = false;
+    }
   };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleRequestClose}
       title="Vuelto a entregar"
       maxWidth="600px"
       className="chm-modal"
@@ -613,6 +709,14 @@ export default function ChangeDistributionModal({
           </p>
         )}
 
+        {activeMethods.length === 0 && (
+          <p className="chm-rule-note chm-empty-note" role="status" data-testid="chm-no-change-methods">
+            {cashDisabled
+              ? 'No hay métodos de pago electrónicos habilitados para entregar vueltos.'
+              : 'No hay métodos de pago habilitados para entregar vueltos. Active un método y marque «Permitir para vueltos» en Configuración.'}
+          </p>
+        )}
+
         <form
           className="chm-form"
           onSubmit={(event) => {
@@ -628,11 +732,13 @@ export default function ChangeDistributionModal({
               className="form-select chm-input"
               value={selectedMethodId}
               onChange={handleSelectMethod}
-              disabled={processing || activeMethods.length === 0}
+              disabled={isBusy || activeMethods.length === 0}
             >
               {activeMethods.length === 0 ? (
                 <option value="">
-                  {cashDisabled ? 'Sin métodos de pago electrónicos disponibles' : 'Sin métodos activos disponibles'}
+                  {cashDisabled
+                    ? 'Sin métodos electrónicos habilitados para vueltos'
+                    : 'Sin métodos habilitados para vueltos'}
                 </option>
               ) : activeMethods.map((method) => {
                 const methodCurrency = resolveChangeMethodCurrency(method, localCode);
@@ -662,7 +768,7 @@ export default function ChangeDistributionModal({
                   applyAmountInput(event.clipboardData?.getData('text') ?? '');
                 }}
                 onFocus={(event) => event.target.select()}
-                disabled={processing || !selectedMethod}
+                disabled={isBusy || !selectedMethod}
               />
             </div>
 
@@ -679,10 +785,11 @@ export default function ChangeDistributionModal({
                   onChange={(event) => {
                     setReference(event.target.value);
                     if (error) setError(null);
+                    if (submitError) setSubmitError(null);
                   }}
                   required
                   aria-required="true"
-                  disabled={processing}
+                  disabled={isBusy}
                 />
               </div>
             )}
@@ -695,7 +802,7 @@ export default function ChangeDistributionModal({
           <button
             type="submit"
             className="chm-add-btn"
-            disabled={processing || !selectedMethod || activeMethods.length === 0}
+            disabled={isBusy || !selectedMethod || activeMethods.length === 0}
           >
             + Agregar
           </button>
@@ -717,7 +824,7 @@ export default function ChangeDistributionModal({
                   type="button"
                   className="chm-remove-btn"
                   onClick={() => handleRemoveLeg(leg.uid)}
-                  disabled={processing}
+                  disabled={isBusy}
                   aria-label={`Quitar vuelto ${leg.methodName}`}
                 >
                   <Trash2 size={14} aria-hidden="true" /> Quitar
@@ -727,18 +834,34 @@ export default function ChangeDistributionModal({
           </div>
         )}
 
-        {legs.length > 0 && summary.isUnderAssigned && (
-          <p className="chm-remaining-warning" role="status">
-            Aún faltan {formatLocal(summary.remainingBsS)} por asignar.
+        {legs.length > 0 && Math.abs(summary.diffBsS) >= 0.005 && (
+          <p
+            className={`chm-remaining-warning${summary.withinTolerance ? '' : ' is-error'}`}
+            role={summary.withinTolerance ? 'status' : 'alert'}
+            data-testid="chm-tolerance-notice"
+          >
+            {summary.diffBsS < 0
+              ? (summary.withinTolerance
+                ? `Vuelto faltante tomado como excedente: +${formatLocal(Math.abs(summary.diffBsS))}`
+                : `Vuelto faltante fuera de tolerancia (máximo ${formatLocal(summary.shortfallToleranceBsS)}).`)
+              : (summary.withinTolerance
+                ? `Sobre-vuelto dentro de tolerancia: -${formatLocal(summary.diffBsS)}`
+                : `Sobre-vuelto fuera de tolerancia (máximo ${formatLocal(summary.overpaymentToleranceBsS)}).`)}
           </p>
+        )}
+
+        {submitError && (
+          <div className="chm-submit-error" role="alert" data-testid="chm-submit-error">
+            {submitError}
+          </div>
         )}
 
         <div className="chm-footer">
           <button
             type="button"
             className="chm-cancel-btn"
-            onClick={onClose}
-            disabled={processing}
+            onClick={handleRequestClose}
+            disabled={isBusy}
           >
             Cancelar
           </button>
@@ -746,9 +869,9 @@ export default function ChangeDistributionModal({
             type="button"
             className="btn btn-primary chm-confirm-btn"
             onClick={handleConfirm}
-            disabled={processing || !summary.canConfirm}
+            disabled={isBusy || !summary.canConfirm}
           >
-            {processing ? 'Procesando...' : 'Confirmar vuelto y finalizar'}
+            {isBusy ? 'Procesando...' : 'Confirmar vuelto y finalizar'}
           </button>
         </div>
       </div>

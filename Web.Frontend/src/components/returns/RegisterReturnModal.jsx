@@ -92,10 +92,20 @@ export function showMoneyRefundDebtNote(sale) {
   return Boolean(sale) && (Number(sale.openDebtUsd ?? 0) || 0) > 0;
 }
 
-/** Payout selector source (S5): strictly methods flagged allowsRefundPayout === true. */
-export function filterRefundPayoutMethods(methods) {
+/**
+ * Payout selector source (S5/S13/S17): strictly active methods that keep the existing
+ * allowsRefundPayout guard AND are not disabled for refunds. A missing allowForRefund means
+ * true (entity default); an explicit false always excludes. Cash operations locked drops
+ * physical cash methods.
+ */
+export function filterRefundPayoutMethods(methods, { cashOperationsLocked = false } = {}) {
   if (!Array.isArray(methods)) return [];
-  return methods.filter((method) => method?.allowsRefundPayout === true);
+  return methods.filter((method) => (
+    method?.allowsRefundPayout === true
+    && method.isActive !== false
+    && method.allowForRefund !== false
+    && (!cashOperationsLocked || method.isCash !== true)
+  ));
 }
 
 /**
@@ -148,6 +158,7 @@ export default function RegisterReturnModal({
   claimContext = null,
   onCompleted,
   onStartExchange,
+  cashOperationsLocked = false,
 }) {
   const { user } = useAuth();
   const { mode: monetaryMode } = useMonetaryProfile();
@@ -170,7 +181,7 @@ export default function RegisterReturnModal({
   const [reassignedCustomer, setReassignedCustomer] = useState(null);
   const [isCustomerPickerOpen, setIsCustomerPickerOpen] = useState(false);
   const [isExhaustedOpen, setIsExhaustedOpen] = useState(false);
-  // Wave 2 Money Refund: payout methods strictly flagged allowsRefundPayout (S5).
+  // Wave 2 Money Refund: payout methods strictly flagged allowsRefundPayout (S5) and allowForRefund (S13).
   const [refundPayoutMethods, setRefundPayoutMethods] = useState([]);
   const [refundPayoutMethodId, setRefundPayoutMethodId] = useState(null);
   const [refundReferenceNumber, setRefundReferenceNumber] = useState('');
@@ -219,15 +230,15 @@ export default function RegisterReturnModal({
   }, [isOpen, saleId]);
 
   // Wave 2 Money Refund: active payout methods via the existing payment-methods service,
-  // filtered strictly to allowsRefundPayout. A load failure leaves the money-refund
-  // option without methods; validation then blocks only that resolution.
+  // filtered strictly to allowsRefundPayout (S17) and allowForRefund (S13). A load failure
+  // leaves the money-refund option without methods; validation then blocks only that resolution.
   useEffect(() => {
     if (!isOpen || !saleId) return;
     let cancelled = false;
     getActivePaymentMethods()
       .then((methods) => {
         if (cancelled) return;
-        const payoutMethods = filterRefundPayoutMethods(methods);
+        const payoutMethods = filterRefundPayoutMethods(methods, { cashOperationsLocked });
         setRefundPayoutMethods(payoutMethods);
         const preferred = payoutMethods.find((method) => method.isCash) || payoutMethods[0] || null;
         setRefundPayoutMethodId((prev) => {
@@ -239,7 +250,7 @@ export default function RegisterReturnModal({
         if (!cancelled) setRefundPayoutMethods([]);
       });
     return () => { cancelled = true; };
-  }, [isOpen, saleId]);
+  }, [isOpen, saleId, cashOperationsLocked]);
 
   // S12: la clave se limpia solo al cerrar/descartar el modal o tras un 2xx confirmado.
   useEffect(() => {

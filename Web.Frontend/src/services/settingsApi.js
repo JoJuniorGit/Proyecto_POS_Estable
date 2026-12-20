@@ -82,6 +82,47 @@ export async function setPricingPolicies(policies, signal) {
   };
 }
 
+export const DEFAULT_CHECKOUT_TOLERANCES = Object.freeze({
+  saleUnderpaymentToleranceBsS: 1,
+  saleOverpaymentToleranceBsS: 1,
+  changeShortfallToleranceBsS: 1,
+  changeOverpaymentToleranceBsS: 1,
+  applySaleTolerancesToElectronicMethods: false,
+});
+
+export function parseToleranceBsS(raw) {
+  const normalized = String(raw ?? '').trim().replace(',', '.');
+  if (!normalized || !/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value < 0 || value > 50) return null;
+  return Math.round(value * 100) / 100;
+}
+
+function normalizeToleranceResponse(data) {
+  const toSafe = (value) => {
+    const parsed = parseToleranceBsS(value);
+    return parsed === null ? 1 : parsed;
+  };
+  return {
+    saleUnderpaymentToleranceBsS: toSafe(data?.saleUnderpaymentToleranceBsS),
+    saleOverpaymentToleranceBsS: toSafe(data?.saleOverpaymentToleranceBsS),
+    changeShortfallToleranceBsS: toSafe(data?.changeShortfallToleranceBsS),
+    changeOverpaymentToleranceBsS: toSafe(data?.changeOverpaymentToleranceBsS),
+    applySaleTolerancesToElectronicMethods: data?.applySaleTolerancesToElectronicMethods === true,
+  };
+}
+
+export async function getCheckoutTolerances(signal) {
+  const data = await api.get('/api/settings/checkout-tolerances', signal);
+  return normalizeToleranceResponse(data);
+}
+
+export async function setCheckoutTolerances(tolerances, signal) {
+  const payload = normalizeToleranceResponse(tolerances);
+  const data = await api.put('/api/settings/checkout-tolerances', payload, signal);
+  return normalizeToleranceResponse(data);
+}
+
 export async function getCashAdvanceCommission(signal) {
   const data = await api.get('/api/settings/cash-advance-commission', signal);
   return {

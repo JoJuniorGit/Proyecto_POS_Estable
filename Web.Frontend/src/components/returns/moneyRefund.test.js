@@ -97,6 +97,35 @@ describe('Money Refund — payout method filtering (S5)', () => {
   });
 });
 
+describe('Money Refund — AllowForRefund composition (S13/S17)', () => {
+  const methods = [
+    { id: 1, name: 'Efectivo', allowsRefundPayout: true, allowForRefund: true, isCash: true },
+    { id: 2, name: 'Tarjeta', allowsRefundPayout: true, allowForRefund: false },
+    { id: 3, name: 'Legacy sin campos', allowsRefundPayout: true },
+    { id: 4, name: 'Sin payout', allowsRefundPayout: false, allowForRefund: true },
+    { id: 5, name: 'Inactivo', allowsRefundPayout: true, allowForRefund: true, isActive: false },
+    { id: 6, name: 'Pago Móvil', allowsRefundPayout: true, allowForRefund: true, isCash: false },
+  ];
+
+  it('keeps the allowsRefundPayout guard and adds allowForRefund (missing = true)', () => {
+    assert.deepEqual(filterRefundPayoutMethods(methods).map((m) => m.id), [1, 3, 6]);
+  });
+
+  it('an explicit allowForRefund:false always excludes', () => {
+    assert.deepEqual(
+      filterRefundPayoutMethods([{ id: 2, allowsRefundPayout: true, allowForRefund: false }]),
+      []
+    );
+  });
+
+  it('drops physical cash methods when cash operations are locked', () => {
+    assert.deepEqual(
+      filterRefundPayoutMethods(methods, { cashOperationsLocked: true }).map((m) => m.id),
+      [3, 6]
+    );
+  });
+});
+
 describe('Money Refund — reference validation (S5/S7)', () => {
   const money = RETURN_RESOLUTION_TYPES.MoneyRefund;
 

@@ -13,11 +13,11 @@ function renderPanel() {
 }
 
 describe('18 configuración de inventario (S1-S3)', () => {
-  it('renderiza las cuatro tarjetas con badge de ícono', () => {
+  it('renderiza las cinco tarjetas con badge de ícono', () => {
     const html = renderPanel();
 
-    assert.strictEqual((html.match(/class="set-card-icon"/g) || []).length, 4);
-    assert.strictEqual((html.match(/class="set-inv-checkbox"/g) || []).length, 2);
+    assert.strictEqual((html.match(/class="set-card-icon"/g) || []).length, 5);
+    assert.strictEqual((html.match(/class="set-inv-checkbox"/g) || []).length, 3);
   });
 
   it('incluye el toggle de automatización de vuelto con su etiqueta y ayuda exactas', () => {
@@ -41,24 +41,26 @@ describe('18 configuración de inventario (S1-S3)', () => {
   it('integra el sufijo días y restringe los campos a enteros', () => {
     const html = renderPanel();
 
-    assert.strictEqual((html.match(/class="set-inv-days-suffix"/g) || []).length, 2);
+    assert.strictEqual((html.match(/class="set-inv-days-suffix">días<\/span>/g) || []).length, 2);
+    assert.strictEqual((html.match(/class="set-inv-days-suffix">Bs\.S<\/span>/g) || []).length, 4);
     assert.strictEqual((html.match(/inputmode="numeric"/gi) || []).length, 2);
     assert.strictEqual((html.match(/pattern="\[0-9\]\*"/g) || []).length, 2);
     assert.strictEqual((html.match(/maxlength="4"/gi) || []).length, 2);
     assert.doesNotMatch(html, /\(días\)/);
   });
 
-  it('mantiene ambos CTAs deshabilitados y neutros sin cambios', () => {
+  it('mantiene los CTAs deshabilitados y neutros sin cambios', () => {
     const html = renderPanel();
     const buttons = html.match(/<button[^>]*set-inv-save[^>]*>/g) || [];
 
-    assert.strictEqual(buttons.length, 2);
+    assert.strictEqual(buttons.length, 3);
     for (const button of buttons) {
       assert.match(button, /disabled/);
       assert.doesNotMatch(button, /is-active/);
     }
     assert.match(html, /Guardar vigencia/);
     assert.match(html, /Guardar plazo/);
+    assert.match(html, /Guardar tolerancias/);
   });
 
   it('parsea solo enteros >= 0 dentro del tope', () => {

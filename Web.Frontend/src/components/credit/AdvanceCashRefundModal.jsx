@@ -35,6 +35,17 @@ export function resolveRefundDefaultCurrency(creditPocket, initialCurrency) {
     : creditPocket.primaryCurrencyCode;
 }
 
+/**
+ * Cash methods offered for an advance refund: active, physical cash and enabled for refunds.
+ * A missing allowForRefund means true (entity default); an explicit false always excludes.
+ */
+export function filterAdvanceRefundMethods(methods) {
+  if (!Array.isArray(methods)) return [];
+  return methods.filter(
+    (method) => method && method.isActive !== false && method.isCash && method.allowForRefund !== false
+  );
+}
+
 export function matchesRefundCashMethod(method, targetCurrencyCode, fallbackLocalCurrencyCode) {
   if (!method || method.isActive === false || !method.isCash) return false;
   const target = normalizeCurrencyCode(targetCurrencyCode);
@@ -145,7 +156,7 @@ export default function AdvanceCashRefundModal({
     getActivePaymentMethods()
       .then((list) => {
         if (!cancelled) {
-          setCashMethods((list || []).filter((m) => m.isActive !== false && m.isCash));
+          setCashMethods(filterAdvanceRefundMethods(list));
         }
       })
       .catch(() => {

@@ -192,7 +192,7 @@ describe('CheckoutModal multi-leg change wiring [S7]', () => {
   it('2. confirming passes changeLegs into the frozen completeSale call and cancelling aborts', () => {
     assert.match(
       source,
-      /setChangeDistributionOpen\(false\);\s*\n\s*setIsProcessing\(true\);\s*\n\s*setError\(null\);\s*\n\s*await completeCashSale\(changeLegs\);/
+      /setIsProcessing\(true\);\s*\n\s*setError\(null\);\s*\n\s*const result = await completeCashSale\(changeLegs\);\s*\n\s*if \(!result\?\.ok\) \{\s*\n\s*throw new Error\([^\n]*\);\s*\n\s*\}\s*\n\s*setChangeDistributionOpen\(false\);/
     );
     assert.match(
       source,

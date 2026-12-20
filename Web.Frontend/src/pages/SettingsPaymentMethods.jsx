@@ -123,6 +123,8 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
   const [newMethodIsCash, setNewMethodIsCash] = useState(false);
   const [newMethodRequiresRef, setNewMethodRequiresRef] = useState(false);
   const [newMethodAllowsRefundPayout, setNewMethodAllowsRefundPayout] = useState(false);
+  const [newMethodAllowForChange, setNewMethodAllowForChange] = useState(true);
+  const [newMethodAllowForRefund, setNewMethodAllowForRefund] = useState(true);
   const [newMethodFeeType, setNewMethodFeeType] = useState(FEE_TYPE_PERCENTAGE);
   const [newMethodPercentage, setNewMethodPercentage] = useState('');
   const [newMethodFixedAmount, setNewMethodFixedAmount] = useState('');
@@ -178,6 +180,32 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
     } catch (err) {
       console.error('[SettingsPage] Error actualizando devoluciones de dinero:', err);
       setMessage({ type: 'danger', text: err?.message || 'Error al actualizar devoluciones de dinero.' });
+      loadMethods();
+    }
+  };
+
+  // AllowForChange/AllowForRefund (S11): independent flags persisted through the same PUT.
+  // A missing field means true (entity default), so the toggle only flips an explicit value.
+  const handleToggleAllowForChange = async (method) => {
+    const updated = { ...method, allowForChange: method.allowForChange === false };
+    setMethods((prev) => prev.map((m) => (m.id === method.id ? updated : m)));
+    try {
+      await updatePaymentMethod(method.id, updated);
+    } catch (err) {
+      console.error('[SettingsPage] Error actualizando vueltos:', err);
+      setMessage({ type: 'danger', text: err?.message || 'Error al actualizar vueltos.' });
+      loadMethods();
+    }
+  };
+
+  const handleToggleAllowForRefund = async (method) => {
+    const updated = { ...method, allowForRefund: method.allowForRefund === false };
+    setMethods((prev) => prev.map((m) => (m.id === method.id ? updated : m)));
+    try {
+      await updatePaymentMethod(method.id, updated);
+    } catch (err) {
+      console.error('[SettingsPage] Error actualizando devoluciones:', err);
+      setMessage({ type: 'danger', text: err?.message || 'Error al actualizar devoluciones.' });
       loadMethods();
     }
   };
@@ -285,6 +313,8 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
         isCash: newMethodIsCash,
         requiresReference: newMethodRequiresRef,
         allowsRefundPayout: newMethodAllowsRefundPayout,
+        allowForChange: newMethodAllowForChange,
+        allowForRefund: newMethodAllowForRefund,
         displayOrder: nextDisplayOrder,
         commission,
       };
@@ -293,6 +323,8 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
       setNewMethodIsCash(false);
       setNewMethodRequiresRef(false);
       setNewMethodAllowsRefundPayout(false);
+      setNewMethodAllowForChange(true);
+      setNewMethodAllowForRefund(true);
       setNewMethodFeeType(FEE_TYPE_PERCENTAGE);
       setNewMethodPercentage('');
       setNewMethodFixedAmount('');
@@ -460,6 +492,28 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                   >
                     {method.allowsRefundPayout ? 'Sí' : 'No'}
                   </button>
+                  <span className="set-method-meta-label">Vueltos</span>
+                  <button
+                    type="button"
+                    className={`ent-pill set-pill-button ${method.allowForChange !== false ? 'is-accent' : ''}`}
+                    onClick={() => handleToggleAllowForChange(method)}
+                    title="Permitir para vueltos"
+                    aria-label={`Alternar permiso para vueltos de ${method.name}`}
+                    aria-pressed={method.allowForChange !== false}
+                  >
+                    {method.allowForChange !== false ? 'Sí' : 'No'}
+                  </button>
+                  <span className="set-method-meta-label">Devoluciones</span>
+                  <button
+                    type="button"
+                    className={`ent-pill set-pill-button ${method.allowForRefund !== false ? 'is-accent' : ''}`}
+                    onClick={() => handleToggleAllowForRefund(method)}
+                    title="Permitir para devoluciones"
+                    aria-label={`Alternar permiso para devoluciones de ${method.name}`}
+                    aria-pressed={method.allowForRefund !== false}
+                  >
+                    {method.allowForRefund !== false ? 'Sí' : 'No'}
+                  </button>
                   {renderOrderButtons(method, index)}
                 </div>
               </article>
@@ -478,6 +532,8 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                       <th>Moneda</th>
                       <th>Requiere Referencia</th>
                       <th>Devolución de dinero</th>
+                      <th>Vueltos</th>
+                      <th>Devoluciones</th>
                       <th>Estado Activo</th>
                       <th className="is-center" />
                     </tr>
@@ -485,7 +541,7 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                   <tbody>
                     {methods.length === 0 ? (
                       <tr className="ent-empty-row">
-                        <td colSpan={8} className="ent-empty-cell">
+                        <td colSpan={10} className="ent-empty-cell">
                           <div className="ent-empty">
                             <span className="ent-empty-icon" aria-hidden="true">
                               <CreditCard size={24} />
@@ -536,6 +592,30 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                             aria-pressed={method.allowsRefundPayout ? 'true' : 'false'}
                           >
                             {method.allowsRefundPayout ? 'Sí' : 'No'}
+                          </button>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`ent-pill set-pill-button ${method.allowForChange !== false ? 'is-accent' : ''}`}
+                            onClick={() => handleToggleAllowForChange(method)}
+                            title="Permitir para vueltos"
+                            aria-label={`Alternar permiso para vueltos de ${method.name}`}
+                            aria-pressed={method.allowForChange !== false}
+                          >
+                            {method.allowForChange !== false ? 'Sí' : 'No'}
+                          </button>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className={`ent-pill set-pill-button ${method.allowForRefund !== false ? 'is-accent' : ''}`}
+                            onClick={() => handleToggleAllowForRefund(method)}
+                            title="Permitir para devoluciones"
+                            aria-label={`Alternar permiso para devoluciones de ${method.name}`}
+                            aria-pressed={method.allowForRefund !== false}
+                          >
+                            {method.allowForRefund !== false ? 'Sí' : 'No'}
                           </button>
                         </td>
                         <td>
@@ -631,6 +711,26 @@ export default function SettingsPaymentMethods({ methods, setMethods, setMessage
                   onChange={(e) => setNewMethodAllowsRefundPayout(e.target.checked)}
                 />
                 <span>Permitir para devoluciones de dinero</span>
+              </label>
+            </div>
+            <div className="set-check-field">
+              <label className="set-check-label">
+                <input
+                  type="checkbox"
+                  checked={newMethodAllowForChange}
+                  onChange={(e) => setNewMethodAllowForChange(e.target.checked)}
+                />
+                <span>Permitir para vueltos</span>
+              </label>
+            </div>
+            <div className="set-check-field">
+              <label className="set-check-label">
+                <input
+                  type="checkbox"
+                  checked={newMethodAllowForRefund}
+                  onChange={(e) => setNewMethodAllowForRefund(e.target.checked)}
+                />
+                <span>Permitir para devoluciones</span>
               </label>
             </div>
           </div>

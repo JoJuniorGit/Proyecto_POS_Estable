@@ -43,10 +43,24 @@ describe('Checkout settlement tolerance UX (Block A)', () => {
       roundingAdjustment: -0.5,
     });
 
-    assert.match(html, /Ajuste redondeo efectivo: -Bs\.S 0,50/);
+    assert.match(html, /Ajuste por impago tolerado: -Bs\.S 0,50/);
     assert.match(html, /data-testid="checkout-cash-rounding-adjustment"/);
     assert.doesNotMatch(html, /chk-tone-danger/);
     assert.doesNotMatch(html, /Restante tras cobro<\/span><div class="chk-balance-values chk-tone-danger"/);
+  });
+
+  it('1b. overpayment retained without change renders neutral positive adjustment badge using saleOverpaymentToleranceBsS', () => {
+    const html = renderBalanceCard({
+      paidBsS: 764.5,
+      remainingBsS: 0,
+      hasRemaining: false,
+      roundingAdjustment: 1.5,
+      saleUnderpaymentToleranceBsS: 0.5,
+      saleOverpaymentToleranceBsS: 2.0,
+    });
+
+    assert.match(html, /Sobrepago retenido \(sin vuelto\): \+Bs\.S 1,50/);
+    assert.match(html, /data-testid="checkout-cash-rounding-adjustment"/);
   });
 
   it('2. electronic shortfall (not fully paid) keeps the red remaining banner and no rounding badge', () => {
@@ -60,7 +74,7 @@ describe('Checkout settlement tolerance UX (Block A)', () => {
 
     assert.match(html, /chk-tone-danger/);
     assert.doesNotMatch(html, /checkout-cash-rounding-adjustment/);
-    assert.doesNotMatch(html, /Ajuste redondeo efectivo:/);
+    assert.doesNotMatch(html, /Ajuste por impago tolerado:/);
   });
 
   it('3. adjustment beyond the physical cash tolerance is not shown as a valid rounding badge', () => {

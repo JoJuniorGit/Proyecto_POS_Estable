@@ -138,6 +138,8 @@ export default function PaymentForm({
   onAddPayment,
   cashDisabled = false,
   disabled = false,
+  paymentLimitReached = false,
+  paymentLimitNotice = '',
 }) {
   const {
     mode,
@@ -378,10 +380,16 @@ export default function PaymentForm({
         </div>
       )}
 
+      {paymentLimitNotice && (
+        <small className="pf-hint" role="status" data-testid="pf-payment-limit-notice">
+          {paymentLimitNotice}
+        </small>
+      )}
+
       <button
         type="submit"
         className="pf-add-btn"
-        disabled={disabled || !isAmountValid || !selectedMethod}
+        disabled={disabled || paymentLimitReached || !isAmountValid || !selectedMethod}
       >
         <Plus size={16} /> Agregar pago
       </button>

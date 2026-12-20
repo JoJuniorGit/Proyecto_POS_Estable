@@ -14,6 +14,7 @@ import ChangeDistributionModal, {
   arePaymentsBsSOnly,
   buildChangeLegsPayload,
   convertChangeLegAmount,
+  executeChangeDistributionSubmit,
   filterChangeMethods,
   parseChangeAmountText,
   removeChangeLeg,
@@ -94,6 +95,48 @@ describe('ChangeDistributionModal — currency filters (S3)', () => {
     });
     assert.ok(!methods.some((method) => method.id === 5 || method.id === 6));
     assert.ok(methods.every((method) => method.isActive !== false && method.isDeleted !== true));
+  });
+});
+
+describe('ChangeDistributionModal — AllowForChange filter (S12/S17)', () => {
+  const FLAGGED = [
+    { id: 1, name: 'Efectivo Bs.S', isCash: true, currency: 'VES', isActive: true, allowForChange: true },
+    { id: 2, name: 'Tarjeta', isCash: false, currency: 'VES', isActive: true, allowForChange: false },
+    { id: 3, name: 'Legacy sin campo', isCash: false, currency: 'VES', isActive: true },
+    { id: 4, name: 'Efectivo USD', isCash: true, currency: 'USD', isActive: true, allowForChange: true },
+    { id: 5, name: 'Inactivo', isCash: false, currency: 'VES', isActive: false, allowForChange: true },
+  ];
+
+  it('1. excludes allowForChange:false and keeps methods without the field (legacy = true)', () => {
+    const methods = filterChangeMethods({
+      methods: FLAGGED,
+      paymentsAreBsSOnly: true,
+      localCurrencyCode: 'VES',
+    });
+    assert.deepStrictEqual(methods.map((method) => method.id), [1, 3]);
+  });
+
+  it('2. preserves the cash lock for physical methods alongside the new flag', () => {
+    const methods = filterChangeMethods({
+      methods: FLAGGED,
+      paymentsAreBsSOnly: true,
+      localCurrencyCode: 'VES',
+      cashOperationsLocked: true,
+    });
+    assert.deepStrictEqual(methods.map((method) => method.id), [3]);
+  });
+
+  it('3. renders a clear empty state when no method can deliver change', () => {
+    const html = renderModal({
+      methods: [{ id: 9, name: 'Tarjeta', isCash: false, currency: 'VES', isActive: true, allowForChange: false }],
+    });
+    assert.match(html, /data-testid="chm-no-change-methods"/);
+    assert.match(html, /Sin métodos habilitados para vueltos/);
+    assert.doesNotMatch(html, /Tarjeta/);
+  });
+
+  it('4. hides the empty state when at least one method applies', () => {
+    assert.doesNotMatch(renderModal(), /chm-no-change-methods/);
   });
 });
 
@@ -384,15 +427,42 @@ describe('ChangeDistributionModal — multi-leg assignment, references and toler
       changeDueUsd: 10,
       exchangeRate: 50,
       legs: [electronicLeg],
+      changeShortfallToleranceBsS: 0,
+      changeOverpaymentToleranceBsS: 0.5,
     });
     assert.strictEqual(electronicUnder.isUnderAssigned, true);
     assert.strictEqual(electronicUnder.canConfirm, false);
+
+    const electronicOverWithin = summarizeChangeAssignment({
+      changeDueBsS: 500,
+      changeDueUsd: 10,
+      exchangeRate: 50,
+      legs: [{ ...electronicLeg, amount: 500.5 }],
+      changeShortfallToleranceBsS: 0,
+      changeOverpaymentToleranceBsS: 0.5,
+    });
+    assert.strictEqual(electronicOverWithin.isOverAssigned, false);
+    assert.strictEqual(electronicOverWithin.canConfirm, true);
+    assert.strictEqual(electronicOverWithin.diffBsS, 0.5);
+
+    const electronicOverBeyond = summarizeChangeAssignment({
+      changeDueBsS: 500,
+      changeDueUsd: 10,
+      exchangeRate: 50,
+      legs: [{ ...electronicLeg, amount: 500.51 }],
+      changeShortfallToleranceBsS: 0,
+      changeOverpaymentToleranceBsS: 0.5,
+    });
+    assert.strictEqual(electronicOverBeyond.isOverAssigned, true);
+    assert.strictEqual(electronicOverBeyond.canConfirm, false);
 
     const electronicExact = summarizeChangeAssignment({
       changeDueBsS: 500,
       changeDueUsd: 10,
       exchangeRate: 50,
       legs: [{ ...electronicLeg, amount: 499.99 }],
+      changeShortfallToleranceBsS: 0.01,
+      changeOverpaymentToleranceBsS: 0,
     });
     assert.strictEqual(electronicExact.canConfirm, true);
 
@@ -402,6 +472,7 @@ describe('ChangeDistributionModal — multi-leg assignment, references and toler
       exchangeRate: 50,
       remainingBsS: 100,
       localCurrencyCode: 'VES',
+      changeOverpaymentToleranceBsS: 0.01,
     });
     assert.strictEqual(overBeyond.valid, false);
     assert.match(overBeyond.error, /supera el vuelto restante/);
@@ -412,6 +483,7 @@ describe('ChangeDistributionModal — multi-leg assignment, references and toler
       exchangeRate: 50,
       remainingBsS: 100,
       localCurrencyCode: 'VES',
+      changeOverpaymentToleranceBsS: 0.01,
     });
     assert.strictEqual(overWithin.valid, true);
   });
@@ -448,5 +520,81 @@ describe('ChangeDistributionModal — SSR render (S7)', () => {
     assert.match(html, /Zelle/);
     assert.doesNotMatch(html, /Efectivo viejo USD/);
     assert.doesNotMatch(html, /Pago Móvil eliminado/);
+  });
+});
+
+describe('ChangeDistributionModal — persistencia ante errores y tasa de 4 decimales', () => {
+  const LEGS = [
+    { paymentMethodId: 3, amount: 50, currencyCode: 'USD' },
+    { paymentMethodId: 1, amount: 33158.26, currencyCode: 'VES' },
+  ];
+
+  it('1. un rechazo (400/409/423/red) no dispara onSuccess, expone el error exacto y conserva los tramos', async () => {
+    for (const message of ['409: sesión en conflicto', '423: operaciones bloqueadas', 'Failed to fetch']) {
+      const states = [];
+      let closed = false;
+      const result = await executeChangeDistributionSubmit({
+        onConfirm: async () => { throw new Error(message); },
+        legs: LEGS,
+        canConfirm: true,
+        onSubmittingChange: (value) => states.push(['submitting', value]),
+        onSubmitError: (value) => states.push(['error', value]),
+        onSuccess: () => { closed = true; },
+      });
+      assert.deepStrictEqual(result, { ok: false, error: message });
+      assert.strictEqual(closed, false);
+      assert.deepStrictEqual(states.at(-1), ['submitting', false]);
+      assert.deepStrictEqual(states.filter(([kind]) => kind === 'error').at(-1), ['error', message]);
+      assert.strictEqual(LEGS.length, 2);
+    }
+  });
+
+  it('2. el segundo intento exitoso cierra el modal y limpia el error', async () => {
+    let attempts = 0;
+    let closed = false;
+    const errors = [];
+    const run = () => executeChangeDistributionSubmit({
+      onConfirm: async () => { if (++attempts === 1) throw new Error('400: rechazo'); },
+      legs: LEGS,
+      canConfirm: true,
+      onSubmitError: (value) => errors.push(value),
+      onSuccess: () => { closed = true; },
+    });
+    assert.strictEqual((await run()).ok, false);
+    assert.strictEqual(closed, false);
+    assert.strictEqual((await run()).ok, true);
+    assert.strictEqual(closed, true);
+    assert.strictEqual(errors.at(-1), null);
+  });
+
+  it('3. tasa 947.3788: $50 USD + Restante exacto en Bs.S cuadra con diferencia 0.00', () => {
+    const rate = 947.3788;
+    const changeDueBsS = 80527.2;
+    const usdLeg = validateChangeLeg({
+      method: METHODS[2],
+      amountText: '50',
+      reference: '',
+      exchangeRate: rate,
+      remainingBsS: changeDueBsS,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(usdLeg.valid, true);
+    const afterUsd = summarizeChangeAssignment({
+      changeDueBsS, changeDueUsd: 85, exchangeRate: rate, legs: [usdLeg.leg], localCurrencyCode: 'VES',
+    });
+    const bsLeg = validateChangeLeg({
+      method: CASH_VES,
+      amountText: String(afterUsd.remainingBsS),
+      reference: '',
+      exchangeRate: rate,
+      remainingBsS: afterUsd.remainingBsS,
+      localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(bsLeg.valid, true);
+    const done = summarizeChangeAssignment({
+      changeDueBsS, changeDueUsd: 85, exchangeRate: rate, legs: [usdLeg.leg, bsLeg.leg], localCurrencyCode: 'VES',
+    });
+    assert.strictEqual(done.remainingBsS, 0);
+    assert.strictEqual(done.canConfirm, true);
   });
 });

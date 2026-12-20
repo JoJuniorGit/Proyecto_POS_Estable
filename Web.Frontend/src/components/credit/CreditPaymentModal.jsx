@@ -708,6 +708,32 @@ export default function CreditPaymentModal({
             <section className="cxc-pay-card">
               <div className="cxc-pay-card-head">
                 <h3 className="cxc-pay-card-title">Datos del abono</h3>
+                {(() => {
+                  const targets = allocationMode === 'explicit'
+                    ? invoices.filter((inv) => selectedIds.includes(inv.receivableId))
+                    : invoices;
+                  if (!targets.length) return null;
+                  const critical = [...targets].sort(
+                    (a, b) => (Number(a?.remainingPaymentSlots ?? 20)) - (Number(b?.remainingPaymentSlots ?? 20))
+                  )[0];
+                  const maxSlots = Number(critical?.maxPaymentsPerOrder) > 0 ? Number(critical.maxPaymentsPerOrder) : 20;
+                  const usedSlots = Number.isFinite(Number(critical?.currentPaymentCount)) ? Number(critical.currentPaymentCount) : 0;
+                  const remainingSlots = Number.isFinite(Number(critical?.remainingPaymentSlots))
+                    ? Number(critical.remainingPaymentSlots)
+                    : Math.max(0, maxSlots - usedSlots);
+                  const suffix = remainingSlots <= 0
+                    ? ' — límite máximo alcanzado.'
+                    : (remainingSlots === 1 ? ' — el último cupo debe liquidar el saldo.' : '');
+                  return (
+                    <span
+                      className="text-xs text-muted"
+                      role={remainingSlots <= 1 ? 'status' : undefined}
+                      data-testid="cxc-payment-limit-badge"
+                    >
+                      Pagos: {usedSlots} / {maxSlots}{suffix}
+                    </span>
+                  );
+                })()}
                 {isDual && (
                   <span className="cxc-pay-live-conv">
                     Equivalente {isUsdInput ? localLabel : primaryLabel}:{' '}

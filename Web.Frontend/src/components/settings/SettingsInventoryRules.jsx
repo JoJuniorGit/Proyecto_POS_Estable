@@ -8,6 +8,7 @@ import {
 } from '../../services/settingsApi';
 import { getAdvanceExpirationDays, setAdvanceExpirationDays } from '../../services/customerCreditApi';
 import { getReturnWindowDays, setReturnWindowDays } from '../../services/salesReturnApi';
+import SettingsCheckoutTolerances from './SettingsCheckoutTolerances';
 import './SettingsInventoryRules.css';
 
 const MAX_DAYS = 3650;
@@ -237,6 +238,8 @@ export default function SettingsInventoryRules({ isAdmin, setMessage }) {
           Los pagos que involucren USD siempre abrirán el modal de vuelto.
         </p>
       </section>
+
+      <SettingsCheckoutTolerances isAdmin={isAdmin} setMessage={setMessage} />
 
       <section className="set-card">
         <header className="set-card-head">

@@ -127,7 +127,8 @@
   border-color: #DC2626;
 }
 
-.chm-error {
+.chm-error,
+.chm-submit-error {
   margin: 0;
   padding: 8px 10px;
   border-radius: 8px;
@@ -138,7 +139,12 @@
   line-height: 1.4;
 }
 
-[data-theme="dark"] .chm-error {
+.chm-submit-error {
+  font-weight: 600;
+}
+
+[data-theme="dark"] .chm-error,
+[data-theme="dark"] .chm-submit-error {
   background: rgba(248, 113, 113, 0.12);
   border-color: rgba(248, 113, 113, 0.4);
   color: #FCA5A5;

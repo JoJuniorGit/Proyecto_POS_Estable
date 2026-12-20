@@ -53,6 +53,18 @@ function renderCreateForm() {
   );
 }
 
+function renderWithMethods(methods) {
+  return renderToString(
+    React.createElement(SettingsPaymentMethods, {
+      methods,
+      setMethods: () => {},
+      setMessage: () => {},
+      loadMethods: () => {},
+      loadingMethods: false,
+    })
+  );
+}
+
 
 describe('SettingsPaymentMethods - commission creation payload', () => {
   it('builds a percentage commission for a digital method', () => {
@@ -222,6 +234,52 @@ describe('SettingsPaymentMethods - Bloque 6: CTA, copy y CSS (S6/S8/S9)', () => 
     assert.match(source, /handleToggleRefundPayout/);
     assert.match(source, /allowsRefundPayout:\s*!method\.allowsRefundPayout/);
     assert.match(source, /Devolución de dinero/);
+  });
+
+  it('AllowForChange/AllowForRefund: el alta envía ambos campos y los restablece a true', () => {
+    assert.match(source, /allowForChange:\s*newMethodAllowForChange/);
+    assert.match(source, /allowForRefund:\s*newMethodAllowForRefund/);
+    assert.match(source, /setNewMethodAllowForChange\(true\)/);
+    assert.match(source, /setNewMethodAllowForRefund\(true\)/);
+    assert.match(source, /checked=\{newMethodAllowForChange\}/);
+    assert.match(source, /checked=\{newMethodAllowForRefund\}/);
+
+    // Ambos toggles arrancan marcados (default true de la entidad, igual que el diálogo WPF);
+    // los otros tres checks del alta arrancan desmarcados.
+    const html = renderCreateForm();
+    assert.strictEqual((html.match(/checked=""/g) || []).length, 2);
+  });
+
+  it('AllowForChange/AllowForRefund: edición independiente por PUT y recarga ante error', () => {
+    assert.match(source, /const handleToggleAllowForChange = async \(method\) => \{/);
+    assert.match(source, /const handleToggleAllowForRefund = async \(method\) => \{/);
+    assert.match(source, /const updated = \{ \.\.\.method, allowForChange: method\.allowForChange === false \};/);
+    assert.match(source, /const updated = \{ \.\.\.method, allowForRefund: method\.allowForRefund === false \};/);
+    assert.match(source, /onClick=\{\(\) => handleToggleAllowForChange\(method\)\}/);
+    assert.match(source, /onClick=\{\(\) => handleToggleAllowForRefund\(method\)\}/);
+  });
+
+  it('AllowForChange/AllowForRefund: etiquetas exactas y badges en tarjetas y tabla', () => {
+    const html = renderCreateForm();
+    assert.match(html, /Permitir para vueltos<\/span>/);
+    assert.match(html, /Permitir para devoluciones<\/span>/);
+
+    const methodHtml = renderWithMethods([
+      { id: 1, name: 'Efectivo', currency: 'VES', isCash: true, isActive: true },
+    ]);
+    // Tarjeta móvil + fila de tabla => dos badges por bandera.
+    assert.strictEqual(
+      (methodHtml.match(/Alternar permiso para vueltos de Efectivo/g) || []).length,
+      2
+    );
+    assert.strictEqual(
+      (methodHtml.match(/Alternar permiso para devoluciones de Efectivo/g) || []).length,
+      2
+    );
+    assert.match(source, /method\.allowForChange !== false \? 'Sí' : 'No'/);
+    assert.match(source, /method\.allowForRefund !== false \? 'Sí' : 'No'/);
+    // S17: el guard existente de AllowsRefundPayout no se retira.
+    assert.match(source, /allowsRefundPayout:\s*!method\.allowsRefundPayout/);
   });
 
   it('mantiene el acento morado y los tokens de éxito claro/oscuro', () => {
