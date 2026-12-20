@@ -182,6 +182,7 @@ public static class ServiceCollectionExtensions
         builder.Services.AddSingleton<Backend.API.Services.IExchangeRateRecalculationState, Backend.API.Services.ExchangeRateRecalculationState>();
         builder.Services.AddScoped<Backend.API.Services.IExchangeRateWriteService, Backend.API.Services.ExchangeRateWriteService>();
         builder.Services.AddHostedService<Backend.API.Jobs.IdempotencyCleanupJob>();
+        builder.Services.AddHostedService<Backend.API.Jobs.PendingSaleCleanupJob>();
         builder.Services.AddSingleton<Backend.API.Services.Backup.IBackupProcessRunner, Backend.API.Services.Backup.BackupProcessRunner>();
         builder.Services.AddSingleton<Backend.API.Services.Backup.IPostgresToolLocator, Backend.API.Services.Backup.PostgresToolLocator>();
         builder.Services.AddSingleton<Backend.API.Services.Backup.IBackupHistoryJournal, Backend.API.Services.Backup.BackupHistoryJournal>();
