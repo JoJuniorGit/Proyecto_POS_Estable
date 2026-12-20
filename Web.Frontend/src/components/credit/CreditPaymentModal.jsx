@@ -7,6 +7,7 @@ import { isClaimConflictError } from '../../utils/resourceLock';
 import { createIdempotentAttemptHolder, makeUid } from '../../utils/idempotency.js';
 import {
   normalizePaymentReference,
+  sanitizePaymentReferenceInput,
   validatePaymentReference,
 } from '../../utils/paymentReference';
 import {
@@ -817,7 +818,7 @@ export default function CreditPaymentModal({
                   placeholder={referenceRequired ? 'Ingrese el N° de referencia requerido (mín. 5)' : 'Ej: transferencia, recibo o nota'}
                   value={reference}
                   onChange={(e) => {
-                    setReference(e.target.value);
+                    setReference(sanitizePaymentReferenceInput(e.target.value));
                     setSubmitError(null);
                   }}
                   disabled={isProcessing}

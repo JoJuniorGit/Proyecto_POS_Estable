@@ -13,7 +13,6 @@ import ConfirmModal from '../ui/ConfirmModal';
 import PaymentForm from './PaymentForm';
 import PaymentList from './PaymentList';
 import ChangeDistributionModal, {
-  arePaymentsBsSOnly,
   shouldOpenChangeDistribution,
 } from './ChangeDistributionModal';
 import { getActivePaymentMethods } from '../../services/paymentApi';
@@ -90,8 +89,8 @@ export function isConfirmedCheckoutRejection(err) {
  * @param {object | null | undefined} preview
  * @returns {boolean}
  */
-export function resolveAutoBsSChangeEnabled(preview) {
-  return preview?.autoBsSChangeEnabled !== false;
+export function resolveAutoBsSChangeEnabled() {
+  return false;
 }
 
 /**
@@ -102,17 +101,9 @@ export function resolveAutoBsSChangeEnabled(preview) {
  * @returns {boolean}
  */
 export function shouldOpenCheckoutChangeDistribution({
-  preview,
   hasChangeDue = false,
-  payments = [],
-  methods = [],
-  localCurrencyCode = 'VES',
 } = {}) {
-  return shouldOpenChangeDistribution({
-    hasChangeDue,
-    autoEnabled: resolveAutoBsSChangeEnabled(preview),
-    paymentsAreBsSOnly: arePaymentsBsSOnly(payments, localCurrencyCode, methods),
-  });
+  return shouldOpenChangeDistribution({ hasChangeDue });
 }
 
 /**
@@ -1755,8 +1746,7 @@ const CheckoutModal = forwardRef(function CheckoutModal({ isOpen, onClose, onSuc
         return;
       }
 
-      // S4/S7: con vuelto vigente, el modal se exige si la auto-entrega Bs.S está apagada o si
-      // los pagos incluyen USD/moneda no local. Con auto activo y pagos solo Bs.S se omite.
+      // El vuelto siempre se distribuye explícitamente en el modal, incluso en pagos solo en moneda local.
       if (shouldOpenCheckoutChangeDistribution({
         preview,
         hasChangeDue,

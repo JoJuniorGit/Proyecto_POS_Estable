@@ -144,7 +144,7 @@ describe('Money Refund — reference validation (S5/S7)', () => {
       null
     );
     assert.equal(
-      validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '  REF-123  ' }),
+      validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '  12345  ' }),
       null
     );
   });

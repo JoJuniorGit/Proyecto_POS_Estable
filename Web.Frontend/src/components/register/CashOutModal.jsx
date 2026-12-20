@@ -5,7 +5,7 @@ import { api } from '../../services/api';
 import { getActivePaymentMethods } from '../../services/paymentApi';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { createCheckoutKeyHolder } from '../../utils/idempotency';
-import { normalizePaymentReference, validatePaymentReference } from '../../utils/paymentReference';
+import { normalizePaymentReference, sanitizePaymentReferenceInput, validatePaymentReference } from '../../utils/paymentReference';
 import { MONETARY_MODE_SINGLE } from '../../utils/monetaryProfile';
 import {
   isCashTransactionDraftValid,
@@ -236,7 +236,7 @@ export default function CashOutModal({ isOpen, onClose, sessionId, availableCash
             maxLength={100}
             value={reference}
             onChange={(e) => {
-              setReference(e.target.value);
+              setReference(sanitizePaymentReferenceInput(e.target.value));
               if (error) setError('');
             }}
             aria-required={referenceRequired ? 'true' : undefined}

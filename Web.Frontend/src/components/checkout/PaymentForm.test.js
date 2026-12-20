@@ -251,7 +251,7 @@ describe('PaymentForm reference validation (requiresReference single source)', (
     assert.match(validatePaymentReference(required, '   '), /Pago Móvil/);
     assert.match(validatePaymentReference(required, ''), /requiere un número de referencia/);
     assert.match(validatePaymentReference(required, '1234'), /5 dígitos/);
-    assert.strictEqual(validatePaymentReference(required, '  REF-123  '), null);
+    assert.strictEqual(validatePaymentReference(required, '  12345  '), null);
   });
 
   it('2. allows blank references on electronic methods when requiresReference is false', () => {
@@ -268,7 +268,7 @@ describe('PaymentForm reference validation (requiresReference single source)', (
       selectedMethod: method,
       parsedCents: 10000,
       exchangeRate: 50,
-      reference: '  REF-123  ',
+      reference: '  12345  ',
       profile,
       uid: 'pay-ref-1',
     });
@@ -281,7 +281,7 @@ describe('PaymentForm reference validation (requiresReference single source)', (
       uid: 'pay-ref-2',
     });
 
-    assert.strictEqual(padded.reference, 'REF-123');
+    assert.strictEqual(padded.reference, '12345');
     assert.strictEqual(blank.reference, null);
   });
 

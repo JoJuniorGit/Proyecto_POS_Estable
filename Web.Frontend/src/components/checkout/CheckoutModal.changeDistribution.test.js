@@ -23,24 +23,24 @@ const METHODS = [
 ];
 
 describe('CheckoutModal multi-leg change trigger [S4/S7]', () => {
-  it('1. resolveAutoBsSChangeEnabled defaults to true for legacy/missing preview values', () => {
-    assert.strictEqual(resolveAutoBsSChangeEnabled(null), true);
-    assert.strictEqual(resolveAutoBsSChangeEnabled({}), true);
-    assert.strictEqual(resolveAutoBsSChangeEnabled({ autoBsSChangeEnabled: undefined }), true);
-    assert.strictEqual(resolveAutoBsSChangeEnabled({ autoBsSChangeEnabled: true }), true);
+  it('1. resolveAutoBsSChangeEnabled always returns false (auto local change removed)', () => {
+    assert.strictEqual(resolveAutoBsSChangeEnabled(null), false);
+    assert.strictEqual(resolveAutoBsSChangeEnabled({}), false);
+    assert.strictEqual(resolveAutoBsSChangeEnabled({ autoBsSChangeEnabled: undefined }), false);
+    assert.strictEqual(resolveAutoBsSChangeEnabled({ autoBsSChangeEnabled: true }), false);
     assert.strictEqual(resolveAutoBsSChangeEnabled({ autoBsSChangeEnabled: false }), false);
   });
 
-  it('2. auto enabled + Bs.S-only payments skips the modal (no changeLegs required)', () => {
+  it('2. Bs.S-only payments open the modal whenever change is due', () => {
     assert.strictEqual(
       shouldOpenCheckoutChangeDistribution({
-        preview: {},
+        preview: { autoBsSChangeEnabled: true },
         hasChangeDue: true,
         payments: [{ methodId: 1, currency: 'VES', amountBsS: 500, amountUsd: 10 }],
         methods: METHODS,
         localCurrencyCode: 'VES',
       }),
-      false
+      true
     );
   });
 

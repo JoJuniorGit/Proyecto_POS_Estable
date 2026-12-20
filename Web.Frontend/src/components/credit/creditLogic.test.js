@@ -249,7 +249,7 @@ describe('creditLogic — abono CxC (FIFO y facturas explícitas)', () => {
       /5 dígitos/
     );
     assert.strictEqual(validateCreditPaymentInput({ ...base, method: transfer, reference: '12345' }), null);
-    assert.strictEqual(validateCreditPaymentInput({ ...base, method: transfer, reference: '  REF-9  ' }), null);
+    assert.strictEqual(validateCreditPaymentInput({ ...base, method: transfer, reference: '  98765  ' }), null);
     assert.match(
       validateCreditPaymentInput({ ...base, method: transfer, reference: ' ' }),
       /Transferencia/
@@ -266,7 +266,7 @@ describe('creditLogic — abono CxC (FIFO y facturas explícitas)', () => {
     assert.strictEqual(requiresCreditPaymentReference({ name: 'Efectivo', requiresReference: true }), true);
 
     assert.strictEqual(validateCreditPaymentInput({ ...base, method: { name: 'Pago Móvil' } }), null);
-    assert.strictEqual(validateCreditPaymentInput({ ...base, method: card, reference: '  REF-123  ' }), null);
+    assert.strictEqual(validateCreditPaymentInput({ ...base, method: card, reference: '  12345  ' }), null);
     assert.match(
       validateCreditPaymentInput({ ...base, method: { name: 'Pago Móvil', requiresReference: true } }),
       /Pago Móvil/

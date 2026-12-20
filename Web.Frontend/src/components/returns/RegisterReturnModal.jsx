@@ -21,6 +21,7 @@ import { isUncertainRequestError } from '../../services/api';
 import { formatNumberEs } from '../../utils/formatters';
 import {
   normalizePaymentReference,
+  sanitizePaymentReferenceInput,
   validatePaymentReference,
 } from '../../utils/paymentReference';
 import { roundBs, roundUsd4 } from '../../utils/money';
@@ -1013,7 +1014,7 @@ export default function RegisterReturnModal({
                         type="text"
                         className="rr-input"
                         value={refundReferenceNumber}
-                        onChange={(e) => setRefundReferenceNumber(e.target.value)}
+                        onChange={(e) => setRefundReferenceNumber(sanitizePaymentReferenceInput(e.target.value))}
                         disabled={submitting || inputsDisabled}
                         maxLength={100}
                         autoComplete="off"

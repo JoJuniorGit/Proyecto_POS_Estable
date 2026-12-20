@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Info, Trash2, X } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { amountToCents, formatNumberEs } from '../../utils/formatters';
 import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
@@ -8,6 +8,7 @@ import { makeUid } from '../../utils/idempotency.js';
 import {
   normalizeOptionalPaymentReference,
   normalizePaymentReference,
+  sanitizePaymentReferenceInput,
   validatePaymentReference,
 } from '../../utils/paymentReference';
 import { displayCurrencyCode, normalizeCurrencyCode } from '../../utils/monetaryProfile';
@@ -130,19 +131,12 @@ export function filterChangeMethods({
 
 /**
  * Decide si el cobro debe abrir el modal de distribución de vuelto.
- * Con `autoEnabled` activo y pagos solo en Bs.S no se abre; con auto deshabilitado o pagos que
- * involucren USD siempre se abre.
- * @param {{ hasChangeDue?: boolean, autoEnabled?: boolean, paymentsAreBsSOnly?: boolean }} [options]
+ * Siempre se abre cuando hay vuelto por entregar, incluso en pagos solo en moneda local.
+ * @param {{ hasChangeDue?: boolean }} [options]
  * @returns {boolean}
  */
-export function shouldOpenChangeDistribution({
-  hasChangeDue = false,
-  autoEnabled = true,
-  paymentsAreBsSOnly: onlyLocal = false,
-} = {}) {
-  if (!hasChangeDue) return false;
-  if (autoEnabled === false) return true;
-  return !onlyLocal;
+export function shouldOpenChangeDistribution({ hasChangeDue = false } = {}) {
+  return Boolean(hasChangeDue);
 }
 
 /**
@@ -670,111 +664,174 @@ export default function ChangeDistributionModal({
     }
   };
 
+  const coverageState = summary.isOverAssigned
+    ? 'is-over'
+    : summary.withinTolerance
+      ? 'is-complete'
+      : 'is-pending';
+  const coveragePercent = summary.totalBsS > 0
+    ? Math.min(100, Math.max(0, (summary.assignedBsS / summary.totalBsS) * 100))
+    : 0;
+  const assignedActive = summary.assignedBsS > 0;
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={handleRequestClose}
-      title="Vuelto a entregar"
-      maxWidth="600px"
+      hideHeader
+      ariaLabel="Distribuir vuelto"
+      maxWidth="620px"
       className="chm-modal"
     >
-      <div className="chm-content">
-        <div className="chm-metrics" aria-label="Resumen del vuelto">
-          <div className="chm-metric">
-            <span className="chm-metric-label">Total vuelto</span>
-            <span className="chm-metric-value" data-testid="chm-total-bss">{formatLocal(summary.totalBsS)}</span>
-            <span className="chm-metric-sub" data-testid="chm-total-usd">{formatUsd(summary.totalUsd)}</span>
+      <div className="chm-shell">
+        <header className="chm-header">
+          <div className="chm-header-left">
+            <span className="chm-header-badge" aria-hidden="true">
+              <ArrowLeftRight size={18} strokeWidth={2.2} />
+            </span>
+            <div className="chm-header-text">
+              <h3 className="chm-title">Distribuir vuelto</h3>
+              <p className="chm-subtitle">Asigne cómo se entrega el vuelto antes de finalizar el cobro.</p>
+            </div>
           </div>
-          <div className="chm-metric">
-            <span className="chm-metric-label">Asignado</span>
-            <span className="chm-metric-value" data-testid="chm-assigned-bss">{formatLocal(summary.assignedBsS)}</span>
-            <span className="chm-metric-sub" data-testid="chm-assigned-usd">{formatUsd(summary.assignedUsd)}</span>
-          </div>
-          <div className={`chm-metric${summary.isOverAssigned ? ' is-over' : ''}`}>
-            <span className="chm-metric-label">Restante</span>
-            <span className="chm-metric-value" data-testid="chm-remaining-bss">{formatLocal(summary.remainingBsS)}</span>
-            <span className="chm-metric-sub" data-testid="chm-remaining-usd">{formatUsd(summary.remainingUsd)}</span>
-          </div>
-        </div>
+          <button
+            type="button"
+            className="chm-close-btn"
+            onClick={handleRequestClose}
+            aria-label="Cerrar"
+            disabled={isBusy}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
 
-        <p className="chm-rule-note">
-          {paymentsOnlyLocal
-            ? `Los pagos en ${localLabel} permiten entregar vuelto únicamente en métodos en ${localLabel}.`
-            : `Los pagos con USD permiten entregar vuelto en métodos en USD o ${localLabel}.`}
-        </p>
-
-        {cashDisabled && (
-          <p className="chm-rule-note chm-lock-note" role="status" data-testid="chm-cash-lock-note">
-            {cashDisabledReason || SHIFT_LOCK_MESSAGES.cashLocked} Solo se permite vuelto por métodos electrónicos.
-          </p>
-        )}
-
-        {activeMethods.length === 0 && (
-          <p className="chm-rule-note chm-empty-note" role="status" data-testid="chm-no-change-methods">
-            {cashDisabled
-              ? 'No hay métodos de pago electrónicos habilitados para entregar vueltos.'
-              : 'No hay métodos de pago habilitados para entregar vueltos. Active un método y marque «Permitir para vueltos» en Configuración.'}
-          </p>
-        )}
-
-        <form
-          className="chm-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            handleAddLeg();
-          }}
-          noValidate
-        >
-          <div className="form-group">
-            <label className="form-label" htmlFor="chm-method">Método de entrega</label>
-            <select
-              id="chm-method"
-              className="form-select chm-input"
-              value={selectedMethodId}
-              onChange={handleSelectMethod}
-              disabled={isBusy || activeMethods.length === 0}
+        <div className="chm-content">
+          <div className="chm-kpi-group">
+            <div className="chm-metrics" aria-label="Resumen del vuelto">
+              <div className="chm-metric chm-metric--total">
+                <span className="chm-metric-label">Total vuelto</span>
+                <span className="chm-metric-value" data-testid="chm-total-bss">{formatLocal(summary.totalBsS)}</span>
+                <span className="chm-metric-sub" data-testid="chm-total-usd">{formatUsd(summary.totalUsd)}</span>
+              </div>
+              <div className={`chm-metric chm-metric--assigned${assignedActive ? ' is-active' : ''}`}>
+                <span className="chm-metric-label">Asignado</span>
+                <span className="chm-metric-value" data-testid="chm-assigned-bss">{formatLocal(summary.assignedBsS)}</span>
+                <span className="chm-metric-sub" data-testid="chm-assigned-usd">{formatUsd(summary.assignedUsd)}</span>
+              </div>
+              <div className={`chm-metric chm-metric--remaining ${coverageState}`}>
+                <span className="chm-metric-label">Restante</span>
+                <span className="chm-metric-value" data-testid="chm-remaining-bss">{formatLocal(summary.remainingBsS)}</span>
+                <span className="chm-metric-sub" data-testid="chm-remaining-usd">{formatUsd(summary.remainingUsd)}</span>
+              </div>
+            </div>
+            <div
+              className="chm-progress-track"
+              role="progressbar"
+              aria-label="Progreso de asignación de vuelto"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(coveragePercent)}
             >
-              {activeMethods.length === 0 ? (
-                <option value="">
-                  {cashDisabled
-                    ? 'Sin métodos electrónicos habilitados para vueltos'
-                    : 'Sin métodos habilitados para vueltos'}
-                </option>
-              ) : activeMethods.map((method) => {
-                const methodCurrency = resolveChangeMethodCurrency(method, localCode);
-                return (
-                  <option key={method.id} value={method.id}>
-                    {method.name} ({displayCurrencyCode(methodCurrency) || methodCurrency})
-                  </option>
-                );
-              })}
-            </select>
+              <div
+                className={`chm-progress-fill ${coverageState}`}
+                style={{ width: `${coveragePercent}%` }}
+              />
+            </div>
           </div>
 
-          <div className="chm-fields-row">
-            <div className="form-group chm-amount-field">
-              <label className="form-label" htmlFor="chm-amount">Monto ({selectedSymbol})</label>
-              <input
-                id="chm-amount"
-                type="text"
-                inputMode="decimal"
-                maxLength={isUsdSelected ? 15 : 18}
-                className="form-input chm-input chm-amount-input"
-                placeholder="0.00"
-                value={amountText}
-                onChange={(event) => applyAmountInput(event.target.value)}
-                onPaste={(event) => {
-                  event.preventDefault();
-                  applyAmountInput(event.clipboardData?.getData('text') ?? '');
-                }}
-                onFocus={(event) => event.target.select()}
-                disabled={isBusy || !selectedMethod}
-              />
+          <p className="chm-rule-note">
+            <Info size={14} className="chm-rule-icon" aria-hidden="true" />
+            <span>
+              {paymentsOnlyLocal
+                ? `Los pagos en ${localLabel} permiten entregar vuelto únicamente en métodos en ${localLabel}.`
+                : `Los pagos con USD permiten entregar vuelto en métodos en USD o ${localLabel}.`}
+            </span>
+          </p>
+
+          {cashDisabled && (
+            <p className="chm-rule-note chm-lock-note" role="status" data-testid="chm-cash-lock-note">
+              {cashDisabledReason || SHIFT_LOCK_MESSAGES.cashLocked} Solo se permite vuelto por métodos electrónicos.
+            </p>
+          )}
+
+          {activeMethods.length === 0 && (
+            <p className="chm-rule-note chm-empty-note" role="status" data-testid="chm-no-change-methods">
+              {cashDisabled
+                ? 'No hay métodos de pago electrónicos habilitados para entregar vueltos.'
+                : 'No hay métodos de pago habilitados para entregar vueltos. Active un método y marque «Permitir para vueltos» en Configuración.'}
+            </p>
+          )}
+
+          <form
+            className="chm-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleAddLeg();
+            }}
+            noValidate
+          >
+            <div className="chm-capture-grid">
+              <div className="chm-field chm-method-field">
+                <label className="chm-label" htmlFor="chm-method">Método de entrega</label>
+                <select
+                  id="chm-method"
+                  className="form-select chm-input chm-select"
+                  value={selectedMethodId}
+                  onChange={handleSelectMethod}
+                  disabled={isBusy || activeMethods.length === 0}
+                >
+                  {activeMethods.length === 0 ? (
+                    <option value="">
+                      {cashDisabled
+                        ? 'Sin métodos electrónicos habilitados para vueltos'
+                        : 'Sin métodos habilitados para vueltos'}
+                    </option>
+                  ) : activeMethods.map((method) => {
+                    const methodCurrency = resolveChangeMethodCurrency(method, localCode);
+                    return (
+                      <option key={method.id} value={method.id}>
+                        {method.name} ({displayCurrencyCode(methodCurrency) || methodCurrency})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div className="chm-field chm-amount-field">
+                <label className="chm-label" htmlFor="chm-amount">Monto</label>
+                <div className={`chm-amount-group${error && !requiresReference ? ' is-invalid' : ''}`}>
+                  <span className="chm-amount-prefix" aria-hidden="true">{selectedSymbol}</span>
+                  <input
+                    id="chm-amount"
+                    type="text"
+                    inputMode="decimal"
+                    maxLength={isUsdSelected ? 15 : 18}
+                    className="chm-amount-input"
+                    placeholder="0.00"
+                    value={amountText}
+                    onChange={(event) => applyAmountInput(event.target.value)}
+                    onPaste={(event) => {
+                      event.preventDefault();
+                      applyAmountInput(event.clipboardData?.getData('text') ?? '');
+                    }}
+                    onFocus={(event) => event.target.select()}
+                    disabled={isBusy || !selectedMethod}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="chm-add-btn"
+                disabled={isBusy || !selectedMethod || activeMethods.length === 0}
+              >
+                + Agregar
+              </button>
             </div>
 
             {requiresReference && (
-              <div className="form-group chm-reference-field">
-                <label className="form-label" htmlFor="chm-reference">Número de referencia *</label>
+              <div className="chm-field chm-reference-field">
+                <label className="chm-label" htmlFor="chm-reference">Número de referencia *</label>
                 <input
                   id="chm-reference"
                   type="text"
@@ -783,7 +840,7 @@ export default function ChangeDistributionModal({
                   placeholder="N° de transacción / referencia (mínimo 5 caracteres)"
                   value={reference}
                   onChange={(event) => {
-                    setReference(event.target.value);
+                    setReference(sanitizePaymentReferenceInput(event.target.value));
                     if (error) setError(null);
                     if (submitError) setSubmitError(null);
                   }}
@@ -793,70 +850,79 @@ export default function ChangeDistributionModal({
                 />
               </div>
             )}
-          </div>
 
-          {error && (
-            <p className="chm-error" role="alert">{error}</p>
+            {error && (
+              <p className="chm-error" role="alert">{error}</p>
+            )}
+          </form>
+
+          <section className="chm-legs-section" aria-label="Entregas de vuelto">
+            <div className="chm-section-head">
+              <span className="chm-section-title">Entregas de vuelto</span>
+              {legs.length > 0 && (
+                <span className="chm-section-count">{legs.length}</span>
+              )}
+            </div>
+
+            {legs.length === 0 ? (
+              <div className="chm-legs-empty">
+                Aún no hay entregas agregadas. Seleccione un método y presione «+ Agregar».
+              </div>
+            ) : (
+              <div className="chm-legs" aria-label="Vuelto asignado">
+                {legs.map((leg) => (
+                  <div key={leg.uid} className="chm-leg">
+                    <div className="chm-leg-main">
+                      <div className="chm-leg-title-row">
+                        <span className="chm-leg-method">{leg.methodName}</span>
+                        <span className={`chm-leg-pill${leg.isCash ? ' is-cash' : ' is-electronic'}`}>
+                          {leg.isCash ? 'Efectivo' : 'Electrónico'}
+                        </span>
+                      </div>
+                      {leg.referenceNumber && (
+                        <span className="chm-leg-meta">Ref: {leg.referenceNumber}</span>
+                      )}
+                    </div>
+                    <span className="chm-leg-amount">{formatLegAmount(leg)}</span>
+                    <button
+                      type="button"
+                      className="chm-remove-btn"
+                      onClick={() => handleRemoveLeg(leg.uid)}
+                      disabled={isBusy}
+                      aria-label={`Quitar vuelto ${leg.methodName}`}
+                    >
+                      <Trash2 size={14} aria-hidden="true" /> Quitar
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {legs.length > 0 && Math.abs(summary.diffBsS) >= 0.005 && (
+            <p
+              className={`chm-remaining-warning${summary.withinTolerance ? '' : ' is-error'}`}
+              role={summary.withinTolerance ? 'status' : 'alert'}
+              data-testid="chm-tolerance-notice"
+            >
+              {summary.diffBsS < 0
+                ? (summary.withinTolerance
+                  ? `Vuelto faltante tomado como excedente: +${formatLocal(Math.abs(summary.diffBsS))}`
+                  : `Vuelto faltante fuera de tolerancia (máximo ${formatLocal(summary.shortfallToleranceBsS)}).`)
+                : (summary.withinTolerance
+                  ? `Sobre-vuelto dentro de tolerancia: -${formatLocal(summary.diffBsS)}`
+                  : `Sobre-vuelto fuera de tolerancia (máximo ${formatLocal(summary.overpaymentToleranceBsS)}).`)}
+            </p>
           )}
 
-          <button
-            type="submit"
-            className="chm-add-btn"
-            disabled={isBusy || !selectedMethod || activeMethods.length === 0}
-          >
-            + Agregar
-          </button>
-        </form>
+          {submitError && (
+            <div className="chm-submit-error" role="alert" data-testid="chm-submit-error">
+              {submitError}
+            </div>
+          )}
+        </div>
 
-        {legs.length > 0 && (
-          <div className="chm-legs" aria-label="Vuelto asignado">
-            {legs.map((leg) => (
-              <div key={leg.uid} className="chm-leg">
-                <div className="chm-leg-main">
-                  <span className="chm-leg-method">{leg.methodName}</span>
-                  <span className="chm-leg-meta">
-                    {leg.isCash ? 'Efectivo' : 'Electrónico'}
-                    {leg.referenceNumber ? ` · Ref: ${leg.referenceNumber}` : ''}
-                  </span>
-                </div>
-                <span className="chm-leg-amount">{formatLegAmount(leg)}</span>
-                <button
-                  type="button"
-                  className="chm-remove-btn"
-                  onClick={() => handleRemoveLeg(leg.uid)}
-                  disabled={isBusy}
-                  aria-label={`Quitar vuelto ${leg.methodName}`}
-                >
-                  <Trash2 size={14} aria-hidden="true" /> Quitar
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {legs.length > 0 && Math.abs(summary.diffBsS) >= 0.005 && (
-          <p
-            className={`chm-remaining-warning${summary.withinTolerance ? '' : ' is-error'}`}
-            role={summary.withinTolerance ? 'status' : 'alert'}
-            data-testid="chm-tolerance-notice"
-          >
-            {summary.diffBsS < 0
-              ? (summary.withinTolerance
-                ? `Vuelto faltante tomado como excedente: +${formatLocal(Math.abs(summary.diffBsS))}`
-                : `Vuelto faltante fuera de tolerancia (máximo ${formatLocal(summary.shortfallToleranceBsS)}).`)
-              : (summary.withinTolerance
-                ? `Sobre-vuelto dentro de tolerancia: -${formatLocal(summary.diffBsS)}`
-                : `Sobre-vuelto fuera de tolerancia (máximo ${formatLocal(summary.overpaymentToleranceBsS)}).`)}
-          </p>
-        )}
-
-        {submitError && (
-          <div className="chm-submit-error" role="alert" data-testid="chm-submit-error">
-            {submitError}
-          </div>
-        )}
-
-        <div className="chm-footer">
+        <footer className="chm-footer">
           <button
             type="button"
             className="chm-cancel-btn"
@@ -873,7 +939,7 @@ export default function ChangeDistributionModal({
           >
             {isBusy ? 'Procesando...' : 'Confirmar vuelto y finalizar'}
           </button>
-        </div>
+        </footer>
       </div>
     </Modal>
   );

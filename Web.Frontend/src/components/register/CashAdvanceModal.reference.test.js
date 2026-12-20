@@ -33,7 +33,7 @@ describe('CashAdvanceModal payment reference (requiresReference single source)',
     assert.match(validatePaymentReference(required, ''), /Pago Móvil/);
     assert.match(validatePaymentReference(required, '   '), /requiere un número de referencia/);
     assert.match(validatePaymentReference(required, ' 1234 '), /5 dígitos/);
-    assert.strictEqual(validatePaymentReference(required, '  REF-123  '), null);
+    assert.strictEqual(validatePaymentReference(required, '  12345  '), null);
     assert.strictEqual(validatePaymentReference(optional, ''), null);
   });
 
@@ -47,12 +47,12 @@ describe('CashAdvanceModal payment reference (requiresReference single source)',
       paymentMethodId: 3,
       receiverCurrencyCode: 'VES',
       amount: 100,
-      reference: '  REF-123  ',
+      reference: '  12345  ',
     };
     const signature = buildCashAdvanceSignature(base);
 
-    assert.strictEqual(buildCashAdvanceSignature({ ...base, reference: 'REF-123' }), signature);
-    assert.strictEqual(buildCashAdvanceSignature({ ...base, reference: '  REF-456  ' }) !== signature, true);
+    assert.strictEqual(buildCashAdvanceSignature({ ...base, reference: '12345' }), signature);
+    assert.strictEqual(buildCashAdvanceSignature({ ...base, reference: '  45678  ' }) !== signature, true);
     assert.strictEqual(buildCashAdvanceSignature({ ...base, reference: '   ' }) !== signature, true);
   });
 

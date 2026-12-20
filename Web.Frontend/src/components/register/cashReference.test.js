@@ -43,7 +43,7 @@ describe('Manual cash income/expense — default physical method requiresReferen
     assert.match(validatePaymentReference(required, '   '), /Efectivo Bs\.S/);
     assert.match(validatePaymentReference(required, '1234'), /Efectivo Bs\.S/);
     assert.match(validatePaymentReference(required, '1234'), /5 dígitos/);
-    assert.strictEqual(validatePaymentReference(required, '  REF-123  '), null);
+    assert.strictEqual(validatePaymentReference(required, '  12345  '), null);
     assert.strictEqual(validatePaymentReference(optional, ''), null);
   });
 
@@ -85,7 +85,7 @@ describe('Manual cash income/expense — default physical method requiresReferen
     assert.match(validatePaymentReference(required, '   '), /Efectivo Bs\.S/);
     assert.match(validatePaymentReference(required, '1234'), /Efectivo Bs\.S/);
     assert.match(validatePaymentReference(required, '1234'), /5 dígitos/);
-    assert.strictEqual(validatePaymentReference(required, '  REF-123  '), null);
+    assert.strictEqual(validatePaymentReference(required, '  12345  '), null);
 
     assert.strictEqual(
       isPettyCashExpenseDraftComplete({ ...baseDraft, referenceNumber: '   ', referenceRequired: false }),
@@ -104,7 +104,7 @@ describe('Manual cash income/expense — default physical method requiresReferen
       /referencia del comprobante/
     );
     assert.strictEqual(
-      validatePettyCashDraft({ ...baseDraft, referenceNumber: '  FAC-1  ', referenceRequired: false }),
+      validatePettyCashDraft({ ...baseDraft, referenceNumber: '  90001  ', referenceRequired: false }),
       null
     );
   });

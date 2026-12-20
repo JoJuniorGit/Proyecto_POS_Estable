@@ -5,7 +5,7 @@ import { ReceiptText, Loader2, AlertCircle, ShieldAlert } from 'lucide-react';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../../utils/monetaryProfile';
 import { getActivePaymentMethods } from '../../services/paymentApi';
-import { normalizePaymentReference, validatePaymentReference } from '../../utils/paymentReference';
+import { normalizePaymentReference, sanitizePaymentReferenceInput, validatePaymentReference } from '../../utils/paymentReference';
 import { useAuthorization } from '../authorization/AuthorizationProvider';
 import { createCheckoutKeyHolder } from '../../utils/idempotency';
 import {
@@ -381,7 +381,7 @@ export default function PettyCashExpenseModal({
               maxLength={100}
               value={referenceNumber}
               onChange={(e) => {
-                setReferenceNumber(e.target.value);
+                setReferenceNumber(sanitizePaymentReferenceInput(e.target.value));
                 if (error) setError('');
               }}
               disabled={loading}

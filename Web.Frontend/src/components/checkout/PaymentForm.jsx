@@ -7,6 +7,7 @@ import { makeUid } from '../../utils/idempotency.js';
 import {
   normalizeOptionalPaymentReference,
   normalizePaymentReference,
+  sanitizePaymentReferenceInput,
   validatePaymentReference,
 } from '../../utils/paymentReference';
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
@@ -365,7 +366,7 @@ export default function PaymentForm({
             placeholder="N° de transacción / referencia (mínimo 5 caracteres)"
             value={reference}
             onChange={(e) => {
-              setReference(e.target.value);
+              setReference(sanitizePaymentReferenceInput(e.target.value));
               if (referenceError) setReferenceError(null);
             }}
             required

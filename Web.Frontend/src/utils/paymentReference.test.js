@@ -3,11 +3,28 @@ import assert from 'node:assert';
 import {
   MIN_PAYMENT_REFERENCE_LENGTH,
   hasMinimumPaymentReferenceLength,
+  isDigitsOnlyPaymentReference,
   isPaymentReferenceRequired,
   normalizeOptionalPaymentReference,
   normalizePaymentReference,
+  sanitizePaymentReferenceInput,
   validatePaymentReference,
 } from './paymentReference.js';
+
+describe('paymentReference — digits only', () => {
+  it('accepts only numeric references and strips non-digits from input', () => {
+    assert.strictEqual(isDigitsOnlyPaymentReference('12345'), true);
+    assert.strictEqual(isDigitsOnlyPaymentReference(' 12345 '), true);
+    assert.strictEqual(isDigitsOnlyPaymentReference('12A45'), false);
+    assert.strictEqual(isDigitsOnlyPaymentReference('REF-123'), false);
+    assert.strictEqual(isDigitsOnlyPaymentReference(''), false);
+
+    assert.strictEqual(sanitizePaymentReferenceInput('12A45'), '1245');
+    assert.strictEqual(sanitizePaymentReferenceInput('REF-123'), '123');
+    assert.strictEqual(sanitizePaymentReferenceInput(' 12 34 '), '1234');
+    assert.strictEqual(sanitizePaymentReferenceInput(null), '');
+  });
+});
 
 describe('paymentReference — minimum last 5 digits', () => {
   it('trims and requires at least 5 characters', () => {
@@ -37,7 +54,7 @@ describe('paymentReference — requiresReference single source of truth', () => 
     assert.match(validatePaymentReference(required, ''), /requiere un número de referencia/);
     assert.match(validatePaymentReference(required, '1234'), /Pago Móvil/);
     assert.match(validatePaymentReference(required, '1234'), /5 dígitos/);
-    assert.strictEqual(validatePaymentReference(required, '  REF-123  '), null);
+    assert.match(validatePaymentReference(required, '  REF-123  '), /solo números/);
     assert.strictEqual(validatePaymentReference(required, '12345'), null);
 
     assert.strictEqual(validatePaymentReference(notRequired, ''), null);

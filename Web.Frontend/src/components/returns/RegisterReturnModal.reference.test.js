@@ -15,7 +15,7 @@ describe('RegisterReturnModal — requiresReference single source for refund pay
     const method = { id: 9, name: 'Pago Móvil', requiresReference: true };
     assert.match(validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '   ' }), /Pago Móvil/);
     assert.match(validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '1234' }), /5 dígitos/);
-    assert.equal(validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '  REF-123  ' }), null);
+    assert.equal(validateRefundPayout({ resolutionType: money, selectedMethod: method, referenceNumber: '  12345  ' }), null);
   });
 
   it('2. allows blank references on electronic methods without the flag', () => {

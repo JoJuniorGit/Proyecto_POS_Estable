@@ -14,6 +14,7 @@ import { formatNumberEs } from '../../utils/formatters';
 import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import {
   normalizePaymentReference,
+  sanitizePaymentReferenceInput,
   validatePaymentReference,
 } from '../../utils/paymentReference';
 import { roundUsd } from '../../utils/money';
@@ -487,7 +488,7 @@ export default function RegisterAdvanceModal({
               placeholder={requiresReference ? 'N° de referencia requerido (mín. 5)' : 'N° comprobante (opcional)'}
               value={paymentReference}
               onChange={(e) => {
-                setPaymentReference(e.target.value);
+                setPaymentReference(sanitizePaymentReferenceInput(e.target.value));
                 if (error) setError(null);
               }}
               disabled={isSubmitting}

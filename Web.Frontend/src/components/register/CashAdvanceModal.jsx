@@ -25,7 +25,7 @@ import {
   normalizeCurrencyCode,
 } from '../../utils/monetaryProfile';
 import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency.js';
-import { normalizePaymentReference, validatePaymentReference } from '../../utils/paymentReference';
+import { normalizePaymentReference, sanitizePaymentReferenceInput, validatePaymentReference } from '../../utils/paymentReference';
 import { normalizeRole } from '../../navigation/roleViews';
 import './RegisterModals.css';
 
@@ -699,7 +699,7 @@ export default function CashAdvanceModal({
                 placeholder={referenceRequired ? 'N° de referencia requerido (mín. 5)' : 'N° de comprobante (opcional)'}
                 value={reference}
                 onChange={(e) => {
-                  setReference(e.target.value);
+                  setReference(sanitizePaymentReferenceInput(e.target.value));
                   if (error) setError('');
                 }}
                 disabled={loading}

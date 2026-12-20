@@ -10,7 +10,7 @@ import { useOptionalAuthorization } from '../authorization/AuthorizationProvider
 import { useMonetaryProfile } from '../../context/MonetaryProfileContext';
 import { normalizeCurrencyCode } from '../../utils/monetaryProfile';
 import { createIdempotentAttemptHolder, generateIdempotencyKey } from '../../utils/idempotency';
-import { normalizePaymentReference, validatePaymentReference } from '../../utils/paymentReference';
+import { normalizePaymentReference, sanitizePaymentReferenceInput, validatePaymentReference } from '../../utils/paymentReference';
 import { formatNumberEs } from '../../utils/formatters';
 import { sanitizeDecimalInput } from '../../utils/inputSanitizers';
 import { roundUsd } from '../../utils/money';
@@ -385,7 +385,7 @@ export default function AdvanceCashRefundModal({
             placeholder={referenceRequired ? 'N° de referencia requerido (mín. 5)' : 'N° de comprobante (opcional)'}
             value={reference}
             onChange={(e) => {
-              setReference(e.target.value);
+              setReference(sanitizePaymentReferenceInput(e.target.value));
               if (error) setError(null);
             }}
             disabled={isSubmitting}

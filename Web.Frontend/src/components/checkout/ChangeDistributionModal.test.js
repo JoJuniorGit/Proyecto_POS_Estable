@@ -141,10 +141,10 @@ describe('ChangeDistributionModal — AllowForChange filter (S12/S17)', () => {
 });
 
 describe('ChangeDistributionModal — trigger decision (S4/S7)', () => {
-  it('1. auto enabled + Bs.S-only payments bypasses the modal', () => {
+  it('1. Bs.S-only payments also open the modal when change is due', () => {
     assert.strictEqual(
       shouldOpenChangeDistribution({ hasChangeDue: true, autoEnabled: true, paymentsAreBsSOnly: true }),
-      false
+      true
     );
   });
 
@@ -289,13 +289,13 @@ describe('ChangeDistributionModal — multi-leg assignment, references and toler
     const localLeg = validateChangeLeg({
       method: PAGO_MOVIL,
       amountText: '4230',
-      reference: '  PM-12345  ',
+      reference: '  12345  ',
       exchangeRate: 8460,
       remainingBsS: firstSummary.remainingBsS,
       localCurrencyCode: 'VES',
     });
     assert.strictEqual(localLeg.valid, true);
-    assert.strictEqual(localLeg.leg.referenceNumber, 'PM-12345');
+    assert.strictEqual(localLeg.leg.referenceNumber, '12345');
 
     const legs = [
       { ...usdLeg.leg, uid: 'leg-usd' },
@@ -313,7 +313,7 @@ describe('ChangeDistributionModal — multi-leg assignment, references and toler
 
     assert.deepStrictEqual(buildChangeLegsPayload(legs), [
       { paymentMethodId: 3, amount: 0.5 },
-      { paymentMethodId: 2, amount: 4230, referenceNumber: 'PM-12345' },
+      { paymentMethodId: 2, amount: 4230, referenceNumber: '12345' },
     ]);
 
     const remainingAfterRemove = removeChangeLeg(legs, 'leg-usd');
@@ -353,12 +353,12 @@ describe('ChangeDistributionModal — multi-leg assignment, references and toler
     const valid = validateChangeLeg({
       method: PAGO_MOVIL,
       amountText: '100',
-      reference: '  REF-123  ',
+      reference: '  12345  ',
       exchangeRate: 50,
       remainingBsS: 500,
     });
     assert.strictEqual(valid.valid, true);
-    assert.strictEqual(valid.leg.referenceNumber, 'REF-123');
+    assert.strictEqual(valid.leg.referenceNumber, '12345');
 
     const optional = validateChangeLeg({
       method: CASH_VES,
@@ -497,7 +497,10 @@ describe('ChangeDistributionModal — SSR render (S7)', () => {
 
     assert.match(html, /role="dialog"/);
     assert.match(html, /aria-modal="true"/);
-    assert.match(html, /Vuelto a entregar/);
+    assert.match(html, /Distribuir vuelto/);
+    assert.match(html, /Asigne cómo se entrega el vuelto antes de finalizar el cobro\./);
+    assert.match(html, /Entregas de vuelto/);
+    assert.match(html, /role="progressbar"/);
     assert.match(html, /Total vuelto/);
     assert.match(html, /Asignado/);
     assert.match(html, /Restante/);
