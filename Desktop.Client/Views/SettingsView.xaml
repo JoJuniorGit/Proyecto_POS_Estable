@@ -69,6 +69,22 @@
             </Style>
 
             <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsThinScrollBarStyle}"/>
+
+            <!-- Chromeless pill toggle: the pill border is the content, the ToggleButton flips the
+                 bound flag first so the command can persist it or revert on error. -->
+            <Style x:Key="SettingsPillToggleStyle" TargetType="ToggleButton">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -722,6 +738,94 @@
                                                     </DataGridTemplateColumn.CellTemplate>
                                                 </DataGridTemplateColumn>
 
+                                                <DataGridTemplateColumn Header="PERMITE VUELTOS" Width="118">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <ToggleButton IsChecked="{Binding AllowForChange, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                    Command="{Binding DataContext.UpdateAllowForChangeCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
+                                                                    CommandParameter="{Binding}"
+                                                                    IsEnabled="{Binding DataContext.UserSession.CanMutateSettings, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
+                                                                    Style="{StaticResource SettingsPillToggleStyle}"
+                                                                    ToolTip="Permitir para vueltos"
+                                                                    AutomationProperties.AutomationId="Settings_AllowForChangePill"
+                                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                <Border>
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
+                                                                            <Setter Property="Background" Value="#FEF2F2"/>
+                                                                            <Setter Property="BorderBrush" Value="#FECACA"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding AllowForChange}" Value="True">
+                                                                                    <Setter Property="Background" Value="#DCFCE7"/>
+                                                                                    <Setter Property="BorderBrush" Value="#BBF7D0"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
+                                                                    <TextBlock>
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
+                                                                                <Setter Property="Text" Value="NO"/>
+                                                                                <Setter Property="Foreground" Value="#B91C1C"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding AllowForChange}" Value="True">
+                                                                                        <Setter Property="Text" Value="SÍ"/>
+                                                                                        <Setter Property="Foreground" Value="#15803D"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </Border>
+                                                            </ToggleButton>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
+                                                <DataGridTemplateColumn Header="PERMITE DEVOLUCIONES" Width="132">
+                                                    <DataGridTemplateColumn.CellTemplate>
+                                                        <DataTemplate>
+                                                            <ToggleButton IsChecked="{Binding AllowForRefund, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                    Command="{Binding DataContext.UpdateAllowForRefundCommand, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
+                                                                    CommandParameter="{Binding}"
+                                                                    IsEnabled="{Binding DataContext.UserSession.CanMutateSettings, RelativeSource={RelativeSource AncestorType=controls:PerformantDataGrid}}"
+                                                                    Style="{StaticResource SettingsPillToggleStyle}"
+                                                                    ToolTip="Permitir para devoluciones"
+                                                                    AutomationProperties.AutomationId="Settings_AllowForRefundPill"
+                                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                                <Border>
+                                                                    <Border.Style>
+                                                                        <Style TargetType="Border" BasedOn="{StaticResource SettingsPillStyle}">
+                                                                            <Setter Property="Background" Value="#FEF2F2"/>
+                                                                            <Setter Property="BorderBrush" Value="#FECACA"/>
+                                                                            <Style.Triggers>
+                                                                                <DataTrigger Binding="{Binding AllowForRefund}" Value="True">
+                                                                                    <Setter Property="Background" Value="#DCFCE7"/>
+                                                                                    <Setter Property="BorderBrush" Value="#BBF7D0"/>
+                                                                                </DataTrigger>
+                                                                            </Style.Triggers>
+                                                                        </Style>
+                                                                    </Border.Style>
+                                                                    <TextBlock>
+                                                                        <TextBlock.Style>
+                                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsPillTextStyle}">
+                                                                                <Setter Property="Text" Value="NO"/>
+                                                                                <Setter Property="Foreground" Value="#B91C1C"/>
+                                                                                <Style.Triggers>
+                                                                                    <DataTrigger Binding="{Binding AllowForRefund}" Value="True">
+                                                                                        <Setter Property="Text" Value="SÍ"/>
+                                                                                        <Setter Property="Foreground" Value="#15803D"/>
+                                                                                    </DataTrigger>
+                                                                                </Style.Triggers>
+                                                                            </Style>
+                                                                        </TextBlock.Style>
+                                                                    </TextBlock>
+                                                                </Border>
+                                                            </ToggleButton>
+                                                        </DataTemplate>
+                                                    </DataGridTemplateColumn.CellTemplate>
+                                                </DataGridTemplateColumn>
+
                                                 <DataGridTemplateColumn Header="ACCIONES" Width="92">
                                                     <DataGridTemplateColumn.CellTemplate>
                                                         <DataTemplate>
@@ -798,6 +902,138 @@
                                                           VerticalAlignment="Center"/>
                                         </Grid>
                                     </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- TOLERANCIAS DE COBRO Y VUELTO (Bs.S) -->
+                            <Border Style="{StaticResource SettingsCardStyle}"
+                                    Margin="0,14,0,0"
+                                    AutomationProperties.AutomationId="Settings_CheckoutTolerancesCard">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,14">
+                                        <Border Style="{StaticResource SettingsIconBadgeStyle}">
+                                            <materialDesign:PackIcon Kind="ScaleBalance" Width="18" Height="18" Foreground="#6D28D9"
+                                                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center" MaxWidth="680">
+                                            <TextBlock Text="Tolerancias de cobro y vuelto (Bs.S)" Style="{StaticResource SettingsSectionTitleStyle}"/>
+                                            <TextBlock Text="Márgenes fijos en Bs.S (0,00 desactiva cada regla; rango 0,00–50,00)."
+                                                       Style="{StaticResource SettingsSectionSubtitleStyle}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="40"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Impago en venta" Style="{StaticResource SettingsFormLabelStyle}"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="2" Text="Sobrepago sin vuelto" Style="{StaticResource SettingsFormLabelStyle}"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="4" Text="Vuelto faltante (excedente)" Style="{StaticResource SettingsFormLabelStyle}"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="6" Text="Sobre-vuelto permitido" Style="{StaticResource SettingsFormLabelStyle}"/>
+
+                                        <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource SettingsCommissionFieldFrameStyle}"
+                                                Tag="{Binding HasSaleUnderpaymentToleranceError}" IsEnabled="{Binding CanEditCheckoutTolerances}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="44"/></Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0" Text="{Binding SaleUnderpaymentToleranceText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource SettingsCommissionTextBoxStyle}" MaxLength="6"
+                                                         AutomationProperties.AutomationId="Settings_SaleUnderpaymentToleranceInput"/>
+                                                <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1,0,0,0" CornerRadius="0,8,8,0">
+                                                    <TextBlock Text="Bs.S" FontSize="11.5" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource SettingsCommissionFieldFrameStyle}"
+                                                Tag="{Binding HasSaleOverpaymentToleranceError}" IsEnabled="{Binding CanEditCheckoutTolerances}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="44"/></Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0" Text="{Binding SaleOverpaymentToleranceText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource SettingsCommissionTextBoxStyle}" MaxLength="6"
+                                                         AutomationProperties.AutomationId="Settings_SaleOverpaymentToleranceInput"/>
+                                                <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1,0,0,0" CornerRadius="0,8,8,0">
+                                                    <TextBlock Text="Bs.S" FontSize="11.5" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Grid.Row="1" Grid.Column="4" Style="{StaticResource SettingsCommissionFieldFrameStyle}"
+                                                Tag="{Binding HasChangeShortfallToleranceError}" IsEnabled="{Binding CanEditCheckoutTolerances}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="44"/></Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0" Text="{Binding ChangeShortfallToleranceText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource SettingsCommissionTextBoxStyle}" MaxLength="6"
+                                                         AutomationProperties.AutomationId="Settings_ChangeShortfallToleranceInput"/>
+                                                <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1,0,0,0" CornerRadius="0,8,8,0">
+                                                    <TextBlock Text="Bs.S" FontSize="11.5" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <Border Grid.Row="1" Grid.Column="6" Style="{StaticResource SettingsCommissionFieldFrameStyle}"
+                                                Tag="{Binding HasChangeOverpaymentToleranceError}" IsEnabled="{Binding CanEditCheckoutTolerances}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="44"/></Grid.ColumnDefinitions>
+                                                <TextBox Grid.Column="0" Text="{Binding ChangeOverpaymentToleranceText, UpdateSourceTrigger=PropertyChanged}"
+                                                         Style="{StaticResource SettingsCommissionTextBoxStyle}" MaxLength="6"
+                                                         AutomationProperties.AutomationId="Settings_ChangeOverpaymentToleranceInput"/>
+                                                <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1,0,0,0" CornerRadius="0,8,8,0">
+                                                    <TextBlock Text="Bs.S" FontSize="11.5" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding SaleUnderpaymentToleranceError}" Visibility="{Binding HasSaleUnderpaymentToleranceError, Converter={StaticResource BooleanToVisibilityConverter}}" Foreground="#DC2626" FontSize="11" TextWrapping="Wrap" Margin="2,4,0,0"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding SaleOverpaymentToleranceError}" Visibility="{Binding HasSaleOverpaymentToleranceError, Converter={StaticResource BooleanToVisibilityConverter}}" Foreground="#DC2626" FontSize="11" TextWrapping="Wrap" Margin="2,4,0,0"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="4" Text="{Binding ChangeShortfallToleranceError}" Visibility="{Binding HasChangeShortfallToleranceError, Converter={StaticResource BooleanToVisibilityConverter}}" Foreground="#DC2626" FontSize="11" TextWrapping="Wrap" Margin="2,4,0,0"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="6" Text="{Binding ChangeOverpaymentToleranceError}" Visibility="{Binding HasChangeOverpaymentToleranceError, Converter={StaticResource BooleanToVisibilityConverter}}" Foreground="#DC2626" FontSize="11" TextWrapping="Wrap" Margin="2,4,0,0"/>
+                                    </Grid>
+
+                                    <Border Style="{StaticResource SettingsToggleCardStyle}" Margin="0,12,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <TextBlock Text="Aplicar tolerancias de venta a métodos electrónicos" FontSize="12" FontWeight="SemiBold" Foreground="#334155"/>
+                                                <TextBlock Text="Si está desactivado, las tolerancias de venta aplican solo cuando hay efectivo físico Bs.S. Nunca habilita vuelto físico por sobrepago electrónico."
+                                                           Style="{StaticResource SettingsHelperStyle}" Margin="0,3,0,0"/>
+                                            </StackPanel>
+                                            <ToggleButton Grid.Column="1" Style="{StaticResource MaterialDesignSwitchToggleButton}"
+                                                          IsChecked="{Binding ApplySaleTolerancesToElectronicMethods, Mode=TwoWay}"
+                                                          IsEnabled="{Binding CanEditCheckoutTolerances}"
+                                                          AutomationProperties.AutomationId="Settings_ApplySaleTolerancesElectronicToggle"
+                                                          VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                                        <TextBlock Text="{Binding CheckoutTolerancesStatus}"
+                                                   Visibility="{Binding HasCheckoutTolerancesStatus, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                   Foreground="#B91C1C" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <TextBlock Text="✓ Guardado" Foreground="#15803D" FontSize="12" FontWeight="SemiBold"
+                                                   VerticalAlignment="Center" Margin="0,0,12,0"
+                                                   Visibility="{Binding IsCheckoutTolerancesSaved, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                        <Button Content="Guardar tolerancias"
+                                                Command="{Binding SaveCheckoutTolerancesCommand}"
+                                                AutomationProperties.AutomationId="Settings_SaveCheckoutTolerancesButton"
+                                                IsEnabled="{Binding CanSaveCheckoutTolerances}"
+                                                Style="{StaticResource SettingsPrimaryButtonStyle}"
+                                                Height="38" Padding="18,0"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 

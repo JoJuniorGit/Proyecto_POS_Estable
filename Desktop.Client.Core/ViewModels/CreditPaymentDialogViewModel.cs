@@ -160,6 +160,37 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         ? "Se aplicará de la factura más antigua a la más reciente."
         : "Seleccione la factura específica a la cual aplicar el abono.";
 
+    public string PaymentLimitBannerText
+    {
+        get
+        {
+            var targets = IsExplicitAllocation
+                ? OpenReceivables.Where(o => o.IsSelected).Select(o => o.Receivable).ToList()
+                : OpenReceivables.Select(o => o.Receivable).ToList();
+            if (targets.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            var critical = targets
+                .OrderBy(r => r.RemainingPaymentSlots)
+                .First();
+            if (critical.RemainingPaymentSlots <= 0)
+            {
+                return $"Pagos: {critical.CurrentPaymentCount} / {critical.MaxPaymentsPerOrder} — este pedido alcanzó el límite máximo de {critical.MaxPaymentsPerOrder} pagos registrados.";
+            }
+
+            if (critical.RemainingPaymentSlots == 1)
+            {
+                return $"Pagos: {critical.CurrentPaymentCount} / {critical.MaxPaymentsPerOrder} — el último cupo disponible debe liquidar el saldo restante.";
+            }
+
+            return $"Pagos: {critical.CurrentPaymentCount} / {critical.MaxPaymentsPerOrder}";
+        }
+    }
+
+    public bool HasPaymentLimitBanner => !string.IsNullOrEmpty(PaymentLimitBannerText);
+
     /// <summary>Saldo pendiente que la imputación activa puede cubrir (cartera o selección).</summary>
     public decimal DueUSD => IsExplicitAllocation ? SelectedTotalUSD : TotalOpenUSD;
 
@@ -638,6 +669,8 @@ public partial class CreditPaymentDialogViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(ReferencePlaceholder));
         OnPropertyChanged(nameof(IsFifoAllocation));
         OnPropertyChanged(nameof(AllocationHint));
+        OnPropertyChanged(nameof(PaymentLimitBannerText));
+        OnPropertyChanged(nameof(HasPaymentLimitBanner));
         OnPropertyChanged(nameof(DueUSD));
         OnPropertyChanged(nameof(AmountUSD));
         OnPropertyChanged(nameof(AmountBsS));

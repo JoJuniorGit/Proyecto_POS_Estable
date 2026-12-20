@@ -19,6 +19,25 @@ public partial class PaymentMethodDto
         get => _allowsRefundPayout;
         set => SetProperty(ref _allowsRefundPayout, value);
     }
+
+    // S6/S17: both flags default to true (the entity/DB default) so a payload without the field
+    // keeps the method enabled; an explicit false always excludes it. AllowForRefund composes
+    // with the pre-existing AllowsRefundPayout guard (AND) instead of replacing it.
+    private bool _allowForChange = true;
+
+    public bool AllowForChange
+    {
+        get => _allowForChange;
+        set => SetProperty(ref _allowForChange, value);
+    }
+
+    private bool _allowForRefund = true;
+
+    public bool AllowForRefund
+    {
+        get => _allowForRefund;
+        set => SetProperty(ref _allowForRefund, value);
+    }
 }
 
 /// <summary>Services that can load the active payment methods used as refund payout targets.</summary>

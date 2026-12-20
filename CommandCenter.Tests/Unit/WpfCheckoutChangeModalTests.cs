@@ -457,13 +457,13 @@ public class WpfCheckoutChangeModalTests
         Assert.False(vm.CanAddLeg);
         Assert.Contains("mayor a cero", vm.AmountValidationMessage);
 
-        vm.AmountText = "1000.02";
+        vm.AmountText = "1001.01";
         Assert.False(vm.CanAddLeg);
         Assert.Contains("excede", vm.AmountValidationMessage);
         vm.AddLegCommand.Execute(null);
         Assert.Empty(vm.Legs);
 
-        vm.AmountText = "1000.01";
+        vm.AmountText = "1001.00";
         Assert.True(vm.CanAddLeg);
         Assert.Null(vm.AmountValidationMessage);
     }

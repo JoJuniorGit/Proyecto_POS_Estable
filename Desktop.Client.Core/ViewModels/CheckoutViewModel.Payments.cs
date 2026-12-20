@@ -36,6 +36,12 @@ public partial class CheckoutViewModel
             return;
         }
 
+        if (IsPaymentLimitReached)
+        {
+            ShowWarning("Límite de Pagos", Core.Constants.PaymentLimits.MaxPaymentsReachedMessage);
+            return;
+        }
+
         var rawInput = ParseAmount(AmountBsSText);
         if (rawInput <= 0) return;
         decimal rate = ResolvePreviewRate();
@@ -70,10 +76,14 @@ public partial class CheckoutViewModel
         // del carrito no es sobrepago aunque difiera de la cuota canónica en USD.
         // CLEAN-05-RES: el saldo restante ya viene del preview canónico del servidor; no se
         // suma una tolerancia local fija que podría aceptar un sobrepago real.
+        decimal electronicOverToleranceBsS = _preview?.ApplySaleTolerancesToElectronicMethods == true
+            ? Math.Max(0m, _preview.SaleOverpaymentToleranceBsS)
+            : 0m;
         bool exceedsUsd = displayAmountUsd > RemainingBalanceUsd;
-        bool exceedsBsS = displayAmountBsS > RemainingBalanceLocal;
+        bool exceedsBsS = displayAmountBsS > RemainingBalanceLocal + electronicOverToleranceBsS;
         // S3 (1.7): el efectivo físico (IsCash) puede sobrepagarse para calcular vuelto
-        // (p. ej. $10 sobre una venta de $1); los métodos electrónicos conservan el rechazo.
+        // (p. ej. $10 sobre una venta de $1); los métodos electrónicos conservan el rechazo
+        // salvo cuando ApplySaleTolerancesToElectronicMethods permite hasta SaleOverpaymentToleranceBsS.
         if (!SelectedMethod.IsCash && exceedsUsd && exceedsBsS)
         {
             ShowWarning("Monto Excedido", "El monto ingresado excede el saldo restante de la venta.");
@@ -255,7 +265,9 @@ public partial class CheckoutViewModel
     /// Con automatismo activo y tenders 100% Bs.S devuelve (true, null) para la ruta automática
     /// del backend; si el modal se cancela devuelve Proceed=false sin tocar la venta ni la clave.
     /// </summary>
-    private async Task<(bool Proceed, IReadOnlyList<ChangeLegRequestDto>? Legs)> ResolveChangeLegsForCompletionAsync()
+    private async Task<(bool Proceed, IReadOnlyList<ChangeLegRequestDto>? Legs)> ResolveChangeLegsForCompletionAsync(
+        SaleDto targetSale,
+        List<SalePaymentDto> rawPayments)
     {
         if (!HasChange && ChangeDueLocal <= 0m)
         {
@@ -279,8 +291,15 @@ public partial class CheckoutViewModel
             SelectablePaymentMethods,
             ChangeDueLocal,
             ChangeDueUsd,
-            ResolvePreviewRate(),
-            paymentsAreBsSOnly);
+            // Misma tasa anclada (4 decimales) que el servidor aplicará a los tramos USD del vuelto.
+            _preview?.AppliedRate > 0m ? _preview.AppliedRate : ResolvePreviewRate(),
+            paymentsAreBsSOnly,
+            cashBsSSettlementToleranceBsS: _preview?.CashBsSSettlementToleranceBsS ?? ChangeDistributionViewModel.DefaultToleranceBsS,
+            changeShortfallToleranceBsS: _preview?.ChangeShortfallToleranceBsS ?? ChangeDistributionViewModel.DefaultToleranceBsS,
+            changeOverpaymentToleranceBsS: _preview?.ChangeOverpaymentToleranceBsS ?? ChangeDistributionViewModel.DefaultToleranceBsS)
+        {
+            SubmitAsync = legsToSubmit => SubmitChangeLegsAsync(targetSale, rawPayments, legsToSubmit)
+        };
 
         IReadOnlyList<ChangeLegRequestDto>? legs;
         try

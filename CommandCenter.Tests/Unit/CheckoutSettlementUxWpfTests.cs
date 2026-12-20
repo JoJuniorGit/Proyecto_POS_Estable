@@ -100,7 +100,7 @@ public class CheckoutSettlementUxWpfTests
         Assert.True(vm.IsRemainingCovered);
         Assert.True(vm.HasCashRoundingAdjustment);
         Assert.Null(vm.ValidationHelperMessage);
-        Assert.Contains("Ajuste redondeo efectivo: -", vm.RoundingAdjustmentDisplay);
+        Assert.Contains("Ajuste por impago tolerado: -", vm.RoundingAdjustmentDisplay);
         Assert.Contains("1,00", vm.RoundingAdjustmentDisplay);
     }
 
@@ -117,6 +117,7 @@ public class CheckoutSettlementUxWpfTests
             RemainingBalanceBsS = 0m,
             RoundingAdjustment = -1.50m,
             CashBsSSettlementToleranceBsS = 2.00m,
+            SaleUnderpaymentToleranceBsS = 2.00m,
             IsFullyPaid = true,
             AutoBsSChangeEnabled = true
         };
@@ -133,6 +134,7 @@ public class CheckoutSettlementUxWpfTests
             RemainingBalanceBsS = 0m,
             RoundingAdjustment = -1.00m,
             CashBsSSettlementToleranceBsS = 0.50m,
+            SaleUnderpaymentToleranceBsS = 0.50m,
             IsFullyPaid = true,
             AutoBsSChangeEnabled = true
         };
@@ -166,31 +168,39 @@ public class CheckoutSettlementUxWpfTests
     }
 
     [Fact]
-    public void ChangeDistribution_ElectronicLeg_RequiresExactCent()
+    public void ChangeDistribution_ElectronicLeg_UsesConfiguredAsymmetricTolerances()
     {
         var vm = new ChangeDistributionViewModel(
             new[] { ElectronicBsS },
             totalChangeBsS: 500m,
             totalChangeUsd: 10m,
             exchangeRate: 50m,
-            paymentsAreBsSOnly: true);
+            paymentsAreBsSOnly: true,
+            changeShortfallToleranceBsS: 0.00m,
+            changeOverpaymentToleranceBsS: 0.50m);
 
         vm.SelectedMethod = ElectronicBsS;
-        vm.AmountText = "499.50";
+        vm.AmountText = "499.99";
         Assert.True(vm.CanAddLeg);
         vm.AddLegCommand.Execute(null);
         Assert.False(vm.CanConfirm);
+        Assert.True(vm.IsToleranceNoticeError);
 
-        var exact = new ChangeDistributionViewModel(
+        var overOk = new ChangeDistributionViewModel(
             new[] { ElectronicBsS },
             totalChangeBsS: 500m,
             totalChangeUsd: 10m,
             exchangeRate: 50m,
-            paymentsAreBsSOnly: true);
-        exact.SelectedMethod = ElectronicBsS;
-        exact.AmountText = "499.99";
-        exact.AddLegCommand.Execute(null);
-        Assert.True(exact.CanConfirm);
+            paymentsAreBsSOnly: true,
+            changeShortfallToleranceBsS: 0.00m,
+            changeOverpaymentToleranceBsS: 0.50m);
+        overOk.SelectedMethod = ElectronicBsS;
+        overOk.AmountText = "500.50";
+        Assert.True(overOk.CanAddLeg);
+        overOk.AddLegCommand.Execute(null);
+        Assert.True(overOk.CanConfirm);
+        Assert.False(overOk.IsToleranceNoticeError);
+        Assert.Contains("Sobre-vuelto dentro de tolerancia", overOk.ToleranceNoticeText);
     }
 
     [Fact]

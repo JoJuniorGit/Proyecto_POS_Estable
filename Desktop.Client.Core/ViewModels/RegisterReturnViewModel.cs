@@ -333,7 +333,10 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
     [ObservableProperty] private PaymentMethodDto? _selectedPayoutMethod;
     [ObservableProperty] private string _refundReferenceNumber = string.Empty;
 
-    /// <summary>Wave 2: active methods strictly flagged AllowsRefundPayout (Card etc. excluded).</summary>
+    /// <summary>
+    /// Wave 2: active methods flagged AllowsRefundPayout AND AllowForRefund (S17 composes both;
+    /// Card etc. excluded).
+    /// </summary>
     public ObservableCollection<PaymentMethodDto> RefundPayoutMethods { get; } = new();
 
     public RegisterReturnDialogResult? DialogResult { get; private set; }
@@ -698,14 +701,17 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
         TriggerPreviewAsync().SafeFireAndForget("RegisterReturnViewModel.PayoutReferencePreview");
     }
 
-    /// <summary>Filters strictly to AllowsRefundPayout == true and selects the first payout method.</summary>
+    /// <summary>
+    /// Filters strictly to AllowsRefundPayout AND AllowForRefund (S17: the new flag composes with
+    /// the existing money-refund guard) and selects the first payout method.
+    /// </summary>
     public void ApplyRefundPayoutMethods(IEnumerable<PaymentMethodDto>? methods)
     {
         RefundPayoutMethods.Clear();
         if (methods != null)
         {
             foreach (var method in methods
-                .Where(m => m.AllowsRefundPayout && m.IsActive && !m.IsDeleted)
+                .Where(m => m.AllowsRefundPayout && m.AllowForRefund && m.IsActive && !m.IsDeleted)
                 .OrderBy(m => m.DisplayOrder)
                 .ThenBy(m => m.Id))
             {

@@ -13,8 +13,9 @@ namespace Desktop.Client.ViewModels;
 
 /// <summary>
 /// S7: estado puro del modal de distribución de vuelto (multi-leg). Filtra los métodos activos
-/// según la regla de moneda del cobro, pre-carga el remanente en la moneda del método elegido y
-/// valida monto, referencia y sobre-asignación sin depender de WPF.
+/// habilitados para vueltos (<c>AllowForChange</c>) según la regla de moneda del cobro, pre-carga
+/// el remanente en la moneda del método elegido y valida monto, referencia y sobre-asignación sin
+/// depender de WPF.
 /// </summary>
 public partial class ChangeDistributionViewModel : ObservableObject
 {
@@ -23,6 +24,7 @@ public partial class ChangeDistributionViewModel : ObservableObject
     public const decimal ExactToleranceBsS = 0.01m;
     public const decimal ExactToleranceUsd = 0.01m;
     public const decimal DefaultCashBsSSettlementToleranceBsS = 1.00m;
+    public const decimal DefaultToleranceBsS = 1.00m;
 
     public ChangeDistributionViewModel(
         IEnumerable<PaymentMethodDto> availableMethods,
@@ -30,13 +32,17 @@ public partial class ChangeDistributionViewModel : ObservableObject
         decimal totalChangeUsd,
         decimal exchangeRate,
         bool paymentsAreBsSOnly,
-        decimal cashBsSSettlementToleranceBsS = DefaultCashBsSSettlementToleranceBsS)
+        decimal cashBsSSettlementToleranceBsS = DefaultCashBsSSettlementToleranceBsS,
+        decimal? changeShortfallToleranceBsS = null,
+        decimal? changeOverpaymentToleranceBsS = null)
     {
         ArgumentNullException.ThrowIfNull(availableMethods);
 
         PaymentsAreBsSOnly = paymentsAreBsSOnly;
         ExchangeRate = exchangeRate > 0m ? exchangeRate : 1m;
         CashBsSSettlementToleranceBsS = Math.Max(0m, cashBsSSettlementToleranceBsS);
+        ChangeShortfallToleranceBsS = Math.Max(0m, changeShortfallToleranceBsS ?? cashBsSSettlementToleranceBsS);
+        ChangeOverpaymentToleranceBsS = Math.Max(0m, changeOverpaymentToleranceBsS ?? DefaultToleranceBsS);
         TotalChangeBsS = PricingCalculator.RoundToDigital(Math.Max(0m, totalChangeBsS));
         TotalChangeUsd = totalChangeUsd > 0m
             ? PricingCalculator.RoundToDigital(totalChangeUsd)
@@ -44,7 +50,9 @@ public partial class ChangeDistributionViewModel : ObservableObject
 
         foreach (var method in availableMethods)
         {
-            if (method is null || !method.IsActive || method.IsDeleted)
+            // S8: only active methods enabled to hand out change. The cash-operations lock is
+            // applied upstream by CheckoutViewModel.SelectablePaymentMethods, not duplicated here.
+            if (method is null || !method.IsActive || method.IsDeleted || !method.AllowForChange)
             {
                 continue;
             }
@@ -81,6 +89,10 @@ public partial class ChangeDistributionViewModel : ObservableObject
 
     public decimal CashBsSSettlementToleranceBsS { get; }
 
+    public decimal ChangeShortfallToleranceBsS { get; }
+
+    public decimal ChangeOverpaymentToleranceBsS { get; }
+
     public decimal ToleranceBsS => ExactToleranceBsS;
 
     public bool LegsAreOnlyPhysicalBsSCash => Legs.Count > 0
@@ -88,9 +100,38 @@ public partial class ChangeDistributionViewModel : ObservableObject
 
     public bool HasUsdLeg => Legs.Any(leg => IsUsdCurrencyCode(leg.CurrencyCode));
 
-    public decimal AllowedShortfallBsS => LegsAreOnlyPhysicalBsSCash
-        ? CashBsSSettlementToleranceBsS
-        : ExactToleranceBsS;
+    public decimal AllowedShortfallBsS => ChangeShortfallToleranceBsS;
+
+    public decimal DiffBsS => PricingCalculator.RoundToDigital(AssignedBsS - TotalChangeBsS);
+
+    public bool HasToleranceNotice => Legs.Count > 0 && Math.Abs(DiffBsS) >= 0.005m;
+
+    public bool IsToleranceNoticeError => HasToleranceNotice
+        && ((DiffBsS < 0m && Math.Abs(DiffBsS) > ChangeShortfallToleranceBsS)
+            || (DiffBsS > 0m && DiffBsS > ChangeOverpaymentToleranceBsS));
+
+    public string ToleranceNoticeText
+    {
+        get
+        {
+            if (!HasToleranceNotice)
+            {
+                return string.Empty;
+            }
+
+            if (DiffBsS < 0m)
+            {
+                decimal shortfall = Math.Abs(DiffBsS);
+                return shortfall <= ChangeShortfallToleranceBsS
+                    ? $"Vuelto faltante tomado como excedente: +{CurrencyDisplay.FormatSecondary(shortfall)}"
+                    : $"Vuelto faltante fuera de tolerancia (máximo {CurrencyDisplay.FormatSecondary(ChangeShortfallToleranceBsS)}).";
+            }
+
+            return DiffBsS <= ChangeOverpaymentToleranceBsS
+                ? $"Sobre-vuelto dentro de tolerancia: -{CurrencyDisplay.FormatSecondary(DiffBsS)}"
+                : $"Sobre-vuelto fuera de tolerancia (máximo {CurrencyDisplay.FormatSecondary(ChangeOverpaymentToleranceBsS)}).";
+        }
+    }
 
     public decimal AssignedBsS => PricingCalculator.RoundToDigital(Legs.Sum(leg => leg.AmountBsS));
 
@@ -135,6 +176,7 @@ public partial class ChangeDistributionViewModel : ObservableObject
         {
             if (SetProperty(ref _amountText, value))
             {
+                ClearSubmitError();
                 NotifyAmountChanged();
             }
         }
@@ -206,14 +248,16 @@ public partial class ChangeDistributionViewModel : ObservableObject
                 return "Ingrese un monto mayor a cero.";
             }
 
+            decimal overToleranceBsS = Math.Max(0m, ChangeOverpaymentToleranceBsS);
             if (IsUsdMethod(method))
             {
-                if (AssignedUsd + candidateUsd > TotalChangeUsd + ExactToleranceUsd)
+                decimal maxUsdAllowed = TotalChangeUsd + Math.Max(ExactToleranceUsd, PricingCalculator.ToUSD(overToleranceBsS, ExchangeRate));
+                if (AssignedUsd + candidateUsd > maxUsdAllowed + 0.005m)
                 {
                     return "El monto excede el vuelto restante.";
                 }
             }
-            else if (AssignedBsS + candidateBsS > TotalChangeBsS + ExactToleranceBsS)
+            else if (AssignedBsS + candidateBsS > TotalChangeBsS + overToleranceBsS + 0.005m)
             {
                 return "El monto excede el vuelto restante.";
             }
@@ -228,7 +272,8 @@ public partial class ChangeDistributionViewModel : ObservableObject
 
     public bool ShowReferenceValidationMessage => !string.IsNullOrWhiteSpace(ReferenceValidationMessage);
 
-    public bool CanAddLeg => SelectedMethod != null
+    public bool CanAddLeg => !IsSubmitting
+        && SelectedMethod != null
         && AmountValidationMessage == null
         && ReferenceValidationMessage == null;
 
@@ -236,27 +281,19 @@ public partial class ChangeDistributionViewModel : ObservableObject
     {
         get
         {
+            // S8: without an enabled method there is nothing to hand the change out with.
+            if (IsSubmitting || HasNoAvailableMethods)
+            {
+                return false;
+            }
+
             if (TotalChangeBsS > 0m && Legs.Count == 0)
             {
                 return false;
             }
 
-            if (LegsAreOnlyPhysicalBsSCash)
-            {
-                return AssignedBsS <= TotalChangeBsS + ExactToleranceBsS
-                    && AssignedBsS >= TotalChangeBsS - CashBsSSettlementToleranceBsS;
-            }
-
-            if (HasUsdLeg)
-            {
-                // USD change legs must match the USD change due within one cent; the local
-                // conversion may differ by at most the same cent of USD converted to Bs.S.
-                decimal crossCurrencyToleranceBsS = ExactToleranceUsd * ExchangeRate;
-                return Math.Abs(AssignedUsd - TotalChangeUsd) <= ExactToleranceUsd
-                    && Math.Abs(AssignedBsS - TotalChangeBsS) <= crossCurrencyToleranceBsS;
-            }
-
-            return Math.Abs(AssignedBsS - TotalChangeBsS) <= ExactToleranceBsS;
+            return DiffBsS >= -ChangeShortfallToleranceBsS
+                && DiffBsS <= ChangeOverpaymentToleranceBsS;
         }
     }
 
@@ -266,6 +303,52 @@ public partial class ChangeDistributionViewModel : ObservableObject
     public IReadOnlyList<ChangeLegRequestDto>? Result { get; private set; }
 
     public event EventHandler<bool>? RequestClose;
+
+    /// <summary>
+    /// Cobro asíncrono ejecutado ANTES de cerrar el modal. Devuelve null si el servidor confirmó
+    /// y el texto exacto del error si lo rechazó (400/409/423/red); en ese caso el modal sigue
+    /// abierto con los tramos intactos. Sin callback, Confirmar cierra directamente (legado).
+    /// </summary>
+    public Func<IReadOnlyList<ChangeLegRequestDto>, System.Threading.Tasks.Task<string?>>? SubmitAsync { get; set; }
+
+    private bool _isSubmitting;
+    public bool IsSubmitting
+    {
+        get => _isSubmitting;
+        private set
+        {
+            if (SetProperty(ref _isSubmitting, value))
+            {
+                OnPropertyChanged(nameof(IsEditable));
+                OnPropertyChanged(nameof(ConfirmButtonText));
+                OnPropertyChanged(nameof(CanConfirm));
+                OnPropertyChanged(nameof(CanAddLeg));
+                AddLegCommand.NotifyCanExecuteChanged();
+                ConfirmCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    private string? _submitErrorMessage;
+    public string? SubmitErrorMessage
+    {
+        get => _submitErrorMessage;
+        private set
+        {
+            if (SetProperty(ref _submitErrorMessage, value))
+            {
+                OnPropertyChanged(nameof(HasSubmitError));
+            }
+        }
+    }
+
+    public bool HasSubmitError => !string.IsNullOrWhiteSpace(SubmitErrorMessage);
+
+    public bool IsEditable => !IsSubmitting;
+
+    public string ConfirmButtonText => IsSubmitting ? "Procesando cobro…" : "Confirmar vuelto y finalizar";
+
+    private void ClearSubmitError() => SubmitErrorMessage = null;
 
     [RelayCommand(CanExecute = nameof(CanAddLeg))]
     private void AddLeg()
@@ -287,6 +370,7 @@ public partial class ChangeDistributionViewModel : ObservableObject
             return;
         }
 
+        ClearSubmitError();
         string currencyCode = ResolveMethodCurrencyCode(method);
         decimal amountBsS = ConvertMethodAmountToBsS(amount, method);
         decimal amountUsd = ConvertMethodAmountToUsd(amount, amountBsS, method);
@@ -310,24 +394,51 @@ public partial class ChangeDistributionViewModel : ObservableObject
     [RelayCommand]
     private void RemoveLeg(ChangeLegItem? leg)
     {
-        if (leg == null || !Legs.Remove(leg))
+        if (IsSubmitting || leg == null || !Legs.Remove(leg))
         {
             return;
         }
+
+        ClearSubmitError();
 
         PrefillAmountFromRemaining();
         NotifyLegsChanged();
     }
 
     [RelayCommand(CanExecute = nameof(CanConfirm))]
-    private void Confirm()
+    private async System.Threading.Tasks.Task ConfirmAsync()
     {
         if (!CanConfirm)
         {
             return;
         }
 
-        Result = BuildRequestLegs();
+        var legs = BuildRequestLegs();
+        if (SubmitAsync != null)
+        {
+            ClearSubmitError();
+            IsSubmitting = true;
+            try
+            {
+                string? error = await SubmitAsync(legs);
+                if (!string.IsNullOrWhiteSpace(error))
+                {
+                    SubmitErrorMessage = error;
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                SubmitErrorMessage = ex.Message;
+                return;
+            }
+            finally
+            {
+                IsSubmitting = false;
+            }
+        }
+
+        Result = legs;
         RequestClose?.Invoke(this, true);
     }
 
@@ -390,6 +501,10 @@ public partial class ChangeDistributionViewModel : ObservableObject
         OnPropertyChanged(nameof(LegsAreOnlyPhysicalBsSCash));
         OnPropertyChanged(nameof(HasUsdLeg));
         OnPropertyChanged(nameof(AllowedShortfallBsS));
+        OnPropertyChanged(nameof(DiffBsS));
+        OnPropertyChanged(nameof(HasToleranceNotice));
+        OnPropertyChanged(nameof(IsToleranceNoticeError));
+        OnPropertyChanged(nameof(ToleranceNoticeText));
         OnPropertyChanged(nameof(AssignedBsS));
         OnPropertyChanged(nameof(AssignedUsd));
         OnPropertyChanged(nameof(AssignedBsSDisplay));

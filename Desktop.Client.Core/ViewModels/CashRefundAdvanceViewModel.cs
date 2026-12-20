@@ -192,8 +192,10 @@ public partial class CashRefundAdvanceViewModel : ObservableObject
         ErrorMessage = null;
         try
         {
+            // S9/S17: only physical methods enabled for refunds; this flow has no access to the
+            // cash-operations lock state, so nothing else is composed here.
             _cashMethods = (await _paymentService.GetActiveMethodsAsync())
-                .Where(m => m.IsActive && m.IsCash)
+                .Where(m => m.IsActive && m.IsCash && m.AllowForRefund)
                 .ToList();
             RebuildCashMethods();
         }

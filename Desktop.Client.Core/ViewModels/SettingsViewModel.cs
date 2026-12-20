@@ -149,6 +149,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable, ISession
                 LoadPaymentMethodFeeRulesAsync());
             await LoadAdvanceExpirationDaysAsync();
             await LoadReturnWindowDaysAsync();
+            await LoadCheckoutTolerancesAsync();
             await LoadBackupOverviewAsync();
             _hasLoaded = true;
             StartupTimeline.Mark("Wpf.Settings.Load.Done");
@@ -330,6 +331,44 @@ public partial class SettingsViewModel : ObservableObject, IDisposable, ISession
     }
 
     [RelayCommand]
+    private async Task UpdateAllowForChangeAsync(PaymentMethodDto method)
+    {
+        // S7: the pill already flipped AllowForChange; persist or revert like the other toggles.
+        try
+        {
+            await _paymentService.UpdateAsync(method);
+            RefreshPaymentMethodOrderFlags();
+            WeakReferenceMessenger.Default.Send(new PaymentMethodsChangedMessage());
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.ClientStateLogger.LogError($"Error al actualizar el uso en vueltos del método de pago: {ex.Message}", nameof(SettingsViewModel));
+            if (_dialogService != null) _dialogService.ShowError("Error", "No se pudo actualizar el uso en vueltos del método de pago. Intente nuevamente.");
+            method.AllowForChange = !method.AllowForChange; // Revert
+            OnPropertyChanged(nameof(PaymentMethods));
+        }
+    }
+
+    [RelayCommand]
+    private async Task UpdateAllowForRefundAsync(PaymentMethodDto method)
+    {
+        // S7: the pill already flipped AllowForRefund; persist or revert like the other toggles.
+        try
+        {
+            await _paymentService.UpdateAsync(method);
+            RefreshPaymentMethodOrderFlags();
+            WeakReferenceMessenger.Default.Send(new PaymentMethodsChangedMessage());
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.ClientStateLogger.LogError($"Error al actualizar el uso en devoluciones del método de pago: {ex.Message}", nameof(SettingsViewModel));
+            if (_dialogService != null) _dialogService.ShowError("Error", "No se pudo actualizar el uso en devoluciones del método de pago. Intente nuevamente.");
+            method.AllowForRefund = !method.AllowForRefund; // Revert
+            OnPropertyChanged(nameof(PaymentMethods));
+        }
+    }
+
+    [RelayCommand]
     private async Task TogglePaymentTypeAsync(PaymentMethodDto method)
     {
         if (method == null) return;
@@ -351,7 +390,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable, ISession
                     Currency = updated.Currency,
                     DisplayOrder = updated.DisplayOrder,
                     IsDeleted = updated.IsDeleted,
-                    AllowsRefundPayout = updated.AllowsRefundPayout
+                    AllowsRefundPayout = updated.AllowsRefundPayout,
+                    AllowForChange = updated.AllowForChange,
+                    AllowForRefund = updated.AllowForRefund
                 };
             }
             RefreshPaymentMethodOrderFlags();
@@ -442,7 +483,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable, ISession
                     Currency = updated.Currency,
                     DisplayOrder = updated.DisplayOrder,
                     IsDeleted = updated.IsDeleted,
-                    AllowsRefundPayout = updated.AllowsRefundPayout
+                    AllowsRefundPayout = updated.AllowsRefundPayout,
+                    AllowForChange = updated.AllowForChange,
+                    AllowForRefund = updated.AllowForRefund
                 };
             }
             RefreshPaymentMethodOrderFlags();

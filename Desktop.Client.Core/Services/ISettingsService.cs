@@ -17,6 +17,13 @@ public interface ISettingsService
 
     Task SetAutoBsSChangeEnabledAsync(bool enabled) => Task.CompletedTask;
 
+    /// <summary>Tolerancias configurables de cobro y vuelto en Bs.S (rango 0.00–50.00).</summary>
+    Task<CheckoutToleranceSettingsDto> GetCheckoutTolerancesAsync()
+        => Task.FromResult(new CheckoutToleranceSettingsDto());
+
+    Task<CheckoutToleranceSettingsDto> SetCheckoutTolerancesAsync(CheckoutToleranceSettingsDto settings)
+        => Task.FromResult(settings);
+
     /// <summary>
     /// 8.184-T3 (S4): políticas globales de precios y redondeo (regla USD, regla de efectivo Bs.S y
     /// toggle de protección de margen) para precargar los selectores del modal de producto. El

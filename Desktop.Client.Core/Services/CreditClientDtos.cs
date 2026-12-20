@@ -113,6 +113,19 @@ public class CreditReceivableClientItemDto
     public bool IsOverdue { get; set; }
     public ResourceClaimClientDto? ActiveClaim { get; set; }
 
+    public int CurrentPaymentCount { get; set; }
+    public int MaxPaymentsPerOrder { get; set; } = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
+    public int RemainingPaymentSlots { get; set; } = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
+
+    [JsonIgnore]
+    public string PaymentCountDisplay => $"Pagos: {CurrentPaymentCount} / {MaxPaymentsPerOrder}";
+
+    [JsonIgnore]
+    public bool IsLastPaymentSlot => IsOpen && RemainingPaymentSlots == 1;
+
+    [JsonIgnore]
+    public bool IsPaymentLimitReached => IsOpen && RemainingPaymentSlots <= 0;
+
     [JsonIgnore]
     public bool IsLockedByOther => ActiveClaim?.HasForeignLock == true;
 

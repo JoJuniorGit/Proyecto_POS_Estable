@@ -49,6 +49,16 @@
                 <CheckBox x:Name="AllowsRefundPayoutCheckBox"
                           Content="Permitir para devoluciones de dinero"
                           AutomationProperties.AutomationId="PaymentMethod_AllowsRefundPayoutCheckBox"
+                          Margin="0,0,0,8"/>
+                <CheckBox x:Name="AllowForChangeCheckBox"
+                          Content="Permitir para vueltos"
+                          IsChecked="True"
+                          AutomationProperties.AutomationId="PaymentMethod_AllowForChangeCheckBox"
+                          Margin="0,0,0,8"/>
+                <CheckBox x:Name="AllowForRefundCheckBox"
+                          Content="Permitir para devoluciones"
+                          IsChecked="True"
+                          AutomationProperties.AutomationId="PaymentMethod_AllowForRefundCheckBox"
                           Margin="0,0,0,16"/>
 
                 <Separator Margin="0,0,0,14"/>

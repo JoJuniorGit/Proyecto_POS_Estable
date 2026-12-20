@@ -195,19 +195,65 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     public decimal RoundingAdjustment => IsPreviewFresh ? _preview!.RoundingAdjustment : 0m;
 
+    private decimal ResolveSaleUnderpaymentTolerance()
+        => _preview == null
+            ? 0m
+            : Math.Max(0m, _preview.SaleUnderpaymentToleranceBsS >= 0m ? _preview.SaleUnderpaymentToleranceBsS : _preview.CashBsSSettlementToleranceBsS);
+
+    private decimal ResolveSaleOverpaymentTolerance()
+        => _preview == null ? 0m : Math.Max(0m, _preview.SaleOverpaymentToleranceBsS);
+
     /// <summary>
-    /// Ajuste real de redondeo de una venta liquidada (perdón físico Bs.S hasta -1.00 o centavos
-    /// retenidos). Reemplaza el aviso rojo de saldo impago junto al CTA habilitado.
+    /// Ajuste real de redondeo/tolerancia de una venta liquidada (impago tolerado negativo o
+    /// sobrepago retenido sin vuelto positivo). Reemplaza el aviso rojo junto al CTA habilitado.
     /// </summary>
-    public bool HasCashRoundingAdjustment => IsPreviewFresh
-        && _preview!.IsFullyPaid
-        && !HasChange
-        && Math.Abs(_preview.RoundingAdjustment) >= 0.005m
-        && Math.Abs(_preview.RoundingAdjustment) <= Math.Max(0m, _preview.CashBsSSettlementToleranceBsS) + 0.005m;
+    public bool HasCashRoundingAdjustment
+    {
+        get
+        {
+            if (!IsPreviewFresh || !_preview!.IsFullyPaid || HasChange)
+            {
+                return false;
+            }
+
+            decimal adj = _preview.RoundingAdjustment;
+            if (Math.Abs(adj) < 0.005m)
+            {
+                return false;
+            }
+
+            return adj < 0m
+                ? Math.Abs(adj) <= ResolveSaleUnderpaymentTolerance() + 0.005m
+                : adj <= ResolveSaleOverpaymentTolerance() + 0.005m;
+        }
+    }
 
     public string RoundingAdjustmentDisplay => HasCashRoundingAdjustment
-        ? $"Ajuste redondeo efectivo: {(RoundingAdjustment < 0m ? "-" : "+")}{CurrencyDisplay.FormatSecondary(Math.Abs(RoundingAdjustment))}"
+        ? RoundingAdjustment < 0m
+            ? $"Ajuste por impago tolerado: -{CurrencyDisplay.FormatSecondary(Math.Abs(RoundingAdjustment))}"
+            : $"Sobrepago retenido (sin vuelto): +{CurrencyDisplay.FormatSecondary(RoundingAdjustment)}"
         : string.Empty;
+
+    public int MaxPaymentsPerOrder => _preview?.MaxPaymentsPerOrder > 0
+        ? _preview.MaxPaymentsPerOrder
+        : Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
+
+    public int PersistedPaymentCount => _preview?.CurrentPaymentCount
+        ?? (IsOverrideMode && OverrideSale != null ? OverrideSale.Payments.Count(p => p.Amount > 0m || p.AmountBsS > 0m) : 0);
+
+    public int CurrentTotalPaymentCount => PersistedPaymentCount + Payments.Count(p => p.Dto.Amount > 0m || p.Dto.AmountBsS > 0m);
+
+    public int RemainingPaymentSlots => Math.Max(0, MaxPaymentsPerOrder - CurrentTotalPaymentCount);
+
+    public bool IsPaymentLimitReached => CurrentTotalPaymentCount >= MaxPaymentsPerOrder;
+
+    public string PaymentLimitNotice => IsPaymentLimitReached
+        ? $"Este pedido alcanzó el límite máximo de {MaxPaymentsPerOrder} pagos registrados."
+        : RemainingPaymentSlots == 1
+            ? $"Pagos: {CurrentTotalPaymentCount} / {MaxPaymentsPerOrder} — el último pago debe liquidar el saldo restante."
+            : string.Empty;
+
+    public bool HasPaymentLimitNotice => !string.IsNullOrEmpty(PaymentLimitNotice);
 
     public ObservableCollection<CheckoutPaymentItem> Payments { get; } = new();
     public ObservableCollection<PaymentMethodDto> AvailableMethods { get; }
@@ -272,6 +318,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
     public bool CanAddPayment => SelectedMethod != null
         && !IsSalesLocked
+        && !IsPaymentLimitReached
         && !(IsCashOperationsLocked && SelectedMethod.IsCash)
         && ParseAmount(AmountBsSText) > 0m
         && ResolvePreviewRate() > 0m
@@ -992,6 +1039,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(RoundingAdjustment));
         OnPropertyChanged(nameof(HasCashRoundingAdjustment));
         OnPropertyChanged(nameof(RoundingAdjustmentDisplay));
+        OnPropertyChanged(nameof(MaxPaymentsPerOrder));
+        OnPropertyChanged(nameof(PersistedPaymentCount));
+        OnPropertyChanged(nameof(CurrentTotalPaymentCount));
+        OnPropertyChanged(nameof(RemainingPaymentSlots));
+        OnPropertyChanged(nameof(IsPaymentLimitReached));
+        OnPropertyChanged(nameof(PaymentLimitNotice));
+        OnPropertyChanged(nameof(HasPaymentLimitNotice));
         OnPropertyChanged(nameof(TotalUsdEffective));
         OnPropertyChanged(nameof(RemainingUsdEffective));
         OnPropertyChanged(nameof(HasValidPayments));
@@ -1143,6 +1197,13 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(RoundingAdjustment));
         OnPropertyChanged(nameof(HasCashRoundingAdjustment));
         OnPropertyChanged(nameof(RoundingAdjustmentDisplay));
+        OnPropertyChanged(nameof(MaxPaymentsPerOrder));
+        OnPropertyChanged(nameof(PersistedPaymentCount));
+        OnPropertyChanged(nameof(CurrentTotalPaymentCount));
+        OnPropertyChanged(nameof(RemainingPaymentSlots));
+        OnPropertyChanged(nameof(IsPaymentLimitReached));
+        OnPropertyChanged(nameof(PaymentLimitNotice));
+        OnPropertyChanged(nameof(HasPaymentLimitNotice));
         OnPropertyChanged(nameof(TotalAmountLocal));
         OnPropertyChanged(nameof(RemainingBalanceUsd));
         OnPropertyChanged(nameof(RemainingBalanceLocal));
@@ -1327,53 +1388,26 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             }
 
             IReadOnlyList<ChangeLegRequestDto>? changeLegs = null;
+            _changeFlowCompleted = false;
             if (!IsOverrideMode || IsFullLiquidation)
             {
-                var changeResolution = await ResolveChangeLegsForCompletionAsync();
+                var changeResolution = await ResolveChangeLegsForCompletionAsync(targetSale, rawPayments);
                 if (!changeResolution.Proceed)
                 {
                     // Cancelar el modal de vuelto deja la venta abierta y el estado intacto.
                     return;
                 }
 
+                // El modal ya cobró (callback ejecutado antes de cerrarse): no se cobra dos veces.
+                if (_changeFlowCompleted)
+                {
+                    return;
+                }
+
                 changeLegs = changeResolution.Legs;
             }
 
-            if (IsOverrideMode)
-            {
-                // 8.156 (CLEAN-05): la liquidación completa la define `preview.IsFullyPaid` del
-                // servidor; ya no hay umbral local sobre la deuda.
-                if (IsFullLiquidation)
-                {
-                    string fullKey = GetAttemptKey(targetSale, rawPayments, changeLegs);
-                    targetSale.RoundingAdjustment = RoundingAdjustment;
-                    int realId = await _salesService.CompleteSaleAsync(
-                        targetSale.Id, ResolvePreviewRate(), rawPayments,
-                        RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
-                        fullKey, _cts.Token, changeLegs);
-
-                    CompleteCheckoutSuccess(realId);
-                }
-                else
-                {
-                    // Un solo POST atómico: el lote completo comparte la clave del intento y un
-                    // timeout no deja abonos parciales duplicados ni huérfanos.
-                    string batchKey = GetAttemptKey(targetSale, rawPayments);
-                    var confirmed = await AddPaymentsBatchAsync(targetSale, rawPayments, batchKey);
-                    CompleteBatchPaymentSuccess(confirmed);
-                }
-            }
-            else
-            {
-                string cashKey = GetAttemptKey(targetSale, rawPayments, changeLegs);
-                _sale.RoundingAdjustment = RoundingAdjustment;
-                int realId = await _salesService.CompleteSaleAsync(
-                    _sale.Id, ResolvePreviewRate(), rawPayments,
-                    RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
-                    cashKey, _cts.Token, changeLegs);
-
-                CompleteCheckoutSuccess(realId);
-            }
+            await CompleteSaleWithLegsAsync(targetSale, rawPayments, changeLegs);
         }
         catch (System.OperationCanceledException)
         {
@@ -1424,6 +1458,96 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             _cts?.Dispose();
             _cts = null;
             IsProcessing = false;
+        }
+    }
+
+    private bool _changeFlowCompleted;
+
+    private async Task CompleteSaleWithLegsAsync(
+        SaleDto targetSale,
+        List<SalePaymentDto> rawPayments,
+        IReadOnlyList<ChangeLegRequestDto>? changeLegs)
+    {
+        var ct = _cts?.Token ?? System.Threading.CancellationToken.None;
+        if (IsOverrideMode)
+        {
+            // 8.156 (CLEAN-05): la liquidación completa la define `preview.IsFullyPaid` del
+            // servidor; ya no hay umbral local sobre la deuda.
+            if (IsFullLiquidation)
+            {
+                string fullKey = GetAttemptKey(targetSale, rawPayments, changeLegs);
+                targetSale.RoundingAdjustment = RoundingAdjustment;
+                int realId = await _salesService.CompleteSaleAsync(
+                    targetSale.Id, ResolvePreviewRate(), rawPayments,
+                    RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
+                    fullKey, ct, changeLegs);
+
+                CompleteCheckoutSuccess(realId);
+            }
+            else
+            {
+                // Un solo POST atómico: el lote completo comparte la clave del intento y un
+                // timeout no deja abonos parciales duplicados ni huérfanos.
+                string batchKey = GetAttemptKey(targetSale, rawPayments);
+                var confirmed = await AddPaymentsBatchAsync(targetSale, rawPayments, batchKey);
+                CompleteBatchPaymentSuccess(confirmed);
+            }
+        }
+        else
+        {
+            string cashKey = GetAttemptKey(targetSale, rawPayments, changeLegs);
+            _sale.RoundingAdjustment = RoundingAdjustment;
+            int realId = await _salesService.CompleteSaleAsync(
+                _sale.Id, ResolvePreviewRate(), rawPayments,
+                RoundingAdjustment, _userSession?.CurrentUser?.Id, IsPendingPickup,
+                cashKey, ct, changeLegs);
+
+            CompleteCheckoutSuccess(realId);
+        }
+    }
+
+    /// <summary>
+    /// Callback del modal de vuelto: cobra ANTES de cerrarlo. Devuelve null si el servidor
+    /// confirmó; el texto exacto del rechazo (400/409/423/red) si no, para mostrarlo inline.
+    /// </summary>
+    private async Task<string?> SubmitChangeLegsAsync(
+        SaleDto targetSale,
+        List<SalePaymentDto> rawPayments,
+        IReadOnlyList<ChangeLegRequestDto> legs)
+    {
+        try
+        {
+            await CompleteSaleWithLegsAsync(targetSale, rawPayments, legs);
+            _changeFlowCompleted = true;
+            return null;
+        }
+        catch (System.OperationCanceledException)
+        {
+            return "El proceso de cobro fue cancelado.";
+        }
+        catch (System.Net.Http.HttpRequestException ex)
+        {
+            // Resultado incierto: se conserva la clave para que el reintento reutilice el resultado.
+            return $"No se pudo contactar al servidor: {ex.Message}. Intente nuevamente.";
+        }
+        catch (System.Exception ex)
+        {
+            if (ex is SaleCheckoutUnprocessableException or SalesReturnUnprocessableException)
+            {
+                if (await TryReconcileCheckoutAsync(targetSale))
+                {
+                    _changeFlowCompleted = true;
+                    return null;
+                }
+            }
+
+            if (ex is SaleCheckoutUnprocessableException or SalesReturnUnprocessableException
+                || IsOperationalLockRejection(ex))
+            {
+                _attemptKey.Reset();
+            }
+
+            return ex.Message;
         }
     }
 

@@ -549,6 +549,15 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- CONTADOR / AVISO LÍMITE DE 20 PAGOS -->
+                    <Border Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1"
+                            CornerRadius="8" Padding="12,8" Margin="0,0,0,12"
+                            Visibility="{Binding HasPaymentLimitBanner, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{Binding PaymentLimitBannerText}"
+                                   AutomationProperties.AutomationId="CreditPayment_PaymentLimitBanner"
+                                   FontSize="12" FontWeight="SemiBold" Foreground="#334155" TextWrapping="Wrap"/>
+                    </Border>
+
                     <!-- BANDA 4: DATOS DEL ABONO -->
                     <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
                             CornerRadius="12" Padding="16,14" Margin="0,0,0,12">

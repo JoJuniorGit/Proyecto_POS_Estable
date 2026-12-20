@@ -95,6 +95,26 @@ public class SettingsService : ISettingsService
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<CheckoutToleranceSettingsDto> GetCheckoutTolerancesAsync()
+    {
+        try
+        {
+            return await _httpClient.GetFromJsonAsync<CheckoutToleranceSettingsDto>("api/settings/checkout-tolerances")
+                   ?? new CheckoutToleranceSettingsDto();
+        }
+        catch
+        {
+            return new CheckoutToleranceSettingsDto();
+        }
+    }
+
+    public async Task<CheckoutToleranceSettingsDto> SetCheckoutTolerancesAsync(CheckoutToleranceSettingsDto settings)
+    {
+        using var response = await _httpClient.PutAsJsonAsync("api/settings/checkout-tolerances", settings);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<CheckoutToleranceSettingsDto>() ?? settings;
+    }
+
     public async Task<ManualPriceOverridePolicyDto> GetManualPriceOverridePolicyAsync()
     {
         try

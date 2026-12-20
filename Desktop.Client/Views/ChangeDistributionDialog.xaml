@@ -61,6 +61,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Cabecera -->
@@ -84,7 +85,8 @@
         </Border>
 
         <!-- Cuerpo -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      IsEnabled="{Binding IsEditable}">
             <StackPanel Margin="20,16,20,16">
 
                 <!-- Resumen: Total vuelto / Asignado / Restante -->
@@ -137,7 +139,7 @@
                                       AutomationProperties.AutomationId="ChangeDistribution_MethodCombo"
                                       Style="{StaticResource SettingsComboBoxStyle}"/>
                         </Border>
-                        <TextBlock Text="No hay métodos de pago activos disponibles para este vuelto."
+                        <TextBlock Text="No hay métodos de pago activos habilitados para entregar vueltos."
                                    Style="{StaticResource SettingsHelperStyle}"
                                    Visibility="{Binding HasNoAvailableMethods, Converter={StaticResource BoolToVis}}"/>
 
@@ -255,8 +257,47 @@
             </StackPanel>
         </ScrollViewer>
 
+        <!-- Error inline del cobro (400/409/423/red): el modal permanece abierto -->
+        <StackPanel Grid.Row="2">
+            <Border Padding="20,9" BorderThickness="0,1,0,0"
+                    Visibility="{Binding HasToleranceNotice, Converter={StaticResource BoolToVis}}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="#EEF2FF"/>
+                        <Setter Property="BorderBrush" Value="#C7D2FE"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsToleranceNoticeError}" Value="True">
+                                <Setter Property="Background" Value="#FEF2F2"/>
+                                <Setter Property="BorderBrush" Value="#FECACA"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="{Binding ToleranceNoticeText}"
+                           AutomationProperties.AutomationId="ChangeDistribution_ToleranceNotice"
+                           FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="#4338CA"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsToleranceNoticeError}" Value="True">
+                                    <Setter Property="Foreground" Value="#B91C1C"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Border>
+            <Border Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="0,1,0,0" Padding="20,10"
+                    Visibility="{Binding HasSubmitError, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{Binding SubmitErrorMessage}"
+                           AutomationProperties.AutomationId="ChangeDistribution_SubmitError"
+                           FontSize="12.5" FontWeight="SemiBold" Foreground="#B91C1C" TextWrapping="Wrap"/>
+            </Border>
+        </StackPanel>
+
         <!-- Pie -->
-        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+        <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -266,8 +307,12 @@
                            FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"
                            TextWrapping="Wrap" Margin="0,0,12,0"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Procesando cobro…" FontSize="12" FontWeight="SemiBold" Foreground="#6D28D9"
+                               VerticalAlignment="Center" Margin="0,0,12,0"
+                               Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}"/>
                     <Button Content="Cancelar"
                             IsCancel="True"
+                            IsEnabled="{Binding IsEditable}"
                             Style="{StaticResource SettingsSecondaryButtonStyle}"
                             Height="40" MinWidth="92" Margin="0,0,8,0"/>
                     <Button Content="Confirmar vuelto y finalizar"

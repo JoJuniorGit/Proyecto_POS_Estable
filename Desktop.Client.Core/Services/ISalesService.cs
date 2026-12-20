@@ -357,6 +357,7 @@ public class CheckoutPreviewClientDto
 {
     public decimal TotalUSD { get; set; }
     public decimal TotalBsS { get; set; }
+    public decimal AppliedRate { get; set; }
     public decimal TotalPaidUSD { get; set; }
     public decimal TotalPaidBsS { get; set; }
     public decimal RemainingBalanceUSD { get; set; }
@@ -367,6 +368,14 @@ public class CheckoutPreviewClientDto
     public bool IsFullyPaid { get; set; }
     public bool AutoBsSChangeEnabled { get; set; } = true;
     public decimal CashBsSSettlementToleranceBsS { get; set; } = 1.00m;
+    public decimal SaleUnderpaymentToleranceBsS { get; set; } = 1.00m;
+    public decimal SaleOverpaymentToleranceBsS { get; set; } = 1.00m;
+    public decimal ChangeShortfallToleranceBsS { get; set; } = 1.00m;
+    public decimal ChangeOverpaymentToleranceBsS { get; set; } = 1.00m;
+    public bool ApplySaleTolerancesToElectronicMethods { get; set; }
+    public int CurrentPaymentCount { get; set; }
+    public int MaxPaymentsPerOrder { get; set; } = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
+    public int RemainingPaymentSlots { get; set; } = Core.Constants.PaymentLimits.MaxPaymentsPerOrder;
 }
 
 public class SaleHistoryDto

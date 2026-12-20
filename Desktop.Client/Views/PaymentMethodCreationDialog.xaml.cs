@@ -83,6 +83,8 @@ public partial class PaymentMethodCreationDialog : Window
             IsCash = isCash,
             RequiresReference = RequiresReferenceCheckBox.IsChecked == true,
             AllowsRefundPayout = AllowsRefundPayoutCheckBox.IsChecked == true,
+            AllowForChange = AllowForChangeCheckBox.IsChecked == true,
+            AllowForRefund = AllowForRefundCheckBox.IsChecked == true,
             Commission = hasPositiveCommission
                 ? new PaymentMethodCommissionClientDto
                 {
