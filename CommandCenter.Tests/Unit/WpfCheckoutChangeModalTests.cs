@@ -228,11 +228,11 @@ public class WpfCheckoutChangeModalTests
     }
 
     [Theory]
-    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
     [InlineData(true, false, true)]
     [InlineData(false, true, true)]
     [InlineData(false, false, true)]
-    public void ShouldOpenChangeDistributionModal_FollowsAutoSettingAndCurrencyRule(
+    public void ShouldOpenChangeDistributionModal_AlwaysReturnsTrue(
         bool autoBsSChangeEnabled,
         bool paymentsAreBsSOnly,
         bool expected)
@@ -258,7 +258,7 @@ public class WpfCheckoutChangeModalTests
         Assert.Equal(512.34m, DesktopMoneyParser.ParseOrZero(vm.AmountText));
         Assert.Equal("Bs.S", vm.SelectedMethodCurrencySymbol);
 
-        vm.ReferenceText = "REF-123";
+        vm.ReferenceText = "12345";
         vm.SelectedMethod = usd;
 
         Assert.Equal(string.Empty, vm.ReferenceText);
@@ -266,7 +266,7 @@ public class WpfCheckoutChangeModalTests
         Assert.Equal("$", vm.SelectedMethodCurrencySymbol);
         Assert.False(vm.IsReferenceRequired);
 
-        vm.ReferenceText = "USD-9";
+        vm.ReferenceText = "90009";
         vm.SelectedMethod = local;
 
         Assert.Equal(string.Empty, vm.ReferenceText);
@@ -302,7 +302,7 @@ public class WpfCheckoutChangeModalTests
 
         vm.SelectedMethod = pagoMovil;
         Assert.Equal(4750m, DesktopMoneyParser.ParseOrZero(vm.AmountText));
-        vm.ReferenceText = "  REF-123  ";
+        vm.ReferenceText = "  12345  ";
         vm.AmountText = "4750";
         Assert.True(vm.CanAddLeg);
         vm.AddLegCommand.Execute(null);
@@ -321,7 +321,7 @@ public class WpfCheckoutChangeModalTests
         Assert.Null(requests[0].ReferenceNumber);
         Assert.Equal(pagoMovil.Id, requests[1].PaymentMethodId);
         Assert.Equal(4750m, requests[1].Amount);
-        Assert.Equal("REF-123", requests[1].ReferenceNumber);
+        Assert.Equal("12345", requests[1].ReferenceNumber);
 
         bool? closedWith = null;
         vm.RequestClose += (_, confirmed) => closedWith = confirmed;
@@ -363,11 +363,11 @@ public class WpfCheckoutChangeModalTests
         Assert.False(vm.CanAddLeg);
         Assert.Contains("5", vm.ReferenceValidationMessage);
 
-        vm.ReferenceText = "  REF-99  ";
+        vm.ReferenceText = "  99999  ";
         Assert.True(vm.CanAddLeg);
         vm.AddLegCommand.Execute(null);
         var requiredLeg = Assert.Single(vm.Legs);
-        Assert.Equal("REF-99", requiredLeg.ReferenceNumber);
+        Assert.Equal("99999", requiredLeg.ReferenceNumber);
 
         vm.SelectedMethod = optional;
         Assert.False(vm.IsReferenceRequired);
@@ -375,12 +375,12 @@ public class WpfCheckoutChangeModalTests
         vm.ReferenceText = string.Empty;
         Assert.Null(vm.ReferenceValidationMessage);
         Assert.True(vm.CanAddLeg);
-        vm.ReferenceText = "  OPT-1  ";
+        vm.ReferenceText = "  77777  ";
         Assert.True(vm.CanAddLeg);
         vm.AddLegCommand.Execute(null);
 
         Assert.Equal(2, vm.Legs.Count);
-        Assert.Equal("OPT-1", vm.Legs[1].ReferenceNumber);
+        Assert.Equal("77777", vm.Legs[1].ReferenceNumber);
     }
 
     [Theory]
@@ -547,12 +547,19 @@ public class WpfCheckoutChangeModalTests
     }
 
     [Fact]
-    public async Task Checkout_AutoEnabled_BsSOnlyWithChange_SkipsModal_AndCompletesWithNullChangeLegs()
+    public async Task Checkout_AutoEnabled_BsSOnlyWithChange_OpensModal_AndSendsReturnedLegsToCompleteSale()
     {
         var sales = new Mock<ISalesService>();
         var dialog = new Mock<IDialogService>();
         var local = MakeMethod(1, "Efectivo Bs.S", true, "VES");
+        var expectedLegs = new List<ChangeLegRequestDto>
+        {
+            new() { PaymentMethodId = local.Id, Amount = 100m }
+        };
         IReadOnlyList<ChangeLegRequestDto>? capturedLegs = null;
+        dialog.Setup(d => d.ShowChangeDistributionDialogAsync(It.IsAny<ChangeDistributionViewModel>()))
+            .Callback<ChangeDistributionViewModel>(vm => Assert.True(vm.PaymentsAreBsSOnly))
+            .ReturnsAsync(expectedLegs);
         sales.Setup(s => s.CompleteSaleAsync(
                 It.IsAny<int>(), It.IsAny<decimal>(), It.IsAny<IEnumerable<SalePaymentDto>>(),
                 It.IsAny<decimal>(), It.IsAny<int?>(), It.IsAny<bool>(), It.IsAny<string?>(),
@@ -573,8 +580,8 @@ public class WpfCheckoutChangeModalTests
 
         await vm.FinalizeSaleCommand.ExecuteAsync(null);
 
-        Assert.Null(capturedLegs);
-        dialog.Verify(d => d.ShowChangeDistributionDialogAsync(It.IsAny<ChangeDistributionViewModel>()), Times.Never);
+        Assert.Equal(expectedLegs, capturedLegs);
+        dialog.Verify(d => d.ShowChangeDistributionDialogAsync(It.IsAny<ChangeDistributionViewModel>()), Times.Once);
         dialog.Verify(d => d.CloseCurrentModal(321), Times.Once);
     }
 
@@ -587,7 +594,7 @@ public class WpfCheckoutChangeModalTests
         var pagoMovil = MakeMethod(2, "Pago Móvil", false, "VES", requiresReference: true);
         var expectedLegs = new List<ChangeLegRequestDto>
         {
-            new() { PaymentMethodId = local.Id, Amount = 100m, ReferenceNumber = "REF-100" }
+            new() { PaymentMethodId = local.Id, Amount = 100m, ReferenceNumber = "10010" }
         };
         ChangeDistributionViewModel? capturedDialogVm = null;
         dialog.Setup(d => d.ShowChangeDistributionDialogAsync(It.IsAny<ChangeDistributionViewModel>()))
@@ -621,7 +628,7 @@ public class WpfCheckoutChangeModalTests
         var leg = Assert.Single(capturedLegs!);
         Assert.Equal(local.Id, leg.PaymentMethodId);
         Assert.Equal(100m, leg.Amount);
-        Assert.Equal("REF-100", leg.ReferenceNumber);
+        Assert.Equal("10010", leg.ReferenceNumber);
         dialog.Verify(d => d.CloseCurrentModal(401), Times.Once);
     }
 
@@ -675,7 +682,7 @@ public class WpfCheckoutChangeModalTests
         var legs = new List<ChangeLegRequestDto>
         {
             new() { PaymentMethodId = usd.Id, Amount = 1m, ReferenceNumber = null },
-            new() { PaymentMethodId = local.Id, Amount = 50m, ReferenceNumber = "REF-50" }
+            new() { PaymentMethodId = local.Id, Amount = 50m, ReferenceNumber = "50050" }
         };
         int dialogCalls = 0;
         dialog.Setup(d => d.ShowChangeDistributionDialogAsync(It.IsAny<ChangeDistributionViewModel>()))
@@ -732,11 +739,11 @@ public class WpfCheckoutChangeModalTests
         var usd = MakeMethod(2, "Efectivo USD", true, "USD");
         var legsA = new List<ChangeLegRequestDto>
         {
-            new() { PaymentMethodId = local.Id, Amount = 100m, ReferenceNumber = "REF-A" }
+            new() { PaymentMethodId = local.Id, Amount = 100m, ReferenceNumber = "11111" }
         };
         var legsB = new List<ChangeLegRequestDto>
         {
-            new() { PaymentMethodId = local.Id, Amount = 100m, ReferenceNumber = "REF-B" }
+            new() { PaymentMethodId = local.Id, Amount = 100m, ReferenceNumber = "22222" }
         };
         var batches = new Queue<IReadOnlyList<ChangeLegRequestDto>>(new IReadOnlyList<ChangeLegRequestDto>[] { legsA, legsB });
         dialog.Setup(d => d.ShowChangeDistributionDialogAsync(It.IsAny<ChangeDistributionViewModel>()))
@@ -1016,7 +1023,7 @@ public class WpfCheckoutChangeModalTests
                 ChangeLegs = new List<SaleChangeLegDto>
                 {
                     new() { MethodName = "Efectivo USD", CurrencyCode = "USD", AmountBsS = 50m, AmountUSD = 1m, IsCash = true },
-                    new() { MethodName = "Pago Móvil", CurrencyCode = "VES", AmountBsS = 50m, AmountUSD = 1m, Reference = " PM-1 ", IsCash = false }
+                    new() { MethodName = "Pago Móvil", CurrencyCode = "VES", AmountBsS = 50m, AmountUSD = 1m, Reference = " 31313 ", IsCash = false }
                 },
                 TotalChangeBsS = 100m,
                 TotalChangeUSD = 2m
@@ -1034,7 +1041,7 @@ public class WpfCheckoutChangeModalTests
             Assert.Equal("Efectivo", model.ChangeLegs[0].MethodTypeLabel);
             Assert.Null(model.ChangeLegs[0].Reference);
             Assert.Equal("Bs.S 50,00", model.ChangeLegs[1].AmountFormatted);
-            Assert.Equal("PM-1", model.ChangeLegs[1].Reference);
+            Assert.Equal("31313", model.ChangeLegs[1].Reference);
             Assert.Equal("Electrónico", model.ChangeLegs[1].MethodTypeLabel);
 
             var plain = OrderDetailProjection.FromCompletedSale(new SaleHistoryDto { Status = "Completed" });
@@ -1058,12 +1065,12 @@ public class WpfCheckoutChangeModalTests
             TotalBsS = 500m,
             Payments = new List<PaymentDetailDto>
             {
-                new() { MethodName = "Efectivo USD", AmountBsS = 600m, Reference = "REF-USD" }
+                new() { MethodName = "Efectivo USD", AmountBsS = 600m, Reference = "44444" }
             },
             ChangeLegs = new List<SaleChangeLegDto>
             {
                 new() { MethodName = "Efectivo USD", CurrencyCode = "USD", AmountBsS = 50m, AmountUSD = 1m, IsCash = true },
-                new() { MethodName = "Pago Móvil", CurrencyCode = "VES", AmountBsS = 50m, AmountUSD = 1m, Reference = "PM-1", IsCash = false }
+                new() { MethodName = "Pago Móvil", CurrencyCode = "VES", AmountBsS = 50m, AmountUSD = 1m, Reference = "31313", IsCash = false }
             },
             TotalChangeBsS = 100m,
             TotalChangeUSD = 2m
@@ -1098,7 +1105,7 @@ public class WpfCheckoutChangeModalTests
         Assert.Equal("Efectivo USD", model.ChangeLegs[0].MethodName);
         Assert.Equal("Efectivo", model.ChangeLegs[0].MethodTypeLabel);
         Assert.Equal("Pago Móvil", model.ChangeLegs[1].MethodName);
-        Assert.Equal("PM-1", model.ChangeLegs[1].Reference);
+        Assert.Equal("31313", model.ChangeLegs[1].Reference);
         Assert.Equal("Electrónico", model.ChangeLegs[1].MethodTypeLabel);
     }
 

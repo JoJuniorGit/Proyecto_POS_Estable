@@ -310,7 +310,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 return $"El método de pago '{SelectedMethod!.Name}' requiere un número de referencia.";
             }
 
-            return PaymentReferenceRules.MeetsMinimumLength(CurrentReference)
+            return PaymentReferenceRules.IsValidReference(CurrentReference)
                 ? null
                 : PaymentReferenceRules.MinimumLengthMessageFor(SelectedMethod!.Name);
         }

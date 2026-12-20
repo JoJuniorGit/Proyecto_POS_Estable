@@ -96,7 +96,7 @@ public partial class CheckoutViewModel
             ShowWarning("Referencia Requerida", $"El método de pago '{SelectedMethod.Name}' requiere un número de referencia.");
             return;
         }
-        if (SelectedMethod.RequiresReference && !PaymentReferenceRules.MeetsMinimumLength(reference))
+        if (SelectedMethod.RequiresReference && !PaymentReferenceRules.IsValidReference(reference))
         {
             ShowWarning("Referencia Requerida", PaymentReferenceRules.MinimumLengthMessageFor(SelectedMethod.Name));
             return;
@@ -274,12 +274,7 @@ public partial class CheckoutViewModel
             return (true, null);
         }
 
-        bool autoEnabled = _preview?.AutoBsSChangeEnabled ?? true;
         bool paymentsAreBsSOnly = PaymentsAreBsSOnly;
-        if (!ChangeDistributionViewModel.ShouldOpenChangeDistributionModal(autoEnabled, paymentsAreBsSOnly))
-        {
-            return (true, null);
-        }
 
         if (_dialogService == null)
         {

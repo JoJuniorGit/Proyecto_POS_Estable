@@ -845,7 +845,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         if (dialogRes is { Success: true } res)
         {
             string? reference = PaymentReferenceRules.Normalize(res.ReferenceNumber);
-            if (defaultMethod?.RequiresReference == true && !PaymentReferenceRules.MeetsMinimumLength(reference))
+            if (defaultMethod?.RequiresReference == true && !PaymentReferenceRules.IsValidReference(reference))
             {
                 _dialogService.ShowWarning(
                     "Referencia Requerida",
@@ -929,7 +929,7 @@ public partial class CashDrawerViewModel : ObservableObject, IDisposable, ISessi
         if (dialogRes is { Success: true } res)
         {
             string? reference = PaymentReferenceRules.Normalize(res.ReferenceNumber);
-            if (defaultMethod?.RequiresReference == true && !PaymentReferenceRules.MeetsMinimumLength(reference))
+            if (defaultMethod?.RequiresReference == true && !PaymentReferenceRules.IsValidReference(reference))
             {
                 _dialogService.ShowWarning(
                     "Referencia Requerida",

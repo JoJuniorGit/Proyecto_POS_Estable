@@ -1037,6 +1037,8 @@
                             <TextBlock Text="Número de referencia *" Style="{StaticResource FieldLabelStyle}"/>
                             <Border Style="{StaticResource FieldFrameStyle}" Width="280" HorizontalAlignment="Left">
                                 <TextBox Text="{Binding RefundReferenceNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+                                         behaviors:NumericInputBehavior.IsEnabled="True"
+                                         behaviors:NumericInputBehavior.Kind="Integer"
                                          Style="{StaticResource CleanTextBoxStyle}"
                                          ToolTip="Obligatorio para el método de devolución seleccionado"
                                          AutomationProperties.AutomationId="RefundReferenceNumberTextBox"/>

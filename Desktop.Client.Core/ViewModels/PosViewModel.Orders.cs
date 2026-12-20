@@ -586,7 +586,7 @@ public partial class PosViewModel
             {
                 formattedMessage = $"¡Venta a crédito completada! Factura N° {realInvoice:D5} emitida; " +
                     $"saldo financiado USD {financedUsd:N2}.";
-                receiptActionLabel = "Guardar Comprobante de Crédito";
+                receiptActionLabel = "Guardar Comprobante";
             }
             else
             {

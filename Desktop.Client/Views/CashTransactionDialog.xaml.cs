@@ -131,7 +131,7 @@ public partial class CashTransactionDialog : UserControl
             ReferenceBox.Focus();
             return;
         }
-        if (RequiresReference && !PaymentReferenceRules.MeetsMinimumLength(reference))
+        if (RequiresReference && !PaymentReferenceRules.IsValidReference(reference))
         {
             ShowReferenceError(PaymentReferenceRules.MinimumLengthMessageFor(PaymentMethodName));
             ReferenceBox.Focus();

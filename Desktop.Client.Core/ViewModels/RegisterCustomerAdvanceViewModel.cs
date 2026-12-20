@@ -164,7 +164,7 @@ public partial class RegisterCustomerAdvanceViewModel : ObservableObject, IDispo
             if (ParsedAmount <= 0m) return "Ingrese un monto mayor a cero.";
             if (RequiresReference && string.IsNullOrWhiteSpace(PaymentReference))
                 return $"El método de pago '{SelectedMethod.Name}' requiere un número de referencia.";
-            if (RequiresReference && !PaymentReferenceRules.MeetsMinimumLength(PaymentReference))
+            if (RequiresReference && !PaymentReferenceRules.IsValidReference(PaymentReference))
                 return PaymentReferenceRules.MinimumLengthMessageFor(SelectedMethod.Name);
             return null;
         }

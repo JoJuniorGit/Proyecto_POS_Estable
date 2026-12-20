@@ -153,6 +153,33 @@ public partial class ChangeDistributionViewModel : ObservableObject
 
     public string RemainingUsdDisplay => CurrencyDisplay.FormatPrimary(RemainingUsd);
 
+    public bool HasAssignedAmount => AssignedBsS > 0m;
+
+    public double CoverageProgressPercent => TotalChangeBsS <= 0m
+        ? (Legs.Count > 0 ? 100d : 0d)
+        : Math.Clamp((double)(AssignedBsS / TotalChangeBsS) * 100d, 0d, 100d);
+
+    /// <summary>Estado visual semántico del restante: Pending (ámbar), Covered (esmeralda) u Over (rojo).</summary>
+    public string CoverageState
+    {
+        get
+        {
+            if (DiffBsS > ChangeOverpaymentToleranceBsS)
+            {
+                return "Over";
+            }
+
+            if ((TotalChangeBsS <= 0m || Legs.Count > 0)
+                && DiffBsS >= -ChangeShortfallToleranceBsS
+                && DiffBsS <= ChangeOverpaymentToleranceBsS)
+            {
+                return "Covered";
+            }
+
+            return "Pending";
+        }
+    }
+
     private PaymentMethodDto? _selectedMethod;
     public PaymentMethodDto? SelectedMethod
     {
@@ -513,6 +540,9 @@ public partial class ChangeDistributionViewModel : ObservableObject
         OnPropertyChanged(nameof(RemainingUsd));
         OnPropertyChanged(nameof(RemainingBsSDisplay));
         OnPropertyChanged(nameof(RemainingUsdDisplay));
+        OnPropertyChanged(nameof(HasAssignedAmount));
+        OnPropertyChanged(nameof(CoverageProgressPercent));
+        OnPropertyChanged(nameof(CoverageState));
         OnPropertyChanged(nameof(AmountValidationMessage));
         OnPropertyChanged(nameof(ValidationMessage));
         OnPropertyChanged(nameof(ShowAmountValidationMessage));
@@ -525,9 +555,9 @@ public partial class ChangeDistributionViewModel : ObservableObject
     private static bool IsUsdMethod(PaymentMethodDto? method)
         => IsUsdCurrencyCode(ResolveMethodCurrencyCode(method));
 
-    /// <summary>S2/S4: el modal solo se omite con el automatismo activo y tenders 100% Bs.S.</summary>
+    /// <summary>El modal se abre siempre que exista vuelto por entregar, incluso en moneda local.</summary>
     public static bool ShouldOpenChangeDistributionModal(bool autoBsSChangeEnabled, bool paymentsAreBsSOnly)
-        => !autoBsSChangeEnabled || !paymentsAreBsSOnly;
+        => true;
 
     /// <summary>
     /// Moneda del método: usa la almacenada cuando es ISO válido (misma prioridad que el backend)

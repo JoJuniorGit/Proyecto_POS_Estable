@@ -869,6 +869,8 @@
                                     Style="{StaticResource CheckoutInputBorderStyle}" Height="38"
                                     Margin="0,10,0,0">
                                 <TextBox Text="{Binding CurrentReference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="100"
+                                         behaviors:NumericInputBehavior.IsEnabled="True"
+                                         behaviors:NumericInputBehavior.Kind="Integer"
                                          AutomationProperties.AutomationId="Checkout_ReferenceInput"
                                          materialDesign:HintAssist.Hint="N° de referencia (obligatorio)"
                                          ToolTip="{Binding ReferencePlaceholder}"

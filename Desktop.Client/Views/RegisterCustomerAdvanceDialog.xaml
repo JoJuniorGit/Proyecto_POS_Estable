@@ -746,6 +746,8 @@
                                     </Grid.ColumnDefinitions>
                                     <Grid Grid.Column="0">
                                         <TextBox x:Name="ReferenceInputBox" MaxLength="100"
+                                                 behaviors:NumericInputBehavior.IsEnabled="True"
+                                                 behaviors:NumericInputBehavior.Kind="Integer"
                                                  Text="{Binding PaymentReference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  AutomationProperties.AutomationId="RegisterAdvance_ReferenceInput"
                                                  ToolTip="{Binding ReferencePlaceholder}"

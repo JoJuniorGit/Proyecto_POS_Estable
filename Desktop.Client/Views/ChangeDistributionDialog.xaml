@@ -10,12 +10,13 @@
         d:DataContext="{d:DesignInstance Type=vm:ChangeDistributionViewModel}"
         Title="Distribuir vuelto"
         Width="640"
-        Height="680"
-        MinHeight="560"
+        SizeToContent="Height"
+        MinHeight="440"
+        MaxHeight="740"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
-        Background="#FFFFFF"
+        Background="#F6F7FB"
         FontFamily="{DynamicResource MaterialDesignFont}"
         TextElement.FontSize="13"
         TextElement.Foreground="#0F172A"
@@ -31,7 +32,7 @@
             </ResourceDictionary.MergedDictionaries>
 
             <Style x:Key="SummaryCaptionStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="10.5"/>
+                <Setter Property="FontSize" Value="10"/>
                 <Setter Property="FontWeight" Value="Bold"/>
                 <Setter Property="Foreground" Value="#64748B"/>
             </Style>
@@ -46,12 +47,170 @@
             </Style>
 
             <Style x:Key="SummarySubValueStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="11.5"/>
+                <Setter Property="FontSize" Value="11"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Foreground" Value="#64748B"/>
                 <Setter Property="Margin" Value="0,1,0,0"/>
                 <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
                 <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
+
+            <Style x:Key="VioletActionButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="#7C3AED"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="Padding" Value="16,0"/>
+                <Setter Property="FontSize" Value="12.5"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="ActionBorder"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="8"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="ActionBorder" Property="Background" Value="#6D28D9"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="ActionBorder" Property="Background" Value="#5B21B6"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="ActionBorder" Property="Background" Value="#E2E8F0"/>
+                                    <Setter Property="Foreground" Value="#94A3B8"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="CloseIconButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Foreground" Value="#64748B"/>
+                <Setter Property="Width" Value="30"/>
+                <Setter Property="Height" Value="30"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="CloseBorder" Background="{TemplateBinding Background}"
+                                    CornerRadius="7" SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="CloseBorder" Property="Background" Value="#F1F5F9"/>
+                                    <Setter Property="Foreground" Value="#0F172A"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="CloseBorder" Property="Background" Value="#E2E8F0"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.4"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- Local template so IsMouseOver overrides the base icon trigger and reliably shows red hover. -->
+            <Style x:Key="RemoveLegButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Foreground" Value="#94A3B8"/>
+                <Setter Property="Width" Value="28"/>
+                <Setter Property="Height" Value="28"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="RemoveBorder" Background="{TemplateBinding Background}"
+                                    CornerRadius="6" SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="RemoveBorder" Property="Background" Value="#FEE2E2"/>
+                                    <Setter Property="Foreground" Value="#DC2626"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="RemoveBorder" Property="Background" Value="#FECACA"/>
+                                    <Setter Property="Foreground" Value="#B91C1C"/>
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.4"/>
+                                    <Setter Property="Cursor" Value="Arrow"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <Style x:Key="AmountFieldFrameStyle" TargetType="Border">
+                <Setter Property="Background" Value="#FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="8"/>
+                <Setter Property="Height" Value="40"/>
+                <Setter Property="SnapsToDevicePixels" Value="True"/>
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter Property="BorderBrush" Value="#7C3AED"/>
+                        <Setter Property="BorderThickness" Value="1.5"/>
+                    </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Opacity" Value="0.6"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+
+            <Style x:Key="CoverageProgressBarStyle" TargetType="ProgressBar">
+                <Setter Property="Height" Value="4"/>
+                <Setter Property="Minimum" Value="0"/>
+                <Setter Property="Maximum" Value="100"/>
+                <Setter Property="Background" Value="#E2E8F0"/>
+                <Setter Property="Foreground" Value="#F59E0B"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ProgressBar">
+                            <Grid x:Name="TemplateRoot" SnapsToDevicePixels="True">
+                                <Border x:Name="PART_Track"
+                                        Background="{TemplateBinding Background}"
+                                        CornerRadius="2"/>
+                                <Border x:Name="PART_Indicator"
+                                        HorizontalAlignment="Left"
+                                        Background="{TemplateBinding Foreground}"
+                                        CornerRadius="2"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding CoverageState}" Value="Covered">
+                        <Setter Property="Foreground" Value="#10B981"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding CoverageState}" Value="Over">
+                        <Setter Property="Foreground" Value="#EF4444"/>
+                    </DataTrigger>
+                </Style.Triggers>
             </Style>
         </ResourceDictionary>
     </Window.Resources>
@@ -70,26 +229,36 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Border Width="36" Height="36" CornerRadius="9" Background="#F5F3FF"
                         BorderBrush="#DDD6FE" BorderThickness="1" VerticalAlignment="Center">
                     <materialDesign:PackIcon Kind="CashMultiple" Width="18" Height="18"
-                                             Foreground="#6D28D9" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                             Foreground="#7C3AED" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
-                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
                     <TextBlock Text="Distribuir vuelto" FontSize="16" FontWeight="Bold" Foreground="#0F172A"/>
-                    <TextBlock Text="Asigne cómo se entrega el vuelto al cliente antes de finalizar el cobro."
+                    <TextBlock Text="Asigne cómo se entrega el vuelto antes de finalizar el cobro."
                                FontSize="12" Foreground="#64748B" Margin="0,2,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
+                <Button Grid.Column="2"
+                        IsCancel="True"
+                        IsEnabled="{Binding IsEditable}"
+                        Style="{StaticResource CloseIconButtonStyle}"
+                        VerticalAlignment="Center"
+                        ToolTip="Cerrar"
+                        AutomationProperties.Name="Cerrar ventana de distribución de vuelto">
+                    <materialDesign:PackIcon Kind="Close" Width="17" Height="17"/>
+                </Button>
             </Grid>
         </Border>
 
         <!-- Cuerpo -->
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                      IsEnabled="{Binding IsEditable}">
+                      Background="#F6F7FB" IsEnabled="{Binding IsEditable}">
             <StackPanel Margin="20,16,20,16">
 
-                <!-- Resumen: Total vuelto / Asignado / Restante -->
+                <!-- Resumen KPI: Total vuelto / Asignado / Restante -->
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -99,7 +268,8 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
+                    <!-- Total vuelto (neutro) -->
+                    <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
                             CornerRadius="10" Padding="12,10">
                         <StackPanel>
                             <TextBlock Text="TOTAL VUELTO" Style="{StaticResource SummaryCaptionStyle}"/>
@@ -108,82 +278,231 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Column="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                            CornerRadius="10" Padding="12,10">
+                    <!-- Asignado (tinte violeta si > 0) -->
+                    <Border Grid.Column="2" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#FFFFFF"/>
+                                <Setter Property="BorderBrush" Value="#E2E8F0"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasAssignedAmount}" Value="True">
+                                        <Setter Property="Background" Value="#F5F3FF"/>
+                                        <Setter Property="BorderBrush" Value="#DDD6FE"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
                         <StackPanel>
-                            <TextBlock Text="ASIGNADO" Style="{StaticResource SummaryCaptionStyle}"/>
-                            <TextBlock Text="{Binding AssignedBsSDisplay}" Style="{StaticResource SummaryValueStyle}"/>
-                            <TextBlock Text="{Binding AssignedUsdDisplay}" Style="{StaticResource SummarySubValueStyle}"/>
+                            <TextBlock Text="ASIGNADO">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SummaryCaptionStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasAssignedAmount}" Value="True">
+                                                <Setter Property="Foreground" Value="#7C3AED"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding AssignedBsSDisplay}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SummaryValueStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasAssignedAmount}" Value="True">
+                                                <Setter Property="Foreground" Value="#5B21B6"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding AssignedUsdDisplay}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SummarySubValueStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasAssignedAmount}" Value="True">
+                                                <Setter Property="Foreground" Value="#7C3AED"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Column="4" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1"
-                            CornerRadius="10" Padding="12,10">
+                    <!-- Restante (semántico: ámbar pendiente, esmeralda cubierto, rojo sobrepasado) -->
+                    <Border Grid.Column="4" BorderThickness="1" CornerRadius="10" Padding="12,10">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#FFFBEB"/>
+                                <Setter Property="BorderBrush" Value="#FDE68A"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CoverageState}" Value="Covered">
+                                        <Setter Property="Background" Value="#ECFDF5"/>
+                                        <Setter Property="BorderBrush" Value="#A7F3D0"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding CoverageState}" Value="Over">
+                                        <Setter Property="Background" Value="#FEF2F2"/>
+                                        <Setter Property="BorderBrush" Value="#FECACA"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
                         <StackPanel>
-                            <TextBlock Text="RESTANTE" Style="{StaticResource SummaryCaptionStyle}"/>
-                            <TextBlock Text="{Binding RemainingBsSDisplay}" Style="{StaticResource SummaryValueStyle}"/>
-                            <TextBlock Text="{Binding RemainingUsdDisplay}" Style="{StaticResource SummarySubValueStyle}"/>
+                            <TextBlock Text="RESTANTE">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SummaryCaptionStyle}">
+                                        <Setter Property="Foreground" Value="#B45309"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CoverageState}" Value="Covered">
+                                                <Setter Property="Foreground" Value="#047857"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CoverageState}" Value="Over">
+                                                <Setter Property="Foreground" Value="#B91C1C"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding RemainingBsSDisplay}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SummaryValueStyle}">
+                                        <Setter Property="Foreground" Value="#92400E"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CoverageState}" Value="Covered">
+                                                <Setter Property="Foreground" Value="#065F46"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CoverageState}" Value="Over">
+                                                <Setter Property="Foreground" Value="#991B1B"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding RemainingUsdDisplay}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SummarySubValueStyle}">
+                                        <Setter Property="Foreground" Value="#B45309"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CoverageState}" Value="Covered">
+                                                <Setter Property="Foreground" Value="#059669"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CoverageState}" Value="Over">
+                                                <Setter Property="Foreground" Value="#DC2626"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </StackPanel>
                     </Border>
                 </Grid>
 
-                <!-- Captura de pata de vuelto -->
-                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
-                        CornerRadius="10" Padding="16,14" Margin="0,14,0,0">
-                    <StackPanel>
-                        <TextBlock Text="Método de entrega" Style="{StaticResource SettingsFormLabelStyle}"/>
-                        <Border Style="{StaticResource SettingsFieldFrameStyle}">
-                            <ComboBox ItemsSource="{Binding Methods}"
-                                      SelectedItem="{Binding SelectedMethod, Mode=TwoWay}"
-                                      DisplayMemberPath="Name"
-                                      AutomationProperties.AutomationId="ChangeDistribution_MethodCombo"
-                                      Style="{StaticResource SettingsComboBoxStyle}"/>
-                        </Border>
-                        <TextBlock Text="No hay métodos de pago activos habilitados para entregar vueltos."
-                                   Style="{StaticResource SettingsHelperStyle}"
-                                   Visibility="{Binding HasNoAvailableMethods, Converter={StaticResource BoolToVis}}"/>
+                <!-- Barra de progreso fina de cobertura (4px) -->
+                <ProgressBar Value="{Binding CoverageProgressPercent, Mode=OneWay}"
+                             Style="{StaticResource CoverageProgressBarStyle}"
+                             Margin="0,10,0,0"/>
 
-                        <Grid Margin="0,12,0,0">
+                <!-- Aviso USD compacto en tira delgada cuando hay patas en USD -->
+                <Border Margin="0,10,0,0" Padding="10,7" CornerRadius="8"
+                        Background="#F5F3FF" BorderBrush="#DDD6FE" BorderThickness="1"
+                        Visibility="{Binding HasUsdLeg, Converter={StaticResource BoolToVis}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <materialDesign:PackIcon Grid.Column="0" Kind="CurrencyUsd" Width="15" Height="15"
+                                                 Foreground="#7C3AED" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        <TextBlock Grid.Column="1"
+                                   Text="Incluye entrega en divisas (USD): verifique los billetes antes de finalizar."
+                                   FontSize="11.5" FontWeight="SemiBold" Foreground="#5B21B6"
+                                   TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </Grid>
+                </Border>
+
+                <!-- Captura de pata de vuelto en 1 fila (1.4*, 1*, Auto, altura 40px) -->
+                <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+                        CornerRadius="12" Padding="14" Margin="0,12,0,0">
+                    <StackPanel>
+                        <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="1.4*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="1*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0">
+                                <TextBlock Text="Método de entrega" Style="{StaticResource SettingsFormLabelStyle}"/>
+                                <Border Style="{StaticResource SettingsFieldFrameStyle}" Background="#FFFFFF">
+                                    <ComboBox ItemsSource="{Binding Methods}"
+                                              SelectedItem="{Binding SelectedMethod, Mode=TwoWay}"
+                                              DisplayMemberPath="Name"
+                                              AutomationProperties.AutomationId="ChangeDistribution_MethodCombo"
+                                              Style="{StaticResource SettingsComboBoxStyle}"/>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
                                 <TextBlock Text="Monto" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                <Border Style="{StaticResource SettingsFieldFrameStyle}">
+                                <Border Style="{StaticResource AmountFieldFrameStyle}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{Binding SelectedMethodCurrencySymbol}"
-                                                   FontSize="12" FontWeight="Bold" Foreground="#475569"
-                                                   Margin="10,0,4,0" VerticalAlignment="Center"/>
+                                        <Border Grid.Column="0"
+                                                Background="#F8FAFC"
+                                                BorderBrush="#E2E8F0"
+                                                BorderThickness="0,0,1,0"
+                                                CornerRadius="7,0,0,7"
+                                                MinWidth="44"
+                                                Padding="8,0">
+                                            <TextBlock Text="{Binding SelectedMethodCurrencySymbol}"
+                                                       FontSize="11.5" FontWeight="Bold" Foreground="#475569"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
                                         <TextBox Grid.Column="1"
                                                  Text="{Binding AmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  behaviors:DecimalCentsBehavior.IsEnabled="True"
                                                  AutomationProperties.AutomationId="ChangeDistribution_AmountInput"
                                                  Style="{StaticResource SettingsTextBoxStyle}"
                                                  FontSize="14" FontWeight="SemiBold"
-                                                 HorizontalContentAlignment="Right" Padding="0,0,10,0"/>
+                                                 Typography.NumeralAlignment="Tabular"
+                                                 HorizontalContentAlignment="Right" Padding="6,0,10,0"/>
                                     </Grid>
                                 </Border>
                             </StackPanel>
 
-                            <StackPanel Grid.Column="2"
-                                        Visibility="{Binding IsReferenceRequired, Converter={StaticResource BoolToVis}}">
-                                <TextBlock Text="Referencia" Style="{StaticResource SettingsFormLabelStyle}"/>
-                                <Border Style="{StaticResource SettingsFieldFrameStyle}">
-                                    <TextBox Text="{Binding ReferenceText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                             AutomationProperties.AutomationId="ChangeDistribution_ReferenceInput"
-                                             ToolTip="{Binding ReferencePlaceholder}"
-                                             Style="{StaticResource SettingsTextBoxStyle}"
-                                             MaxLength="100"/>
-                                </Border>
-                            </StackPanel>
+                            <Button Grid.Column="4"
+                                    Content="+ Agregar"
+                                    Command="{Binding AddLegCommand}"
+                                    AutomationProperties.AutomationId="ChangeDistribution_AddLegButton"
+                                    Style="{StaticResource VioletActionButtonStyle}"
+                                    VerticalAlignment="Bottom"
+                                    Height="40"
+                                    Padding="16,0"/>
                         </Grid>
+
+                        <TextBlock Text="No hay métodos de pago activos habilitados para entregar vueltos."
+                                   Style="{StaticResource SettingsHelperStyle}"
+                                   Visibility="{Binding HasNoAvailableMethods, Converter={StaticResource BoolToVis}}"/>
+
+                        <!-- Referencia (solo cuando el método la requiere) -->
+                        <StackPanel Margin="0,10,0,0"
+                                    Visibility="{Binding IsReferenceRequired, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Referencia" Style="{StaticResource SettingsFormLabelStyle}"/>
+                            <Border Style="{StaticResource SettingsFieldFrameStyle}" Background="#FFFFFF">
+                                <TextBox Text="{Binding ReferenceText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         behaviors:NumericInputBehavior.IsEnabled="True"
+                                         behaviors:NumericInputBehavior.Kind="Integer"
+                                         AutomationProperties.AutomationId="ChangeDistribution_ReferenceInput"
+                                         ToolTip="{Binding ReferencePlaceholder}"
+                                         Style="{StaticResource SettingsTextBoxStyle}"
+                                         MaxLength="100"/>
+                            </Border>
+                        </StackPanel>
 
                         <TextBlock Text="{Binding ReferenceValidationMessage}"
                                    Visibility="{Binding ShowReferenceValidationMessage, Converter={StaticResource BoolToVis}}"
@@ -191,69 +510,124 @@
                         <TextBlock Text="{Binding AmountValidationMessage}"
                                    Visibility="{Binding ShowAmountValidationMessage, Converter={StaticResource BoolToVis}}"
                                    FontSize="11" Foreground="#B45309" TextWrapping="Wrap" Margin="2,6,0,0"/>
-
-                        <Button Content="+ Agregar"
-                                Command="{Binding AddLegCommand}"
-                                AutomationProperties.AutomationId="ChangeDistribution_AddLegButton"
-                                Style="{StaticResource SettingsPrimaryButtonStyle}"
-                                HorizontalAlignment="Left" Height="36" Padding="14,0" Margin="0,12,0,0"/>
                     </StackPanel>
                 </Border>
 
                 <!-- Entregas agregadas -->
-                <TextBlock Text="Entregas de vuelto" FontSize="13" FontWeight="Bold"
-                           Foreground="#0F172A" Margin="0,16,0,8"/>
+                <Grid Margin="0,14,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Entregas de vuelto" FontSize="12.5" FontWeight="Bold"
+                               Foreground="#334155" VerticalAlignment="Center"/>
+                    <Border Grid.Column="1" Background="#E2E8F0" CornerRadius="999" Padding="8,2"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Legs.Count}" FontSize="11" FontWeight="Bold"
+                                   Foreground="#475569" Typography.NumeralAlignment="Tabular"/>
+                    </Border>
+                </Grid>
+
+                <!-- Lista con filas refinadas -->
                 <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
                         CornerRadius="10" ClipToBounds="True">
-                    <Grid>
-                        <ItemsControl ItemsSource="{Binding Legs}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Padding="12,9">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Legs.Count}" Value="0">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <ItemsControl ItemsSource="{Binding Legs}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="#F1F5F9" BorderThickness="0,1,0,0" Margin="0,-1,0,0" Padding="12,9">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding MethodName}"
-                                                           FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"
-                                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding MethodName}"/>
-                                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                                    <TextBlock Text="{Binding MethodTypeLabel}"
-                                                               FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B"
-                                                               VerticalAlignment="Center"/>
-                                                    <TextBlock Text="{Binding ReferenceDisplay}"
-                                                               FontSize="10.5" FontWeight="SemiBold" Foreground="#6D28D9"
-                                                               Margin="8,0,0,0" VerticalAlignment="Center"
-                                                               Visibility="{Binding HasReference, Converter={StaticResource BoolToVis}}"/>
-                                                </StackPanel>
+                                                           FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A"
+                                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding MethodName}"
+                                                           VerticalAlignment="Center"/>
+                                                <Border CornerRadius="999" Padding="7,1.5" Margin="8,0,0,0"
+                                                        VerticalAlignment="Center">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="#EEF2FF"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsCash}" Value="True">
+                                                                    <Setter Property="Background" Value="#ECFDF5"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding MethodTypeLabel}" FontSize="10" FontWeight="Bold">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="#4338CA"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsCash}" Value="True">
+                                                                        <Setter Property="Foreground" Value="#047857"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
                                             </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="{Binding AmountDisplay}"
-                                                       FontSize="12.5" FontWeight="Bold" Foreground="#0F172A"
-                                                       VerticalAlignment="Center" Margin="0,0,8,0"
-                                                       Typography.NumeralAlignment="Tabular"/>
-                                            <Button Grid.Column="2"
-                                                    Command="{Binding DataContext.RemoveLegCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}"
-                                                    Style="{StaticResource SettingsDangerIconButtonStyle}"
-                                                    ToolTip="Quitar entrega"
-                                                    AutomationProperties.Name="Quitar entrega de vuelto">
-                                                <materialDesign:PackIcon Kind="Delete" Width="15" Height="15"/>
-                                            </Button>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock Text="Aún no se han agregado entregas de vuelto."
-                                   FontSize="12" Foreground="#94A3B8"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Padding="16,20" TextWrapping="Wrap" TextAlignment="Center"
-                                   Visibility="{Binding Legs.Count, Converter={StaticResource CollectionEmptyToVis}}"/>
-                    </Grid>
+                                            <TextBlock Text="{Binding ReferenceDisplay}"
+                                                       FontSize="10.5" FontWeight="SemiBold" Foreground="#6D28D9"
+                                                       Margin="0,3,0,0"
+                                                       Visibility="{Binding HasReference, Converter={StaticResource BoolToVis}}"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding AmountDisplay}"
+                                                   FontSize="13" FontWeight="Bold" Foreground="#0F172A"
+                                                   VerticalAlignment="Center" Margin="0,0,8,0"
+                                                   TextAlignment="Right"
+                                                   Typography.NumeralAlignment="Tabular"/>
+                                        <Button Grid.Column="2"
+                                                Command="{Binding DataContext.RemoveLegCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}"
+                                                Style="{StaticResource RemoveLegButtonStyle}"
+                                                ToolTip="Quitar entrega"
+                                                AutomationProperties.Name="Quitar entrega de vuelto">
+                                            <materialDesign:PackIcon Kind="DeleteOutline" Width="15" Height="15"/>
+                                        </Button>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </Border>
+
+                <!-- Empty state punteado compacto -->
+                <Grid Visibility="{Binding Legs.Count, Converter={StaticResource CollectionEmptyToVis}}">
+                    <Rectangle Stroke="#CBD5E1"
+                               StrokeThickness="1.2"
+                               StrokeDashArray="4,3"
+                               RadiusX="10"
+                               RadiusY="10"
+                               Fill="#FFFFFF"
+                               SnapsToDevicePixels="True"/>
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Margin="16,18">
+                        <materialDesign:PackIcon Kind="TrayArrowDown" Width="16" Height="16"
+                                                 Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="Aún no se han agregado entregas de vuelto."
+                                   FontSize="12" Foreground="#64748B"
+                                   TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
             </StackPanel>
         </ScrollViewer>
 
@@ -307,7 +681,7 @@
                            FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"
                            TextWrapping="Wrap" Margin="0,0,12,0"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Procesando cobro…" FontSize="12" FontWeight="SemiBold" Foreground="#6D28D9"
+                    <TextBlock Text="Procesando cobro…" FontSize="12" FontWeight="SemiBold" Foreground="#7C3AED"
                                VerticalAlignment="Center" Margin="0,0,12,0"
                                Visibility="{Binding IsSubmitting, Converter={StaticResource BoolToVis}}"/>
                     <Button Content="Cancelar"
@@ -318,7 +692,7 @@
                     <Button Content="Confirmar vuelto y finalizar"
                             Command="{Binding ConfirmCommand}"
                             AutomationProperties.AutomationId="ChangeDistribution_ConfirmButton"
-                            Style="{StaticResource SettingsPrimaryButtonStyle}"
+                            Style="{StaticResource VioletActionButtonStyle}"
                             Height="40" Padding="16,0"/>
                 </StackPanel>
             </Grid>

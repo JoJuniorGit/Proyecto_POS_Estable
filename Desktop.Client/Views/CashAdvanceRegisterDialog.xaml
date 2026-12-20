@@ -426,6 +426,8 @@
                     <Grid>
                         <TextBox x:Name="ReferenceInput"
                                  Text="{Binding Reference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 behaviors:NumericInputBehavior.IsEnabled="True"
+                                 behaviors:NumericInputBehavior.Kind="Integer"
                                  MaxLength="100"
                                  AutomationProperties.AutomationId="CashAdvance_ReferenceInput"
                                  ToolTip="{Binding ReferencePlaceholder}"

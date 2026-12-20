@@ -396,6 +396,8 @@
                             <Border Height="38" Style="{StaticResource InputFrameStyle}">
                                 <Grid>
                                     <TextBox x:Name="ReferenceBox"
+                                             behaviors:NumericInputBehavior.IsEnabled="True"
+                                             behaviors:NumericInputBehavior.Kind="Integer"
                                              AutomationProperties.AutomationId="PettyCashExpense_ReferenceInput"
                                              Text="{Binding ReferenceNumber, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                              ToolTip="{Binding ReferencePlaceholder}"

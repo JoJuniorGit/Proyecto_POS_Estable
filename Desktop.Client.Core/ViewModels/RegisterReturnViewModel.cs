@@ -605,7 +605,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
                     return "Seleccione un método de devolución válido antes de confirmar.";
                 if (ShowRefundReferenceInput && string.IsNullOrWhiteSpace(RefundReferenceNumber))
                     return $"El método de pago '{SelectedPayoutMethod!.Name}' requiere un número de referencia.";
-                if (ShowRefundReferenceInput && !PaymentReferenceRules.MeetsMinimumLength(RefundReferenceNumber))
+                if (ShowRefundReferenceInput && !PaymentReferenceRules.IsValidReference(RefundReferenceNumber))
                     return PaymentReferenceRules.MinimumLengthMessageFor(SelectedPayoutMethod!.Name);
                 if (LocalAvailableCreditBsS <= 0.005m)
                     return "Sin monto efectivamente pagado por devolver: la devolución de dinero no aplica a esta devolución.";
@@ -1083,7 +1083,7 @@ public partial class RegisterReturnViewModel : ObservableObject, IDisposable
 
         // Wave 2: never preview a money refund whose required bank reference is still blank or
         // shorter than the minimum of the last 5 digits.
-        if (IsCashRefundResolutionSelected && ShowRefundReferenceInput && !PaymentReferenceRules.MeetsMinimumLength(RefundReferenceNumber))
+        if (IsCashRefundResolutionSelected && ShowRefundReferenceInput && !PaymentReferenceRules.IsValidReference(RefundReferenceNumber))
         {
             Preview = null;
             NotifyDerived();

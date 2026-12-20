@@ -14,7 +14,7 @@ public static class CreditPaymentReferencePolicy
         => method?.RequiresReference == true;
 
     public static bool HasValidReference(PaymentMethodDto? method, string? reference)
-        => !RequiresReference(method) || PaymentReferenceRules.MeetsMinimumLength(reference);
+        => !RequiresReference(method) || PaymentReferenceRules.IsValidReference(reference);
 
     public static string RequiredMessage(string? methodName)
     {
@@ -38,7 +38,7 @@ public static class CreditPaymentReferencePolicy
             return RequiredMessage(methodName);
         }
 
-        return PaymentReferenceRules.MeetsMinimumLength(reference)
+        return PaymentReferenceRules.IsValidReference(reference)
             ? null
             : PaymentReferenceRules.MinimumLengthMessageFor(methodName);
     }

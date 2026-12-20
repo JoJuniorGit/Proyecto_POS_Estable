@@ -150,7 +150,7 @@ public partial class PettyCashExpenseDialogViewModel : ObservableObject, IDispos
                 return CreditPaymentReferencePolicy.RequiredMessage(methodName);
             }
 
-            return PaymentReferenceRules.MeetsMinimumLength(ReferenceNumber)
+            return PaymentReferenceRules.IsValidReference(ReferenceNumber)
                 ? null
                 : PaymentReferenceRules.MinimumLengthMessageFor(methodName);
         }

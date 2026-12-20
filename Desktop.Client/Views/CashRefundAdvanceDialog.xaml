@@ -433,6 +433,8 @@
                     <Border Height="40" Style="{StaticResource RefundAmountBorderStyle}">
                         <Grid>
                             <TextBox Text="{Binding Reference, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     behaviors:NumericInputBehavior.IsEnabled="True"
+                                     behaviors:NumericInputBehavior.Kind="Integer"
                                      MaxLength="100"
                                      AutomationProperties.AutomationId="CashRefundAdvance_ReferenceInput"
                                      ToolTip="{Binding ReferencePlaceholder}"

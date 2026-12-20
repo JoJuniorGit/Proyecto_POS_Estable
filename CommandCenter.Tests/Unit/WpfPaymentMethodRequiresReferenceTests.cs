@@ -98,14 +98,14 @@ public class WpfPaymentMethodRequiresReferenceTests
                 It.Is<string>(message => message.Contains("5"))),
             Times.Once);
 
-        vm.CurrentReference = "  REF-123  ";
+        vm.CurrentReference = "  12345  ";
         Assert.True(vm.AddPaymentCommand.CanExecute(null));
         Assert.Null(vm.ReferenceValidationMessage);
 
         vm.AddPaymentCommand.Execute(null);
 
         var payment = Assert.Single(vm.Payments);
-        Assert.Equal("REF-123", payment.Dto.ReferenceNumber);
+        Assert.Equal("12345", payment.Dto.ReferenceNumber);
         Assert.Equal(string.Empty, vm.CurrentReference);
     }
 
@@ -123,11 +123,11 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Null(Assert.Single(vm.Payments).Dto.ReferenceNumber);
 
         vm.AmountBsSText = "1000";
-        vm.CurrentReference = "  REF-9  ";
+        vm.CurrentReference = "  98765  ";
         vm.AddPaymentCommand.Execute(null);
 
         Assert.Equal(2, vm.Payments.Count);
-        Assert.Equal("REF-9", vm.Payments[1].Dto.ReferenceNumber);
+        Assert.Equal("98765", vm.Payments[1].Dto.ReferenceNumber);
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public class WpfPaymentMethodRequiresReferenceTests
         var vm = CreateCheckout(new[] { required, optional });
         vm.SelectedMethod = required;
         vm.AmountBsSText = "1000";
-        vm.CurrentReference = "REF-123";
+        vm.CurrentReference = "12345";
         Assert.True(vm.AddPaymentCommand.CanExecute(null));
 
         vm.SelectedMethod = optional;
@@ -172,7 +172,7 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Null(vm.ReferenceValidationMessage);
         Assert.True(vm.AddPaymentCommand.CanExecute(null));
 
-        vm.CurrentReference = "OPT-1";
+        vm.CurrentReference = "77777";
         vm.SelectedMethod = required;
         Assert.Equal(string.Empty, vm.CurrentReference);
         Assert.False(vm.AddPaymentCommand.CanExecute(null));
@@ -202,14 +202,14 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.False(vm.CanConfirm);
         Assert.Contains("5", vm.ValidationMessage);
 
-        vm.Reference = "  REF-123  ";
+        vm.Reference = "  12345  ";
         Assert.True(vm.CanConfirm);
         Assert.True(vm.ConfirmCommand.CanExecute(null));
 
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.NotNull(captured);
-        Assert.Equal("REF-123", captured!.ReferenceNumber);
+        Assert.Equal("12345", captured!.ReferenceNumber);
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public class WpfPaymentMethodRequiresReferenceTests
         var vm = CreateCreditPayment(new Mock<ISalesService>(), new Mock<IDialogService>(), required, optional);
         vm.AmountText = "800";
         vm.SelectedMethod = required;
-        vm.Reference = "REF-123";
+        vm.Reference = "12345";
         Assert.True(vm.CanConfirm);
         Assert.Contains("obligatorio", vm.ReferencePlaceholder);
 
@@ -272,7 +272,7 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Contains("opcional", vm.ReferencePlaceholder);
         Assert.Null(vm.ValidationMessage);
 
-        vm.Reference = "OPT-1";
+        vm.Reference = "77777";
         vm.SelectedMethod = required;
         Assert.Equal(string.Empty, vm.Reference);
         Assert.False(vm.CanConfirm);
@@ -302,7 +302,7 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.False(vm.ShowRefundReferenceInput);
         Assert.True(vm.CanConfirm);
 
-        vm.RefundReferenceNumber = "REF-123";
+        vm.RefundReferenceNumber = "12345";
         vm.SelectedPayoutMethod = transferRequired;
 
         Assert.Equal(string.Empty, vm.RefundReferenceNumber);
@@ -369,13 +369,13 @@ public class WpfPaymentMethodRequiresReferenceTests
             o => o.ResolutionType == SalesReturnResolutionType.CxCDebtReductionWithCashRefund);
         vm.RefundReferenceNumber = "12345";
         await WaitForPreviewAsync(vm);
-        vm.RefundReferenceNumber = "  REF-123  ";
+        vm.RefundReferenceNumber = "  12345  ";
 
         Assert.True(vm.CanConfirm);
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.NotNull(captured);
-        Assert.Equal("REF-123", captured!.RefundReferenceNumber);
+        Assert.Equal("12345", captured!.RefundReferenceNumber);
     }
 
     [Fact]
@@ -428,7 +428,7 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.False(vm.CanConfirm);
         Assert.Contains("5", vm.ValidationMessage);
 
-        vm.PaymentReference = "  REF-25  ";
+        vm.PaymentReference = "  25252  ";
         Assert.True(vm.CanConfirm);
         Assert.True(vm.ConfirmCommand.CanExecute(null));
 
@@ -439,7 +439,7 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Contains("opcional", vm.ReferencePlaceholder);
         Assert.True(vm.CanConfirm);
 
-        vm.PaymentReference = "OPT-1";
+        vm.PaymentReference = "77777";
         vm.SelectedMethod = cashRequired;
         Assert.Equal(string.Empty, vm.PaymentReference);
         Assert.True(vm.RequiresReference);
@@ -447,7 +447,7 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.False(vm.CanConfirm);
         Assert.Contains("Efectivo", vm.ValidationMessage);
 
-        vm.PaymentReference = "EFECT-1";
+        vm.PaymentReference = "88888";
         Assert.True(vm.CanConfirm);
 
         vm.SelectedMethod = required;
@@ -456,11 +456,11 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Equal("Obligatorio", vm.ReferenceRequirementBadge);
         Assert.False(vm.CanConfirm);
 
-        vm.PaymentReference = "  REF-25  ";
+        vm.PaymentReference = "  25252  ";
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.NotNull(captured);
-        Assert.Equal("REF-25", captured!.PaymentReference);
+        Assert.Equal("25252", captured!.PaymentReference);
     }
 
     [Fact]
@@ -548,10 +548,10 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Contains("5", vm.ValidationMessage);
         Assert.Null(vm.ErrorMessage);
 
-        vm.Reference = "  REF-123  ";
+        vm.Reference = "  12345  ";
         Assert.True(vm.CanConfirm);
         Assert.True(vm.ConfirmCommand.CanExecute(null));
-        Assert.Equal("REF-123", vm.ReferenceNumber);
+        Assert.Equal("12345", vm.ReferenceNumber);
 
         var usdChoice = vm.CurrencyOptions.Single(choice => choice.IsPrimaryPocket);
         vm.SelectedCurrency = usdChoice;
@@ -561,13 +561,13 @@ public class WpfPaymentMethodRequiresReferenceTests
 
         vm.SelectedCurrency = vm.CurrencyOptions.Single(choice => !choice.IsPrimaryPocket);
         vm.SelectedCashMethod = localRequired;
-        vm.Reference = "  REF-123  ";
+        vm.Reference = "  12345  ";
         Assert.True(vm.CanConfirm);
 
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.NotNull(captured);
-        Assert.Equal("REF-123", captured!.ReferenceNumber);
+        Assert.Equal("12345", captured!.ReferenceNumber);
     }
 
     [Fact]
@@ -613,18 +613,18 @@ public class WpfPaymentMethodRequiresReferenceTests
         await vm.InitializeAsync();
         vm.AmountText = "100";
         vm.Reason = "Devolución solicitada";
-        vm.Reference = "  REF-A1  ";
+        vm.Reference = "  11111  ";
 
         await vm.ConfirmCommand.ExecuteAsync(null);
         Assert.NotNull(vm.ErrorMessage);
 
-        vm.Reference = "  REF-B2  ";
+        vm.Reference = "  22222  ";
         Assert.Null(vm.ErrorMessage);
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.Equal(2, requests.Count);
-        Assert.Equal("REF-A1", requests[0].ReferenceNumber);
-        Assert.Equal("REF-B2", requests[1].ReferenceNumber);
+        Assert.Equal("11111", requests[0].ReferenceNumber);
+        Assert.Equal("22222", requests[1].ReferenceNumber);
         Assert.NotEqual(requests[0].IdempotencyKey, requests[1].IdempotencyKey);
     }
 
@@ -686,11 +686,11 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Contains("5", vm.ErrorMessage);
         Assert.Contains("5", vm.ReferenceValidationMessage);
 
-        vm.Reference = "  REF-123  ";
+        vm.Reference = "  12345  ";
         Assert.Null(vm.ReferenceValidationMessage);
         Assert.Equal(string.Empty, vm.ErrorMessage);
         Assert.True(vm.CanConfirm);
-        Assert.Equal("REF-123", vm.ReferenceNumber);
+        Assert.Equal("12345", vm.ReferenceNumber);
 
         vm.SelectedDispensedCashMethod = physicalMethods[1];
         Assert.Equal(string.Empty, vm.Reference);
@@ -707,12 +707,12 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Contains("Transferencia", vm.ErrorMessage);
         Assert.Contains("Transferencia", vm.ReferenceValidationMessage);
 
-        vm.Reference = "  REF-9  ";
+        vm.Reference = "  98765  ";
         Assert.True(vm.CanConfirm);
         vm.ConfirmCommand.Execute(null);
         Assert.True(vm.DialogResult);
-        Assert.Equal("REF-9", vm.Reference);
-        Assert.Equal("REF-9", vm.ReferenceNumber);
+        Assert.Equal("98765", vm.Reference);
+        Assert.Equal("98765", vm.ReferenceNumber);
     }
 
     [Fact]
@@ -722,16 +722,16 @@ public class WpfPaymentMethodRequiresReferenceTests
         var service = new CashDrawerService(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") });
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            service.ProcessCashAdvanceAsync(5, 100m, 4, "Pago Móvil", true, 36.5m, 1, 100m, 4, "  REF-123  "));
+            service.ProcessCashAdvanceAsync(5, 100m, 4, "Pago Móvil", true, 36.5m, 1, 100m, 4, "  12345  "));
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            service.ProcessCashAdvanceAsync(5, 100m, 4, "Pago Móvil", true, 36.5m, 1, 100m, 4, "  REF-123  "));
+            service.ProcessCashAdvanceAsync(5, 100m, 4, "Pago Móvil", true, 36.5m, 1, 100m, 4, "  12345  "));
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            service.ProcessCashAdvanceAsync(5, 100m, 4, "Pago Móvil", true, 36.5m, 1, 100m, 4, "  REF-456  "));
+            service.ProcessCashAdvanceAsync(5, 100m, 4, "Pago Móvil", true, 36.5m, 1, 100m, 4, "  45678  "));
 
         Assert.Equal(3, handler.Bodies.Count);
         Assert.Contains("ReferenceNumber", handler.Bodies[0], StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("REF-123", handler.Bodies[0], StringComparison.Ordinal);
-        Assert.DoesNotContain("  REF-123  ", handler.Bodies[0], StringComparison.Ordinal);
+        Assert.Contains("12345", handler.Bodies[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("  12345  ", handler.Bodies[0], StringComparison.Ordinal);
         Assert.Equal(handler.IdempotencyKeys[0], handler.IdempotencyKeys[1]);
         Assert.NotEqual(handler.IdempotencyKeys[1], handler.IdempotencyKeys[2]);
     }
@@ -743,18 +743,18 @@ public class WpfPaymentMethodRequiresReferenceTests
         var service = new CashDrawerService(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") });
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            service.AddTransactionAsync(5, 100m, CashTransactionType.Income, CashTransactionSource.CashIn, "Ingreso", 36.5m, 7, "  REF-123  "));
+            service.AddTransactionAsync(5, 100m, CashTransactionType.Income, CashTransactionSource.CashIn, "Ingreso", 36.5m, 7, "  12345  "));
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            service.AddTransactionAsync(5, 100m, CashTransactionType.Income, CashTransactionSource.CashIn, "Ingreso", 36.5m, 7, "  REF-123  "));
+            service.AddTransactionAsync(5, 100m, CashTransactionType.Income, CashTransactionSource.CashIn, "Ingreso", 36.5m, 7, "  12345  "));
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            service.AddTransactionAsync(5, 100m, CashTransactionType.Income, CashTransactionSource.CashIn, "Ingreso", 36.5m, 7, "  REF-456  "));
+            service.AddTransactionAsync(5, 100m, CashTransactionType.Income, CashTransactionSource.CashIn, "Ingreso", 36.5m, 7, "  45678  "));
 
         Assert.Equal(3, handler.Bodies.Count);
         Assert.Contains("PaymentMethodId", handler.Bodies[0], StringComparison.OrdinalIgnoreCase);
         Assert.Contains("7", handler.Bodies[0], StringComparison.Ordinal);
         Assert.Contains("ReferenceNumber", handler.Bodies[0], StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("REF-123", handler.Bodies[0], StringComparison.Ordinal);
-        Assert.DoesNotContain("  REF-123  ", handler.Bodies[0], StringComparison.Ordinal);
+        Assert.Contains("12345", handler.Bodies[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("  12345  ", handler.Bodies[0], StringComparison.Ordinal);
         Assert.Equal(handler.IdempotencyKeys[0], handler.IdempotencyKeys[1]);
         Assert.NotEqual(handler.IdempotencyKeys[1], handler.IdempotencyKeys[2]);
     }
@@ -789,7 +789,7 @@ public class WpfPaymentMethodRequiresReferenceTests
                     capturedRequires = requires;
                     capturedMethodId = methodId;
                 })
-                .ReturnsAsync(new CashTransactionDialogResult(true, 100m, "Reposición", "  REF-123  ", 1));
+                .ReturnsAsync(new CashTransactionDialogResult(true, 100m, "Reposición", "  12345  ", 1));
 
             int? sentMethodId = null;
             string? sentReference = null;
@@ -819,7 +819,7 @@ public class WpfPaymentMethodRequiresReferenceTests
             Assert.True(capturedRequires == true);
             Assert.Equal(1, capturedMethodId ?? -1);
             Assert.Equal(1, sentMethodId ?? -1);
-            Assert.Equal("REF-123", sentReference);
+            Assert.Equal("12345", sentReference);
             harness.Dialog.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
         finally
@@ -953,7 +953,7 @@ public class WpfPaymentMethodRequiresReferenceTests
                 HistoricalRate = 50m,
                 Concept = "Compra",
                 Beneficiary = "Proveedor",
-                ReferenceNumber = "REF-123",
+                ReferenceNumber = "12345",
                 Status = PettyCashStatusClient.Active
             });
 
@@ -976,13 +976,13 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Contains("5", vm.ReferenceValidationMessage);
         Assert.Contains("Efectivo Especial", vm.ReferenceValidationMessage);
 
-        vm.ReferenceNumber = "  REF-123  ";
+        vm.ReferenceNumber = "  12345  ";
         Assert.True(vm.CanConfirm);
         Assert.True(vm.ConfirmCommand.CanExecute(null));
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.NotNull(captured);
-        Assert.Equal("REF-123", captured!.ReferenceNumber);
+        Assert.Equal("12345", captured!.ReferenceNumber);
     }
 
     [Fact]
@@ -1009,7 +1009,7 @@ public class WpfPaymentMethodRequiresReferenceTests
                 HistoricalRate = 50m,
                 Concept = "Compra",
                 Beneficiary = "Proveedor",
-                ReferenceNumber = "US-1",
+                ReferenceNumber = "10001",
                 Status = PettyCashStatusClient.Active
             });
 
@@ -1020,7 +1020,7 @@ public class WpfPaymentMethodRequiresReferenceTests
             exchangeRate: 50m,
             activePaymentMethods: new[] { localRequired, usdOptional });
         FillValidPettyCashFields(vm);
-        vm.ReferenceNumber = "LOCAL-1";
+        vm.ReferenceNumber = "20002";
         Assert.True(vm.RequiresReference);
 
         vm.SelectedCurrency = vm.CurrencyOptions.Single(option => option.Value == PettyCashCurrencyClient.Usd);
@@ -1031,11 +1031,11 @@ public class WpfPaymentMethodRequiresReferenceTests
         Assert.Null(vm.ReferenceValidationMessage);
         Assert.True(vm.CanConfirm);
 
-        vm.ReferenceNumber = "  US-1  ";
+        vm.ReferenceNumber = "  10001  ";
         await vm.ConfirmCommand.ExecuteAsync(null);
 
         Assert.NotNull(captured);
-        Assert.Equal("US-1", captured!.ReferenceNumber);
+        Assert.Equal("10001", captured!.ReferenceNumber);
     }
 
     [Fact]

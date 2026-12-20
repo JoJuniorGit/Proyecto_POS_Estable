@@ -280,6 +280,8 @@
                                    Margin="0,0,0,5"/>
                         <Grid>
                             <TextBox x:Name="ReferenceBox"
+                                     b:NumericInputBehavior.IsEnabled="True"
+                                     b:NumericInputBehavior.Kind="Integer"
                                      AutomationProperties.AutomationId="CashTransaction_ReferenceInput"
                                      Style="{StaticResource ReasonTextBoxStyle}"
                                      MaxLength="100"
