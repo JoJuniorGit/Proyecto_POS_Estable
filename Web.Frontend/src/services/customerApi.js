@@ -1,8 +1,20 @@
 import { api } from './api';
 import { normalizeCustomerAddress } from '../utils/customer.js';
 
-export async function getCustomers(query = '', signal) {
-  const url = query ? `/api/sales/customers?query=${encodeURIComponent(query)}` : '/api/sales/customers';
+export const DEFAULT_CUSTOMERS_PAGE = 1;
+export const DEFAULT_CUSTOMERS_PAGE_SIZE = 20;
+
+export async function getCustomers(
+  query = '',
+  signal,
+  { page = DEFAULT_CUSTOMERS_PAGE, pageSize = DEFAULT_CUSTOMERS_PAGE_SIZE } = {},
+) {
+  const params = new URLSearchParams();
+  const trimmedQuery = typeof query === 'string' ? query.trim() : '';
+  if (trimmedQuery) params.set('query', trimmedQuery);
+  params.set('page', String(page));
+  params.set('pageSize', String(pageSize));
+  const url = `/api/sales/customers?${params.toString()}`;
   const data = await api.get(url, signal);
   if (data && Array.isArray(data.items)) {
     return data.items;

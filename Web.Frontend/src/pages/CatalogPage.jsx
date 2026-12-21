@@ -12,6 +12,7 @@ import {
 } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import { resolveBsSPrice, resolveEffectiveBsS, shouldRefetchOnRateChange } from '../utils/formatters';
+import { createCoalescedTrigger } from '../utils/signalrDebounce';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import { useTopbarConfig } from '../context/TopbarContext';
@@ -190,11 +191,22 @@ function CatalogPageContent() {
   // cambia (SignalR) el catálogo refetchea para reproyectar. La transición inicial 0 → tasa no
   // refetchea: el fetch de montaje ya usó la tasa del servidor (evita el doble fetch inicial).
   const previousRateRef = useRef(exchangeRate);
+  const rateRefreshTriggerRef = useRef(null);
+  useEffect(() => {
+    const trigger = createCoalescedTrigger(() => {
+      setReloadToken((t) => t + 1);
+    });
+    rateRefreshTriggerRef.current = trigger;
+    return () => {
+      trigger.cancel();
+      rateRefreshTriggerRef.current = null;
+    };
+  }, []);
   useEffect(() => {
     const previousRate = previousRateRef.current;
     previousRateRef.current = exchangeRate;
     if (shouldRefetchOnRateChange(previousRate, exchangeRate)) {
-      setReloadToken((t) => t + 1);
+      rateRefreshTriggerRef.current?.schedule();
     }
   }, [exchangeRate]);
 

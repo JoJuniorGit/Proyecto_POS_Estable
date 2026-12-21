@@ -1,14 +1,6 @@
 import { api } from './api';
 
 /**
- * Obtiene la lista de facturas pendientes de retiro (mercancía en custodia).
- * @returns {Promise<Array>} Lista de objetos PendingPickupDto
- */
-export async function getPendingPickups() {
-  return await api.get('/api/sales/pending-pickups');
-}
-
-/**
  * S1: si la respuesta llega sin las cabeceras `X-Total-Count`/`X-Not-Picked-Count`/
  * `X-Partial-Count` (mock, fixture o backend antiguo), `getWithMeta` devuelve 0 aunque haya
  * filas; se derivan de los ítems de la página visible. Con cabeceras reales manda el servidor.

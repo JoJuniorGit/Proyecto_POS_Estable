@@ -43,6 +43,7 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import ResourceLockBadge from '../components/shared/ResourceLockBadge';
 import ResourceLockBanner from '../components/shared/ResourceLockBanner';
 import { useTopbarConfig } from '../context/TopbarContext';
+import { createCoalescedTrigger } from '../utils/signalrDebounce';
 import PartialDeliveryModal from '../components/pending/PartialDeliveryModal';
 import { computeProgress } from '../utils/deliveryProgress';
 import useDebounce from '../hooks/useDebounce';
@@ -348,12 +349,14 @@ function PendingPickupsPageContent() {
   }, [loadPickups, appliedSearch, debouncedSearch]);
 
   useEffect(() => {
-    const handlePickupsUpdate = () => loadPickups();
+    const trigger = createCoalescedTrigger(() => loadPickups());
+    const handlePickupsUpdate = () => trigger.schedule();
     window.addEventListener('pendingPickupsUpdated', handlePickupsUpdate);
     window.addEventListener('onPendingPickupsUpdated', handlePickupsUpdate);
     return () => {
       window.removeEventListener('pendingPickupsUpdated', handlePickupsUpdate);
       window.removeEventListener('onPendingPickupsUpdated', handlePickupsUpdate);
+      trigger.cancel();
     };
   }, [loadPickups]);
 

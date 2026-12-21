@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../services/api';
 import { 
   Landmark, 
@@ -45,6 +45,7 @@ import { normalizeRole } from '../navigation/roleViews';
 import { CashTransactionSource, getSourceLabel, matchesSourceFilter } from '../constants/cashTransactionSource';
 import { SHIFT_LOCK_MESSAGES, useShiftOperationalLocks } from '../hooks/useShiftOperationalLocks';
 import ShiftLockBanners from '../components/shared/ShiftLockBanners';
+import { createCoalescedTrigger } from '../utils/signalrDebounce';
 
 export function navigateToDailyClosure() {
   if (typeof window !== 'undefined' && window.location) {
@@ -119,6 +120,7 @@ function RegisterPageContent({ initialOperationalLocks = null }) {
   const [isPettyCashExpenseOpen, setIsPettyCashExpenseOpen] = useState(false);
   const [cancelTargetExpense, setCancelTargetExpense] = useState(null);
   const [isOpenCashDrawerOpen, setIsOpenCashDrawerOpen] = useState(false);
+  const historyDirtyRef = useRef(false);
   const pettyCashSummary = summarizePettyCashExpenses(pettyCashExpenses);
 
   // Live SignalR lock arrivals must immediately close any in-flight cash operation modal.
@@ -179,22 +181,26 @@ function RegisterPageContent({ initialOperationalLocks = null }) {
 
   useEffect(() => clearCashBalances, [user?.id, clearCashBalances]);
 
-  const loadSession = useCallback(async () => {
+  const loadSession = useCallback(async ({ includeHistory = true } = {}) => {
     setLoading(true);
     setLoadError(null);
     try {
-      const historyPromise = canViewTheoreticalBalance
+      const shouldFetchHistory = canViewTheoreticalBalance && includeHistory;
+      const historyPromise = shouldFetchHistory
         ? api.get(`/api/cashdrawer/history?limit=${HISTORY_FETCH_LIMIT}`).catch((err) => {
           console.warn('[RegisterPage] No se pudo cargar historial de caja:', err);
           return [];
         })
-        : Promise.resolve([]);
+        : Promise.resolve(includeHistory ? [] : null);
       const [sessionData, historyData] = await Promise.all([
         api.get('/api/cashdrawer/active-session'),
         historyPromise,
       ]);
       setSession(sessionData);
-      setHistoryTransactions(historyData || []);
+      if (historyData !== null) {
+        historyDirtyRef.current = false;
+        setHistoryTransactions(historyData || []);
+      }
 
       let balances = Array.isArray(sessionData?.physicalMethodBalances)
         ? sessionData.physicalMethodBalances
@@ -245,7 +251,12 @@ function RegisterPageContent({ initialOperationalLocks = null }) {
           role="tab"
           aria-selected={!isPettyCashPanelOpen}
           className={`ent-tab${!isPettyCashPanelOpen ? ' is-active' : ''}`}
-          onClick={() => setIsPettyCashPanelOpen(false)}
+          onClick={() => {
+            setIsPettyCashPanelOpen(false);
+            if (historyDirtyRef.current) {
+              loadSession({ includeHistory: true });
+            }
+          }}
         >
           Movimientos de caja
         </button>
@@ -271,12 +282,20 @@ function RegisterPageContent({ initialOperationalLocks = null }) {
   }), [canViewTheoreticalBalance, session, isPettyCashPanelOpen, pettyCashSummary.activeCount, loadPettyCash, refreshCashData, loading]);
 
   // 8.212-WU5: the server publishes CashDrawerChanged after a committed drawer operation.
+  // Coalesce rapid bursts and skip automatic history?limit=300 reloads on SignalR ticks.
   useEffect(() => {
+    const trigger = createCoalescedTrigger(() => {
+      loadSession({ includeHistory: false });
+    });
     const handleCashDrawerChanged = () => {
-      loadSession();
+      historyDirtyRef.current = true;
+      trigger.schedule();
     };
     window.addEventListener('onCashDrawerChanged', handleCashDrawerChanged);
-    return () => window.removeEventListener('onCashDrawerChanged', handleCashDrawerChanged);
+    return () => {
+      window.removeEventListener('onCashDrawerChanged', handleCashDrawerChanged);
+      trigger.cancel();
+    };
   }, [loadSession]);
 
   // Derived state calculations

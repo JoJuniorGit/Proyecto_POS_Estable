@@ -3,6 +3,7 @@ import RoleGuard from '../navigation/RoleGuard';
 import { useAuth } from '../context/AuthContext';
 import { normalizeRole } from '../navigation/roleViews';
 import useDebounce from '../hooks/useDebounce';
+import { createCoalescedTrigger } from '../utils/signalrDebounce';
 import {
   cancelCreditSale,
   claimCustomerCredit,
@@ -320,9 +321,13 @@ function CreditReceivablesPageContent() {
   }, [loadList, appliedSearch, debouncedSearch]);
 
   useEffect(() => {
-    const handleCreditUpdate = () => loadList();
+    const trigger = createCoalescedTrigger(() => loadList());
+    const handleCreditUpdate = () => trigger.schedule();
     window.addEventListener('onCreditReceivablesUpdated', handleCreditUpdate);
-    return () => window.removeEventListener('onCreditReceivablesUpdated', handleCreditUpdate);
+    return () => {
+      window.removeEventListener('onCreditReceivablesUpdated', handleCreditUpdate);
+      trigger.cancel();
+    };
   }, [loadList]);
 
   const creditLease = useClaimLease({

@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
-import { getPendingPickups, getPendingPickupsPage } from './pendingPickupApi.js';
+import { getPendingPickupsPage } from './pendingPickupApi.js';
 
 function metaResponse(payload, headers = {}) {
   return {
@@ -74,19 +74,7 @@ describe('pendingPickupApi — server pagination', () => {
     assert.strictEqual(result.totalCount, 51);
   });
 
-  it('3. getPendingPickups keeps the legacy array contract without query params', async () => {
-    global.fetch = async (url, config) => {
-      fetchCalls.push({ url, config });
-      return metaResponse([{ saleId: 3 }]);
-    };
-
-    const result = await getPendingPickups();
-
-    assert.strictEqual(fetchCalls[0].url, 'http://localhost:5000/api/sales/pending-pickups');
-    assert.deepStrictEqual(result, [{ saleId: 3 }]);
-  });
-
-  it('4. derives total and partial counts from the items when headers are missing', async () => {
+  it('3. derives total and partial counts from the items when headers are missing', async () => {
     global.fetch = async (url, config) => {
       fetchCalls.push({ url, config });
       return metaResponse([{ saleId: 2013, totalUnits: 3, deliveredUnits: 1 }]);
@@ -102,7 +90,7 @@ describe('pendingPickupApi — server pagination', () => {
     });
   });
 
-  it('5. derives the not-picked count from rows without deliveries', async () => {
+  it('4. derives the not-picked count from rows without deliveries', async () => {
     global.fetch = async (url, config) => {
       fetchCalls.push({ url, config });
       return metaResponse([

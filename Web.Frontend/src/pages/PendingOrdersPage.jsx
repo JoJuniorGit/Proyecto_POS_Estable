@@ -18,6 +18,7 @@ import { useMonetaryProfile } from '../context/MonetaryProfileContext';
 import { displayCurrencyCode } from '../utils/monetaryProfile';
 import { resolveLocalCurrencyProfile } from '../components/register/registerFormLogic';
 import useDebounce from '../hooks/useDebounce';
+import { createCoalescedTrigger } from '../utils/signalrDebounce';
 import { useMediaQuery } from '../utils/useMediaQuery';
 import { getLockInfo } from '../utils/holdLock';
 import { createHoldOrderLockController } from '../utils/holdOrderLockController';
@@ -316,11 +317,13 @@ function PendingOrdersPageContent() {
   }, [loadPendingData, appliedSearch, debouncedSearch]);
 
   useEffect(() => {
-    const handleRefreshSignal = () => loadPendingData();
+    const trigger = createCoalescedTrigger(() => loadPendingData());
+    const handleRefreshSignal = () => trigger.schedule();
     window.addEventListener('onHoldSalesUpdated', handleRefreshSignal);
 
     return () => {
       window.removeEventListener('onHoldSalesUpdated', handleRefreshSignal);
+      trigger.cancel();
     };
   }, [loadPendingData]);
 
