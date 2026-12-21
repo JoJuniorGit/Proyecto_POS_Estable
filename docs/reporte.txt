@@ -22923,3 +22923,27 @@ D. RESIDUAL
 D1. Lane Postgres, Playwright e2e y piloto no se re-ejecutaron en esta compuerta; PendingSaleCleanupPostgresTests y los tests Postgres tocados quedan para CI o entorno con TEST_POSTGRES_CONNECTION.
 D2. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo previo a estos commits.
 D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
+ANEXO CLXXXVI: RONDA 31 (Ola A escalabilidad: consolidacion de indices con migraciones, consultas sargables y credito paginado, tareas de fondo acotadas, poda de comprobantes, virtualizacion WPF y coalescencia SignalR Web) (2026-12-21)
+
+A. ALCANCE
+A1. Indices: dos migraciones aditivas, 20261221020543_ConsolidateSalesIndexesAndPgTrgm (SalesReturns por CashShiftId/CreatedAtUtc y CustomerId/CreatedAtUtc, SaleItems por producto retirado, Sales CustomerId+Date descendente, CustomerCreditMovements por tipo+referencia, CashTransactions por venta/fuente/tipo y sesion/fuente/hora, CashDrawerSessions Status+OpenedAt, AuthorizationRequests parcial ResolvedAt con filtro, indices pg_trgm y LOWER(Cedula) solo en Npgsql) y 20261221020610_ConsolidateInventoryStockMovementIndexes (ProductId+ReasonCode+MovementDate descendente). Se eliminan los indices simples reemplazados.
+A2. Consultas sargables: CustomerCreditService compara Currency contra el codigo normalizado en mayusculas (usa el indice) y el detalle de credito del cliente se pagina (lotes y movimientos con page/pageSize acotados 1..500 y totales sobre lotes activos completos); CreditService consolida la busqueda de CxC y abonos con un helper unico que incluye el prefijo de factura; parametros page/pageSize en CustomerCreditController y DTOs aditivos.
+A3. Tareas de fondo: AuthorizationExpiryJob purga AuthorizationRequests resueltas/expiradas antiguas por lotes de 1000 cada hora (DELETE ... FOR UPDATE SKIP LOCKED en Npgsql, nunca toca AuthorizationAudit) y ExpireStaleAsync procesa 500 ordenadas por expiracion; PendingSaleCleanupJob ordena los ids una sola vez; OutboxProcessorJob ajuste menor.
+A4. Cierre diario: poda best-effort de comprobantes PDF/TXT con mas de 365 dias en el directorio unico de comprobantes (se retiran los directorios legacy CommonApplicationData y MyDocuments).
+A5. WPF: listas de CashDrawer, Inventory, Profitability (ItemsControl con panel y template virtualizados en modo reciclado) y Settings ganan MaxHeight/virtualizacion; ExchangeRateService solicita history?limit=90.
+A6. Web: utils/signalrDebounce agrupa rafagas de eventos (600 ms trailing, cancel en cleanup) y se usa en CatalogPage, CreditReceivablesPage, PendingOrdersPage, PendingPickupsPage y RegisterPage; RegisterPage marca el historial como dirty en ticks y solo lo recarga cuando corresponde; customerApi envia page/pageSize por defecto y pendingPickupApi elimina una funcion sin uso.
+
+B. ARCHIVOS
+B1. Backend: Backend.API/Controllers/CustomerCreditController.cs, Jobs/AuthorizationExpiryJob.cs, OutboxProcessorJob.cs, PendingSaleCleanupJob.cs; Core/DTOs/CustomerCreditDtos.cs; Inventory.Module/Data/InventoryDbContext.cs, Migrations/InventoryDbContextModelSnapshot.cs y 20261221020610_ConsolidateInventoryStockMovementIndexes.cs (+Designer, nuevos), Services/InventoryService.Export.cs, InventoryService.VariantQueries.cs; Sales.Module/Data/SalesDbContext.cs, Interfaces/ICustomerCreditService.cs, Migrations/SalesDbContextModelSnapshot.cs y 20261221020543_ConsolidateSalesIndexesAndPgTrgm.cs (+Designer, nuevos), Services/AuthorizationService.Queries.cs, CashDrawerService.Transactions.cs, CreditService(.Paid).cs, CustomerCreditService.cs, DailyClosureService.Receipts.cs, ProfitabilityService.Realized.cs, SalesHistoryService.cs, SalesService.HoldOrders.cs. Tests: Integration/PostgresMigrationLaneTests.cs, Unit/ClientHttpContractTests.cs, Unit/Lote2AccountingAndMoraUnitTests.cs, Unit/OlaAScalabilityTests.cs (nuevo).
+B2. WPF: Desktop.Client.Core/Services/ExchangeRateService.cs; Desktop.Client/Views/CashDrawerView.xaml, InventoryView.xaml, ProfitabilityView.xaml, SettingsView.xaml; CommandCenter.Tests/ExchangeRateServiceHistoryContractTests.cs (nuevo).
+B3. Web: Web.Frontend/src/pages/CatalogPage.jsx, CreditReceivablesPage.jsx, PendingOrdersPage.jsx, PendingPickupsPage.jsx, RegisterPage.jsx, RegisterPage.signalr.test.js (nuevo); services/customerApi.js/.test.js (nuevo), pendingPickupApi.js/.test.js; utils/signalrDebounce.js/.test.js (nuevos).
+
+C. GATE
+C1. dotnet build CommandCenter.slnx -c Release sobre el arbol completo -> 0 advertencias / 0 errores.
+C2. Lane NoDocker Release -> 7073/7073, 12/12 lotes PASS.
+C3. Web (secuencial tras .NET): npm --prefix Web.Frontend test 1763/1763 PASS (4/4 lotes), lint 0 warnings / 0 errores (453 archivos).
+
+D. RESIDUAL
+D1. Lane Postgres no se re-ejecuto en esta compuerta (TEST_POSTGRES_CONNECTION ausente); las dos migraciones de indices y los indices pg_trgm solo afectan a Npgsql y deben verificarse en CI/PostgreSQL 18 real. PostgresMigrationLaneTests quedo actualizado.
+D2. Los commits intermedios no se compilaron por separado; la verificacion es sobre el arbol completo previo a estos commits.
+D3. RDD/gga: pre-push opt-in desactivado en este clon; sin review nativo en esta ronda.
