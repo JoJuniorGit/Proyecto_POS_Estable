@@ -946,7 +946,7 @@ public class ExchangeRateService : IExchangeRateService, IDisposable, IAsyncDisp
     {
         try
         {
-            var response = await _httpClient.GetAsync("api/exchange-rate/history");
+            var response = await _httpClient.GetAsync("api/exchange-rate/history?limit=90");
             response.EnsureSuccessStatusCode();
 
             var history = await response.Content.ReadFromJsonAsync<List<ExchangeRateHistoryDto>>(_jsonOptions);

@@ -420,7 +420,25 @@
                     <StackPanel>
                         <TextBlock Text="Productos" FontWeight="Bold" FontSize="14" Margin="0,0,0,2" />
                         <TextBlock Text="Ranking por ingreso del período" FontSize="11" Foreground="#64748B" Margin="0,0,0,10" />
-                        <ItemsControl ItemsSource="{Binding ProductRows}">
+                        <ItemsControl ItemsSource="{Binding ProductRows}"
+                                      MaxHeight="420"
+                                      VirtualizingPanel.IsVirtualizing="True"
+                                      VirtualizingPanel.VirtualizationMode="Recycling"
+                                      ScrollViewer.CanContentScroll="True">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <VirtualizingStackPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.Template>
+                                <ControlTemplate TargetType="ItemsControl">
+                                    <ScrollViewer CanContentScroll="True"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled">
+                                        <ItemsPresenter />
+                                    </ScrollViewer>
+                                </ControlTemplate>
+                            </ItemsControl.Template>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Margin="0,0,0,10">
