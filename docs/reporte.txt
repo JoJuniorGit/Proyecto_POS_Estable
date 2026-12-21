@@ -21325,3 +21325,28 @@ C8. El parser acepta hasta 20.000 filas de datos y el apply usa el mismo tope; l
 D. RISK
 Risk: items 1, 2, 3 (precios/versiones persistidas, RBAC de importacion y contrato
 HTTP nuevo; tests sinteticos, PostgreSQL real y E2E hardware pendientes).
+
+ANEXO CXXV - PAIRING MOVIL: CERTIFICADO DEL HUB FIJADO EN EL APK - 2026-12-21
+
+A. PROBLEMA
+A1. El telefono escaneaba el QR pero la app mostraba "No se pudo conectar con el hub".
+A2. Diagnostico (2026-12-21): servicio PosBackendService Running; firewall 5000/5001 LocalSubnet; QR con 192.168.0.120; GET /health desde el navegador del telefono respondio Healthy/Connected (red OK). El APK release no confiaba en el certificado autofirmado del hub (SAN 192.168.0.120); Android release no confia en CAs de usuario. HTTP 5000 redirige a 5001.
+A3. El admin de la instalacion es Username=admin, Cedula=12345678; la semilla V30717343 fue reemplazada por PASSWORD_CHANGED el 12/12 y la cuenta estaba bloqueada por 5 intentos. Se desbloqueo y se reseteo a clave temporal con MustChangePassword=true; validado login 403 requiresPasswordChange.
+
+B. CAMBIO
+B1. Config plugin Mobile.Client/plugins/withHubCertificate.js: copia el pos-https.cer del hub a res/raw/hub_cert.cer, genera network_security_config.xml (system + @raw/hub_cert) y agrega android:networkSecurityConfig al manifest. Ruta configurable con POS_HUB_CERT.
+B2. Mobile.Client/app.json registra ./plugins/withHubCertificate.
+B3. APK release reconstruido desde ruta corta (C:\pb) por MAX_PATH de CMake/ninja en expo-modules-core; arm64-v8a; firma debug identica; 30.347.309 bytes; SHA-256 35DF52499543A0C86B304BE91114268B7DB3CA2BAAB7C414405290317444B389; certificado embebido SHA-256 461F025A57522A99E91B407B3E312178AA9D04688579D8D7440713B535E16C55 = pos-https.cer del hub.
+
+C. VERIFICACION
+C1. gradlew assembleRelease: BUILD SUCCESSFUL (4m32s).
+C2. apksigner verify --print-certs: CN=Android Debug, SHA-256 fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c, igual al APK anterior (actualiza sin desinstalar).
+C3. aapt2: networkSecurityConfig=@0x7f120001; raw/hub_cert -> res/4e.cer; xml/network_security_config -> res/8G.xml.
+C4. /health desde el navegador del telefono con advertencia de certificado aceptada: Healthy/Connected.
+C5. Pendiente: instalacion del APK y pairing E2E en el telefono real.
+
+D. LIMITES / RIESGO
+D1. El APK queda atado al certificado de este hub; si el certificado se regenera (reinstalacion), hay que reconstruir el APK con el nuevo .cer.
+D2. APK solo arm64-v8a (30,3 MB); el APK anterior multi-ABI (92 MB) permanece en dist_installer.
+D3. No se probo el pairing en telefono real desde la PC; la red se confirmo por navegador.
+Risk: item 2 (confianza TLS/credenciales de pairing) e item 5 (APK distribuido); verificacion en telefono real pendiente.

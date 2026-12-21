@@ -34,6 +34,7 @@
           }
         }
       ],
+      "./plugins/withHubCertificate",
       "expo-sqlite",
       "expo-secure-store",
       "expo-camera"
