@@ -305,20 +305,19 @@ modelBuilder.Entity<User>().HasData(
             .HasIndex(s => s.CustomerId);
 
         modelBuilder.Entity<Sale>()
+            .HasIndex(s => new { s.CustomerId, s.Date })
+            .IsDescending(false, true)
+            .HasDatabaseName("IX_Sales_CustomerId_Date");
+
+        modelBuilder.Entity<Sale>()
             .HasIndex(s => s.CashierId);
 
         modelBuilder.Entity<SaleItem>()
             .HasIndex(i => i.SaleId)
             .HasDatabaseName("IX_SaleItems_SaleId");
 
-        // 8.142: reportes de rotacion y stock muerto por producto (Paso 15 de docs/Ideas.txt).
-        // Sin FK hacia Products: la entidad vive en InventoryDbContext y no hay FKs cross-context.
-        modelBuilder.Entity<SaleItem>()
-            .HasIndex(i => i.ProductId)
-            .HasDatabaseName("IX_SaleItems_ProductId");
-
         // Paso 15 (S7): la rotacion filtra por producto y resuelve la fecha de la venta; el indice
-        // compuesto evita volver a la tabla para el join SaleItems -> Sales.
+        // compuesto cubre tambien las consultas por ProductId (reemplaza IX_SaleItems_ProductId).
         modelBuilder.Entity<SaleItem>()
             .HasIndex(i => new { i.ProductId, i.SaleId })
             .HasDatabaseName("IX_SaleItems_ProductId_SaleId");
@@ -430,12 +429,24 @@ modelBuilder.Entity<User>().HasData(
             .HasFilter("\"Status\" = 0")
             .HasDatabaseName("IX_CashDrawerSessions_SingleOpen");
 
+        modelBuilder.Entity<CashDrawerSession>()
+            .HasIndex(s => new { s.Status, s.OpenedAt })
+            .HasDatabaseName("IX_CashDrawerSessions_Status_OpenedAt");
+
         modelBuilder.Entity<CashTransaction>()
             .HasIndex(t => t.TransactionTime)
             .HasDatabaseName("IX_CashTransactions_TransactionTime");
 
         modelBuilder.Entity<CashTransaction>()
             .HasIndex(t => new { t.SessionId, t.TransactionTime });
+
+        modelBuilder.Entity<CashTransaction>()
+            .HasIndex(t => new { t.SessionId, t.Source, t.TransactionTime })
+            .HasDatabaseName("IX_CashTransactions_SessionId_Source_TransactionTime");
+
+        modelBuilder.Entity<CashTransaction>()
+            .HasIndex(t => new { t.SaleId, t.Source, t.Type })
+            .HasDatabaseName("IX_CashTransactions_SaleId_Source_Type");
 
         modelBuilder.Entity<CashTransaction>()
             .HasOne(t => t.PaymentMethod)
@@ -828,6 +839,10 @@ modelBuilder.Entity<User>().HasData(
 
             entity.HasIndex(request => new { request.Status, request.ExpiresAt })
                 .HasDatabaseName("IX_AuthorizationRequests_Status_ExpiresAt");
+
+            entity.HasIndex(request => request.ResolvedAt)
+                .HasFilter("\"Status\" = 1 AND \"ConsumedAt\" IS NULL")
+                .HasDatabaseName("IX_AuthorizationRequests_ResolvedAt_ApprovedUnconsumed");
 
             entity.Property(request => request.ContextHash)
                 .HasMaxLength(64)
@@ -1319,6 +1334,12 @@ modelBuilder.Entity<User>().HasData(
             entity.HasIndex(movement => movement.RelatedReceivablePaymentId)
                 .HasDatabaseName("IX_CustomerCreditMovements_RelatedReceivablePaymentId");
 
+            entity.HasIndex(movement => new { movement.MovementType, movement.RelatedSaleId })
+                .HasDatabaseName("IX_CustomerCreditMovements_MovementType_RelatedSaleId");
+
+            entity.HasIndex(movement => new { movement.MovementType, movement.RelatedReceivablePaymentId })
+                .HasDatabaseName("IX_CustomerCreditMovements_Type_RelatedReceivablePaymentId");
+
             entity.HasIndex(movement => movement.CreatedAtUtc)
                 .HasDatabaseName("IX_CustomerCreditMovements_CreatedAtUtc");
 
@@ -1426,6 +1447,10 @@ modelBuilder.Entity<User>().HasData(
             entity.HasIndex(r => r.OriginalOrderId).HasDatabaseName("IX_SalesReturns_OriginalOrderId");
             entity.HasIndex(r => r.ExchangeOrderId).HasDatabaseName("IX_SalesReturns_ExchangeOrderId");
             entity.HasIndex(r => r.CustomerId).HasDatabaseName("IX_SalesReturns_CustomerId");
+            entity.HasIndex(r => new { r.CustomerId, r.CreatedAtUtc })
+                .HasDatabaseName("IX_SalesReturns_CustomerId_CreatedAtUtc");
+            entity.HasIndex(r => new { r.CashShiftId, r.CreatedAtUtc })
+                .HasDatabaseName("IX_SalesReturns_CashShiftId_CreatedAtUtc");
             entity.HasIndex(r => r.ReceivableId).HasDatabaseName("IX_SalesReturns_ReceivableId");
             entity.HasIndex(r => r.CreditLotId).HasDatabaseName("IX_SalesReturns_CreditLotId");
             entity.HasIndex(r => r.RefundPayoutMethodId).HasDatabaseName("IX_SalesReturns_RefundPayoutMethodId");

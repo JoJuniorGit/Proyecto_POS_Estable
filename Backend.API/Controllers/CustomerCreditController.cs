@@ -72,11 +72,21 @@ public class CustomerCreditController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CustomerCreditDetailDto>> GetCustomerCreditDetailAsync(
         int customerId,
+        [FromQuery] int lotsPage = 1,
+        [FromQuery] int lotsPageSize = 100,
+        [FromQuery] int movementsPage = 1,
+        [FromQuery] int movementsPageSize = 100,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            var detail = await _customerCreditService.GetCustomerCreditDetailAsync(customerId, cancellationToken);
+            var detail = await _customerCreditService.GetCustomerCreditDetailAsync(
+                customerId,
+                cancellationToken,
+                lotsPage,
+                lotsPageSize,
+                movementsPage,
+                movementsPageSize);
             return Ok(detail);
         }
         catch (KeyNotFoundException ex)

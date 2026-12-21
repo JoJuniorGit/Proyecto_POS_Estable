@@ -140,16 +140,14 @@ public class PendingSaleCleanupJob : BackgroundService
 
                     await using var txn = await dbContext.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-                    // Orden ascendente de saleId para evitar interbloqueos entre instancias concurrentes.
+                    // Orden ascendente de saleId en un solo round-trip para evitar interbloqueos entre instancias concurrentes.
                     if (dbContext.Database.IsNpgsql())
                     {
-                        foreach (var saleId in candidateIds.OrderBy(id => id))
-                        {
-                            await dbContext.Database.ExecuteSqlRawAsync(
-                                "SELECT pg_advisory_xact_lock({0}, {1})",
-                                new object[] { SaleAdvisoryLockKeyspace, saleId },
-                                ct).ConfigureAwait(false);
-                        }
+                        var orderedIds = candidateIds.OrderBy(id => id).ToArray();
+                        await dbContext.Database.ExecuteSqlRawAsync(
+                            "SELECT pg_advisory_xact_lock({0}, id) FROM unnest({1}::int[]) AS id",
+                            new object[] { SaleAdvisoryLockKeyspace, orderedIds },
+                            ct).ConfigureAwait(false);
                     }
 
                     var sales = await dbContext.Sales

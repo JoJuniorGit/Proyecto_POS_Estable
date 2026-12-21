@@ -151,7 +151,13 @@ public sealed class CustomerCreditDetailDto
     public decimal BalanceUsd { get; set; }
     public int AdvanceExpirationDays { get; set; }
     public List<CustomerCreditLotDto> Lots { get; set; } = new();
+    public int LotsTotalCount { get; set; }
+    public int LotsPage { get; set; } = 1;
+    public int LotsPageSize { get; set; } = 100;
     public List<CustomerCreditMovementDto> Movements { get; set; } = new();
+    public int MovementsTotalCount { get; set; }
+    public int MovementsPage { get; set; } = 1;
+    public int MovementsPageSize { get; set; } = 100;
 }
 
 public sealed class RegisterCustomerAdvanceRequest

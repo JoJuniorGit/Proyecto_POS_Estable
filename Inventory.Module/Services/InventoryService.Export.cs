@@ -61,11 +61,18 @@ public partial class InventoryService
         }
 
         var productIds = products.Select(p => p.Id).ToList();
+        var parentProductIds = products
+            .Where(p => p.ParentProductId.HasValue)
+            .Select(p => p.ParentProductId!.Value)
+            .Distinct()
+            .ToList();
 
-        var groupKeysById = await _context.Products
-            .AsNoTracking()
-            .Where(p => p.IsGroupHeader && !p.IsDeleted)
-            .ToDictionaryAsync(p => p.Id, p => !string.IsNullOrWhiteSpace(p.GroupKey) ? p.GroupKey : p.Name, cancellationToken);
+        var groupKeysById = parentProductIds.Count > 0
+            ? await _context.Products
+                .AsNoTracking()
+                .Where(p => p.IsGroupHeader && !p.IsDeleted && parentProductIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => !string.IsNullOrWhiteSpace(p.GroupKey) ? p.GroupKey : p.Name, cancellationToken)
+            : new Dictionary<int, string>();
 
         // 8.179-T1 (S5): "Categorías" = rutas de TODAS las categorías asignadas, separadas por "; ".
         // Lote 14C: solo se cruzan las categorías de los productos exportados y sus ancestros.

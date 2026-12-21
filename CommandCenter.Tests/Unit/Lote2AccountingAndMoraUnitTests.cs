@@ -251,12 +251,10 @@ public sealed class Lote2AccountingAndMoraUnitTests
             DualUsdVesProfile().Object);
 
         int closureId = 900051;
-        var dirs = new[]
-        {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "CommandCenterPOS", "Closures"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Registro de cierres"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Registro de cierres")
-        }.Where(d => !string.IsNullOrWhiteSpace(d)).ToList();
+        string tempDir = Path.Combine(Path.GetTempPath(), $"closure_receipt_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        service.ReceiptDirectoriesProvider = () => new[] { tempDir };
+        var dirs = new List<string> { tempDir };
 
         static HashSet<string> TryGetFiles(string dir, string pattern)
         {
@@ -326,6 +324,10 @@ public sealed class Lote2AccountingAndMoraUnitTests
             foreach (var file in createdFiles.Where(File.Exists))
             {
                 try { File.Delete(file); } catch { }
+            }
+            if (Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
             }
         }
     }

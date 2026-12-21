@@ -618,9 +618,6 @@ namespace Inventory.Module.Migrations
                     b.HasIndex("MovementDate")
                         .HasDatabaseName("IX_StockMovements_MovementDate");
 
-                    b.HasIndex("ProductId")
-                        .HasDatabaseName("IX_StockMovements_ProductId");
-
                     b.HasIndex("ReasonCode")
                         .HasDatabaseName("IX_StockMovements_ReasonCode");
 
@@ -636,6 +633,10 @@ namespace Inventory.Module.Migrations
                     b.HasIndex("ProductId", "MovementDate")
                         .IsDescending(false, true)
                         .HasDatabaseName("IX_StockMovements_ProductId_MovementDate");
+
+                    b.HasIndex("ProductId", "ReasonCode", "MovementDate")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("IX_StockMovements_ProductId_ReasonCode_MovementDate");
 
                     b.ToTable("StockMovements");
                 });

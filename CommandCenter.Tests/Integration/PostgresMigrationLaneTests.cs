@@ -61,7 +61,80 @@ public class PostgresMigrationLaneTests
         Assert.Equal(2, await ColumnNumericScaleAsync(database, "CashTransactions", "AmountUsd"));
     }
 
+    [Fact]
+    public async Task MigrationsFromScratch_CreatePgTrgmExtensionAndConsolidatedIndexes_AndDropRedundantOnes()
+    {
+        await using var database = await IsolatedPostgresDatabase.CreateAsync(applyMigrations: false);
+
+        await using (var salesContext = database.CreateSalesDbContext())
+        {
+            await salesContext.Database.MigrateAsync();
+        }
+
+        await using (var inventoryContext = database.CreateInventoryDbContext())
+        {
+            await inventoryContext.Database.MigrateAsync();
+        }
+
+        Assert.True(await ExtensionExistsAsync(database, "pg_trgm"), "La extensión pg_trgm debe existir en instalaciones limpias.");
+
+        var expectedSalesIndexes = new[]
+        {
+            // B-tree / compuestos / parcial / funcional (Ola B)
+            "IX_CashDrawerSessions_Status_OpenedAt",
+            "IX_AuthorizationRequests_ResolvedAt_ApprovedUnconsumed",
+            "IX_CashTransactions_SessionId_Source_TransactionTime",
+            "IX_CashTransactions_SaleId_Source_Type",
+            "IX_Sales_CustomerId_Date",
+            "IX_SalesReturns_CustomerId_CreatedAtUtc",
+            "IX_SalesReturns_CashShiftId_CreatedAtUtc",
+            "IX_CustomerCreditMovements_MovementType_RelatedSaleId",
+            "IX_CustomerCreditMovements_Type_RelatedReceivablePaymentId",
+            "IX_Users_Cedula_Lower",
+            // Nuevos GIN (pg_trgm)
+            "IX_Customers_Address_trgm",
+            "IX_ReceivablePayments_ReferenceNumber_trgm",
+            "IX_PaymentMethods_Name_trgm",
+            "IX_CustomerCreditLots_ReceiptNumber_trgm",
+            "IX_CashTransactions_Description_trgm",
+            // GIN previos re-asegurados
+            "IX_Sales_CustomerName_trgm",
+            "IX_Sales_CustomerCedula_trgm",
+            "IX_Users_Name_trgm",
+            "IX_Users_FullName_trgm",
+            "IX_Users_Cedula_trgm",
+            "IX_Customers_Name_trgm",
+            "IX_Customers_CedulaOrRif_trgm",
+            "IX_Customers_Phone_trgm",
+            // InventoryDbContext (Ola B)
+            "IX_StockMovements_ProductId_ReasonCode_MovementDate"
+        };
+
+        foreach (var indexName in expectedSalesIndexes)
+        {
+            var count = await IndexCountAsync(database, indexName);
+            Assert.True(count == 1, $"Se esperaba el índice '{indexName}' exactamente 1 vez en pg_indexes, pero se encontró {count}.");
+        }
+
+        // Índices redundantes eliminados
+        Assert.Equal(0, await IndexCountAsync(database, "IX_SaleItems_ProductId"));
+        Assert.Equal(0, await IndexCountAsync(database, "IX_StockMovements_ProductId"));
+        Assert.Equal(0, await IndexCountAsync(database, "IX_SalesReturns_CashShiftId"));
+        Assert.Equal(0, await IndexCountAsync(database, "IX_CashTransactions_SaleId"));
+    }
+
     // ---------------------------------------------------------------- helpers de introspección
+
+    private static async Task<bool> ExtensionExistsAsync(IsolatedPostgresDatabase database, string extensionName)
+    {
+        await using var connection = new NpgsqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = @name)",
+            connection);
+        command.Parameters.AddWithValue("name", extensionName);
+        return (bool)(await command.ExecuteScalarAsync())!;
+    }
 
     private static async Task<int> ColumnNumericScaleAsync(IsolatedPostgresDatabase database, string table, string column)
     {

@@ -306,6 +306,7 @@ public partial class DailyClosureService
                 if (pdfSaved && txtSaved)
                 {
                     savedDirectories++;
+                    PruneExpiredReceiptsBestEffort(dir, ReceiptRetentionDays);
                 }
             }
 
@@ -328,22 +329,46 @@ public partial class DailyClosureService
         }
     }
 
-    private static IReadOnlyList<string> BuildReceiptDirectories()
+    internal const int DefaultReceiptRetentionDays = 365;
+    internal int ReceiptRetentionDays { get; set; } = DefaultReceiptRetentionDays;
+
+    internal static IReadOnlyList<string> BuildReceiptDirectories()
     {
         string commonAppData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         string primaryDir = System.IO.Path.Combine(commonAppData, "CommandCenterPOS", "Closures");
-        string legacyCommonDir = System.IO.Path.Combine(commonAppData, "Registro de cierres");
+        return new[] { primaryDir };
+    }
 
-        string docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        string userDocsDir = !string.IsNullOrWhiteSpace(docsDir) ? System.IO.Path.Combine(docsDir, "Registro de cierres") : string.Empty;
-
-        var targetDirs = new System.Collections.Generic.List<string> { primaryDir, legacyCommonDir };
-        if (!string.IsNullOrWhiteSpace(userDocsDir))
+    internal static void PruneExpiredReceiptsBestEffort(string directory, int retentionDays)
+    {
+        if (retentionDays <= 0 || !System.IO.Directory.Exists(directory))
         {
-            targetDirs.Add(userDocsDir);
+            return;
         }
 
-        return targetDirs;
+        try
+        {
+            var cutoffUtc = DateTime.UtcNow.AddDays(-retentionDays);
+            foreach (var file in System.IO.Directory.EnumerateFiles(directory, "Cierre_*"))
+            {
+                var ext = System.IO.Path.GetExtension(file);
+                if (!string.Equals(ext, ".pdf", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(ext, ".txt", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var info = new System.IO.FileInfo(file);
+                if (info.LastWriteTimeUtc < cutoffUtc)
+                {
+                    info.Delete();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Core.Logging.AppLogger.LogWarn($"[DailyClosureService] Aviso al podar comprobantes antiguos en '{directory}': {ex.Message}");
+        }
     }
 
     private static void LogReceiptsWriteFailure(int closureId, IReadOnlyList<string> attemptedDirectories)

@@ -42,7 +42,11 @@ public interface ICustomerCreditService
 
     Task<CustomerCreditDetailDto> GetCustomerCreditDetailAsync(
         int customerId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        int lotsPage = 1,
+        int lotsPageSize = 100,
+        int movementsPage = 1,
+        int movementsPageSize = 100);
 
     Task<CustomerCreditBalancesDto> GetCustomerBalancesAsync(
         int customerId,

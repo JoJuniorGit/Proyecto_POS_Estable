@@ -151,6 +151,10 @@ namespace Sales.Module.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ResolvedAt")
+                        .HasDatabaseName("IX_AuthorizationRequests_ResolvedAt_ApprovedUnconsumed")
+                        .HasFilter("\"Status\" = 1 AND \"ConsumedAt\" IS NULL");
+
                     b.HasIndex("Status", "ExpiresAt")
                         .HasDatabaseName("IX_AuthorizationRequests_Status_ExpiresAt");
 
@@ -523,6 +527,9 @@ namespace Sales.Module.Migrations
                         .HasDatabaseName("IX_CashDrawerSessions_SingleOpen")
                         .HasFilter("\"Status\" = 0");
 
+                    b.HasIndex("Status", "OpenedAt")
+                        .HasDatabaseName("IX_CashDrawerSessions_Status_OpenedAt");
+
                     b.ToTable("CashDrawerSessions");
                 });
 
@@ -637,12 +644,16 @@ namespace Sales.Module.Migrations
                     b.HasIndex("PettyCashExpenseId")
                         .HasDatabaseName("IX_CashTransactions_PettyCashExpenseId");
 
-                    b.HasIndex("SaleId");
-
                     b.HasIndex("TransactionTime")
                         .HasDatabaseName("IX_CashTransactions_TransactionTime");
 
                     b.HasIndex("SessionId", "TransactionTime");
+
+                    b.HasIndex("SaleId", "Source", "Type")
+                        .HasDatabaseName("IX_CashTransactions_SaleId_Source_Type");
+
+                    b.HasIndex("SessionId", "Source", "TransactionTime")
+                        .HasDatabaseName("IX_CashTransactions_SessionId_Source_TransactionTime");
 
                     b.ToTable("CashTransactions");
                 });
@@ -1055,6 +1066,12 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("CustomerId", "CreatedAtUtc")
                         .HasDatabaseName("IX_CustomerCreditMovements_CustomerId_CreatedAtUtc");
+
+                    b.HasIndex("MovementType", "RelatedReceivablePaymentId")
+                        .HasDatabaseName("IX_CustomerCreditMovements_Type_RelatedReceivablePaymentId");
+
+                    b.HasIndex("MovementType", "RelatedSaleId")
+                        .HasDatabaseName("IX_CustomerCreditMovements_MovementType_RelatedSaleId");
 
                     b.ToTable("CustomerCreditMovements");
                 });
@@ -1884,6 +1901,10 @@ namespace Sales.Module.Migrations
                         .IsUnique()
                         .HasFilter("\"InvoiceNumber\" IS NOT NULL");
 
+                    b.HasIndex("CustomerId", "Date")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_Sales_CustomerId_Date");
+
                     b.HasIndex("Status", "Date");
 
                     b.HasIndex("Status", "DeliveryStatus");
@@ -2031,9 +2052,6 @@ namespace Sales.Module.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("ProductId")
-                        .HasDatabaseName("IX_SaleItems_ProductId");
 
                     b.HasIndex("SaleId")
                         .HasDatabaseName("IX_SaleItems_SaleId");
@@ -2278,8 +2296,6 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("AuthorizedByUserId");
 
-                    b.HasIndex("CashShiftId");
-
                     b.HasIndex("CreatedAtUtc")
                         .HasDatabaseName("IX_SalesReturns_CreatedAtUtc");
 
@@ -2314,6 +2330,12 @@ namespace Sales.Module.Migrations
                     b.HasIndex("ReturnNumber")
                         .IsUnique()
                         .HasDatabaseName("IX_SalesReturns_ReturnNumber");
+
+                    b.HasIndex("CashShiftId", "CreatedAtUtc")
+                        .HasDatabaseName("IX_SalesReturns_CashShiftId_CreatedAtUtc");
+
+                    b.HasIndex("CustomerId", "CreatedAtUtc")
+                        .HasDatabaseName("IX_SalesReturns_CustomerId_CreatedAtUtc");
 
                     b.ToTable("SalesReturns", t =>
                         {

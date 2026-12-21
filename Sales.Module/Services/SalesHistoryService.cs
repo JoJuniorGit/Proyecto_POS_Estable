@@ -21,6 +21,7 @@ namespace Sales.Module.Services;
 /// </summary>
 internal sealed class SalesHistoryService
 {
+    internal const int DefaultHistoryWindowDays = 365;
     private readonly SalesDbContext _context;
 
     // Optional store time zone; direct test compositions without it keep the Venezuela fallback.
@@ -352,20 +353,28 @@ internal sealed class SalesHistoryService
         // fechas calendario locales (zona configurada del comercio; fallback Venezuela UTC-4) a
         // límites exactos UTC de inicio y fin inclusivo del día, garantizando que las ventas
         // nocturnas se incluyan correctamente.
+        bool shouldDefaultRange = !startDate.HasValue && !endDate.HasValue;
         bool shouldDefaultEndDate = startDate.HasValue && !endDate.HasValue;
         TimeZoneInfo timeZone = _timeZoneProvider is null
             ? TimeZoneHelper.GetVenezuelaTimeZone()
             : await _timeZoneProvider.GetTimeZoneInfoAsync(cancellationToken);
 
+        DateTime? effectiveStartDate = startDate;
         DateTime? effectiveEndDate = endDate;
-        if (shouldDefaultEndDate)
+        if (shouldDefaultRange)
+        {
+            var todayLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, timeZone).Date;
+            effectiveStartDate = todayLocal.AddDays(-DefaultHistoryWindowDays);
+            effectiveEndDate = todayLocal;
+        }
+        else if (shouldDefaultEndDate)
         {
             var nowUtc = DateTime.UtcNow;
             effectiveEndDate = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, timeZone).Date;
         }
 
         var (startUtc, endExclusiveUtc) = TimeZoneHelper.GetUtcRange(
-            startDate,
+            effectiveStartDate,
             effectiveEndDate,
             timeZone,
             defaultEndDateToToday: false);

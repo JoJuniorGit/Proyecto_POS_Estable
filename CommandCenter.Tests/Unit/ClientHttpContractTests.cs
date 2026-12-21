@@ -467,7 +467,7 @@ public class ClientHttpContractTests
             s => s.GetHistoryAsync(),
             HttpMethod.Get,
             "/api/exchange-rate/history",
-            nameof(ExchangeRateController.GetHistoryAsync));
+            nameof(ExchangeRateController.GetHistoryAsync), "limit");
     }
 
     [Fact]

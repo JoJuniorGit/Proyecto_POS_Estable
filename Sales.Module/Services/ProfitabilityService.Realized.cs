@@ -369,6 +369,9 @@ public partial class ProfitabilityService
         var netCogs = 0m;
         var selectedCogs = 0m;
         var selectedGrossRevenue = 0m;
+        var productIdSet = hasProductFilter
+            ? (productIds as HashSet<int> ?? productIds.ToHashSet())
+            : null;
 
         foreach (var item in items)
         {
@@ -379,13 +382,13 @@ public partial class ProfitabilityService
             {
                 var itemCogs = unitCost.Value * netQuantity;
                 netCogs += itemCogs;
-                if (!hasProductFilter || productIds.Contains(item.ProductId))
+                if (!hasProductFilter || productIdSet!.Contains(item.ProductId))
                 {
                     selectedCogs += itemCogs;
                 }
             }
 
-            if (!hasProductFilter || productIds.Contains(item.ProductId))
+            if (!hasProductFilter || productIdSet!.Contains(item.ProductId))
             {
                 selectedGrossRevenue += isSingle ? item.SubtotalBsS : item.Subtotal;
             }
@@ -411,7 +414,7 @@ public partial class ProfitabilityService
                 selectedReturnedRevenue += returnedRevenue;
             }
             else if (productIdBySaleItem.TryGetValue(returnItem.SaleItemId, out var productId)
-                && productIds.Contains(productId))
+                && productIdSet!.Contains(productId))
             {
                 selectedReturnedRevenue += returnedRevenue;
             }

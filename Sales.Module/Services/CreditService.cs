@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -370,16 +371,10 @@ public partial class CreditService : ICreditService
         if (search is not null)
         {
             string pattern = LikePattern.ToLikePattern(search);
-            bool isNumericTerm = int.TryParse(search, out int invoiceNumber);
-            query = query.Where(receivable =>
+            Expression<Func<Receivable, bool>> textPredicate = receivable =>
                 EF.Functions.ILike(receivable.Customer!.Name, pattern)
-                || EF.Functions.ILike(receivable.Customer!.CedulaOrRif, pattern)
-                || (receivable.Sale != null
-                    && receivable.Sale.InvoiceNumber != null
-                    && receivable.Sale.InvoiceNumber.Value.ToString().Contains(search))
-                || (isNumericTerm
-                    && receivable.Sale != null
-                    && receivable.Sale.InvoiceNumber == invoiceNumber));
+                || EF.Functions.ILike(receivable.Customer!.CedulaOrRif, pattern);
+            query = query.Where(CombineWithReceivableInvoicePrefix(textPredicate, search));
         }
 
         // Mora dinámica: dueDate (convertido a fecha local del comercio) + gracia < hoy local
@@ -791,6 +786,101 @@ public partial class CreditService : ICreditService
         creditLimitUSD > 0m
             ? Math.Round(debtUsd / creditLimitUSD * 100m, 2, MidpointRounding.AwayFromZero)
             : 0m;
+
+    internal static Expression<Func<Receivable, bool>> CombineWithReceivableInvoicePrefix(
+        Expression<Func<Receivable, bool>> basePredicate,
+        string term)
+    {
+        if (!SalesHistoryService.TryParseInvoicePrefix(term, out int prefix))
+        {
+            return basePredicate;
+        }
+
+        var ranges = SalesHistoryService.BuildInvoicePrefixRanges(prefix);
+        if (ranges.Count == 0)
+        {
+            return basePredicate;
+        }
+
+        var param = basePredicate.Parameters[0];
+        var saleProp = Expression.Property(param, nameof(Receivable.Sale));
+        var invoiceProp = Expression.Property(saleProp, nameof(Sale.InvoiceNumber));
+        var rangeBody = BuildInvoiceRangesExpression(invoiceProp, ranges);
+        var invoiceMatch = Expression.AndAlso(
+            Expression.NotEqual(saleProp, Expression.Constant(null, typeof(Sale))),
+            rangeBody);
+
+        return Expression.Lambda<Func<Receivable, bool>>(
+            Expression.OrElse(basePredicate.Body, invoiceMatch),
+            param);
+    }
+
+    internal static Expression<Func<ReceivablePayment, bool>> CombineWithPaymentInvoicePrefix(
+        Expression<Func<ReceivablePayment, bool>> basePredicate,
+        string term)
+    {
+        if (!SalesHistoryService.TryParseInvoicePrefix(term, out int prefix))
+        {
+            return basePredicate;
+        }
+
+        var ranges = SalesHistoryService.BuildInvoicePrefixRanges(prefix);
+        if (ranges.Count == 0)
+        {
+            return basePredicate;
+        }
+
+        var param = basePredicate.Parameters[0];
+        var allocParam = Expression.Parameter(typeof(CreditPaymentAllocation), "allocation");
+        var receivableProp = Expression.Property(allocParam, nameof(CreditPaymentAllocation.Receivable));
+        var saleProp = Expression.Property(receivableProp, nameof(Receivable.Sale));
+        var invoiceProp = Expression.Property(saleProp, nameof(Sale.InvoiceNumber));
+        var rangeBody = BuildInvoiceRangesExpression(invoiceProp, ranges);
+        var allocCondition = Expression.AndAlso(
+            Expression.NotEqual(receivableProp, Expression.Constant(null, typeof(Receivable))),
+            Expression.AndAlso(
+                Expression.NotEqual(saleProp, Expression.Constant(null, typeof(Sale))),
+                rangeBody));
+        var allocLambda = Expression.Lambda<Func<CreditPaymentAllocation, bool>>(allocCondition, allocParam);
+        var allocationsProp = Expression.Property(param, nameof(ReceivablePayment.Allocations));
+        var anyCall = Expression.Call(
+            typeof(Enumerable),
+            nameof(Enumerable.Any),
+            new[] { typeof(CreditPaymentAllocation) },
+            allocationsProp,
+            allocLambda);
+
+        return Expression.Lambda<Func<ReceivablePayment, bool>>(
+            Expression.OrElse(basePredicate.Body, anyCall),
+            param);
+    }
+
+    private static Expression BuildInvoiceRangesExpression(
+        Expression invoiceProperty,
+        List<(int Min, int Max)> ranges)
+    {
+        Expression? combined = null;
+        foreach (var (min, max) in ranges)
+        {
+            Expression rangePredicate = min == max
+                ? Expression.Equal(
+                    invoiceProperty,
+                    Expression.Constant((int?)min, typeof(int?)))
+                : Expression.AndAlso(
+                    Expression.GreaterThanOrEqual(
+                        invoiceProperty,
+                        Expression.Constant((int?)min, typeof(int?))),
+                    Expression.LessThanOrEqual(
+                        invoiceProperty,
+                        Expression.Constant((int?)max, typeof(int?))));
+
+            combined = combined is null
+                ? rangePredicate
+                : Expression.OrElse(combined, rangePredicate);
+        }
+
+        return combined!;
+    }
 
     private readonly record struct OpenBalance(decimal BalanceUSD, DateTime DueDateUtc);
 }

@@ -191,14 +191,15 @@ public class InventoryDbContext : DbContext
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.MovementDate).HasDatabaseName("IX_StockMovements_MovementDate");
         // 8.16-H03: lookup de idempotencia por SaleId (dedupe de deducción, handler de inventario).
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.SaleId).HasDatabaseName("IX_StockMovements_SaleId");
-        // 8.177: el Centro (T2) filtra por producto y motivo; ProductId ya existía por convención FK
-        // (se explicita su nombre canónico, sin duplicar estructura).
-        modelBuilder.Entity<StockMovement>().HasIndex(m => m.ProductId).HasDatabaseName("IX_StockMovements_ProductId");
         // Kardex por producto y rango de fecha ordenado descendente.
         modelBuilder.Entity<StockMovement>()
             .HasIndex(m => new { m.ProductId, m.MovementDate })
             .IsDescending(false, true)
             .HasDatabaseName("IX_StockMovements_ProductId_MovementDate");
+        modelBuilder.Entity<StockMovement>()
+            .HasIndex(m => new { m.ProductId, m.ReasonCode, m.MovementDate })
+            .IsDescending(false, false, true)
+            .HasDatabaseName("IX_StockMovements_ProductId_ReasonCode_MovementDate");
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.ReasonCode).HasDatabaseName("IX_StockMovements_ReasonCode");
         // 8.180-T1: lookup de trazabilidad por sesión de conteo físico.
         modelBuilder.Entity<StockMovement>().HasIndex(m => m.StockCountSessionId).HasDatabaseName("IX_StockMovements_StockCountSessionId");

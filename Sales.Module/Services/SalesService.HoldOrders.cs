@@ -669,6 +669,7 @@ public partial class SalesService
                     }
                 }
 
+                RoundingRuleType? cachedDefaultCashRule = null;
                 for (int requestIndex = 0; requestIndex < request.Items.Count; requestIndex++)
                 {
                     var reqItem = request.Items[requestIndex];
@@ -752,7 +753,8 @@ public partial class SalesService
                     // override del artículo manda; sin él, el default global resuelto por el lector
                     // 8.184 (ExactMath ante ausencia/valor ilegible). Sin este snapshot la
                     // recalculación posterior degradaba la línea a la semántica canónica.
-                    var effectiveCashRule = await ResolveEffectiveCashRuleAsync(product);
+                    var effectiveCashRule = product.RoundingRuleCashBs
+                        ?? (cachedDefaultCashRule ??= await ResolveEffectiveCashRuleAsync(null));
 
                     newTotalUsd += subtotalUsd;
 
@@ -972,6 +974,7 @@ public partial class SalesService
                 .ThenInclude(p => p.PaymentMethod)
             .Include(s => s.Cashier)
             .OrderByDescending(s => s.Date)
+            .ThenByDescending(s => s.Id)
             .Skip(offset)
             .Take(limit)
             .ToListAsync(cancellationToken);

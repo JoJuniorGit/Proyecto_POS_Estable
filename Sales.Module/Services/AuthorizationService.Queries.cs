@@ -1,5 +1,6 @@
 using Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Sales.Module.Data;
 using Sales.Module.DTOs;
 using Sales.Module.Entities;
 
@@ -7,6 +8,9 @@ namespace Sales.Module.Services;
 
 public partial class AuthorizationService
 {
+    private const int ExpireBatchSize = 500;
+    private const int DefaultPurgeBatchSize = 1000;
+
     public async Task<int> ExpireStaleAsync(CancellationToken cancellationToken = default)
     {
         var now = UtcNowSeconds();
@@ -33,6 +37,9 @@ public partial class AuthorizationService
                         && candidate.ConsumedAt == null
                         && candidate.ResolvedAt != null
                         && candidate.ResolvedAt <= tokenFloor))
+                .OrderBy(candidate => candidate.ExpiresAt)
+                .ThenBy(candidate => candidate.Id)
+                .Take(ExpireBatchSize)
                 .ToListAsync(cancellationToken);
 
             var attemptAffected = 0;
@@ -56,6 +63,78 @@ public partial class AuthorizationService
         });
 
         return affected;
+    }
+
+    /// <summary>
+    /// Deletes resolved/expired <see cref="AuthorizationRequest"/> rows older than
+    /// <paramref name="cutoffUtc"/> in bounded batches. Never touches the append-only
+    /// <see cref="AuthorizationAudit"/> table.
+    /// </summary>
+    public static async Task<int> PurgeResolvedOlderThanAsync(
+        SalesDbContext db,
+        DateTime cutoffUtc,
+        int batchSize = DefaultPurgeBatchSize,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        int effectiveBatchSize = Math.Clamp(batchSize <= 0 ? DefaultPurgeBatchSize : batchSize, 1, 5000);
+        int totalPurged = 0;
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            int deleted;
+            if (db.Database.IsNpgsql())
+            {
+                deleted = await db.Database.ExecuteSqlRawAsync(
+                    "DELETE FROM \"AuthorizationRequests\" WHERE \"Id\" IN (" +
+                    "SELECT \"Id\" FROM \"AuthorizationRequests\" " +
+                    "WHERE \"Status\" <> 0 AND COALESCE(\"ResolvedAt\", \"ExpiresAt\") < {0} " +
+                    "ORDER BY COALESCE(\"ResolvedAt\", \"ExpiresAt\"), \"Id\" " +
+                    "LIMIT {1} FOR UPDATE SKIP LOCKED);",
+                    new object[] { cutoffUtc, effectiveBatchSize },
+                    cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var ids = await db.AuthorizationRequests
+                    .AsNoTracking()
+                    .Where(r => r.Status != AuthorizationStatus.Pending
+                        && (r.ResolvedAt ?? r.ExpiresAt) < cutoffUtc)
+                    .OrderBy(r => r.ResolvedAt ?? r.ExpiresAt)
+                    .ThenBy(r => r.Id)
+                    .Take(effectiveBatchSize)
+                    .Select(r => r.Id)
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (ids.Count == 0)
+                {
+                    break;
+                }
+
+                var rows = await db.AuthorizationRequests
+                    .Where(r => ids.Contains(r.Id))
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                db.AuthorizationRequests.RemoveRange(rows);
+                deleted = await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (deleted == 0)
+            {
+                break;
+            }
+
+            totalPurged += deleted;
+            if (deleted < effectiveBatchSize)
+            {
+                break;
+            }
+
+            await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+        }
+
+        return totalPurged;
     }
 
     public async Task<AuthorizationRequestDto?> GetAsync(

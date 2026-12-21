@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Core.DTOs;
@@ -408,38 +409,30 @@ public partial class CreditService
         if (_context.Database.IsNpgsql())
         {
             string pattern = LikePattern.ToLikePattern(term);
-            bool isNumericTerm = int.TryParse(term, out int invoiceNumber);
-            return query.Where(receivable =>
+            Expression<Func<Receivable, bool>> textPredicate = receivable =>
                 (receivable.Customer != null
                     && (EF.Functions.ILike(receivable.Customer.Name, pattern)
                         || EF.Functions.ILike(receivable.Customer.CedulaOrRif, pattern)))
-                || (receivable.Sale != null
-                    && receivable.Sale.InvoiceNumber != null
-                    && receivable.Sale.InvoiceNumber.Value.ToString().Contains(term))
-                || (isNumericTerm
-                    && receivable.Sale != null
-                    && receivable.Sale.InvoiceNumber == invoiceNumber)
                 || receivable.PaymentAllocations.Any(allocation =>
                     !allocation.ReceivablePayment.IsVoided
                     && (allocation.ReceivablePayment.ReferenceNumber != null
                             && EF.Functions.ILike(allocation.ReceivablePayment.ReferenceNumber, pattern)
                         || allocation.ReceivablePayment.PaymentMethod != null
-                            && EF.Functions.ILike(allocation.ReceivablePayment.PaymentMethod.Name, pattern))));
+                            && EF.Functions.ILike(allocation.ReceivablePayment.PaymentMethod.Name, pattern)));
+            return query.Where(CombineWithReceivableInvoicePrefix(textPredicate, term));
         }
 
-        return query.Where(receivable =>
+        Expression<Func<Receivable, bool>> memoryTextPredicate = receivable =>
             (receivable.Customer != null
                 && (receivable.Customer.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
                     || receivable.Customer.CedulaOrRif.Contains(term, StringComparison.OrdinalIgnoreCase)))
-            || (receivable.Sale != null
-                && receivable.Sale.InvoiceNumber != null
-                && receivable.Sale.InvoiceNumber.Value.ToString().Contains(term))
             || receivable.PaymentAllocations.Any(allocation =>
                 !allocation.ReceivablePayment.IsVoided
                 && ((allocation.ReceivablePayment.ReferenceNumber != null
                         && allocation.ReceivablePayment.ReferenceNumber.Contains(term, StringComparison.OrdinalIgnoreCase))
                     || (allocation.ReceivablePayment.PaymentMethod != null
-                        && allocation.ReceivablePayment.PaymentMethod.Name.Contains(term, StringComparison.OrdinalIgnoreCase)))));
+                        && allocation.ReceivablePayment.PaymentMethod.Name.Contains(term, StringComparison.OrdinalIgnoreCase))));
+        return query.Where(CombineWithReceivableInvoicePrefix(memoryTextPredicate, term));
     }
 
     private IQueryable<ReceivablePayment> ApplyPaidPaymentsSearch(
@@ -455,30 +448,22 @@ public partial class CreditService
         if (_context.Database.IsNpgsql())
         {
             string pattern = LikePattern.ToLikePattern(term);
-            return query.Where(payment =>
+            Expression<Func<ReceivablePayment, bool>> textPredicate = payment =>
                 (payment.Customer != null
                     && (EF.Functions.ILike(payment.Customer.Name, pattern)
                         || EF.Functions.ILike(payment.Customer.CedulaOrRif, pattern)))
                 || (payment.ReferenceNumber != null
-                    && EF.Functions.ILike(payment.ReferenceNumber, pattern))
-                || payment.Allocations.Any(allocation =>
-                    allocation.Receivable != null
-                    && allocation.Receivable.Sale != null
-                    && allocation.Receivable.Sale.InvoiceNumber != null
-                    && allocation.Receivable.Sale.InvoiceNumber.Value.ToString().Contains(term)));
+                    && EF.Functions.ILike(payment.ReferenceNumber, pattern));
+            return query.Where(CombineWithPaymentInvoicePrefix(textPredicate, term));
         }
 
-        return query.Where(payment =>
+        Expression<Func<ReceivablePayment, bool>> memoryTextPredicate = payment =>
             (payment.Customer != null
                 && (payment.Customer.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
                     || payment.Customer.CedulaOrRif.Contains(term, StringComparison.OrdinalIgnoreCase)))
             || (payment.ReferenceNumber != null
-                && payment.ReferenceNumber.Contains(term, StringComparison.OrdinalIgnoreCase))
-            || payment.Allocations.Any(allocation =>
-                allocation.Receivable != null
-                && allocation.Receivable.Sale != null
-                && allocation.Receivable.Sale.InvoiceNumber != null
-                && allocation.Receivable.Sale.InvoiceNumber.Value.ToString().Contains(term)));
+                && payment.ReferenceNumber.Contains(term, StringComparison.OrdinalIgnoreCase));
+        return query.Where(CombineWithPaymentInvoicePrefix(memoryTextPredicate, term));
     }
 
     private static PaidReceivableItemDto BuildPaidReceivableItem(

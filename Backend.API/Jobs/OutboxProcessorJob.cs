@@ -160,7 +160,7 @@ public class OutboxProcessorJob : BackgroundService
                 if (dbContext.Database.IsNpgsql())
                 {
                     deleted = await dbContext.Database.ExecuteSqlRawAsync(
-                        "DELETE FROM \"OutboxMessages\" WHERE \"Id\" IN (SELECT \"Id\" FROM \"OutboxMessages\" WHERE \"Status\" = 'Processed' AND \"ProcessedAtUtc\" < {0} LIMIT 1000);",
+                        "DELETE FROM \"OutboxMessages\" WHERE \"Id\" IN (SELECT \"Id\" FROM \"OutboxMessages\" WHERE \"Status\" = 'Processed' AND \"ProcessedAtUtc\" < {0} ORDER BY \"ProcessedAtUtc\" LIMIT 1000 FOR UPDATE SKIP LOCKED);",
                         new object[] { cutoff },
                         cycleCts.Token);
                 }

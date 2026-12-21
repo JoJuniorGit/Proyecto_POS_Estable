@@ -223,15 +223,17 @@ public partial class CustomerCreditService : ICustomerCreditService
             && lot.RemainingAmount > 0m
             && (!lot.ExpiresAtUtc.HasValue || lot.ExpiresAtUtc.Value >= nowUtc));
 
+        // Currency is stored normalized uppercase (USD / ISO local code), so direct equality
+        // is sargable and can use IX_CustomerCreditLots_Customer_Pocket_Fefo.
         decimal totalLocalActive = ctx.ShowsLocalPocket
             ? await activeLots
-                .Where(lot => lot.Currency.ToUpper() == localCodeUpper
-                    || (dualLocalAlias && lot.Currency.ToUpper() == legacyLocalUpper))
+                .Where(lot => lot.Currency == localCodeUpper
+                    || (dualLocalAlias && lot.Currency == legacyLocalUpper))
                 .SumAsync(lot => lot.RemainingAmount, cancellationToken)
             : 0m;
         decimal totalUsdActive = ctx.ShowsUsdPocket
             ? await activeLots
-                .Where(lot => lot.Currency.ToUpper() == UsdPocketCode)
+                .Where(lot => lot.Currency == UsdPocketCode)
                 .SumAsync(lot => lot.RemainingAmount, cancellationToken)
             : 0m;
 
@@ -242,21 +244,21 @@ public partial class CustomerCreditService : ICustomerCreditService
         int expiringSoonCount = await expiringSoonLots.CountAsync(cancellationToken);
         decimal expiringSoonLocal = ctx.ShowsLocalPocket
             ? await expiringSoonLots
-                .Where(lot => lot.Currency.ToUpper() == localCodeUpper
-                    || (dualLocalAlias && lot.Currency.ToUpper() == legacyLocalUpper))
+                .Where(lot => lot.Currency == localCodeUpper
+                    || (dualLocalAlias && lot.Currency == legacyLocalUpper))
                 .SumAsync(lot => lot.RemainingAmount, cancellationToken)
             : 0m;
         decimal expiringSoonUsd = ctx.ShowsUsdPocket
             ? await expiringSoonLots
-                .Where(lot => lot.Currency.ToUpper() == UsdPocketCode)
+                .Where(lot => lot.Currency == UsdPocketCode)
                 .SumAsync(lot => lot.RemainingAmount, cancellationToken)
             : 0m;
 
         int customersWithBalanceCount = await activeLots
             .Where(lot => (ctx.ShowsLocalPocket
-                    && (lot.Currency.ToUpper() == localCodeUpper
-                        || (dualLocalAlias && lot.Currency.ToUpper() == legacyLocalUpper)))
-                || (ctx.ShowsUsdPocket && lot.Currency.ToUpper() == UsdPocketCode))
+                    && (lot.Currency == localCodeUpper
+                        || (dualLocalAlias && lot.Currency == legacyLocalUpper)))
+                || (ctx.ShowsUsdPocket && lot.Currency == UsdPocketCode))
             .Select(lot => lot.CustomerId)
             .Distinct()
             .CountAsync(cancellationToken);
@@ -280,8 +282,8 @@ public partial class CustomerCreditService : ICustomerCreditService
                     ? group.Sum(lot => lot.Status == CustomerCreditLotStatus.Active
                         && lot.RemainingAmount > 0m
                         && (!lot.ExpiresAtUtc.HasValue || lot.ExpiresAtUtc.Value >= nowUtc)
-                        && (lot.Currency.ToUpper() == localCodeUpper
-                            || (dualLocalAlias && lot.Currency.ToUpper() == legacyLocalUpper))
+                        && (lot.Currency == localCodeUpper
+                            || (dualLocalAlias && lot.Currency == legacyLocalUpper))
                             ? lot.RemainingAmount
                             : 0m)
                     : 0m,
@@ -289,7 +291,7 @@ public partial class CustomerCreditService : ICustomerCreditService
                     ? group.Sum(lot => lot.Status == CustomerCreditLotStatus.Active
                         && lot.RemainingAmount > 0m
                         && (!lot.ExpiresAtUtc.HasValue || lot.ExpiresAtUtc.Value >= nowUtc)
-                        && lot.Currency.ToUpper() == UsdPocketCode
+                        && lot.Currency == UsdPocketCode
                             ? lot.RemainingAmount
                             : 0m)
                     : 0m,
@@ -297,9 +299,9 @@ public partial class CustomerCreditService : ICustomerCreditService
                     && lot.RemainingAmount > 0m
                     && (!lot.ExpiresAtUtc.HasValue || lot.ExpiresAtUtc.Value >= nowUtc)
                     && ((ctx.ShowsLocalPocket
-                            && (lot.Currency.ToUpper() == localCodeUpper
-                                || (dualLocalAlias && lot.Currency.ToUpper() == legacyLocalUpper)))
-                        || (ctx.ShowsUsdPocket && lot.Currency.ToUpper() == UsdPocketCode))
+                            && (lot.Currency == localCodeUpper
+                                || (dualLocalAlias && lot.Currency == legacyLocalUpper)))
+                        || (ctx.ShowsUsdPocket && lot.Currency == UsdPocketCode))
                         ? lot.ExpiresAtUtc
                         : null),
                 HasExpiringSoon = group.Any(lot => lot.Status == CustomerCreditLotStatus.Active
@@ -308,9 +310,9 @@ public partial class CustomerCreditService : ICustomerCreditService
                     && lot.ExpiresAtUtc.Value >= nowUtc
                     && lot.ExpiresAtUtc.Value <= soonCutoffUtc
                     && ((ctx.ShowsLocalPocket
-                            && (lot.Currency.ToUpper() == localCodeUpper
-                                || (dualLocalAlias && lot.Currency.ToUpper() == legacyLocalUpper)))
-                        || (ctx.ShowsUsdPocket && lot.Currency.ToUpper() == UsdPocketCode))),
+                            && (lot.Currency == localCodeUpper
+                                || (dualLocalAlias && lot.Currency == legacyLocalUpper)))
+                        || (ctx.ShowsUsdPocket && lot.Currency == UsdPocketCode))),
                 HasExpiredLots = group.Any(lot => lot.Status == CustomerCreditLotStatus.Expired
                     || (lot.Status == CustomerCreditLotStatus.Active
                         && lot.RemainingAmount > 0m
@@ -384,7 +386,7 @@ public partial class CustomerCreditService : ICustomerCreditService
                 filtered = ctx.ShowsUsdPocket
                     ? filtered.Where(x => x.BalanceUsd > 0m
                         || _context.CustomerCreditLots.Any(lot => lot.CustomerId == x.CustomerId
-                            && lot.Currency.ToUpper() == UsdPocketCode))
+                            && lot.Currency == UsdPocketCode))
                     : filtered.Where(x => false);
             }
             else if (string.Equals(requestedCur, localCodeUpper, StringComparison.Ordinal))
@@ -392,8 +394,8 @@ public partial class CustomerCreditService : ICustomerCreditService
                 filtered = ctx.ShowsLocalPocket
                     ? filtered.Where(x => x.BalanceLocal > 0m
                         || _context.CustomerCreditLots.Any(lot => lot.CustomerId == x.CustomerId
-                            && (lot.Currency.ToUpper() == localCodeUpper
-                                || (dualLocalAlias && lot.Currency.ToUpper() == legacyLocalUpper))))
+                            && (lot.Currency == localCodeUpper
+                                || (dualLocalAlias && lot.Currency == legacyLocalUpper))))
                     : filtered.Where(x => false);
             }
         }
@@ -460,7 +462,11 @@ public partial class CustomerCreditService : ICustomerCreditService
 
     public async Task<CustomerCreditDetailDto> GetCustomerCreditDetailAsync(
         int customerId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int lotsPage = 1,
+        int lotsPageSize = 100,
+        int movementsPage = 1,
+        int movementsPageSize = 100)
     {
         var customer = await _context.Customers
             .AsNoTracking()
@@ -472,51 +478,79 @@ public partial class CustomerCreditService : ICustomerCreditService
         var nowUtc = DateTime.UtcNow;
         var soonCutoffUtc = nowUtc.AddDays(ExpiringSoonThresholdDays);
 
-        var lots = await _context.CustomerCreditLots
+        int effectiveLotsPage = Math.Max(1, lotsPage);
+        int effectiveLotsPageSize = Math.Clamp(lotsPageSize <= 0 ? 100 : lotsPageSize, 1, 500);
+        int effectiveMovementsPage = Math.Max(1, movementsPage);
+        int effectiveMovementsPageSize = Math.Clamp(movementsPageSize <= 0 ? 100 : movementsPageSize, 1, 500);
+
+        string localCodeUpper = ctx.LocalCurrencyCode.ToUpperInvariant();
+        string primaryCodeUpper = ctx.PrimaryCurrencyCode.ToUpperInvariant();
+
+        var lotsBase = _context.CustomerCreditLots
             .AsNoTracking()
+            .Where(l => l.CustomerId == customerId);
+        if (!ctx.IsDual)
+        {
+            lotsBase = lotsBase.Where(l => l.Currency == primaryCodeUpper);
+        }
+
+        int lotsTotalCount = await lotsBase.CountAsync(cancellationToken);
+        var lots = await lotsBase
             .Include(l => l.PaymentMethod)
             .Include(l => l.CreatedByUser)
             .Include(l => l.VoidedByUser)
-            .Where(l => l.CustomerId == customerId)
             .OrderByDescending(l => l.CreatedAtUtc)
             .ThenByDescending(l => l.Id)
+            .Skip((effectiveLotsPage - 1) * effectiveLotsPageSize)
+            .Take(effectiveLotsPageSize)
             .ToListAsync(cancellationToken);
 
-        var movements = await _context.CustomerCreditMovements
+        var movementsBase = _context.CustomerCreditMovements
             .AsNoTracking()
+            .Where(m => m.CustomerId == customerId);
+        if (!ctx.IsDual)
+        {
+            movementsBase = movementsBase.Where(m => m.Currency == primaryCodeUpper);
+        }
+
+        int movementsTotalCount = await movementsBase.CountAsync(cancellationToken);
+        var movements = await movementsBase
             .Include(m => m.Lot)
             .Include(m => m.RelatedSale)
             .Include(m => m.User)
             .Include(m => m.AuthorizedByAdmin)
-            .Where(m => m.CustomerId == customerId)
             .OrderByDescending(m => m.CreatedAtUtc)
             .ThenByDescending(m => m.Id)
+            .Skip((effectiveMovementsPage - 1) * effectiveMovementsPageSize)
+            .Take(effectiveMovementsPageSize)
             .ToListAsync(cancellationToken);
 
         var lotDtos = lots
-            .Where(l => ctx.IsDual || string.Equals(l.Currency, ctx.PrimaryCurrencyCode, StringComparison.OrdinalIgnoreCase))
             .Select(l => MapLotDto(l, ctx, nowUtc, soonCutoffUtc))
             .ToList();
 
         var movementDtos = movements
-            .Where(m => ctx.IsDual || string.Equals(m.Currency, ctx.PrimaryCurrencyCode, StringComparison.OrdinalIgnoreCase))
             .Select(m => MapMovementDto(m, ctx))
             .ToList();
 
+        // Balances are aggregated across all active lots so pagination never truncates totals.
+        var activeCustomerLots = _context.CustomerCreditLots
+            .AsNoTracking()
+            .Where(l => l.CustomerId == customerId
+                && l.Status == CustomerCreditLotStatus.Active
+                && l.RemainingAmount > 0m
+                && (!l.ExpiresAtUtc.HasValue || l.ExpiresAtUtc.Value >= nowUtc));
+
         decimal balLocal = ctx.ShowsLocalPocket
-            ? lots.Where(l => l.Status == CustomerCreditLotStatus.Active
-                              && l.RemainingAmount > 0m
-                              && (!l.ExpiresAtUtc.HasValue || l.ExpiresAtUtc.Value >= nowUtc)
-                              && string.Equals(l.Currency, ctx.LocalCurrencyCode, StringComparison.OrdinalIgnoreCase))
-                  .Sum(l => l.RemainingAmount)
+            ? await activeCustomerLots
+                .Where(l => l.Currency == localCodeUpper)
+                .SumAsync(l => l.RemainingAmount, cancellationToken)
             : 0m;
 
         decimal balUsd = ctx.ShowsUsdPocket
-            ? lots.Where(l => l.Status == CustomerCreditLotStatus.Active
-                              && l.RemainingAmount > 0m
-                              && (!l.ExpiresAtUtc.HasValue || l.ExpiresAtUtc.Value >= nowUtc)
-                              && string.Equals(l.Currency, UsdPocketCode, StringComparison.OrdinalIgnoreCase))
-                  .Sum(l => l.RemainingAmount)
+            ? await activeCustomerLots
+                .Where(l => l.Currency == UsdPocketCode)
+                .SumAsync(l => l.RemainingAmount, cancellationToken)
             : 0m;
 
         return new CustomerCreditDetailDto
@@ -534,7 +568,13 @@ public partial class CustomerCreditService : ICustomerCreditService
             BalanceUsd = Math.Round(balUsd, 2, MidpointRounding.AwayFromZero),
             AdvanceExpirationDays = expirationDays,
             Lots = lotDtos,
-            Movements = movementDtos
+            LotsTotalCount = lotsTotalCount,
+            LotsPage = effectiveLotsPage,
+            LotsPageSize = effectiveLotsPageSize,
+            Movements = movementDtos,
+            MovementsTotalCount = movementsTotalCount,
+            MovementsPage = effectiveMovementsPage,
+            MovementsPageSize = effectiveMovementsPageSize
         };
     }
 

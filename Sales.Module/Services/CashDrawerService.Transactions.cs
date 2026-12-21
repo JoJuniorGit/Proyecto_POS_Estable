@@ -492,10 +492,11 @@ public partial class CashDrawerService
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 100);
+        var defaultStartUtc = DateTime.UtcNow.AddDays(-SalesHistoryService.DefaultHistoryWindowDays);
 
         var query = _context.CashTransactions
             .AsNoTracking()
-            .Where(t => t.IsPhysicalCash);
+            .Where(t => t.IsPhysicalCash && t.TransactionTime >= defaultStartUtc);
 
         var totalCount = await query.CountAsync(cancellationToken);
         var hasMore = (page * pageSize) < totalCount;
