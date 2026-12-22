@@ -21350,3 +21350,23 @@ D1. El APK queda atado al certificado de este hub; si el certificado se regenera
 D2. APK solo arm64-v8a (30,3 MB); el APK anterior multi-ABI (92 MB) permanece en dist_installer.
 D3. No se probo el pairing en telefono real desde la PC; la red se confirmo por navegador.
 Risk: item 2 (confianza TLS/credenciales de pairing) e item 5 (APK distribuido); verificacion en telefono real pendiente.
+
+ANEXO CXXVI - HUB LAN: AllowedHosts * (400 Invalid Hostname EN PAIRING) - 2026-12-22
+
+A. PROBLEMA
+A1. La app movil mostraba la pagina HTML "Bad Request - Invalid Hostname" (HTTP 400) al intentar loguear/vincular desde https://192.168.0.120:5001.
+A2. El hub (Kestrel, Server: Kestrel) tenia AllowedHosts=localhost; el HostFiltering rechazaba el Host 192.168.0.120:5001 antes de llegar al login. Verificado tambien desde la PC: GET /health por la IP LAN devolvia 400; /api/auth/login por la IP LAN devolvia 400 HTML.
+
+B. CAMBIO
+B1. Backend.API/appsettings.Production.json: "AllowedHosts": "*".
+B2. Instalado C:\Program Files (x86)\Sistema POS Administrador\BackendAPI\appsettings.Production.json: mismo cambio; servicio PosBackendService reiniciado.
+B3. La API sigue protegida por JWT/RBAC/TLS; AllowedHosts no es frontera de seguridad en un hub LAN.
+
+C. VERIFICACION
+C1. GET https://192.168.0.120:5001/health por IP LAN: 200 (antes 400).
+C2. POST https://192.168.0.120:5001/api/auth/login por IP LAN con X-Client-Version: 401 Credenciales invalidas (la clave temporal ya fue cambiada por el usuario), ya no 400 HTML.
+C3. Pendiente: reintentar pairing en el telefono con la clave actual.
+
+D. LIMITES / RIESGO
+D1. El pairing sigue exigiendo usuario y contrasena por diseno: el QR solo lleva el secreto de un solo uso; el claim autentica al usuario y vincula SyncDevice.UserId. Para emparejar solo con el QR hay que vincular el secreto al Admin/Gerente logueado en la PC (diseno propuesto, no implementado).
+Risk: item 2 (config de confianza del host), item 5 (configuracion desplegada); el pairing en telefono real queda pendiente.
