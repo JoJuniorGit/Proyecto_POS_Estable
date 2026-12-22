@@ -21433,3 +21433,25 @@ C3. Tras staging, codigo de proveedor/barcode quedan de solo lectura (ConfirmLin
 C4. OCR normal usa supplierId null (ignora plantilla del proveedor preseleccionado; el dialogo de configuracion sigue disponible).
 C5. APK movil a reconstruir por el padre; instalador no regenerado.
 Risk: items 1, 2, 3 (productos/proveedores/SKU persistidos, RBAC de alta, contrato DTO nullable); verificacion independiente + recheck sin blockers; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXX - OCR 500: TESSERACT/INTEROPDOTNET EN BACKEND SINGLE-FILE - 2026-12-22
+
+A. PROBLEMA
+A1. Captura del mantenedor: Desktop Facturas de Proveedores carga la imagen y detecta proveedor (507692094 / ARAS DIST, C.A.), pero al escanear aparece 500 Internal Server Error.
+A2. Logs: POST /api/supplier-invoices/ocr-extract -> TargetInvocationException -> ArgumentNullException path1; stack InteropDotNet.LibraryLoader.CheckExecutingAssemblyDomain -> InternalLoadLibrary -> Path.Combine(path1, path2). En el publish single-file Assembly.Location queda vacio; Path.GetDirectoryName("") = null. El CustomSearchPath no evita esa rama.
+A3. Verificado con harness single-file (mismo error) y no single-file (OCR_OK lines=12, RIF J-50264127-0, imagen 08.53.17 de docs/ejemplos).
+
+B. CAMBIO
+B1. scripts/build-release.ps1: Backend.API se publica con -p:PublishSingleFile=false (Desktop/Updater pueden seguir single-file).
+B2. Se revirtio el intento de TesseractOcrEngine.CustomSearchPath (no efectivo en esa rama).
+B3. Hub instalado actualizado al publish no single-file (Backend.API.exe 162.304, Backend.API.dll 1.073.152, tesseract.dll 128.512, x64/x86, tessdata, wwwroot); appsettings/secrets/certs preservados.
+
+C. VERIFICACION
+C1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false); tests Ocr|Tesseract 182/182.
+C2. Harness single-file reproduce el 500; harness no single-file OCR_OK lines=12 RIF=J-50264127-0.
+C3. Hub: PosBackendService Running; /health 200; /api/price-lists/preview 401; OCR pendiente de reintento desde el Desktop.
+
+D. LIMITES
+D1. APK no reconstruido por instruccion del mantenedor (no compilar APK hasta indicacion); el fix es del hub.
+D2. El instalador no se regenero; el script queda corregido para el proximo build.
+Risk: item 5 (binario desplegado) e item 2 (endpoint OCR autenticado); verificacion unitaria + harness; reintento UI pendiente.

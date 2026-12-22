@@ -173,7 +173,9 @@ try {
     }
 
     Write-Host "[4/8] Publicando Backend.API (.NET win-x64 Self-Contained)..." -ForegroundColor Cyan
-    dotnet publish "$rootDir\Backend.API\Backend.API.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true --no-restore @publishOptimizationArgs -o "$rootDir\publish\BackendAPI"
+    # Tesseract/InteropDotNet usa Assembly.Location para cargar x64/x86; en single-file queda vacio
+# y el OCR falla con ArgumentNullException(path1). Publicar el backend sin single-file.
+dotnet publish "$rootDir\Backend.API\Backend.API.csproj" -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false --no-restore @publishOptimizationArgs -o "$rootDir\publish\BackendAPI"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish falló para Backend.API (exit $LASTEXITCODE)."
     }
