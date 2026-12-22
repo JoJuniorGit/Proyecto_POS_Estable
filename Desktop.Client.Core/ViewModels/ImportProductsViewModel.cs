@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using Core.Common;
 using Core.DTOs;
 using Desktop.Client.Messages;
 using Desktop.Client.Services;
@@ -112,6 +113,30 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _isImportCompleted;
+
+    [ObservableProperty]
+    private bool _createMissingProducts = true;
+
+    [ObservableProperty]
+    private PriceListPreviewDto? _priceListPreview;
+
+    [ObservableProperty]
+    private ObservableCollection<PriceListRowDto> _priceListRows = new();
+
+    [ObservableProperty]
+    private string _priceListFileName = string.Empty;
+
+    [ObservableProperty]
+    private string _priceListStatus = "Seleccione una lista de precios de proveedor en Excel o CSV.";
+
+    [ObservableProperty]
+    private string _priceListError = string.Empty;
+
+    [ObservableProperty]
+    private PriceListApplyResultDto? _priceListResult;
+
+    private string _priceListFilePath = string.Empty;
+    private bool _priceListRefreshPending;
 
     public ReadOnlyObservableCollection<ProductImportDto> FilteredProducts { get; }
 
@@ -244,6 +269,9 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
     public bool HasActiveFile => !string.IsNullOrWhiteSpace(ActiveFileName);
     public bool CanCommit => HasFileData && _hasValidProducts && !IsBusy && CanMutateCatalog;
 
+    public bool HasPriceListPreview => PriceListPreview is not null;
+    public bool CanApplyPriceList => CanMutateCatalog && !IsBusy && HasPriceListPreview;
+
     public int TotalCount => ImportedProducts.Count;
     public int ValidCount => ImportedProducts.Count(p => p.IsValid);
     public int ErrorCount => TotalCount - ValidCount;
@@ -320,7 +348,39 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
     partial void OnIsBusyChanged(bool value)
     {
         OnPropertyChanged(nameof(CanCommit));
+        OnPropertyChanged(nameof(CanApplyPriceList));
         CommitImportCommand?.NotifyCanExecuteChanged();
+        ApplyPriceListCommand?.NotifyCanExecuteChanged();
+    }
+
+    partial void OnPriceListPreviewChanged(PriceListPreviewDto? value)
+    {
+        OnPropertyChanged(nameof(HasPriceListPreview));
+        OnPropertyChanged(nameof(CanApplyPriceList));
+        ApplyPriceListCommand?.NotifyCanExecuteChanged();
+    }
+
+    partial void OnPriceListRowsChanged(ObservableCollection<PriceListRowDto> value)
+    {
+        OnPropertyChanged(nameof(CanApplyPriceList));
+        ApplyPriceListCommand?.NotifyCanExecuteChanged();
+    }
+
+    partial void OnCreateMissingProductsChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanApplyPriceList));
+        if (string.IsNullOrWhiteSpace(_priceListFilePath) || _disposed)
+        {
+            return;
+        }
+
+        if (IsBusy)
+        {
+            _priceListRefreshPending = true;
+            return;
+        }
+
+        RefreshPriceListPreview();
     }
 
     partial void OnSelectedFilterChanged(ImportFilterMode value)
@@ -763,6 +823,210 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
         RefreshValidationCache();
     }
 
+    [RelayCommand]
+    private async Task SelectPriceListFileAsync()
+    {
+        if (!CanMutateCatalog)
+        {
+            ShowWarning("Acceso Denegado", "El rol Cajero no tiene permisos para importar listas de precios.");
+            return;
+        }
+
+        if (IsBusy)
+        {
+            return;
+        }
+
+        var filePath = _filePicker.PickFilePath(
+            "Seleccionar Lista de Precios de Proveedor",
+            "Excel/CSV (*.xlsx;*.csv)|*.xlsx;*.csv|Excel (*.xlsx)|*.xlsx|CSV (*.csv)|*.csv");
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        if (filePath.EndsWith(".xls", StringComparison.OrdinalIgnoreCase))
+        {
+            const string message = "El formato .xls antiguo no está soportado; guarde la lista como .xlsx o .csv.";
+            PriceListError = message;
+            PriceListStatus = "Formato de archivo no soportado.";
+            ShowError("Formato no soportado", message);
+            return;
+        }
+
+        await ProcessPriceListFileAsync(filePath);
+    }
+
+    public async Task ProcessPriceListFileAsync(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        _priceListFilePath = filePath;
+        IsBusy = true;
+        IsProgressIndeterminate = true;
+        PriceListError = string.Empty;
+        PriceListResult = null;
+        PriceListStatus = "Leyendo lista de precios del proveedor...";
+
+        try
+        {
+            var preview = await _importService.PreviewPriceListAsync(filePath, CreateMissingProducts);
+            PriceListPreview = preview;
+            PriceListFileName = string.IsNullOrWhiteSpace(preview.FileName)
+                ? Path.GetFileName(filePath)
+                : preview.FileName;
+            PriceListRows = new ObservableCollection<PriceListRowDto>(preview.Rows);
+            var applicable = PriceListRows.Count(IsApplicablePriceListRow);
+            PriceListStatus = BuildPriceListStatus(preview, applicable);
+            if (preview.Rows.Count == 0)
+            {
+                ShowInfo("Lista sin filas", "La lista de precios no contiene filas para previsualizar.");
+            }
+        }
+        catch (Exception ex)
+        {
+            PriceListPreview = null;
+            PriceListRows = new ObservableCollection<PriceListRowDto>();
+            PriceListFileName = Path.GetFileName(filePath);
+            PriceListError = $"No se pudo previsualizar la lista de precios: {ex.Message}";
+            PriceListStatus = "No se pudo cargar la lista de precios.";
+            ShowError("Error al cargar lista de precios", PriceListError);
+        }
+        finally
+        {
+            IsBusy = false;
+            IsProgressIndeterminate = false;
+            if (_priceListRefreshPending && !_disposed)
+            {
+                _priceListRefreshPending = false;
+                RefreshPriceListPreview();
+            }
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanApplyPriceList))]
+    private async Task ApplyPriceListAsync()
+    {
+        if (!CanApplyPriceList || PriceListPreview is null)
+        {
+            return;
+        }
+
+        var items = new List<PriceListApplyItemDto>();
+        foreach (var row in PriceListRows)
+        {
+            if (CreateMissingProducts && row.WillCreateProduct && row.SkipReason is null
+                && row.SelectedPriceUsd is > 0m)
+            {
+                items.Add(new PriceListApplyItemDto(
+                    ProductId: 0,
+                    PriceUsd: row.SelectedPriceUsd.Value,
+                    Barcode: row.Barcode,
+                    Code: row.Code,
+                    Name: row.Name,
+                    CreateIfMissing: true));
+                continue;
+            }
+
+            if (row.ProductId is > 0 && row.SkipReason is null
+                && row.SelectedPriceUsd is > 0m
+                && row.SelectedPriceUsd > (row.CurrentPriceUsd ?? 0m))
+            {
+                items.Add(new PriceListApplyItemDto(row.ProductId.Value, row.SelectedPriceUsd.Value));
+            }
+        }
+
+        if (items.Count == 0)
+        {
+            PriceListStatus = "Nada que aplicar: no hay precios mayores ni productos por crear.";
+            ShowInfo(
+                "Nada que aplicar",
+                "No hay filas de la lista con un precio mayor al actual ni productos nuevos por crear.");
+            return;
+        }
+
+        IsBusy = true;
+        IsProgressIndeterminate = true;
+        PriceListError = string.Empty;
+        PriceListStatus = "Aplicando lista de precios...";
+
+        try
+        {
+            var request = new PriceListApplyRequestDto(
+                BatchId: Guid.NewGuid(),
+                Items: items,
+                FileName: PriceListPreview.FileName,
+                FileHash: PriceListPreview.FileHash,
+                AppliedRate: PriceListPreview.AppliedRate,
+                SourceCurrency: PriceListPreview.SourceCurrency);
+            var result = await _importService.ApplyPriceListAsync(request);
+            PriceListResult = result;
+            PriceListStatus =
+                $"Lista aplicada: {result.AppliedCount} precios aplicados, {result.CreatedCount} productos creados, {result.SkippedCount} omitidos.";
+            WeakReferenceMessenger.Default.Send(new CatalogUpdatedMessage());
+            ShowInfo("Lista de precios aplicada", PriceListStatus);
+        }
+        catch (Exception ex)
+        {
+            PriceListError = $"No se pudo aplicar la lista de precios: {ex.Message}";
+            PriceListStatus = "Error al aplicar la lista de precios.";
+            ShowError("Error al aplicar lista de precios", PriceListError);
+        }
+        finally
+        {
+            IsBusy = false;
+            IsProgressIndeterminate = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ClearPriceList()
+    {
+        _priceListFilePath = string.Empty;
+        _priceListRefreshPending = false;
+        PriceListPreview = null;
+        PriceListRows = new ObservableCollection<PriceListRowDto>();
+        PriceListFileName = string.Empty;
+        PriceListError = string.Empty;
+        PriceListResult = null;
+        PriceListStatus = "Seleccione una lista de precios de proveedor en Excel o CSV.";
+    }
+
+    private bool IsApplicablePriceListRow(PriceListRowDto row)
+    {
+        if (row.SkipReason is not null || row.SelectedPriceUsd is not > 0m)
+        {
+            return false;
+        }
+
+        if (row.WillCreateProduct)
+        {
+            return CreateMissingProducts;
+        }
+
+        return row.ProductId is > 0 && row.SelectedPriceUsd > (row.CurrentPriceUsd ?? 0m);
+    }
+
+    private static string BuildPriceListStatus(PriceListPreviewDto preview, int applicable)
+    {
+        var withoutMatch = Math.Max(0, preview.UnmatchedRows - preview.WillCreateRows);
+        return $"{preview.FileName}: {preview.MatchedRows} con producto · {preview.WillCreateRows} se crearán · " +
+            $"{withoutMatch} sin coincidencia · {applicable} para aplicar.";
+    }
+
+    private void RefreshPriceListPreview()
+    {
+        if (string.IsNullOrWhiteSpace(_priceListFilePath) || IsBusy || _disposed)
+        {
+            return;
+        }
+
+        ProcessPriceListFileAsync(_priceListFilePath).SafeFireAndForget(nameof(RefreshPriceListPreview));
+    }
+
     private void ShowError(string title, string message)
     {
         _dialogService?.ShowError(title, message);
@@ -799,6 +1063,10 @@ public partial class ImportProductsViewModel : ObservableObject, IDisposable
 
             ImportedProducts.Clear();
             ColumnMappings.Clear();
+            PriceListPreview = null;
+            PriceListRows = new ObservableCollection<PriceListRowDto>();
+            _priceListFilePath = string.Empty;
+            _priceListRefreshPending = false;
         }
         _disposed = true;
     }

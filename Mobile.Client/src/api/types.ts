@@ -48,6 +48,8 @@ export interface PriceListRowDto {
   selectedPriceUsd: number | string | null;
   marginPct: number | string | null;
   skipReason: string | null;
+  /** Handoff 2026-12-22: alta automática opt-in del producto faltante. */
+  willCreateProduct?: boolean;
 }
 
 export interface PriceListPreviewDto {
@@ -68,11 +70,16 @@ export interface PriceListPreviewDto {
   unmatchedRows: number | string;
   rows: PriceListRowDto[];
   warnings: string[];
+  willCreateRows?: number | string;
 }
 
 export interface PriceListApplyItemDto {
   productId: number;
   priceUsd: number;
+  barcode?: string | null;
+  code?: string | null;
+  name?: string | null;
+  createIfMissing?: boolean;
 }
 
 export interface PriceListApplyRequestDto {
@@ -94,6 +101,7 @@ export interface PriceListAppliedRowDto {
   versionSyncId: string | null;
   versionNumber: number | string | null;
   skipReason: string | null;
+  created?: boolean;
 }
 
 export interface PriceListApplyResultDto {
@@ -102,6 +110,7 @@ export interface PriceListApplyResultDto {
   appliedCount: number | string;
   skippedCount: number | string;
   rows: PriceListAppliedRowDto[];
+  createdCount?: number | string;
 }
 
 /** The C# DTOs have no [Required] metadata, so generated properties are optional. These aliases

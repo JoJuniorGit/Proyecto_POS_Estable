@@ -44,6 +44,7 @@ public sealed class PriceListsController : ControllerBase
     public async Task<ActionResult<PriceListPreviewDto>> PreviewAsync(
         [FromForm] IFormFile? file,
         [FromForm] int? supplierId,
+        [FromForm] bool autoCreateMissing = false,
         CancellationToken cancellationToken = default)
     {
         if (!_currentUserService.CanMutateCatalog)
@@ -92,6 +93,7 @@ public sealed class PriceListsController : ControllerBase
                 buffer.ToArray(),
                 file.FileName,
                 supplierId,
+                autoCreateMissing,
                 cancellationToken);
             return Ok(preview);
         }

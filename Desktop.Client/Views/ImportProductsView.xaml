@@ -229,6 +229,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- HEADER -->
@@ -1003,8 +1004,171 @@
             </Grid>
         </Border>
 
+        <!-- SUPPLIER PRICE LIST -->
+        <Border Grid.Row="4" Style="{StaticResource ImportCardStyle}" Padding="16,12" Margin="0,12,0,0"
+                AutomationProperties.AutomationId="ImportProducts_PriceListPanel">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="Lista de precios de proveedor (Excel/CSV)"
+                                   FontSize="13" FontWeight="SemiBold" Foreground="#0F172A"/>
+                        <TextBlock Text="Cargue la lista del proveedor para previsualizar y aplicar el precio mayor sin bajar el precio actual; los productos faltantes se crean por código de barras (o código si la lista no trae barras)."
+                                   FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                        <CheckBox Content="Crear productos faltantes por código de barras"
+                                  IsChecked="{Binding CreateMissingProducts, Mode=TwoWay}"
+                                  IsEnabled="{Binding CanMutateCatalog}"
+                                  VerticalAlignment="Center" Margin="0,0,14,0"
+                                  AutomationProperties.AutomationId="ImportProducts_CreateMissingProductsCheckBox"/>
+                        <Button Command="{Binding SelectPriceListFileCommand}"
+                                Style="{StaticResource SettingsPrimaryButtonStyle}"
+                                Height="36" Padding="14,0"
+                                IsEnabled="{Binding CanMutateCatalog}"
+                                AutomationProperties.AutomationId="ImportProducts_SelectPriceListButton">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <materialDesign:PackIcon Kind="CloudUploadOutline" Width="17" Height="17"
+                                                         VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <TextBlock Text="Cargar lista de precios" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,10,0,0" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <materialDesign:PackIcon Grid.Column="0" Kind="FileDocumentOutline" Width="15" Height="15"
+                                             Foreground="#6D28D9" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="{Binding PriceListFileName}" FontSize="11.5"
+                               FontWeight="SemiBold" Foreground="#334155" VerticalAlignment="Center"
+                               Margin="6,0,0,0"
+                               Visibility="{Binding HasPriceListPreview, Converter={StaticResource BoolToVis}}"/>
+                    <TextBlock Grid.Column="2" Text="{Binding PriceListStatus}" FontSize="11.5"
+                               Foreground="#475569" VerticalAlignment="Center" Margin="10,0,0,0"
+                               TextTrimming="CharacterEllipsis"
+                               AutomationProperties.AutomationId="ImportProducts_PriceListStatus"/>
+                </Grid>
+
+                <TextBlock Text="{Binding PriceListError}" FontSize="11.5" Foreground="#B91C1C"
+                           Margin="0,6,0,0" TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Visible"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding PriceListError}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <controls:PerformantDataGrid ItemsSource="{Binding PriceListRows}"
+                                             Visibility="{Binding HasPriceListPreview, Converter={StaticResource BoolToVis}}"
+                                             Margin="0,10,0,0"
+                                             MaxHeight="190"
+                                             AutoGenerateColumns="False"
+                                             CanUserAddRows="False"
+                                             CanUserDeleteRows="False"
+                                             CanUserReorderColumns="False"
+                                             IsReadOnly="True"
+                                             HeadersVisibility="Column"
+                                             GridLinesVisibility="Horizontal"
+                                             HorizontalGridLinesBrush="#F1F5F9"
+                                             BorderThickness="0"
+                                             Background="#FFFFFF"
+                                             RowBackground="#FFFFFF"
+                                             AlternatingRowBackground="#FFFFFF"
+                                             RowHeight="38"
+                                             EnableRowVirtualization="True"
+                                             EnableColumnVirtualization="True"
+                                             VirtualizingStackPanel.IsVirtualizing="True"
+                                             VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                             ScrollViewer.CanContentScroll="True"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                             ColumnHeaderStyle="{StaticResource SettingsTableHeaderStyle}"
+                                             CellStyle="{StaticResource SettingsTableCellStyle}"
+                                             AutomationProperties.AutomationId="ImportProducts_PriceListGrid">
+                    <controls:PerformantDataGrid.Columns>
+                        <DataGridTextColumn Header="Código" Binding="{Binding Code}"
+                                            MinWidth="120" Width="SizeToCells"
+                                            ElementStyle="{StaticResource ImportTextCellStyle}"/>
+                        <DataGridTextColumn Header="Código de barras" Binding="{Binding Barcode}"
+                                            MinWidth="150" Width="SizeToCells"
+                                            ElementStyle="{StaticResource ImportTextCellStyle}"/>
+                        <DataGridTextColumn Header="Nombre en lista" Binding="{Binding Name}"
+                                            MinWidth="220" Width="*"
+                                            ElementStyle="{StaticResource ImportTextCellStyle}"/>
+                        <DataGridTextColumn Header="Producto" Binding="{Binding ProductName}"
+                                            MinWidth="180" Width="*"
+                                            ElementStyle="{StaticResource ImportTextCellStyle}"/>
+                        <DataGridTextColumn Header="Actual USD" Binding="{Binding CurrentPriceUsd, StringFormat={}{0:N2}}"
+                                            MinWidth="95" Width="SizeToCells"
+                                            ElementStyle="{StaticResource ImportNumberCellStyle}"/>
+                        <DataGridTextColumn Header="Lista USD" Binding="{Binding PriceUsd, StringFormat={}{0:N2}}"
+                                            MinWidth="95" Width="SizeToCells"
+                                            ElementStyle="{StaticResource ImportNumberCellStyle}"/>
+                        <DataGridTextColumn Header="Seleccionado USD" Binding="{Binding SelectedPriceUsd, StringFormat={}{0:N2}}"
+                                            MinWidth="115" Width="SizeToCells"
+                                            ElementStyle="{StaticResource ImportNumberCellStyle}"/>
+                        <DataGridTemplateColumn Header="Origen" MinWidth="110" Width="SizeToCells">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock>
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource ImportTextCellStyle}">
+                                                <Setter Property="Text" Value="{Binding MatchMethod}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding WillCreateProduct}" Value="True">
+                                                        <Setter Property="Text" Value="Se creará"/>
+                                                        <Setter Property="Foreground" Value="#047857"/>
+                                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Motivo" Binding="{Binding SkipReason}"
+                                            MinWidth="190" Width="*"
+                                            ElementStyle="{StaticResource ImportTextCellStyle}"/>
+                    </controls:PerformantDataGrid.Columns>
+                </controls:PerformantDataGrid>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0"
+                            Visibility="{Binding HasPriceListPreview, Converter={StaticResource BoolToVis}}">
+                    <Button Content="Limpiar" Command="{Binding ClearPriceListCommand}"
+                            Style="{StaticResource SettingsSecondaryButtonStyle}"
+                            Height="34" Padding="14,0" Margin="0,0,10,0"
+                            AutomationProperties.AutomationId="ImportProducts_ClearPriceListButton"/>
+                    <Button Command="{Binding ApplyPriceListCommand}"
+                            Style="{StaticResource SettingsPrimaryButtonStyle}"
+                            Height="34" Padding="16,0"
+                            AutomationProperties.AutomationId="ImportProducts_ApplyPriceListButton">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <materialDesign:PackIcon Kind="ContentSave" Width="15" Height="15"
+                                                     VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="Aplicar lista de precios" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
         <!-- FOOTER -->
-        <Border Grid.Row="4" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
+        <Border Grid.Row="5" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1"
                 CornerRadius="12" Padding="16,12" Margin="0,12,0,0">
             <Grid>
                 <Grid.ColumnDefinitions>

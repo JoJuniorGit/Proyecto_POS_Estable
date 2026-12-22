@@ -13,6 +13,7 @@ public interface IPriceListService
         byte[] content,
         string fileName,
         int? supplierId,
+        bool autoCreateMissing = false,
         CancellationToken cancellationToken = default);
 
     Task<PriceListApplyResultDto> ApplyAsync(

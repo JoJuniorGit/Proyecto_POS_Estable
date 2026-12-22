@@ -28,6 +28,7 @@ public class PriceListsControllerTests
                 It.IsAny<byte[]>(),
                 It.IsAny<string>(),
                 It.IsAny<int?>(),
+                It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -62,6 +63,7 @@ public class PriceListsControllerTests
                 It.IsAny<byte[]>(),
                 It.IsAny<string>(),
                 It.IsAny<int?>(),
+                It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -80,6 +82,7 @@ public class PriceListsControllerTests
                 It.IsAny<byte[]>(),
                 It.IsAny<string>(),
                 It.IsAny<int?>(),
+                It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()),
             Times.Never);
     }
@@ -93,10 +96,30 @@ public class PriceListsControllerTests
                 It.IsAny<byte[]>(),
                 "lista.xlsx",
                 7,
+                false,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(expected);
 
         var result = await controller.PreviewAsync(FileOf(10), 7);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Same(expected, ok.Value);
+    }
+
+    [Fact]
+    public async Task Preview_WithAutoCreateMissing_PassesFlagToService()
+    {
+        var (controller, service) = CreateController();
+        var expected = PreviewDto() with { WillCreateRows = 1 };
+        service.Setup(candidate => candidate.PreviewAsync(
+                It.IsAny<byte[]>(),
+                "lista.xlsx",
+                7,
+                true,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        var result = await controller.PreviewAsync(FileOf(10), 7, autoCreateMissing: true);
 
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         Assert.Same(expected, ok.Value);
@@ -110,6 +133,7 @@ public class PriceListsControllerTests
                 It.IsAny<byte[]>(),
                 It.IsAny<string>(),
                 It.IsAny<int?>(),
+                It.IsAny<bool>(),
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidDataException("No se pudo detectar el encabezado."));
 
@@ -131,6 +155,51 @@ public class PriceListsControllerTests
             new PriceListApplyRequestDto(Guid.CreateVersion7(), new[] { new PriceListApplyItemDto(1, 10m) }));
 
         Assert.IsType<BadRequestObjectResult>(result.Result);
+    }
+
+    [Fact]
+    public async Task Apply_WithCreateIfMissingAndMetadata_DelegatesToService()
+    {
+        var (controller, service) = CreateController();
+        var request = new PriceListApplyRequestDto(
+            Guid.CreateVersion7(),
+            new[]
+            {
+                new PriceListApplyItemDto(
+                    ProductId: 0,
+                    PriceUsd: 20.96m,
+                    Barcode: "733739001054",
+                    Code: "011264",
+                    Name: "5-HTP CAP X 60 NOW",
+                    CreateIfMissing: true)
+            },
+            "DROMEGA.xlsx");
+        var expected = new PriceListApplyResultDto(
+            request.BatchId,
+            false,
+            1,
+            0,
+            new[]
+            {
+                new PriceListAppliedRowDto(
+                    10,
+                    "733739001054",
+                    "5-HTP CAP X 60 NOW",
+                    0m,
+                    20.96m,
+                    Guid.CreateVersion7(),
+                    1,
+                    null,
+                    Created: true)
+            },
+            CreatedCount: 1);
+        service.Setup(candidate => candidate.ApplyAsync(request, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(expected);
+
+        var result = await controller.ApplyAsync(request);
+
+        var ok = Assert.IsType<OkObjectResult>(result.Result);
+        Assert.Same(expected, ok.Value);
     }
 
     private static (PriceListsController controller, Mock<IPriceListService> service) CreateController(

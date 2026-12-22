@@ -2,9 +2,11 @@ using ClosedXML.Excel;
 using Core.DTOs;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
 
@@ -133,5 +135,41 @@ public partial class ProductImportService : IProductImportService
         var bytes = await _httpClient.GetByteArrayAsync(query);
         await File.WriteAllBytesAsync(destinationPath, bytes);
         return destinationPath;
+    }
+
+    public async Task<PriceListPreviewDto> PreviewPriceListAsync(
+        string filePath,
+        bool createMissingProducts,
+        int? supplierId = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        using var form = new MultipartFormDataContent();
+        using var fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var fileContent = new StreamContent(fileStream);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        form.Add(fileContent, "file", Path.GetFileName(filePath));
+        form.Add(new StringContent(createMissingProducts ? "true" : "false"), "autoCreateMissing");
+        if (supplierId.HasValue)
+        {
+            form.Add(new StringContent(supplierId.Value.ToString(CultureInfo.InvariantCulture)), "supplierId");
+        }
+
+        var response = await _httpClient.PostAsync("api/price-lists/preview", form);
+        response.EnsureSuccessStatusCode();
+
+        var preview = await response.Content.ReadFromJsonAsync<PriceListPreviewDto>();
+        return preview ?? throw new InvalidDataException(
+            "El servidor no devolvió la previsualización de la lista de precios.");
+    }
+
+    public async Task<PriceListApplyResultDto> ApplyPriceListAsync(PriceListApplyRequestDto request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var response = await _httpClient.PostAsJsonAsync("api/price-lists/apply", request);
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content.ReadFromJsonAsync<PriceListApplyResultDto>();
+        return result ?? throw new InvalidDataException(
+            "El servidor no devolvió el resultado de aplicar la lista de precios.");
     }
 }

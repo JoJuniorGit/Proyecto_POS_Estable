@@ -19,6 +19,8 @@ public sealed class PriceListService : IPriceListService
 {
     private const decimal MaxPriceUsd = 1_000_000m;
     private const int MaxApplyItems = PriceListFileParser.MaxDataRows;
+    private const int MaxProductSkuLength = 50;
+    private const int MaxProductNameLength = 100;
 
     private readonly InventoryDbContext _context;
     private readonly ICurrentUserService _currentUserService;
@@ -40,6 +42,7 @@ public sealed class PriceListService : IPriceListService
         byte[] content,
         string fileName,
         int? supplierId,
+        bool autoCreateMissing = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(content);
@@ -58,6 +61,7 @@ public sealed class PriceListService : IPriceListService
         var matched = 0;
         var unmatched = 0;
         var valid = 0;
+        var willCreate = 0;
 
         foreach (var row in grouped)
         {
@@ -86,11 +90,34 @@ public sealed class PriceListService : IPriceListService
             decimal? selectedPrice = null;
             decimal? margin = null;
             var matchMethod = "None";
+            var willCreateProduct = false;
 
             if (product is null)
             {
                 unmatched++;
-                skipReason ??= "Sin producto para el código o código de barras.";
+                if (autoCreateMissing && skipReason is null)
+                {
+                    var identity = ResolvePreviewIdentity(row);
+                    if (identity is null)
+                    {
+                        skipReason = "Sin producto para el código o código de barras.";
+                    }
+                    else if (string.IsNullOrWhiteSpace(row.Name))
+                    {
+                        skipReason = "Sin nombre en la lista para crear el producto.";
+                    }
+                    else
+                    {
+                        willCreateProduct = true;
+                        willCreate++;
+                        matchMethod = "Create";
+                        selectedPrice = priceUsd;
+                    }
+                }
+                else
+                {
+                    skipReason ??= "Sin producto para el código o código de barras.";
+                }
             }
             else
             {
@@ -127,7 +154,8 @@ public sealed class PriceListService : IPriceListService
                 currentPrice,
                 selectedPrice,
                 margin,
-                skipReason));
+                skipReason,
+                willCreateProduct));
         }
 
         return new PriceListPreviewDto(
@@ -147,7 +175,8 @@ public sealed class PriceListService : IPriceListService
             matched,
             unmatched,
             rows,
-            warnings);
+            warnings,
+            willCreate);
     }
 
     public async Task<PriceListApplyResultDto> ApplyAsync(
@@ -165,8 +194,10 @@ public sealed class PriceListService : IPriceListService
         }
 
         var desired = request.Items
+            .Where(item => item.ProductId > 0)
             .GroupBy(item => item.ProductId)
             .ToDictionary(group => group.Key, group => group.Max(item => item.PriceUsd));
+        var createDesired = BuildCreateDesired(request.Items);
         var productIds = desired.Keys.ToArray();
         PriceListApplyResultDto? result = null;
 
@@ -201,6 +232,9 @@ public sealed class PriceListService : IPriceListService
             var products = await _context.Products
                 .Where(product => productIds.Contains(product.Id))
                 .ToDictionaryAsync(product => product.Id, cancellationToken);
+            var lookups = createDesired.Count > 0
+                ? await LoadProductLookupsAsync(null, cancellationToken)
+                : null;
             var createdBy = ProductPriceVersionWriter.ParseUserId(_currentUserService.UserId);
             var batchSyncId = request.BatchId == Guid.Empty ? Guid.CreateVersion7() : request.BatchId;
             var exchangeRate = request.SourceCurrency == "VES" && request.AppliedRate is > 0m
@@ -208,7 +242,8 @@ public sealed class PriceListService : IPriceListService
                 : _rateProvider is null
                     ? 0m
                     : await _rateProvider.GetEffectiveTodayRateAsync(cancellationToken);
-            var rows = new List<PriceListAppliedRowDto>(productIds.Length);
+            var rows = new List<PriceListAppliedRowDto>(productIds.Length + createDesired.Count);
+            var createdCount = 0;
 
             foreach (var productId in productIds)
             {
@@ -227,49 +262,75 @@ public sealed class PriceListService : IPriceListService
                     continue;
                 }
 
-                var current = EffectiveRetail(product);
-                if (price <= current)
+                rows.Add(await ApplyToExistingProductAsync(
+                    product,
+                    price,
+                    batchSyncId,
+                    exchangeRate,
+                    createdBy,
+                    cancellationToken));
+            }
+
+            if (lookups is not null)
+            {
+                foreach (var newItem in createDesired.Values)
                 {
+                    var existingProduct = await FindExistingProductAsync(
+                        lookups,
+                        products,
+                        newItem.Identity,
+                        cancellationToken);
+                    if (existingProduct is not null)
+                    {
+                        rows.Add(await ApplyToExistingProductAsync(
+                            existingProduct,
+                            newItem.PriceUsd,
+                            batchSyncId,
+                            exchangeRate,
+                            createdBy,
+                            cancellationToken));
+                        continue;
+                    }
+
+                    var product = CreateProductForPriceList(
+                        newItem.Identity,
+                        newItem.Name,
+                        newItem.PriceUsd,
+                        exchangeRate);
+                    _context.Products.Add(product);
+                    await _context.SaveChangesAsync(cancellationToken);
+
+                    // Mismo orden que InventoryService.Import: el producto ya tiene Id antes de
+                    // versionar; el evento de catálogo lleva el snapshot de la versión PriceList.
+                    var version = await ProductPriceVersionWriter.AppendAsync(
+                        _context,
+                        product,
+                        ProductPriceVersionSource.PriceList,
+                        batchSyncId: batchSyncId,
+                        createdBy: createdBy,
+                        journal: false,
+                        resolveVersionNumberFromDatabase: false,
+                        cancellationToken: cancellationToken);
+                    CatalogSyncJournal.EnqueueProduct(
+                        _context,
+                        product,
+                        SyncOperation.Upsert,
+                        createdBy,
+                        categorySyncIds: null,
+                        priceVersion: version);
+
+                    createdCount++;
                     rows.Add(new PriceListAppliedRowDto(
-                        productId,
+                        product.Id,
                         product.SKU,
                         product.Name,
-                        current,
-                        price,
+                        0m,
+                        newItem.PriceUsd,
+                        version.SyncId,
+                        version.VersionNumber,
                         null,
-                        null,
-                        price == current
-                            ? "El precio actual ya es el máximo."
-                            : "El precio actual es mayor; no se baja."));
-                    continue;
+                        Created: true));
                 }
-
-                product.PriceRetailUSD = price;
-                product.PriceUSD = price;
-                if (exchangeRate > 0m)
-                {
-                    product.PriceBsS = PricingCalculator.ToBsSCeiling(price, exchangeRate);
-                }
-
-                product.UpdatedAt = DateTime.UtcNow;
-                var version = await ProductPriceVersionWriter.AppendAsync(
-                    _context,
-                    product,
-                    ProductPriceVersionSource.PriceList,
-                    batchSyncId: batchSyncId,
-                    createdBy: createdBy,
-                    journal: true,
-                    cancellationToken: cancellationToken);
-
-                rows.Add(new PriceListAppliedRowDto(
-                    productId,
-                    product.SKU,
-                    product.Name,
-                    current,
-                    price,
-                    version.SyncId,
-                    version.VersionNumber,
-                    null));
             }
 
             await _context.SaveChangesAsync(cancellationToken);
@@ -296,6 +357,7 @@ public sealed class PriceListService : IPriceListService
                     request.AppliedRate,
                     Applied = applied,
                     Skipped = skipped,
+                    Created = createdCount,
                     Prices = rows
                         .Where(row => row.SkipReason is null)
                         .Select(row => new
@@ -310,7 +372,7 @@ public sealed class PriceListService : IPriceListService
                         .ToArray()
                 });
 
-            result = new PriceListApplyResultDto(batchSyncId, false, applied, skipped, rows);
+            result = new PriceListApplyResultDto(batchSyncId, false, applied, skipped, rows, createdCount);
         }, cancellationToken);
 
         return result ?? throw new InvalidOperationException(
@@ -334,11 +396,195 @@ public sealed class PriceListService : IPriceListService
             throw new ArgumentException($"La lista supera el máximo de {MaxApplyItems} filas aplicables.");
         }
 
-        if (request.Items.Any(item => item.ProductId <= 0 || item.PriceUsd <= 0m || item.PriceUsd > MaxPriceUsd))
+        if (request.Items.Any(item => !IsValidApplyItem(item)))
         {
             throw new ArgumentException("La lista contiene productos o precios inválidos.");
         }
     }
+
+    private static bool IsValidApplyItem(PriceListApplyItemDto item)
+    {
+        if (item.PriceUsd <= 0m || item.PriceUsd > MaxPriceUsd)
+        {
+            return false;
+        }
+
+        if (item.ProductId > 0)
+        {
+            return true;
+        }
+
+        return item.CreateIfMissing
+            && ResolveIdentity(item) is not null
+            && !string.IsNullOrWhiteSpace(item.Name);
+    }
+
+    private static string? ResolvePreviewIdentity(GroupedRow row)
+    {
+        if (!string.IsNullOrWhiteSpace(row.Barcode))
+        {
+            return row.Barcode.Trim();
+        }
+
+        return string.IsNullOrWhiteSpace(row.Code) ? null : row.Code.Trim();
+    }
+
+    private static string? ResolveIdentity(PriceListApplyItemDto item)
+    {
+        if (!string.IsNullOrWhiteSpace(item.Barcode))
+        {
+            return item.Barcode.Trim();
+        }
+
+        return string.IsNullOrWhiteSpace(item.Code) ? null : item.Code.Trim();
+    }
+
+    private static Dictionary<string, CreateDesiredItem> BuildCreateDesired(
+        IReadOnlyList<PriceListApplyItemDto> items)
+    {
+        var desired = new Dictionary<string, CreateDesiredItem>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            if (!item.CreateIfMissing || item.ProductId > 0)
+            {
+                continue;
+            }
+
+            var rawIdentity = ResolveIdentity(item);
+            if (rawIdentity is null)
+            {
+                continue;
+            }
+
+            var identity = Truncate(rawIdentity, MaxProductSkuLength);
+            var name = Truncate(item.Name?.Trim() ?? string.Empty, MaxProductNameLength);
+            if (desired.TryGetValue(identity, out var current))
+            {
+                desired[identity] = current with
+                {
+                    PriceUsd = Math.Max(current.PriceUsd, item.PriceUsd),
+                    Name = current.Name.Length > 0 ? current.Name : name
+                };
+                continue;
+            }
+
+            desired[identity] = new CreateDesiredItem(identity, item.PriceUsd, name);
+        }
+
+        return desired;
+    }
+
+    private async Task<PriceListAppliedRowDto> ApplyToExistingProductAsync(
+        Product product,
+        decimal price,
+        Guid batchSyncId,
+        decimal exchangeRate,
+        int? createdBy,
+        CancellationToken cancellationToken)
+    {
+        var current = EffectiveRetail(product);
+        if (price <= current)
+        {
+            return new PriceListAppliedRowDto(
+                product.Id,
+                product.SKU,
+                product.Name,
+                current,
+                price,
+                null,
+                null,
+                price == current
+                    ? "El precio actual ya es el máximo."
+                    : "El precio actual es mayor; no se baja.");
+        }
+
+        product.PriceRetailUSD = price;
+        product.PriceUSD = price;
+        if (exchangeRate > 0m)
+        {
+            product.PriceBsS = PricingCalculator.ToBsSCeiling(price, exchangeRate);
+        }
+
+        product.UpdatedAt = DateTime.UtcNow;
+        var version = await ProductPriceVersionWriter.AppendAsync(
+            _context,
+            product,
+            ProductPriceVersionSource.PriceList,
+            batchSyncId: batchSyncId,
+            createdBy: createdBy,
+            journal: true,
+            cancellationToken: cancellationToken);
+
+        return new PriceListAppliedRowDto(
+            product.Id,
+            product.SKU,
+            product.Name,
+            current,
+            price,
+            version.SyncId,
+            version.VersionNumber,
+            null);
+    }
+
+    private async Task<Product?> FindExistingProductAsync(
+        ProductLookups lookups,
+        Dictionary<int, Product> trackedProducts,
+        string identity,
+        CancellationToken cancellationToken)
+    {
+        if (!lookups.ByBarcode.TryGetValue(identity, out var lookup)
+            && !lookups.BySku.TryGetValue(SkuNormalizer.Normalize(identity), out lookup))
+        {
+            return null;
+        }
+
+        if (trackedProducts.TryGetValue(lookup.Id, out var tracked))
+        {
+            return tracked.IsDeleted ? null : tracked;
+        }
+
+        var product = await _context.Products.FirstOrDefaultAsync(
+            candidate => candidate.Id == lookup.Id && !candidate.IsDeleted,
+            cancellationToken);
+        if (product is not null)
+        {
+            trackedProducts[product.Id] = product;
+        }
+
+        return product;
+    }
+
+    private static Product CreateProductForPriceList(
+        string identity,
+        string name,
+        decimal price,
+        decimal exchangeRate)
+    {
+        var now = DateTime.UtcNow;
+        return new Product
+        {
+            SKU = identity,
+            Name = name,
+            PriceUSD = price,
+            PriceRetailUSD = price,
+            PriceWholesaleUSD = 0m,
+            CostPriceUSD = 0m,
+            Cost = 0m,
+            ProfitMarginRetail = 0m,
+            ProfitMarginWholesale = 0m,
+            ProfitPercentage = 0m,
+            PriceBsS = exchangeRate > 0m ? PricingCalculator.ToBsSCeiling(price, exchangeRate) : 0m,
+            StockQuantity = 0m,
+            LowStockThreshold = 0m,
+            ConversionFactor = 1m,
+            IsActive = true,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+    }
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
 
     private async Task<PriceListApplyResultDto?> BuildReplayResultAsync(
         Guid batchId,
@@ -369,6 +615,10 @@ public sealed class PriceListService : IPriceListService
             .Select(version =>
             {
                 var product = products[version.ProductId];
+                // Las versiones no guardan si el producto nació en el lote; la v1 con origen
+                // PriceList es la señal persistida del alta para el replay.
+                var created = version.VersionNumber == 1
+                    && version.Source == ProductPriceVersionSource.PriceList;
                 return new PriceListAppliedRowDto(
                     product.Id,
                     product.SKU,
@@ -377,11 +627,18 @@ public sealed class PriceListService : IPriceListService
                     version.PriceRetailUsd,
                     version.SyncId,
                     version.VersionNumber,
-                    null);
+                    null,
+                    created);
             })
             .ToArray();
 
-        return new PriceListApplyResultDto(batchId, true, rows.Length, 0, rows);
+        return new PriceListApplyResultDto(
+            batchId,
+            true,
+            rows.Length,
+            0,
+            rows,
+            rows.Count(row => row.Created));
     }
 
     private async Task<decimal> ResolveRateAsync(CancellationToken cancellationToken)
@@ -595,6 +852,8 @@ public sealed class PriceListService : IPriceListService
         Dictionary<int, LookupProduct> ById);
 
     private sealed record LookupMatch(LookupProduct Product, string Method);
+
+    private sealed record CreateDesiredItem(string Identity, decimal PriceUsd, string Name);
 
     private sealed record GroupedRow(
         int RowNumber,

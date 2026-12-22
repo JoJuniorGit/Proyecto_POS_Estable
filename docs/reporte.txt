@@ -21370,3 +21370,24 @@ C3. Pendiente: reintentar pairing en el telefono con la clave actual.
 D. LIMITES / RIESGO
 D1. El pairing sigue exigiendo usuario y contrasena por diseno: el QR solo lleva el secreto de un solo uso; el claim autentica al usuario y vincula SyncDevice.UserId. Para emparejar solo con el QR hay que vincular el secreto al Admin/Gerente logueado en la PC (diseno propuesto, no implementado).
 Risk: item 2 (config de confianza del host), item 5 (configuracion desplegada); el pairing en telefono real queda pendiente.
+
+ANEXO CXXVII - IMPORTACION DE LISTAS DE PROVEEDOR EN IMPORTACION DE PRODUCTOS (DESKTOP) - 2026-12-22
+
+A. ALCANCE
+A1. Pedido: punto 4 en la seccion Importacion de productos; alta de productos faltantes usando el nombre de la lista y el codigo de barras como identidad; precio mayor con el activo como piso; funciona con los 3 Excel de ejemplo.
+A2. Backend 06-E extendido de forma aditiva: preview con autoCreateMissing (default false) y WillCreateProduct/WillCreateRows; apply con CreateIfMissing + Barcode/Code/Name; resultado Created/CreatedCount. Producto nuevo: SKU=barcode (o code si la lista no trae barcode, caso MD LLANOS), nombre de la lista (max 100), precio seleccionado, costo/stock/mayor/margen 0, PriceBsS canonico; ProductPriceVersion Source=PriceList con BatchSyncId + CatalogSyncJournal.EnqueueProduct; replay, advisory lock, RBAC Admin/Manager y piso actual sin bajar preservados; flujo movil 06-E sin cambios (flag default false).
+A3. Desktop: IProductImportService/ProductImportService con PreviewPriceListAsync (multipart api/price-lists/preview) y ApplyPriceListAsync (JSON api/price-lists/apply); ImportProductsViewModel con comandos/estado y panel XAML "Lista de precios de proveedor (Excel/CSV)" en ImportProductsView (checkbox crear faltantes default true, preview virtualizado, Aplicar/Limpiar, resumen/errores); importacion de plantilla intacta.
+A4. Mobile.Client/src/api/types.ts: campos opcionales nuevos en DTOs de listas (sin cambio funcional movil).
+
+B. VERIFICACION
+B1. Worker: RED/GREEN; tests backend de listas 33/33; Desktop ImportProducts 25/25; combinado PriceList|ImportProducts 104/104; build Release 0 errores/0 advertencias con -p:NuGetAudit=false (NU1903 preexistente con el comando literal); suite completa 4861 passed / 67 failed (carril PostgreSQL sin TEST_POSTGRES_CONNECTION, linea base 06-E); mobile npm test 37/37 y tsc --noEmit 0; harness de los 3 Excel reales ALL REAL EXAMPLE CHECKS PASSED.
+B2. Verificacion independiente (gentle-ai-verify, 2026-12-22): S1-S5 PASS, S6 pendiente de T4; sin blockers; paridad baseline byte-identica para preview/apply existentes, CSV, supplier code, piso, VES, replay, RBAC y errores; RBAC Admin/Manager 200, Cashier/Driver 403, anonimo 401; probes 22/22; build 0/0; focused 104/104; full 4861/67 PG; mobile 37/37 y tsc 0; 3 Excel reales con hash y valores esperados del README verificados (DROMEGA 011264/733739001054/20.96; LLANOS PHS260/3.00 sin barcode; TRUJILLO 060103111012/7795380043091/24.6446); replay, Created/CreatedCount, truncamiento 50/100, duplicados y limites verificados.
+B3. RDD: gentle-ai review assess --agent opencode devuelve unassessable (runtime elegible solo claude-code/codex); risk high / review_due high_risk; no se baja el riesgo ni se toca el switch; revision nativa pendiente para un runtime elegible.
+
+C. LIMITES
+C1. Los precios aplicados se redondean a 2 decimales (columnas numeric(18,2) y comportamiento 06-E); SourcePrice conserva 4 decimales (p.ej. README 24.6446 -> aplicado 24.64). Aceptado por el modelo monetario actual.
+C2. El dedupe de creacion en apply usa barcode/SKU; no SupplierProductCodes (el preview si matchea supplier code con supplierId). El panel Desktop no envia supplierId (por diseno).
+C3. Los tests nuevos reutilizan valores ya publicados en docs/ejemplos/README.md; los .xlsx reales no se versionaron ni commitearon.
+C4. Despliegue manual del backend 06-E + auto-create y del Desktop en la instalacion actual; el instalador no se regenero (el binario del hub instalado se actualiza).
+C5. El frontend web no cambio.
+Risk: items 1, 2, 3 (productos/versiones persistidas, RBAC del apply, contrato HTTP aditivo); verificacion independiente y 3 Excel reales OK; revision nativa RDD no disponible en OpenCode.
