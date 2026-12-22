@@ -273,6 +273,7 @@ public sealed class PriceListService : IPriceListService
 
             if (lookups is not null)
             {
+                var newProducts = new List<(CreateDesiredItem Item, Product Product)>();
                 foreach (var newItem in createDesired.Values)
                 {
                     var existingProduct = await FindExistingProductAsync(
@@ -298,38 +299,49 @@ public sealed class PriceListService : IPriceListService
                         newItem.PriceUsd,
                         exchangeRate);
                     _context.Products.Add(product);
+                    newProducts.Add((newItem, product));
+                }
+
+                if (newProducts.Count > 0)
+                {
+                    // Un solo SaveChanges para asignar los Ids de todo el lote; el import hace lo
+                    // mismo antes de versionar. Con un SaveChanges por fila, 4.275 altas superaban
+                    // el timeout de 100 s del cliente.
                     await _context.SaveChangesAsync(cancellationToken);
 
                     // Mismo orden que InventoryService.Import: el producto ya tiene Id antes de
                     // versionar; el evento de catálogo lleva el snapshot de la versión PriceList.
-                    var version = await ProductPriceVersionWriter.AppendAsync(
-                        _context,
-                        product,
-                        ProductPriceVersionSource.PriceList,
-                        batchSyncId: batchSyncId,
-                        createdBy: createdBy,
-                        journal: false,
-                        resolveVersionNumberFromDatabase: false,
-                        cancellationToken: cancellationToken);
-                    CatalogSyncJournal.EnqueueProduct(
-                        _context,
-                        product,
-                        SyncOperation.Upsert,
-                        createdBy,
-                        categorySyncIds: null,
-                        priceVersion: version);
+                    foreach (var (newItem, product) in newProducts)
+                    {
+                        var version = await ProductPriceVersionWriter.AppendAsync(
+                            _context,
+                            product,
+                            ProductPriceVersionSource.PriceList,
+                            batchSyncId: batchSyncId,
+                            createdBy: createdBy,
+                            journal: false,
+                            resolveVersionNumberFromDatabase: false,
+                            cancellationToken: cancellationToken);
+                        CatalogSyncJournal.EnqueueProduct(
+                            _context,
+                            product,
+                            SyncOperation.Upsert,
+                            createdBy,
+                            categorySyncIds: null,
+                            priceVersion: version);
 
-                    createdCount++;
-                    rows.Add(new PriceListAppliedRowDto(
-                        product.Id,
-                        product.SKU,
-                        product.Name,
-                        0m,
-                        newItem.PriceUsd,
-                        version.SyncId,
-                        version.VersionNumber,
-                        null,
-                        Created: true));
+                        createdCount++;
+                        rows.Add(new PriceListAppliedRowDto(
+                            product.Id,
+                            product.SKU,
+                            product.Name,
+                            0m,
+                            newItem.PriceUsd,
+                            version.SyncId,
+                            version.VersionNumber,
+                            null,
+                            Created: true));
+                    }
                 }
             }
 

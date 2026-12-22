@@ -21391,3 +21391,23 @@ C3. Los tests nuevos reutilizan valores ya publicados en docs/ejemplos/README.md
 C4. Despliegue manual del backend 06-E + auto-create y del Desktop en la instalacion actual; el instalador no se regenero (el binario del hub instalado se actualiza).
 C5. El frontend web no cambio.
 Risk: items 1, 2, 3 (productos/versiones persistidas, RBAC del apply, contrato HTTP aditivo); verificacion independiente y 3 Excel reales OK; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXVIII - APPLY DE LISTA DROMEGA: BATCH DE ALTAS Y TIMEOUT DEL DESKTOP - 2026-12-22
+
+A. PROBLEMA
+A1. Captura del mantenedor: el preview de INVENTARIO DROMEGA 04-12-26.xlsx carga y marca 4.275 filas "Se creara", pero al aplicar aparece: "No se pudo aplicar la lista de precios: The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing."
+A2. Diagnostico: PriceListService.ApplyAsync ejecutaba _context.SaveChangesAsync por cada producto nuevo (4.275 roundtrips); el HttpClient tipado de IProductImportService usaba el default de 100s. La base quedo limpia tras el timeout: 0 productos Dromega, 16 SyncChanges existentes (transaccion revertida).
+
+B. CAMBIO
+B1. Inventory.Module/Services/PriceListService.cs: las altas nuevas se agregan al contexto y se persisten en un solo SaveChanges por lote; luego se agregan las versiones PriceList (journal:false, resolveVersionNumberFromDatabase:false) + CatalogSyncJournal y el SaveChanges final; mismo orden que InventoryService.Import; se conservan piso actual, replay, advisory lock, RBAC y validaciones.
+B2. Desktop.Client/App.xaml.cs: el HttpClient de IProductImportService fija Timeout de 10 minutos.
+
+C. VERIFICACION
+C1. Focused PriceList|ImportProducts 104/104; build Release 0 errores/0 advertencias con -p:NuGetAudit=false.
+C2. Harness PostgreSQL real (DB temporal pos_dromega_test): migrate 11.6s; preview 2.2s (4.275 filas, 4.275 willCreate); apply 92.9s -> 4.275 productos, 4.275 versiones PriceList, 4.275 SyncChanges; UNDER_100S=YES (con el SaveChanges por fila superaba el timeout de 100s). DB temporal eliminada.
+C3. Backend redeployado (health 200; /api/price-lists/preview|apply 401) y Desktop nuevo copiado a DesktopClient (194.982.040 bytes, SHA-256 7D70FF259318EFA508678C75D8146341BBC0C295AFAD855DE1B9218B7EB7A6B7); el proceso Desktop abierto conserva el binario previo hasta reiniciar (backup Desktop.Client.prev2.exe).
+
+D. LIMITES
+D1. El apply completo de Dromega tarda ~93s en este equipo; el timeout de 10 min lo cubre. Sigue siendo sincronico: listas cercanas a 20.000 filas podrian requerir proceso asincrono.
+D2. El precio aplicado en USD se redondea a 2 decimales (06-E / numeric(18,2)).
+Risk: item 1 (altas/versiones persistidas en lote) e item 5 (binarios desplegados); verificado con PostgreSQL real y tests focales; revision nativa RDD no disponible en OpenCode.

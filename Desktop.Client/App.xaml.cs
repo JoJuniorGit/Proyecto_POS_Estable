@@ -413,6 +413,9 @@ public partial class App : Application
         ConfigureClient(builder.Services.AddHttpClient<IProductImportService, ProductImportService>(client =>
         {
             client.BaseAddress = baseAddressUri;
+            // El apply de una lista grande crea miles de productos/versiones en el hub; 100 s
+            // (default de HttpClient) expiraban en Dromega (~4.275 filas).
+            client.Timeout = TimeSpan.FromMinutes(10);
         }));
 
         ConfigureClient(builder.Services.AddHttpClient<SupplierInvoiceService>(client =>
