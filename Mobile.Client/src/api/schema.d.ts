@@ -8986,7 +8986,7 @@ export interface components {
             creditLimitUSD?: number | string;
         };
         CreateInvoiceProductRequestDto: {
-            barcode: string;
+            barcode?: null | string;
             name: string;
             replacedLineIds?: null | (number | string)[];
         };

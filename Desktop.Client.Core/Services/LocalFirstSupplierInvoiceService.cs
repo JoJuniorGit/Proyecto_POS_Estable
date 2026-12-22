@@ -1,3 +1,6 @@
+using System.Text.RegularExpressions;
+using Core.Common;
+using Core.Entities;
 using Core.Interfaces;
 using Core.DTOs;
 using Core.Logging;
@@ -228,11 +231,46 @@ public sealed class LocalFirstSupplierInvoiceService : ISupplierInvoiceService
         ArgumentNullException.ThrowIfNull(request);
         if (invoiceId >= SqliteLocalStore.LocalSupplierInvoiceIdFloor)
         {
-            await _store.CreateLocalProductFromInvoiceLineAsync(
+            var localInvoice = await _store.GetLocalSupplierInvoiceAsync(invoiceId, cancellationToken).ConfigureAwait(false);
+            var localLine = localInvoice?.Lines.FirstOrDefault(candidate => candidate.Id == lineId);
+            var sku = await ResolveLocalProductSkuAsync(
+                request.Barcode,
+                localLine,
                 invoiceId,
                 lineId,
-                request.Barcode,
-                request.Name,
+                cancellationToken).ConfigureAwait(false);
+            if (localLine is null)
+            {
+                // Deja que el store reporte el error de factura/línea inexistente con su contrato.
+                await _store.CreateLocalProductFromInvoiceLineAsync(
+                    invoiceId,
+                    lineId,
+                    sku,
+                    request.Name,
+                    cancellationToken).ConfigureAwait(false);
+                return (await _store.GetLocalSupplierInvoiceAsync(invoiceId, cancellationToken).ConfigureAwait(false))!;
+            }
+
+            // Paridad con el hub: la re-resolución de una línea ya resuelta crea un producto nuevo
+            // (con SKU único) y re-apunta la línea; el atajo del store devolvía el producto previo.
+            var product = await _store.CreateLocalProductAsync(
+                new OfflineProductData
+                {
+                    Name = request.Name,
+                    Sku = sku,
+                    Description = localLine.Name ?? request.Name,
+                    IsActive = true,
+                    UnitOfMeasure = UnitOfMeasureType.Und
+                },
+                categoryLocalIds: null,
+                cancellationToken).ConfigureAwait(false);
+            await _store.LinkLocalInvoiceLineAsync(
+                invoiceId,
+                lineId,
+                product.Id,
+                localLine.MarginRetailOverride,
+                localLine.MarginWholesaleOverride,
+                localLine.RoundingRule,
                 cancellationToken).ConfigureAwait(false);
             return (await _store.GetLocalSupplierInvoiceAsync(invoiceId, cancellationToken).ConfigureAwait(false))!;
         }
@@ -241,6 +279,58 @@ public sealed class LocalFirstSupplierInvoiceService : ISupplierInvoiceService
             () => _inner.CreateProductFromLineAsync(invoiceId, lineId, request, cancellationToken),
             cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// 8.212 (S2): paridad offline con el hub — barcode opcional; si falta, SKU de respaldo desde
+    /// el código de proveedor normalizado o un código único factura/línea, con sufijo numérico
+    /// (-2, -3, ...) si ya existe en el catálogo local y truncando la base a 50 caracteres.
+    /// </summary>
+    private async Task<string> ResolveLocalProductSkuAsync(
+        string? barcode,
+        SupplierInvoiceLineDto? line,
+        int invoiceId,
+        int lineId,
+        CancellationToken cancellationToken)
+    {
+        var trimmed = barcode?.Trim() ?? string.Empty;
+        if (trimmed.Length > 0)
+        {
+            return trimmed;
+        }
+
+        var supplierCodeSku = SkuNormalizer.Normalize(line?.SupplierCode);
+        var baseSku = supplierCodeSku.Length is > 0 and <= 50
+            && Regex.IsMatch(supplierCodeSku, @"^[A-Za-z0-9\-_]+$")
+            ? supplierCodeSku
+            : $"INV-{invoiceId}-{lineId}";
+
+        if (!await LocalSkuExistsAsync(baseSku, cancellationToken).ConfigureAwait(false))
+        {
+            return baseSku;
+        }
+
+        for (var suffixNumber = 2; suffixNumber < int.MaxValue; suffixNumber++)
+        {
+            var suffix = $"-{suffixNumber}";
+            var maxBaseLength = 50 - suffix.Length;
+            if (maxBaseLength < 1)
+            {
+                break;
+            }
+
+            var truncatedBase = baseSku.Length > maxBaseLength ? baseSku[..maxBaseLength] : baseSku;
+            var candidate = truncatedBase + suffix;
+            if (!await LocalSkuExistsAsync(candidate, cancellationToken).ConfigureAwait(false))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException("No se pudo generar un SKU único para el producto local.");
+    }
+
+    private async Task<bool> LocalSkuExistsAsync(string sku, CancellationToken cancellationToken) =>
+        await _store.GetQuickInfoBySkuAsync(sku, cancellationToken).ConfigureAwait(false) is not null;
 
     public async Task<SupplierInvoiceDetailDto> LinkProductToLineAsync(
         int invoiceId,

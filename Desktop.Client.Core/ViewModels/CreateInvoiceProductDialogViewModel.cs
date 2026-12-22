@@ -33,7 +33,7 @@ public sealed record InvoiceProductRoundingOption(RoundingRuleType? Rule, string
 /// <summary>
 /// Modal híbrido de resolución de productos desde una línea de factura sin coincidencia:
 /// Modo A — Vincular con Producto Existente (buscador predictivo por Nombre, SKU o Código de Barras local + aprendizaje de alias).
-/// Modo B — Crear Producto Nuevo (captura obligatoria del código de barras universal EAN/UPC).
+/// Modo B — Crear Producto Nuevo (el código de barras EAN/UPC es opcional: si viene se valida 8–14 dígitos).
 /// </summary>
 public partial class CreateInvoiceProductDialogViewModel : ObservableValidator, IDisposable
 {
@@ -74,8 +74,11 @@ public partial class CreateInvoiceProductDialogViewModel : ObservableValidator, 
     [ObservableProperty]
     private bool _isSearching;
 
+    /// <summary>
+    /// 8.212 (S2): el código de barras es opcional al crear producto desde una línea de factura.
+    /// Si se informa, se valida EAN/UPC de 8 a 14 dígitos; vacío delega el SKU de respaldo al backend.
+    /// </summary>
     [ObservableProperty]
-    [Required(ErrorMessage = "El código de barras es obligatorio.")]
     [RegularExpression(@"^\d{8,14}$", ErrorMessage = "El código de barras debe tener entre 8 y 14 dígitos numéricos.")]
     private string _barcode = string.Empty;
 

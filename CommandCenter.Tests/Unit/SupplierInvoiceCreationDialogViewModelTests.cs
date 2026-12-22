@@ -52,13 +52,14 @@ public sealed class SupplierInvoiceCreationDialogViewModelTests
     }
 
     [Theory]
-    [InlineData("", false)]
+    [InlineData("", true)]
+    [InlineData("   ", true)]
     [InlineData("1234567", false)]
     [InlineData("12345678", true)]
     [InlineData("12345678901234", true)]
     [InlineData("123456789012345", false)]
     [InlineData("12A45678", false)]
-    public void Save_ValidatesUniversalBarcode(string barcode, bool expectedClose)
+    public void Save_ValidatesUniversalBarcodeOnlyWhenProvided(string barcode, bool expectedClose)
     {
         var viewModel = CreateViewModel();
         viewModel.Name = "Harina P.A.N. 1kg";

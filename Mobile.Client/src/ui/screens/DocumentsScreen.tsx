@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Image, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -18,12 +18,18 @@ import { expoRandomBytes } from '../../runtime/random';
 import {
   buildConfirmLines,
   buildPriceListApplyItems,
-  buildStageLines,
+  buildStageLinesFromDraft,
+  emptyDraftLine,
+  hasReadableIdentifier,
+  isValidEanUpc,
+  matchDetectedSupplier,
+  ocrLinesToDraft,
   processPendingDocuments,
   validateDocumentFile,
+  type EditableInvoiceLine,
 } from '../../sync/documents';
 import { useApp } from '../../state/services';
-import { Button, Card, Chip, Divider, Empty, ModalSheet, Pill, Row, Screen, Subtitle, Title } from '../components';
+import { Button, Card, Chip, Divider, Empty, Field, ModalSheet, Pill, Row, Screen, Subtitle, Title } from '../components';
 import { theme } from '../theme';
 
 const KIND_LABEL: Record<DocumentKind, string> = {
@@ -57,6 +63,12 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [supplierId, setSupplierId] = useState<number | null>(null);
+  const [supplierFormOpen, setSupplierFormOpen] = useState(false);
+  const [supplierRif, setSupplierRif] = useState('');
+  const [supplierName, setSupplierName] = useState('');
+  const [createLine, setCreateLine] = useState<SupplierInvoiceLineDto | null>(null);
+  const [createName, setCreateName] = useState('');
+  const [createBarcode, setCreateBarcode] = useState('');
   const [linkLine, setLinkLine] = useState<SupplierInvoiceLineDto | null>(null);
   const [linkSearch, setLinkSearch] = useState('');
   const [linkResults, setLinkResults] = useState<Array<{ id: number; sku: string; name: string }>>([]);
@@ -103,6 +115,17 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
       cancelled = true;
     };
   }, [linkLine, linkSearch, store]);
+
+  // 8.212 (S3): al abrir el preview OCR se auto-selecciona el proveedor detectado (RIF → nombre)
+  // en cuanto la lista de proveedores está disponible; sin match queda la selección manual.
+  useEffect(() => {
+    if (!selected || selected.kind !== 'invoice' || selected.status !== 'preview') return;
+    if (supplierId != null) return;
+    const ocr = parsePreview<OcrExtractionResultDto>(selected);
+    if (!ocr) return;
+    const match = matchDetectedSupplier(suppliers, ocr.detectedRif, ocr.detectedSupplierName);
+    if (match) setSupplierId(Number(match.id));
+  }, [selected, suppliers, supplierId]);
 
   if (!roleAllowed) {
     return (
@@ -240,20 +263,30 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
     ]);
   };
 
-  const stageInvoice = async (document: DocumentUpload) => {
+  const stageInvoice = async (document: DocumentUpload, draftLines?: EditableInvoiceLine[]) => {
     if (!api) {
       Alert.alert('Sin conexión', 'El staging de la factura requiere conexión con el hub.');
       return;
     }
+    // 8.212 (S3): el proveedor resuelto (chip, documento o detectado) basta; ya no se exige
+    // tocar un chip cuando el proveedor ya está resuelto.
     const supplier = suppliers.find((candidate) => Number(candidate.id) === supplierId);
-    if (!supplier) {
-      Alert.alert('Proveedor requerido', 'Seleccione el proveedor de la factura antes de enviarla a revisión.');
+    const resolvedSupplierId = supplier ? Number(supplier.id) : (supplierId ?? document.supplierId);
+    if (!resolvedSupplierId) {
+      Alert.alert('Proveedor requerido', 'Seleccione o registre el proveedor de la factura antes de enviarla a revisión.');
       return;
     }
     const ocr = parsePreview<OcrExtractionResultDto>(document);
     if (!ocr) return;
+    // 8.212 (S4): se envía lo editado/agregado en la vista previa; el staging exige al menos
+    // una línea con nombre o código.
+    const lines = buildStageLinesFromDraft(draftLines ?? ocrLinesToDraft(ocr));
+    if (lines.length === 0) {
+      Alert.alert('Sin líneas', 'Agregue al menos una línea con nombre o código antes de enviar a revisión.');
+      return;
+    }
     const detectedRate = Number(ocr.detectedExchangeRate ?? 0);
-    const supplierCurrency = (supplier.invoiceCurrency ?? '').toUpperCase();
+    const supplierCurrency = (supplier?.invoiceCurrency ?? '').toUpperCase();
     const isBsS = supplierCurrency.includes('BS') || supplierCurrency === 'VES' || detectedRate > 0;
     const currency = isBsS ? 'Bs.S' : 'USD';
     const appliedRate = isBsS
@@ -266,20 +299,20 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
       return;
     }
 
+    const resolvedSupplierName = supplier?.commercialName ?? document.supplierName ?? null;
     setBusy(true);
     try {
-      const lines = buildStageLines(ocr);
       const invoice = await api.stageSupplierInvoice({
-        supplierId: supplier.id,
-        supplierRifOrNit: null,
-        supplierCommercialName: null,
+        supplierId: resolvedSupplierId,
+        supplierRifOrNit: supplier?.rifOrNit ?? null,
+        supplierCommercialName: resolvedSupplierName,
         columnMapping: null,
         lines,
         currency,
         appliedRate,
         ocrSourced: true,
       });
-      await store.setDocumentSupplier(document.id, Number(supplier.id), supplier.commercialName);
+      await store.setDocumentSupplier(document.id, resolvedSupplierId, resolvedSupplierName);
       await store.setDocumentPreview(document.id, JSON.stringify(invoice));
       await store.markDocumentStatus(document.id, 'staged', String(invoice.id));
       setSelected({ ...document, previewJson: JSON.stringify(invoice), status: 'staged', hubRef: String(invoice.id) });
@@ -289,6 +322,44 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
       await store.markDocumentError(document.id, message);
       refreshData();
       Alert.alert('Error de staging', message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openSupplierForm = (prefill?: { rif?: string | null; name?: string | null }) => {
+    setSupplierRif((prefill?.rif ?? '').trim());
+    setSupplierName((prefill?.name ?? '').trim());
+    setSupplierFormOpen(true);
+  };
+
+  const createSupplier = async (rifOrNit: string, commercialName: string) => {
+    if (!api) {
+      Alert.alert('Sin conexión', 'Registrar un proveedor requiere conexión con el hub.');
+      return;
+    }
+    const name = commercialName.trim();
+    if (!name) {
+      Alert.alert('Datos incompletos', 'Indique el nombre comercial del proveedor.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const created = await api.createSupplier({
+        rifOrNit: rifOrNit.trim() || null,
+        commercialName: name,
+      });
+      setSuppliers((previous) =>
+        previous.some((item) => Number(item.id) === Number(created.id)) ? previous : [...previous, created],
+      );
+      setSupplierId(Number(created.id));
+      if (selected) {
+        await store.setDocumentSupplier(selected.id, Number(created.id), created.commercialName);
+        setSelected({ ...selected, supplierId: Number(created.id), supplierName: created.commercialName });
+      }
+      setSupplierFormOpen(false);
+    } catch (error) {
+      Alert.alert('No se pudo registrar el proveedor', error instanceof Error ? error.message : 'Error del hub.');
     } finally {
       setBusy(false);
     }
@@ -324,29 +395,48 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
     }
   };
 
-  const createProductForLine = async (document: DocumentUpload, line: SupplierInvoiceLineDto) => {
+  const createProductForLine = async (
+    document: DocumentUpload,
+    line: SupplierInvoiceLineDto,
+    nameOverride?: string,
+    barcodeOverride?: string,
+  ) => {
     if (!api) return;
     const invoice = parsePreview<SupplierInvoiceDetailDto>(document);
     if (!invoice) return;
-    const barcode = line.barcode || line.supplierCode || line.name || '';
-    if (!barcode.trim()) {
-      Alert.alert('Sin identificador', 'La línea no tiene código de barras ni código de proveedor.');
+    // 8.212 (S2): el código de barras es opcional; si viene informado debe ser EAN/UPC.
+    const name = (nameOverride ?? line.name ?? '').trim().slice(0, 100);
+    if (!name) {
+      Alert.alert('Sin nombre', 'Indique el nombre del producto.');
+      return;
+    }
+    const barcode = (barcodeOverride ?? line.barcode ?? '').trim();
+    if (barcode && !isValidEanUpc(barcode)) {
+      Alert.alert('Código de barras inválido', 'El código de barras debe tener entre 8 y 14 dígitos numéricos o dejarse vacío.');
       return;
     }
     setBusy(true);
     try {
       const updated = await api.createProductFromInvoiceLine(Number(invoice.id), Number(line.id), {
-        barcode: barcode.trim(),
-        name: (line.name ?? 'Producto sin nombre').slice(0, 100),
+        barcode,
+        name,
       });
       await store.setDocumentPreview(document.id, JSON.stringify(updated));
       setSelected({ ...document, previewJson: JSON.stringify(updated) });
+      setCreateLine(null);
       refreshData();
     } catch (error) {
       Alert.alert('No se pudo crear el producto', error instanceof Error ? error.message : 'Error del hub.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const openCreateProduct = (line: SupplierInvoiceLineDto) => {
+    setCreateLine(line);
+    setCreateName((line.name ?? '').trim().slice(0, 100));
+    const candidate = (line.barcode ?? '').trim();
+    setCreateBarcode(isValidEanUpc(candidate) ? candidate : '');
   };
 
   const linkProduct = async (productId: number) => {
@@ -413,7 +503,12 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
   };
 
   const openDocument = (document: DocumentUpload) => {
-    setSupplierId(document.supplierId);
+    const ocr =
+      document.kind === 'invoice' && document.status === 'preview'
+        ? parsePreview<OcrExtractionResultDto>(document)
+        : null;
+    const detected = ocr ? matchDetectedSupplier(suppliers, ocr.detectedRif, ocr.detectedSupplierName) : null;
+    setSupplierId(document.supplierId ?? (detected ? Number(detected.id) : null));
     setSelected(document);
   };
 
@@ -499,19 +594,69 @@ export function DocumentsScreen({ onGoSync }: { onGoSync: () => void }) {
       >
         {selected ? (
           <DocumentPreview
+            key={selected.id}
             document={selected}
             suppliers={suppliers}
             supplierId={supplierId}
             onSelectSupplier={setSupplierId}
             busy={busy}
-            onStage={() => void stageInvoice(selected)}
+            onStage={(draftLines) => void stageInvoice(selected, draftLines)}
+            onOpenSupplierForm={(ocr) => openSupplierForm({ rif: ocr.detectedRif, name: ocr.detectedSupplierName })}
             onConfirm={() => void confirmInvoice(selected)}
             onApply={() => void applyPriceList(selected)}
             onRetry={() => void retry(selected)}
-            onCreateProduct={(line) => void createProductForLine(selected, line)}
+            onCreateProduct={openCreateProduct}
             onLinkProduct={setLinkLine}
           />
         ) : null}
+      </ModalSheet>
+
+      <ModalSheet visible={supplierFormOpen} title="Registrar proveedor" onClose={() => setSupplierFormOpen(false)}>
+        <Text style={styles.note}>
+          Los datos detectados por el OCR se precargan y pueden corregirse antes de guardar.
+        </Text>
+        <Field
+          label="RIF / NIT"
+          value={supplierRif}
+          onChangeText={setSupplierRif}
+          placeholder="J-12345678-9"
+          autoCapitalize="characters"
+        />
+        <Field
+          label="Nombre comercial"
+          value={supplierName}
+          onChangeText={setSupplierName}
+          placeholder="Proveedor"
+        />
+        <Button
+          title="Guardar proveedor"
+          onPress={() => void createSupplier(supplierRif, supplierName)}
+          loading={busy}
+          disabled={busy}
+        />
+      </ModalSheet>
+
+      <ModalSheet
+        visible={createLine !== null}
+        title="Crear producto desde la línea"
+        onClose={() => setCreateLine(null)}
+      >
+        <Field label="Nombre del producto" value={createName} onChangeText={setCreateName} />
+        <Field
+          label="Código de barras (opcional)"
+          value={createBarcode}
+          onChangeText={setCreateBarcode}
+          keyboardType="number-pad"
+          hint="Si lo ingresa, debe tener entre 8 y 14 dígitos numéricos. Vacío: se usa el código de proveedor o un SKU generado."
+        />
+        <Button
+          title="Crear producto"
+          onPress={() => {
+            if (selected && createLine) void createProductForLine(selected, createLine, createName, createBarcode);
+          }}
+          loading={busy}
+          disabled={busy}
+        />
       </ModalSheet>
 
       <ModalSheet visible={linkLine !== null} title="Enlazar producto" onClose={() => setLinkLine(null)}>
@@ -547,6 +692,7 @@ function DocumentPreview({
   suppliers,
   supplierId,
   onSelectSupplier,
+  onOpenSupplierForm,
   busy,
   onStage,
   onConfirm,
@@ -559,8 +705,9 @@ function DocumentPreview({
   suppliers: SupplierSummaryDto[];
   supplierId: number | null;
   onSelectSupplier: (id: number) => void;
+  onOpenSupplierForm: (ocr: OcrExtractionResultDto) => void;
   busy: boolean;
-  onStage: () => void;
+  onStage: (draftLines: EditableInvoiceLine[]) => void;
   onConfirm: () => void;
   onApply: () => void;
   onRetry: () => void;
@@ -606,31 +753,179 @@ function DocumentPreview({
   }
 
   return (
+    <InvoiceOcrPreview
+      document={document}
+      ocr={ocr}
+      suppliers={suppliers}
+      supplierId={supplierId}
+      onSelectSupplier={onSelectSupplier}
+      onOpenSupplierForm={onOpenSupplierForm}
+      busy={busy}
+      onStage={onStage}
+    />
+  );
+}
+
+/** 8.212 (S1/S3/S4): vista previa editable de la factura OCR con imagen cargada y proveedor detectado. */
+function InvoiceOcrPreview({
+  document,
+  ocr,
+  suppliers,
+  supplierId,
+  onSelectSupplier,
+  onOpenSupplierForm,
+  busy,
+  onStage,
+}: {
+  document: DocumentUpload;
+  ocr: OcrExtractionResultDto;
+  suppliers: SupplierSummaryDto[];
+  supplierId: number | null;
+  onSelectSupplier: (id: number) => void;
+  onOpenSupplierForm: (ocr: OcrExtractionResultDto) => void;
+  busy: boolean;
+  onStage: (draftLines: EditableInvoiceLine[]) => void;
+}) {
+  const [lines, setLines] = useState<EditableInvoiceLine[]>(() => ocrLinesToDraft(ocr));
+  const isImage = (document.mimeType ?? '').toLowerCase().startsWith('image/')
+    || /\.(png|jpe?g|webp|bmp|tiff?)$/i.test(document.fileName);
+  const detectedMatch = matchDetectedSupplier(suppliers, ocr.detectedRif, ocr.detectedSupplierName);
+  const hasDetectedSupplier = Boolean((ocr.detectedRif ?? '').trim() || (ocr.detectedSupplierName ?? '').trim());
+
+  const updateLine = (index: number, patch: Partial<EditableInvoiceLine>) => {
+    setLines((previous) => previous.map((line, lineIndex) => (lineIndex === index ? { ...line, ...patch } : line)));
+  };
+  const addLine = () => setLines((previous) => [...previous, emptyDraftLine()]);
+  const removeLine = (index: number) => setLines((previous) => previous.filter((_, lineIndex) => lineIndex !== index));
+  const submit = () => {
+    if (!lines.some(hasReadableIdentifier)) {
+      Alert.alert('Sin líneas', 'Agregue al menos una línea con nombre o código antes de enviar a revisión.');
+      return;
+    }
+    onStage(lines);
+  };
+
+  return (
     <View style={styles.preview}>
+      {isImage ? (
+        <Image source={{ uri: document.localUri }} style={styles.documentImage} resizeMode="contain" />
+      ) : (
+        <Text style={styles.note}>El archivo cargado es un PDF; use la factura física o el texto OCR para completar las líneas.</Text>
+      )}
       <Text style={styles.sectionTitle}>Proveedor</Text>
       <Row gap={6} wrap>
         {suppliers.map((supplier) => (
           <Chip
-            key={supplier.id}
+            key={String(supplier.id)}
             label={supplier.commercialName}
             active={supplierId === Number(supplier.id)}
             onPress={() => onSelectSupplier(Number(supplier.id))}
           />
         ))}
-        {suppliers.length === 0 ? <Text style={styles.note}>Cargue proveedores con conexión al hub.</Text> : null}
+        {suppliers.length === 0 ? (
+          <Text style={styles.note}>Cargue proveedores con conexión al hub o registre uno.</Text>
+        ) : null}
       </Row>
-      {ocr.detectedSupplierName ? <Text style={styles.note}>Detectado: {ocr.detectedSupplierName}</Text> : null}
-      <Text style={styles.sectionTitle}>Líneas OCR ({ocr.lines.length})</Text>
-      {ocr.lines.map((line, index) => (
-        <View key={`${line.name ?? 'line'}-${index}`} style={styles.line}>
-          <Text style={styles.lineTitle}>{line.name ?? 'Sin descripción'}</Text>
-          <Text style={styles.meta}>
-            {`Cant. ${line.quantity ?? '—'} · costo ${line.unitCost ?? '—'} · conf. ${line.nameConfidence ?? 0}%`}
-          </Text>
-          <Text style={styles.meta}>{`Código: ${line.supplierCode ?? '—'} · Barras: ${line.barcode ?? '—'}`}</Text>
-        </View>
+      {ocr.detectedSupplierName || ocr.detectedRif ? (
+        <Text style={styles.note}>
+          {`Detectado: ${ocr.detectedSupplierName ?? '—'}${ocr.detectedRif ? ` · ${ocr.detectedRif}` : ''}`}
+        </Text>
+      ) : null}
+      {detectedMatch && supplierId === Number(detectedMatch.id) ? (
+        <Text style={styles.note}>{`Proveedor detectado: ${detectedMatch.commercialName}`}</Text>
+      ) : null}
+      {!supplierId ? (
+        <Text style={styles.warning}>
+          Seleccione un proveedor de la lista o registre el proveedor detectado para poder enviar a revisión.
+        </Text>
+      ) : null}
+      <Row gap={8} wrap>
+        <Button
+          title={hasDetectedSupplier && !detectedMatch ? 'Registrar proveedor detectado' : 'Registrar proveedor'}
+          variant="secondary"
+          small
+          onPress={() => onOpenSupplierForm(ocr)}
+          disabled={busy}
+        />
+      </Row>
+      <Text style={styles.sectionTitle}>{`Líneas (${lines.length})`}</Text>
+      {lines.length === 0 ? (
+        <Text style={styles.note}>
+          El OCR no detectó líneas legibles. Agregue líneas manualmente para preparar la factura.
+        </Text>
+      ) : null}
+      {lines.map((line, index) => (
+        <DraftLineEditor
+          key={index}
+          line={line}
+          onChange={(patch) => updateLine(index, patch)}
+          onRemove={() => removeLine(index)}
+        />
       ))}
-      <Button title="Enviar a revisión" onPress={onStage} loading={busy} disabled={busy} />
+      <Button title="Agregar línea" variant="secondary" small onPress={addLine} disabled={busy} />
+      <Button title="Enviar a revisión" onPress={submit} loading={busy} disabled={busy} />
+    </View>
+  );
+}
+
+function DraftLineEditor({
+  line,
+  onChange,
+  onRemove,
+}: {
+  line: EditableInvoiceLine;
+  onChange: (patch: Partial<EditableInvoiceLine>) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <View style={styles.draftLine}>
+      <Field
+        label="Nombre"
+        value={line.name}
+        onChangeText={(value) => onChange({ name: value })}
+        placeholder="Producto"
+      />
+      <Row gap={8}>
+        <View style={styles.flex}>
+          <Field
+            label="Cantidad"
+            value={line.quantity}
+            onChangeText={(value) => onChange({ quantity: value })}
+            keyboardType="decimal-pad"
+            placeholder="0"
+          />
+        </View>
+        <View style={styles.flex}>
+          <Field
+            label="Costo unitario"
+            value={line.unitCost}
+            onChangeText={(value) => onChange({ unitCost: value })}
+            keyboardType="decimal-pad"
+            placeholder="0.00"
+          />
+        </View>
+      </Row>
+      <Row gap={8}>
+        <View style={styles.flex}>
+          <Field
+            label="Código proveedor"
+            value={line.supplierCode}
+            onChangeText={(value) => onChange({ supplierCode: value })}
+            autoCapitalize="characters"
+            placeholder="Código"
+          />
+        </View>
+        <View style={styles.flex}>
+          <Field
+            label="Código de barras"
+            value={line.barcode}
+            onChangeText={(value) => onChange({ barcode: value })}
+            keyboardType="number-pad"
+            placeholder="Opcional"
+          />
+        </View>
+      </Row>
+      <Button title="Quitar línea" variant="ghost" small onPress={onRemove} />
     </View>
   );
 }
@@ -812,6 +1107,8 @@ const styles = StyleSheet.create({
   warning: { color: theme.colors.warning, fontSize: 11 },
   preview: { gap: 10 },
   line: { gap: 3, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: theme.colors.border },
+  documentImage: { width: '100%', height: 220, borderRadius: theme.radius.md, backgroundColor: '#0f172a' },
+  draftLine: { gap: 6, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: theme.colors.border },
   lineTitle: { fontSize: 13, fontWeight: '700', color: theme.colors.text },
   searchBox: { borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.sm, padding: 10 },
   linkSearch: { color: theme.colors.muted },

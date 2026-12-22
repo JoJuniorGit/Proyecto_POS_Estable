@@ -63,7 +63,7 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
     private bool _isBusy;
 
     [ObservableProperty]
-    private string _statusMessage = "Seleccione un archivo de factura y un proveedor para comenzar.";
+    private string _statusMessage = "Seleccione un archivo de factura para comenzar.";
 
     [ObservableProperty]
     private string _selectedFilePath = string.Empty;
@@ -276,9 +276,16 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
     /// <summary>8.161: el alta de proveedor vive en un modal; el boton solo exige permiso y no estar ocupado.</summary>
     public bool CanOpenRegisterSupplier => CanMutateCatalog && !IsBusy;
 
-    public bool CanStageInvoice => CanMutateCatalog && !IsBusy && SelectedSupplier is not null &&
-        !string.IsNullOrWhiteSpace(SelectedFilePath) && HasFileHeaders && HasValidColumnMapping() &&
-        HasValidAppliedRate;
+    /// <summary>
+    /// 8.212 (S3/S4): la ruta tabular exige mapeo de columnas; la vista previa OCR/manual se stagea
+    /// con las líneas editadas y los campos editables de proveedor (RIF/nombre), resolviendo o
+    /// creando el proveedor recién al preparar la factura.
+    /// </summary>
+    public bool CanStageInvoice => CanMutateCatalog && !IsBusy &&
+        !string.IsNullOrWhiteSpace(SelectedFilePath) && HasValidAppliedRate &&
+        (IsOcrSource
+            ? StagedInvoice is null && Lines.Count > 0 && HasUsableSupplierFields
+            : SelectedSupplier is not null && HasFileHeaders && HasValidColumnMapping());
     public bool CanConfirmInvoice => CanMutateCatalog && !IsBusy && StagedInvoice is not null &&
         HasValidAppliedRate &&
         Lines.Any(line => line.IsApproved && line.CanApprove);
@@ -316,7 +323,11 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         SelectedCurrency = _hasSecondaryCurrency ? CurrencyCodes.Usd : _primaryCurrencyOption;
 
         UserSession.PropertyChanged += OnUserSessionPropertyChanged;
-        Lines.CollectionChanged += (_, _) => NotifyMetricsChanged();
+        Lines.CollectionChanged += (_, _) =>
+        {
+            NotifyMetricsChanged();
+            RefreshCommandStates();
+        };
 
         // 8.184-T4 (S7): lectura única al abrir la superficie (molde allow-negative-stock, sin
         // SignalR v1); el combo del confirm y el selector del modal de resolución arrancan desde
@@ -369,15 +380,22 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(HasSelectedFilePath));
         OnPropertyChanged(nameof(IngestionSourceBadge));
+        OnPropertyChanged(nameof(HasOcrImagePreview));
+        OnPropertyChanged(nameof(OcrImagePreviewPath));
+        OnPropertyChanged(nameof(ShowOcrImageUnavailableHint));
         RefreshCommandStates();
     }
 
     partial void OnStagedInvoiceChanged(SupplierInvoiceDetailDto? value)
     {
         OnPropertyChanged(nameof(CanConfirmInvoice));
+        OnPropertyChanged(nameof(CanStageInvoice));
+        OnPropertyChanged(nameof(CanAddManualLine));
         OnPropertyChanged(nameof(IsLocalSecondaryInvoice));
         OnPropertyChanged(nameof(IsBsSInvoice));
         OnPropertyChanged(nameof(DocumentCostHeader));
+        StageInvoiceCommand.NotifyCanExecuteChanged();
+        AddManualLineCommand.NotifyCanExecuteChanged();
         ConfirmInvoiceCommand.NotifyCanExecuteChanged();
     }
 
@@ -444,12 +462,8 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
             string.Equals(extension, ".tiff", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".pdf", StringComparison.OrdinalIgnoreCase))
         {
-            if (SelectedSupplier is null)
-            {
-                _dialogService.ShowMessage("Proveedor requerido", "Por favor, seleccione el proveedor antes de escanear la factura con OCR.");
-                return;
-            }
-
+            // 8.212 (S3): cargar imagen/PDF ya no exige proveedor; el OCR corre sin proveedor y
+            // el proveedor se resuelve/crea desde las pistas detectadas.
             await ScanOcrFileAsync(filePath, cancellationToken);
             return;
         }
@@ -506,7 +520,72 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (!CanStageInvoice || SelectedSupplier is null || string.IsNullOrWhiteSpace(SelectedFilePath))
+        if (!CanStageInvoice || string.IsNullOrWhiteSpace(SelectedFilePath))
+        {
+            return;
+        }
+
+        if (IsOcrSource)
+        {
+            // 8.212 (S3/S4): la vista previa OCR/manual se valida y recién entonces se stagea con las
+            // líneas editadas/agregadas por el operador (sin mapeo de plantilla). El proveedor se
+            // resuelve/crea a partir de los campos editables de cabecera, no de un SelectedSupplier
+            // previo.
+            if (Lines.Count == 0)
+            {
+                StatusMessage = "Agregue al menos una línea con nombre o código antes de preparar la factura.";
+                _dialogService.ShowWarning("Sin líneas", StatusMessage);
+                return;
+            }
+
+            if (Lines.Any(line => !line.HasReadableIdentifier))
+            {
+                StatusMessage = OcrMissingIdentifierMessage;
+                _dialogService.ShowWarning("Filas OCR incompletas", OcrMissingIdentifierMessage);
+                return;
+            }
+
+            IsBusy = true;
+            StatusMessage = "Preparando las líneas revisadas para revisión...";
+            try
+            {
+                var supplier = await ResolveSupplierForStagingAsync(cancellationToken);
+                if (supplier is null)
+                {
+                    return;
+                }
+
+                SelectedSupplier = supplier;
+                if (!HasValidAppliedRate)
+                {
+                    StatusMessage = RateValidationMessage;
+                    _dialogService.ShowWarning("Tasa requerida", StatusMessage);
+                    return;
+                }
+
+                var previewLines = Lines.Select(line => line.ToStageLine()).ToArray();
+                await StagePreparedLinesAsync(
+                    previewLines,
+                    columnMapping: null,
+                    ocrSourced: true,
+                    cancellationToken,
+                    supplierOverride: supplier);
+            }
+            catch (Exception exception)
+            {
+                StatusMessage = $"No se pudo preparar la factura: {exception.Message}";
+                _dialogService.ShowError("Error al preparar la factura", StatusMessage);
+            }
+            finally
+            {
+                IsBusy = false;
+                RefreshCommandStates();
+            }
+
+            return;
+        }
+
+        if (SelectedSupplier is null)
         {
             return;
         }
@@ -543,9 +622,11 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         IReadOnlyList<StageLineDto> lines,
         SupplierColumnMappingDto? columnMapping,
         bool ocrSourced,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SupplierSummaryDto? supplierOverride = null)
     {
-        var supplier = SelectedSupplier
+        var supplier = supplierOverride
+            ?? SelectedSupplier
             ?? throw new InvalidOperationException("Seleccione un proveedor antes de preparar la factura.");
         var appliedRate = IsLocalSecondaryCurrency
             ? (TryParseAppliedRate(AppliedRateText, out var parsedRate) ? parsedRate : 0m)
@@ -754,7 +835,7 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         ClearLines();
         SetFileHeaders([]);
         ClearOcrReviewState();
-        StatusMessage = "Seleccione un archivo de factura y un proveedor para comenzar.";
+        StatusMessage = "Seleccione un archivo de factura para comenzar.";
         RefreshCommandStates();
     }
 
@@ -863,6 +944,7 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanSelectFile));
         OnPropertyChanged(nameof(CanOpenRegisterSupplier));
         OnPropertyChanged(nameof(CanStageInvoice));
+        OnPropertyChanged(nameof(CanAddManualLine));
         OnPropertyChanged(nameof(CanConfirmInvoice));
         OnPropertyChanged(nameof(CanScanInvoice));
         OnPropertyChanged(nameof(CanConfigureOcrScanner));
@@ -873,6 +955,7 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         SelectFileCommand.NotifyCanExecuteChanged();
         OpenRegisterSupplierCommand.NotifyCanExecuteChanged();
         StageInvoiceCommand.NotifyCanExecuteChanged();
+        AddManualLineCommand.NotifyCanExecuteChanged();
         ConfirmInvoiceCommand.NotifyCanExecuteChanged();
         UpdateLinkedProductCommand.NotifyCanExecuteChanged();
         ScanInvoiceCommand.NotifyCanExecuteChanged();

@@ -29,6 +29,7 @@ export type ConfirmSupplierInvoiceRequestDto = components['schemas']['ConfirmSup
 export type ConfirmLineDto = components['schemas']['ConfirmLineDto'];
 export type CreateInvoiceProductRequestDto = components['schemas']['CreateInvoiceProductRequestDto'];
 export type LinkInvoiceProductRequestDto = components['schemas']['LinkInvoiceProductRequestDto'];
+export type CreateSupplierRequestDto = components['schemas']['CreateSupplierRequestDto'];
 
 // 06-E: contrato de listas de precio del hub (endpoints nuevos; se regenera el schema con
 // `npm run api:types` cuando el hub actualizado esté disponible).

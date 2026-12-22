@@ -121,7 +121,7 @@ public sealed class SupplierInvoiceRatePersistenceTests
             OcrDetectedRate,
             new[] { CreateLine(1, unitCost: 10m, unitCostDocument: 784.50m) });
 
-        service.Setup(client => client.ExtractOcrAsync(OcrFilePath, 7, null, It.IsAny<CancellationToken>()))
+        service.Setup(client => client.ExtractOcrAsync(OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(extracted);
         service.Setup(client => client.StageAsync(It.IsAny<StageSupplierInvoiceRequestDto>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(staged);
@@ -150,6 +150,7 @@ public sealed class SupplierInvoiceRatePersistenceTests
         viewModel.SelectedSupplier = new SupplierSummaryDto(7, "J-123", "Proveedor", null);
 
         await viewModel.ScanInvoiceCommand.ExecuteAsync(null);
+        await viewModel.StageInvoiceCommand.ExecuteAsync(null);
         return (viewModel, fixture);
     }
 

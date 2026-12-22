@@ -3,6 +3,7 @@ import {
   type ClaimPairingRequest,
   type ConfirmSupplierInvoiceRequestDto,
   type CreateInvoiceProductRequestDto,
+  type CreateSupplierRequestDto,
   type LinkInvoiceProductRequestDto,
   type LoginRequest,
   type LoginResultDto,
@@ -124,6 +125,11 @@ export class HubApi {
 
   async getSuppliers(): Promise<SupplierSummaryDto[]> {
     return this.request<SupplierSummaryDto[]>(API_PATHS.suppliers, { method: 'GET' });
+  }
+
+  /** 8.212 (S3): alta de proveedor desde los datos detectados por OCR (POST /api/suppliers). */
+  async createSupplier(request: CreateSupplierRequestDto): Promise<SupplierSummaryDto> {
+    return this.request<SupplierSummaryDto>(API_PATHS.suppliers, { method: 'POST', body: request });
   }
 
   async ocrExtract(file: UploadFile, supplierId?: number): Promise<OcrExtractionResultDto> {

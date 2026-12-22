@@ -6,6 +6,7 @@ import type {
   PriceListPreviewDto,
   StageLineDto,
   SupplierInvoiceDetailDto,
+  SupplierSummaryDto,
 } from '../api/types';
 import type { DocumentKind, LocalStore } from '../db/store';
 
@@ -114,6 +115,126 @@ export function buildStageLines(ocr: OcrExtractionResultDto): StageLineDto[] {
     ocrUnitCostConfidence: line.unitCostConfidence == null ? null : Number(line.unitCostConfidence),
     conversionFactor: line.extractedConversionFactor == null ? null : Number(line.extractedConversionFactor),
   }));
+}
+
+/**
+ * 8.212 (S3/S4): línea editable de la vista previa OCR/manual. Los campos numéricos se guardan
+ * como texto para respetar coma o punto mientras el operador escribe.
+ */
+export interface EditableInvoiceLine {
+  supplierCode: string;
+  barcode: string;
+  name: string;
+  quantity: string;
+  unitCost: string;
+  ocrNameConfidence: number | null;
+  ocrQuantityConfidence: number | null;
+  ocrUnitCostConfidence: number | null;
+  conversionFactor: number | null;
+}
+
+export function emptyDraftLine(): EditableInvoiceLine {
+  return {
+    supplierCode: '',
+    barcode: '',
+    name: '',
+    quantity: '',
+    unitCost: '',
+    ocrNameConfidence: null,
+    ocrQuantityConfidence: null,
+    ocrUnitCostConfidence: null,
+    conversionFactor: null,
+  };
+}
+
+export function ocrLinesToDraft(ocr: OcrExtractionResultDto): EditableInvoiceLine[] {
+  return (ocr.lines ?? []).map((line) => ({
+    supplierCode: line.supplierCode ?? '',
+    barcode: line.barcode ?? '',
+    name: line.name ?? '',
+    quantity: line.quantity == null ? '' : String(line.quantity),
+    unitCost: line.unitCost == null ? '' : String(line.unitCost),
+    ocrNameConfidence: line.nameConfidence == null ? null : Number(line.nameConfidence),
+    ocrQuantityConfidence: line.quantityConfidence == null ? null : Number(line.quantityConfidence),
+    ocrUnitCostConfidence: line.unitCostConfidence == null ? null : Number(line.unitCostConfidence),
+    conversionFactor: line.extractedConversionFactor == null ? null : Number(line.extractedConversionFactor),
+  }));
+}
+
+export function hasReadableIdentifier(line: {
+  supplierCode?: string | null;
+  barcode?: string | null;
+  name?: string | null;
+}): boolean {
+  return Boolean(line.supplierCode?.trim() || line.barcode?.trim() || line.name?.trim());
+}
+
+function parseDraftNumber(value: string): number {
+  const normalized = value.trim().replace(',', '.');
+  if (!normalized) return 0;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Líneas editadas de la vista previa al contrato de staging (solo filas legibles). */
+export function buildStageLinesFromDraft(lines: EditableInvoiceLine[]): StageLineDto[] {
+  return lines.filter(hasReadableIdentifier).map((line) => ({
+    supplierCode: line.supplierCode.trim() || null,
+    barcode: line.barcode.trim() || null,
+    name: line.name.trim() || null,
+    quantity: parseDraftNumber(line.quantity),
+    unitCostDocument: parseDraftNumber(line.unitCost),
+    ocrNameConfidence: line.ocrNameConfidence == null ? null : Number(line.ocrNameConfidence),
+    ocrQuantityConfidence: line.ocrQuantityConfidence == null ? null : Number(line.ocrQuantityConfidence),
+    ocrUnitCostConfidence: line.ocrUnitCostConfidence == null ? null : Number(line.ocrUnitCostConfidence),
+    conversionFactor: line.conversionFactor == null ? null : Number(line.conversionFactor),
+  }));
+}
+
+/** 8.212 (S2): EAN/UPC opcional; si viene informado debe tener entre 8 y 14 dígitos. */
+export function isValidEanUpc(value: string | null | undefined): boolean {
+  return /^\d{8,14}$/.test((value ?? '').trim());
+}
+
+export function normalizeSupplierRif(value?: string | null): string {
+  return (value ?? '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+export function normalizeSupplierName(value?: string | null): string {
+  if (!value || !value.trim()) return '';
+  const decomposed = value.trim().normalize('NFD');
+  let builder = '';
+  let pendingSeparator = false;
+  for (const character of decomposed) {
+    if (/\p{M}/u.test(character)) continue;
+    if (/[\p{L}\p{N}]/u.test(character)) {
+      if (pendingSeparator && builder.length > 0) builder += ' ';
+      builder += character.toUpperCase();
+      pendingSeparator = false;
+    } else if (builder.length > 0) {
+      pendingSeparator = true;
+    }
+  }
+  return builder;
+}
+
+/** 8.212 (S3): proveedor existente por RIF normalizado primero, luego por nombre normalizado. */
+export function matchDetectedSupplier(
+  suppliers: SupplierSummaryDto[],
+  detectedRif?: string | null,
+  detectedSupplierName?: string | null,
+): SupplierSummaryDto | null {
+  const rif = normalizeSupplierRif(detectedRif);
+  const name = normalizeSupplierName(detectedSupplierName);
+  if (rif) {
+    const byRif = suppliers.find((supplier) => normalizeSupplierRif(supplier.rifOrNit) === rif);
+    if (byRif) return byRif;
+  }
+  if (name) {
+    const byName = suppliers.find((supplier) => normalizeSupplierName(supplier.commercialName) === name);
+    if (byName) return byName;
+  }
+  return null;
 }
 
 /** Solo las líneas resueltas se confirman; las que no tienen producto quedan fuera. */

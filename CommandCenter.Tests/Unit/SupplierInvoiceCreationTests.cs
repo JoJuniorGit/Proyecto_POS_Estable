@@ -83,8 +83,6 @@ public class SupplierInvoiceCreationTests
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
     [InlineData("ABCDEFGH")]
     [InlineData("1234567")]
     [InlineData("123456789012345")]
@@ -101,6 +99,170 @@ public class SupplierInvoiceCreationTests
 
         Assert.Equal(BarcodeErrorMessage, exception.Message);
         await AssertNoCreationSideEffectsAsync(context, invoice.Id, line.Id);
+    }
+
+    [Theory]
+    [InlineData(null, "ABC-123", "ABC-123")]
+    [InlineData("", "  abc-123  ", "ABC-123")]
+    [InlineData("   ", "ab 12", "AB12")]
+    public async Task CreateProductFromLineAsync_EmptyBarcode_UsesNormalizedSupplierCodeAsSku(
+        string? barcode,
+        string supplierCode,
+        string expectedSku)
+    {
+        var (service, context) = CreateService();
+        var invoice = await AddInvoiceAsync(
+            context,
+            CurrencyCodes.Usd,
+            1m,
+            CreateLine(supplierCode: supplierCode));
+        var line = Assert.Single(invoice.Lines);
+
+        var result = await service.CreateProductFromLineAsync(
+            invoice.Id,
+            line.Id,
+            new CreateInvoiceProductRequestDto(barcode, "  Harina P.A.N. 1kg  "));
+
+        var product = await context.Products.AsNoTracking().SingleAsync();
+        Assert.Equal(expectedSku, product.SKU);
+        Assert.Equal("Harina P.A.N. 1kg", product.Name);
+
+        var savedLine = await context.SupplierInvoiceLines.AsNoTracking().SingleAsync(candidate => candidate.Id == line.Id);
+        Assert.Equal(product.Id, savedLine.ResolvedProductId);
+        Assert.Equal("INVOICE-ROW-1", savedLine.Barcode);
+
+        var alias = await context.SupplierProductCodes.AsNoTracking().SingleAsync();
+        Assert.Equal(invoice.SupplierId, alias.SupplierId);
+        Assert.Equal(supplierCode.Trim(), alias.Code);
+        Assert.Equal(product.Id, alias.ProductId);
+        Assert.Equal(product.Id, Assert.Single(result.Lines).ResolvedProductId);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    [InlineData("COD/1")]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ")]
+    public async Task CreateProductFromLineAsync_EmptyBarcodeWithoutValidSupplierCode_GeneratesInvoiceLineSku(string? supplierCode)
+    {
+        var (service, context) = CreateService();
+        var line = CreateLine(supplierCode: supplierCode);
+        line.Barcode = null;
+        var invoice = await AddInvoiceAsync(context, CurrencyCodes.Usd, 1m, line);
+        var savedInputLine = Assert.Single(invoice.Lines);
+
+        var result = await service.CreateProductFromLineAsync(
+            invoice.Id,
+            savedInputLine.Id,
+            new CreateInvoiceProductRequestDto("   ", "Producto Generado"));
+
+        var product = await context.Products.AsNoTracking().SingleAsync();
+        Assert.Equal($"INV-{invoice.Id}-{savedInputLine.Id}", product.SKU);
+        Assert.Equal("Producto Generado", product.Name);
+
+        var savedLine = await context.SupplierInvoiceLines.AsNoTracking().SingleAsync(candidate => candidate.Id == savedInputLine.Id);
+        Assert.Equal(product.Id, savedLine.ResolvedProductId);
+        Assert.Null(savedLine.Barcode);
+        Assert.Equal(product.Id, Assert.Single(result.Lines).ResolvedProductId);
+    }
+
+    [Fact]
+    public async Task CreateProductFromLineAsync_EmptyBarcode_StillRejectsEmptyName()
+    {
+        var (service, context) = CreateService();
+        var invoice = await AddInvoiceAsync(context, CurrencyCodes.Usd, 1m, CreateLine());
+        var line = Assert.Single(invoice.Lines);
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() => service.CreateProductFromLineAsync(
+            invoice.Id,
+            line.Id,
+            new CreateInvoiceProductRequestDto(null, "   ")));
+
+        Assert.Equal(EmptyNameMessage, exception.Message);
+        await AssertNoCreationSideEffectsAsync(context, invoice.Id, line.Id);
+    }
+
+    [Fact]
+    public async Task CreateProductFromLineAsync_EmptyBarcodeReResolution_DoesNotCollideWithPreviousFallbackSku()
+    {
+        var (service, context) = CreateService();
+        var invoice = await AddInvoiceAsync(context, CurrencyCodes.Usd, 1m, CreateLine(supplierCode: "RE-1", name: "Fila"));
+        var line = Assert.Single(invoice.Lines);
+        await service.CreateProductFromLineAsync(invoice.Id, line.Id, new CreateInvoiceProductRequestDto(null, "Producto Inicial"));
+        await service.CreateProductFromLineAsync(invoice.Id, line.Id, new CreateInvoiceProductRequestDto(null, "Producto Re-Resuelto"));
+        Assert.Equal(2, await context.Products.AsNoTracking().CountAsync());
+
+        var skus = await context.Products.AsNoTracking().OrderBy(product => product.Id).Select(product => product.SKU).ToListAsync();
+        Assert.Equal(new[] { "RE-1", "RE-1-2" }, skus);
+    }
+
+    [Fact]
+    public async Task CreateProductFromLineAsync_EmptyBarcode_TwoLinesSharingSupplierCode_GetDistinctSkus()
+    {
+        var (service, context) = CreateService();
+        var invoice = await AddInvoiceAsync(
+            context,
+            CurrencyCodes.Usd,
+            1m,
+            CreateLine(supplierCode: "DUP-1", name: "Fila 1"),
+            CreateLine(supplierCode: "DUP-1", name: "Fila 2"));
+        var lines = invoice.Lines.ToList();
+
+        await service.CreateProductFromLineAsync(invoice.Id, lines[0].Id, new CreateInvoiceProductRequestDto(null, "Producto 1"));
+        await service.CreateProductFromLineAsync(invoice.Id, lines[1].Id, new CreateInvoiceProductRequestDto("", "Producto 2"));
+
+        var skus = await context.Products.AsNoTracking().OrderBy(product => product.Id).Select(product => product.SKU).ToListAsync();
+        Assert.Equal(new[] { "DUP-1", "DUP-1-2" }, skus);
+        Assert.Equal(2, await context.Products.AsNoTracking().CountAsync());
+    }
+
+    [Fact]
+    public async Task CreateProductFromLineAsync_EmptyBarcode_WhenSupplierCodeSkuExists_AppendsNumericSuffix()
+    {
+        var (service, context) = CreateService();
+        context.Products.Add(new Product { Name = "Existente", SKU = "ABC-123", IsActive = false });
+        await context.SaveChangesAsync();
+        var invoice = await AddInvoiceAsync(context, CurrencyCodes.Usd, 1m, CreateLine(supplierCode: "ABC-123"));
+        var line = Assert.Single(invoice.Lines);
+
+        await service.CreateProductFromLineAsync(invoice.Id, line.Id, new CreateInvoiceProductRequestDto(null, "Producto"));
+
+        var created = await context.Products.AsNoTracking().SingleAsync(product => product.Name == "Producto");
+        Assert.Equal("ABC-123-2", created.SKU);
+        var savedLine = await context.SupplierInvoiceLines.AsNoTracking().SingleAsync(candidate => candidate.Id == line.Id);
+        Assert.Equal(created.Id, savedLine.ResolvedProductId);
+    }
+
+    [Fact]
+    public async Task CreateProductFromLineAsync_EmptyBarcode_WhenGeneratedInvoiceLineSkuExists_AppendsNumericSuffix()
+    {
+        var (service, context) = CreateService();
+        var invoice = await AddInvoiceAsync(context, CurrencyCodes.Usd, 1m, CreateLine(supplierCode: null));
+        var line = Assert.Single(invoice.Lines);
+        context.Products.Add(new Product { Name = "Existente", SKU = $"INV-{invoice.Id}-{line.Id}" });
+        await context.SaveChangesAsync();
+
+        await service.CreateProductFromLineAsync(invoice.Id, line.Id, new CreateInvoiceProductRequestDto("", "Producto"));
+
+        var created = await context.Products.AsNoTracking().SingleAsync(product => product.Name == "Producto");
+        Assert.Equal($"INV-{invoice.Id}-{line.Id}-2", created.SKU);
+    }
+
+    [Fact]
+    public async Task CreateProductFromLineAsync_EmptyBarcode_WhenSuffixedSkuExceedsMaxLength_TruncatesBase()
+    {
+        var (service, context) = CreateService();
+        var longCode = new string('A', 50);
+        context.Products.Add(new Product { Name = "Existente", SKU = longCode });
+        await context.SaveChangesAsync();
+        var invoice = await AddInvoiceAsync(context, CurrencyCodes.Usd, 1m, CreateLine(supplierCode: longCode));
+        var line = Assert.Single(invoice.Lines);
+
+        await service.CreateProductFromLineAsync(invoice.Id, line.Id, new CreateInvoiceProductRequestDto(null, "Producto"));
+
+        var created = await context.Products.AsNoTracking().SingleAsync(product => product.Name == "Producto");
+        Assert.Equal(new string('A', 48) + "-2", created.SKU);
+        Assert.True(created.SKU.Length <= 50);
     }
 
     [Theory]

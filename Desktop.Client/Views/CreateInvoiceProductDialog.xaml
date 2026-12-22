@@ -377,12 +377,12 @@
                     <TextBox x:Name="BarcodeTextBox"
                              Text="{Binding Barcode, UpdateSourceTrigger=PropertyChanged}"
                              Style="{DynamicResource MaterialDesignOutlinedTextBox}"
-                             materialDesign:HintAssist.Hint="Código de barras EAN/UPC *"
+                             materialDesign:HintAssist.Hint="Código de barras EAN/UPC (opcional)"
                              materialDesign:HintAssist.IsFloating="True"
                              Loaded="BarcodeTextBox_Loaded"
                              TabIndex="1"/>
-                    <TextBlock Text="Escanee o digite entre 8 y 14 dígitos numéricos."
-                               Foreground="#64748B" FontSize="11" Margin="4,4,0,12"/>
+                    <TextBlock Text="Opcional: si lo ingresa, use entre 8 y 14 dígitos numéricos. Si lo deja vacío se usará el código de proveedor o un SKU generado."
+                               Foreground="#64748B" FontSize="11" Margin="4,4,0,12" TextWrapping="Wrap"/>
 
                     <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
                              Style="{DynamicResource MaterialDesignOutlinedTextBox}"

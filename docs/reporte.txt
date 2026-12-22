@@ -21411,3 +21411,25 @@ D. LIMITES
 D1. El apply completo de Dromega tarda ~93s en este equipo; el timeout de 10 min lo cubre. Sigue siendo sincronico: listas cercanas a 20.000 filas podrian requerir proceso asincrono.
 D2. El precio aplicado en USD se redondea a 2 decimales (06-E / numeric(18,2)).
 Risk: item 1 (altas/versiones persistidas en lote) e item 5 (binarios desplegados); verificado con PostgreSQL real y tests focales; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXIX - FACTURAS DE PROVEEDOR: PROVEEDOR AUTOMATICO, PREVIEW EDITABLE Y BARCODE OPCIONAL - 2026-12-22
+
+A. ALCANCE
+A1. Camino A elegido por el mantenedor: captura manual asistida por imagen (offline, sin IA en linea).
+A2. Proveedor automatico: OCR de imagen/PDF sin proveedor preseleccionado; match por RIF normalizado y luego nombre; datos detectados editables en el preview; creacion al staging con los datos editados (sin auto-crear en OCR vacio/ilegible); Desktop y movil 06-E (HubApi.createSupplier POST /api/suppliers, modal prefilled, auto-select).
+A3. Preview editable/manual: Desktop muestra la imagen cargada, lineas editables, "Agregar linea", codigo/barras editables, sin corte por OCR 0 lineas; staging explicito "Preparar factura para revision". Movil: preview OCR editable con imagen local, agregar/quitar lineas, draft mapeado a StageLineDto.
+A4. Barcode opcional al crear producto desde linea: CreateInvoiceProductRequestDto.Barcode nullable; si viene se mantiene ^\d{8,14}$; si falta, SKU de respaldo unico: codigo de proveedor valido normalizado o INV-{invoiceId}-{lineId}, con sufijo numerico (-2, -3...) si colisiona (re-resolucion, dos lineas mismo codigo, SKU preexistente; max 50); Name obligatorio; paridad local-first.
+
+B. VERIFICACION
+B1. Worker: build Release 0 errores/0 advertencias (-p:NuGetAudit=false); focused SupplierInvoice|CreateInvoiceProduct 381 passed / 4 failed (PG lane baseline); full 4887 passed / 67 failed (PG baseline, 4954); mobile npm test 40/40; tsc --noEmit 0.
+B2. Verificador independiente (1a pasada): S1/S4 met; S2/S3 blockers: colision de SKU de respaldo al re-resolver o repetir codigo; Desktop auto-creaba proveedor detectado con OCR 0 lineas/basura y no dejaba editar RIF/nombre; imagen no visible inline. Correccion unica del worker: SKU unico con sufijo; proveedor sin auto-create en OCR, campos RIF/nombre editables, staging resuelve/crea con datos editados, imagen visible; notas de riesgo documentadas; schema.d.ts barcode opcional.
+B3. Recheck independiente (solo blockers): S2 PASS (37/37 probes: re-resolucion, DUP-1, SKU preexistente, INV colision, 50 chars, barcode valido/invalido, RBAC, local-first); S3 PASS (0 lineas + basura sin CreateSupplierAsync; campos editados usados en staging/creacion; match RIF existente; readable sin match prefill/crea al staging; imagen/bindings; stale supplier ignorado). Sin blockers.
+B4. RDD nativo unassessable (OpenCode no elegible); no se toca el switch.
+
+C. LIMITES
+C1. OCR Tesseract local best-effort; las 7 fotos manuscritas de ejemplo dan 0 lineas en 5 y texto ilegible en 2; camino A usa edicion manual con la imagen visible.
+C2. CreateSupplierAsync offline devuelve Id 0 transitorio y el sync de facturas pendientes no crea proveedores en el hub (gap preexistente; OCR requiere hub).
+C3. Tras staging, codigo de proveedor/barcode quedan de solo lectura (ConfirmLineDto no los lleva); edicion en el preview.
+C4. OCR normal usa supplierId null (ignora plantilla del proveedor preseleccionado; el dialogo de configuracion sigue disponible).
+C5. APK movil a reconstruir por el padre; instalador no regenerado.
+Risk: items 1, 2, 3 (productos/proveedores/SKU persistidos, RBAC de alta, contrato DTO nullable); verificacion independiente + recheck sin blockers; revision nativa RDD no disponible en OpenCode.

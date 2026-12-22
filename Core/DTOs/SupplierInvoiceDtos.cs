@@ -66,7 +66,10 @@ public sealed record SupplierInvoiceLineDto(
     RoundingRuleType? RoundingRule = null);
 
 public sealed record CreateInvoiceProductRequestDto(
-    string Barcode,
+    // 8.212 (S2): el código de barras es opcional al crear un producto desde una línea de factura.
+    // Si viene informado se valida EAN/UPC (8–14 dígitos); si falta, el SKU de respaldo sale del
+    // código de proveedor o de un código único por factura/línea.
+    string? Barcode,
     string Name,
     // 8.175-S5: filas 1:N del vínculo previo que el cliente reemplaza al re-resolver la línea.
     // Vacío/null = resolución simple sin absorción de filas existentes.

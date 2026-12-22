@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Core.Common;
 using Core.DTOs;
 using Core.Entities;
 using Core.Helpers;
@@ -10,6 +11,7 @@ namespace Inventory.Module.Services;
 
 public partial class SupplierInvoiceService
 {
+    private const int MaxSkuLength = 50;
     private readonly IProductManagementService _productManagementService;
 
     public Task<SupplierInvoiceDetailDto> CreateProductFromLineAsync(
@@ -47,10 +49,12 @@ public partial class SupplierInvoiceService
                 // absorbe las filas reemplazadas del vínculo previo (misma validación zero-trust).
                 var wasResolved = line.ResolvedProductId is not null;
 
-                // 8.146-S4/D7: el SKU ES el código de barras y las columnas de códigos de la
-                // factura jamás se heredan; solo el EAN/UPC capturado (zero-trust) es válido.
+                // 8.146-S4/D7 + 8.212 (S2): el SKU ES el código de barras cuando viene informado
+                // (validado EAN/UPC zero-trust); si falta, el código de barras es opcional y el SKU
+                // de respaldo es el código de proveedor normalizado o un código único factura/línea.
                 var barcode = request.Barcode?.Trim() ?? string.Empty;
-                if (!Regex.IsMatch(barcode, @"^\d{8,14}$"))
+                var hasBarcode = barcode.Length > 0;
+                if (hasBarcode && !Regex.IsMatch(barcode, @"^\d{8,14}$"))
                 {
                     throw new ArgumentException("The product barcode must be a valid EAN/UPC (8 to 14 digits).");
                 }
@@ -73,13 +77,17 @@ public partial class SupplierInvoiceService
                     PrepareResolutionSlots(invoice, line, request.ReplacedLineIds, targetCount: 1);
                 }
 
+                var sku = hasBarcode
+                    ? barcode
+                    : await ResolveFallbackSkuAsync(line, invoice.Id, cancellationToken);
+
                 // 8.146-D5: creación de identidad únicamente; costo, márgenes, precios y stock
                 // se aplican solo en confirm (el producto nace en cero).
                 var created = await _productManagementService.CreateProductFromDtoAsync(
                     new CreateProductDto
                     {
                         Name = name,
-                        SKU = barcode,
+                        SKU = sku,
                         CostPriceUSD = 0m,
                         ProfitMarginRetail = 0m,
                         ProfitMarginWholesale = 0m,
@@ -101,7 +109,7 @@ public partial class SupplierInvoiceService
 
                 line.ResolvedProductId = created.Id;
                 line.Name = name;
-                if (string.IsNullOrWhiteSpace(line.Barcode))
+                if (hasBarcode && string.IsNullOrWhiteSpace(line.Barcode))
                 {
                     line.Barcode = barcode;
                 }
@@ -378,6 +386,52 @@ public partial class SupplierInvoiceService
             }
         });
     }
+
+    /// <summary>
+    /// 8.212 (S2): SKU de respaldo cuando la línea no trae barcode: el código de proveedor
+    /// normalizado (trim/mayúsculas/sin espacios) si cabe como SKU válido (1–50, [A-Za-z0-9-_]);
+    /// si no, un código determinista por factura/línea. La colisión con productos existentes
+    /// (activos o no, incluida la re-resolución de la misma línea) se resuelve con sufijo
+    /// numérico (-2, -3, ...) truncando la base para respetar el máximo de 50 caracteres.
+    /// </summary>
+    private async Task<string> ResolveFallbackSkuAsync(
+        SupplierInvoiceLine line,
+        int invoiceId,
+        CancellationToken cancellationToken)
+    {
+        var supplierCodeSku = SkuNormalizer.Normalize(line.SupplierCode);
+        var baseSku = supplierCodeSku.Length is > 0 and <= MaxSkuLength
+            && Regex.IsMatch(supplierCodeSku, @"^[A-Za-z0-9\-_]+$")
+            ? supplierCodeSku
+            : $"INV-{invoiceId}-{line.Id}";
+
+        if (!await SkuExistsAsync(baseSku, cancellationToken))
+        {
+            return baseSku;
+        }
+
+        for (var suffixNumber = 2; suffixNumber < int.MaxValue; suffixNumber++)
+        {
+            var suffix = $"-{suffixNumber}";
+            var maxBaseLength = MaxSkuLength - suffix.Length;
+            if (maxBaseLength < 1)
+            {
+                break;
+            }
+
+            var truncatedBase = baseSku.Length > maxBaseLength ? baseSku[..maxBaseLength] : baseSku;
+            var candidate = truncatedBase + suffix;
+            if (!await SkuExistsAsync(candidate, cancellationToken))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException("Could not generate a unique SKU for the product.");
+    }
+
+    private Task<bool> SkuExistsAsync(string sku, CancellationToken cancellationToken) =>
+        _context.Products.AsNoTracking().AnyAsync(product => product.SKU == sku, cancellationToken);
 
     private Task UpsertSupplierProductCodeAsync(
         int supplierId,

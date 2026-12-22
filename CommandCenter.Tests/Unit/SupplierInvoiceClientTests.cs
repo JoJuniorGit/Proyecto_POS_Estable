@@ -190,7 +190,7 @@ public sealed class SupplierInvoiceClientTests
             "0238317",
             78.45m);
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, null, It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(extracted);
         service.Setup(client => client.StageAsync(
                 It.IsAny<StageSupplierInvoiceRequestDto>(),
@@ -216,6 +216,11 @@ public sealed class SupplierInvoiceClientTests
 
         Assert.Equal(78.45m, viewModel.OcrDetectedExchangeRate);
         Assert.Equal("78.45", viewModel.AppliedRateText);
+        Assert.Null(captured);
+        Assert.Equal(10m, Assert.Single(viewModel.Lines).UnitCostUSD);
+
+        await viewModel.StageInvoiceCommand.ExecuteAsync(null);
+
         Assert.NotNull(captured);
         Assert.Equal(CurrencyCodes.BsS, captured!.Currency);
         Assert.Equal(78.45m, captured.AppliedRate);
@@ -237,7 +242,7 @@ public sealed class SupplierInvoiceClientTests
             "0238317",
             78.45m);
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, null, It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(extracted);
         service.Setup(client => client.StageAsync(
                 It.IsAny<StageSupplierInvoiceRequestDto>(),
@@ -266,6 +271,12 @@ public sealed class SupplierInvoiceClientTests
         Assert.True(viewModel.IsRateInputEnabled);
         Assert.Equal("78.45", viewModel.AppliedRateText);
         Assert.Contains("Moneda ajustada a Bs.S", viewModel.StatusMessage);
+        Assert.Null(captured);
+        var previewLine = Assert.Single(viewModel.Lines);
+        Assert.Equal(10m, previewLine.UnitCostUSD);
+
+        await viewModel.StageInvoiceCommand.ExecuteAsync(null);
+
         Assert.NotNull(captured);
         Assert.Equal(CurrencyCodes.BsS, captured!.Currency);
         Assert.Equal(78.45m, captured.AppliedRate);
@@ -292,7 +303,7 @@ public sealed class SupplierInvoiceClientTests
             "Proveedor OCR",
             "0238317");
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, null, It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(extracted);
         service.Setup(client => client.StageAsync(
                 It.IsAny<StageSupplierInvoiceRequestDto>(),
@@ -318,6 +329,10 @@ public sealed class SupplierInvoiceClientTests
         Assert.Equal(CurrencyCodes.Usd, viewModel.SelectedCurrency);
         Assert.Equal(string.Empty, viewModel.AppliedRateText);
         Assert.DoesNotContain("Moneda ajustada", viewModel.StatusMessage);
+        Assert.Null(captured);
+
+        await viewModel.StageInvoiceCommand.ExecuteAsync(null);
+
         Assert.NotNull(captured);
         Assert.Equal(CurrencyCodes.Usd, captured!.Currency);
         Assert.Equal(1m, captured.AppliedRate);
@@ -1276,7 +1291,7 @@ public sealed class SupplierInvoiceClientTests
             "Proveedor OCR",
             "0238317");
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, Mapping(), It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(extracted);
         service.Setup(client => client.StageAsync(
                 It.IsAny<StageSupplierInvoiceRequestDto>(),
@@ -1287,6 +1302,17 @@ public sealed class SupplierInvoiceClientTests
         viewModel.SelectedSupplier = new SupplierSummaryDto(7, "J-123", "Proveedor", Mapping());
 
         await viewModel.ScanInvoiceCommand.ExecuteAsync(null);
+
+        Assert.Null(captured);
+        Assert.Null(viewModel.StagedInvoice);
+        Assert.True(viewModel.IsOcrSource);
+        Assert.Equal("J-123", viewModel.OcrDetectedRif);
+        Assert.Equal("Proveedor OCR", viewModel.OcrDetectedSupplierName);
+        Assert.Equal("0238317", viewModel.OcrDetectedInvoiceNumber);
+        Assert.Equal(2, viewModel.Lines.Count);
+        Assert.True(viewModel.CanStageInvoice);
+
+        await viewModel.StageInvoiceCommand.ExecuteAsync(null);
 
         Assert.NotNull(captured);
         Assert.True(captured!.OcrSourced);
@@ -1301,18 +1327,15 @@ public sealed class SupplierInvoiceClientTests
         Assert.Equal(0m, captured.Lines[1].Quantity);
         Assert.Equal(0m, captured.Lines[1].UnitCostDocument);
         Assert.Equal(55.5m, captured.Lines[1].OcrNameConfidence);
-        Assert.True(viewModel.IsOcrSource);
-        Assert.Equal("J-123", viewModel.OcrDetectedRif);
-        Assert.Equal("Proveedor OCR", viewModel.OcrDetectedSupplierName);
-        Assert.Equal("0238317", viewModel.OcrDetectedInvoiceNumber);
     }
 
     [Fact]
-    public async Task ScanInvoice_UnreadableRow_BlocksStagingWithExactMessage()
+    public async Task ScanInvoice_UnreadableRow_KeepsEditablePreviewAndBlocksOnlyAtStage()
     {
         var service = new Mock<ClientSupplierInvoiceService>(MockBehavior.Strict);
+        StageSupplierInvoiceRequestDto? captured = null;
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, Mapping(), It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OcrExtractionResultDto(
                 new[]
                 {
@@ -1322,6 +1345,11 @@ public sealed class SupplierInvoiceClientTests
                 null,
                 null,
                 null));
+        service.Setup(client => client.StageAsync(
+                It.IsAny<StageSupplierInvoiceRequestDto>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<StageSupplierInvoiceRequestDto, CancellationToken>((request, _) => captured = request)
+            .ReturnsAsync(CreateInvoice(CreateLine(1)));
         var dialog = new Mock<IDialogService>();
         var viewModel = CreateViewModel(service.Object, dialog.Object, filePicker: PickerReturning(OcrFilePath));
         viewModel.SelectedSupplier = new SupplierSummaryDto(7, "J-123", "Proveedor", Mapping());
@@ -1332,33 +1360,47 @@ public sealed class SupplierInvoiceClientTests
             "Hay filas OCR sin nombre ni código; complete al menos un identificador antes de cargar.",
             viewModel.StatusMessage);
         dialog.Verify(
-            service => service.ShowError(
+            service => service.ShowWarning(
                 "Filas OCR incompletas",
                 "Hay filas OCR sin nombre ni código; complete al menos un identificador antes de cargar."),
             Times.Once);
         Assert.Null(viewModel.StagedInvoice);
-        Assert.False(viewModel.IsOcrSource);
-        Assert.Null(viewModel.OcrDetectedInvoiceNumber);
+        Assert.True(viewModel.IsOcrSource);
+        Assert.Equal(2, viewModel.Lines.Count);
+        Assert.All(viewModel.Lines, line => Assert.True(line.IsEditorEnabled));
+
+        await viewModel.StageInvoiceCommand.ExecuteAsync(null);
+
+        Assert.Null(captured);
+        dialog.Verify(
+            service => service.ShowWarning(
+                "Filas OCR incompletas",
+                "Hay filas OCR sin nombre ni código; complete al menos un identificador antes de cargar."),
+            Times.Exactly(2));
+
+        viewModel.Lines[1].EditName = "Sugar";
+        await viewModel.StageInvoiceCommand.ExecuteAsync(null);
+
+        Assert.NotNull(captured);
+        Assert.Equal(2, captured!.Lines.Count);
+        Assert.Equal("Sugar", captured.Lines[1].Name);
         service.Verify(client => client.ExtractOcrAsync(
-            OcrFilePath, 7, Mapping(), It.IsAny<CancellationToken>()), Times.Once);
-        service.VerifyNoOtherCalls();
+            OcrFilePath, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        service.Verify(client => client.StageAsync(
+            It.IsAny<StageSupplierInvoiceRequestDto>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public async Task ScanInvoice_PrefillsSupplierFieldsFromHintsOnlyWhenEmpty()
+    public async Task ScanInvoice_PrefillsDetectedSupplierFieldsWhenNoMatch()
     {
         var service = new Mock<ClientSupplierInvoiceService>(MockBehavior.Strict);
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, null, It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OcrExtractionResultDto(
                 new[] { new OcrExtractedLineDto("SUP-1", "12345", "Coffee", 2m, 4.25m, 90m, 80m, 70m) },
                 "J-999",
                 "Proveedor Detectado",
                 null));
-        service.Setup(client => client.StageAsync(
-                It.IsAny<StageSupplierInvoiceRequestDto>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateInvoice(CreateLine(1)));
         var viewModel = CreateViewModel(service.Object, filePicker: PickerReturning(OcrFilePath));
         viewModel.SelectedSupplier = new SupplierSummaryDto(7, "J-123", "Proveedor", null);
         viewModel.SupplierRifOrNit = string.Empty;
@@ -1368,23 +1410,22 @@ public sealed class SupplierInvoiceClientTests
 
         Assert.Equal("J-999", viewModel.SupplierRifOrNit);
         Assert.Equal("Proveedor Detectado", viewModel.SupplierCommercialName);
+        Assert.Null(viewModel.SelectedSupplier);
+        Assert.True(viewModel.HasUsableSupplierFields);
+        Assert.True(viewModel.CanStageInvoice);
     }
 
     [Fact]
-    public async Task ScanInvoice_DoesNotOverrideNonEmptySupplierFieldsWithHints()
+    public async Task ScanInvoice_MatchingSelectedSupplier_PreservesManualHeaderFields()
     {
         var service = new Mock<ClientSupplierInvoiceService>(MockBehavior.Strict);
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, null, It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OcrExtractionResultDto(
                 new[] { new OcrExtractedLineDto("SUP-1", "12345", "Coffee", 2m, 4.25m, 90m, 80m, 70m) },
-                "J-999",
+                "J-123",
                 "Proveedor Detectado",
                 null));
-        service.Setup(client => client.StageAsync(
-                It.IsAny<StageSupplierInvoiceRequestDto>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateInvoice(CreateLine(1)));
         var viewModel = CreateViewModel(service.Object, filePicker: PickerReturning(OcrFilePath));
         viewModel.SelectedSupplier = new SupplierSummaryDto(7, "J-123", "Proveedor", null);
         viewModel.SupplierRifOrNit = "J-888";
@@ -1394,18 +1435,18 @@ public sealed class SupplierInvoiceClientTests
 
         Assert.Equal("J-888", viewModel.SupplierRifOrNit);
         Assert.Equal("Nombre Manual", viewModel.SupplierCommercialName);
-        Assert.Equal("J-999", viewModel.OcrDetectedRif);
+        Assert.Equal("J-123", viewModel.OcrDetectedRif);
         Assert.Equal("Proveedor Detectado", viewModel.OcrDetectedSupplierName);
+        Assert.Equal(7, viewModel.SelectedSupplier?.Id);
     }
 
     [Fact]
-    public async Task ScanInvoice_WithNoExtractedLines_ShowsActionableGuidance()
+    public async Task ScanInvoice_WithNoExtractedLines_KeepsPreviewForManualLines()
     {
-        // 8.163: sin líneas extraíbles el mensaje guía a re-tomar la foto en vez de dejar al
-        // operador sin contexto.
+        // 8.163 + camino A: sin líneas extraíbles se conserva el archivo y se habilita la captura manual.
         var service = new Mock<ClientSupplierInvoiceService>(MockBehavior.Strict);
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, null, It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OcrExtractionResultDto(Array.Empty<OcrExtractedLineDto>(), null, null, null));
         var dialog = new Mock<IDialogService>();
         dialog.Setup(d => d.ShowWarning("Sin líneas OCR", It.IsAny<string>()));
@@ -1416,6 +1457,12 @@ public sealed class SupplierInvoiceClientTests
 
         Assert.Contains("enfoque", viewModel.StatusMessage);
         dialog.Verify(d => d.ShowWarning("Sin líneas OCR", It.IsAny<string>()), Times.Once);
+        Assert.True(viewModel.IsOcrSource);
+        Assert.Equal(OcrFilePath, viewModel.SelectedFilePath);
+        Assert.Empty(viewModel.Lines);
+        Assert.Null(viewModel.StagedInvoice);
+        Assert.True(viewModel.CanAddManualLine);
+        Assert.False(viewModel.CanStageInvoice);
     }
 
     [Fact]
@@ -1424,7 +1471,7 @@ public sealed class SupplierInvoiceClientTests
         var service = new Mock<ClientSupplierInvoiceService>(MockBehavior.Strict);
         var staged = CreateInvoice(CreateLine(1));
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, null, It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OcrExtractionResultDto(
                 new[] { new OcrExtractedLineDto("SUP-1", "12345", "Coffee", 2m, 4.25m, 90m, 80m, 70m) },
                 null,
@@ -1448,6 +1495,7 @@ public sealed class SupplierInvoiceClientTests
         Assert.True(viewModel.IsOcrSource);
         Assert.Equal("0238317", viewModel.OcrDetectedInvoiceNumber);
 
+        await viewModel.StageInvoiceCommand.ExecuteAsync(null);
         await viewModel.ConfirmInvoiceAsync();
 
         Assert.False(viewModel.IsOcrSource);
@@ -1461,16 +1509,12 @@ public sealed class SupplierInvoiceClientTests
     {
         var service = new Mock<ClientSupplierInvoiceService>(MockBehavior.Strict);
         service.Setup(client => client.ExtractOcrAsync(
-                OcrFilePath, 7, null, It.IsAny<CancellationToken>()))
+                OcrFilePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OcrExtractionResultDto(
                 new[] { new OcrExtractedLineDto("SUP-1", "12345", "Coffee", 2m, 4.25m, 90m, 80m, 70m) },
                 "J-123",
                 "Proveedor OCR",
                 "0238317"));
-        service.Setup(client => client.StageAsync(
-                It.IsAny<StageSupplierInvoiceRequestDto>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateInvoice(CreateLine(1)));
         service.Setup(client => client.ReadHeadersAsync(
                 TabularFilePath,
                 It.IsAny<CancellationToken>()))

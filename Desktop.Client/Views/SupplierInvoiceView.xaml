@@ -120,6 +120,89 @@
             </Grid>
         </Border>
 
+        <!-- 8.212 (S1/S3/S4): vista previa OCR/manual con imagen cargada, proveedor editable y líneas manuales -->
+        <Border Grid.Row="2" Style="{StaticResource EnterpriseToolbarCardStyle}" Margin="0,0,0,12"
+                Visibility="{Binding IsOcrSource, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0"
+                        Margin="0,0,14,0"
+                        CornerRadius="6"
+                        Background="#0F172A"
+                        Padding="4"
+                        VerticalAlignment="Top"
+                        Visibility="{Binding HasOcrImagePreview, Converter={StaticResource BoolToVis}}">
+                    <Image Source="{Binding OcrImagePreviewPath}"
+                           Height="220"
+                           MaxWidth="300"
+                           Stretch="Uniform"
+                           AutomationProperties.Name="Imagen de la factura cargada" />
+                </Border>
+
+                <TextBlock Grid.Column="0"
+                           MaxWidth="260"
+                           VerticalAlignment="Center"
+                           TextWrapping="Wrap"
+                           Foreground="#475569"
+                           Margin="0,0,14,0"
+                           Text="Vista previa de imagen no disponible para este formato (PDF/WebP). Use los datos detectados o complete las líneas manualmente."
+                           Visibility="{Binding ShowOcrImageUnavailableHint, Converter={StaticResource BoolToVis}}" />
+
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="Vista previa editable: revise la imagen, corrija el proveedor detectado y complete las líneas antes de preparar la factura."
+                               TextWrapping="Wrap"
+                               Foreground="#475569"
+                               Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="RIF / NIT del proveedor" Style="{StaticResource EnterpriseFieldLabelStyle}" />
+                            <TextBox Text="{Binding SupplierRifOrNit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource EnterpriseInputTextBoxStyle}"
+                                     IsEnabled="{Binding CanMutateCatalog}"
+                                     AutomationProperties.Name="RIF o NIT del proveedor" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Nombre del proveedor" Style="{StaticResource EnterpriseFieldLabelStyle}" />
+                            <TextBox Text="{Binding SupplierCommercialName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource EnterpriseInputTextBoxStyle}"
+                                     IsEnabled="{Binding CanMutateCatalog}"
+                                     AutomationProperties.Name="Nombre del proveedor" />
+                        </StackPanel>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Command="{Binding AddManualLineCommand}"
+                                Style="{StaticResource EnterpriseSecondaryButtonStyle}"
+                                Height="38" Padding="12,0" Margin="0,0,10,0"
+                                IsEnabled="{Binding CanAddManualLine}"
+                                ToolTip="Agregar una línea manual editable (nombre, cantidad, costo, código de proveedor y código de barras opcional)"
+                                AutomationProperties.Name="Agregar línea manual">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <materialDesign:PackIcon Kind="Plus" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock Text="Agregar línea" VerticalAlignment="Center" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding StageInvoiceCommand}"
+                                Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                                Height="38" Padding="12,0"
+                                IsEnabled="{Binding CanStageInvoice}"
+                                ToolTip="Validar las líneas y el proveedor editados, resolver/crear el proveedor y preparar la factura para revisión"
+                                AutomationProperties.Name="Preparar factura OCR para revisión">
+                            <TextBlock Text="Preparar factura para revisión" VerticalAlignment="Center" FontWeight="SemiBold" />
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
         <materialDesign:Card Grid.Row="3" Padding="16" Margin="0,0,0,12"
                              Visibility="{Binding HasMappings, Converter={StaticResource BoolToVis}}">
             <StackPanel>
@@ -362,7 +445,7 @@
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding CanCreateProduct}" Value="True">
                             <Setter Property="Opacity" Value="0.9" />
-                            <Setter Property="ToolTip" Value="Producto nuevo: use 'Crear Producto' en la columna Estado para capturar el código de barras y resolver la línea." />
+                            <Setter Property="ToolTip" Value="Producto nuevo: use 'Crear Producto' en la columna Estado para resolver la línea (el código de barras es opcional)." />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
@@ -423,6 +506,70 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
+                <!-- 1b. Código proveedor (editable en la vista previa OCR/manual) -->
+                <DataGridTemplateColumn Header="CÓDIGO PROVEEDOR" Width="130" MinWidth="110" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Grid VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SupplierCode}"
+                                           VerticalAlignment="Center"
+                                           Margin="8,0"
+                                           TextTrimming="CharacterEllipsis"
+                                           Visibility="{Binding CanEditIdentifiers, Converter={StaticResource InverseBoolToVis}}" />
+                                <Border Background="White"
+                                        BorderThickness="1"
+                                        BorderBrush="#E0E0E0"
+                                        CornerRadius="4"
+                                        Margin="4,2"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding CanEditIdentifiers, Converter={StaticResource BoolToVis}}">
+                                    <TextBox Text="{Binding EditSupplierCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Padding="6,4"
+                                             VerticalAlignment="Center"
+                                             VerticalContentAlignment="Center"
+                                             Validation.ErrorTemplate="{x:Null}"
+                                             IsEnabled="{Binding CanEditIdentifiers}"
+                                             AutomationProperties.Name="Código de proveedor editable" />
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+
+                <!-- 1c. Código de barras opcional (editable en la vista previa OCR/manual) -->
+                <DataGridTemplateColumn Header="CÓDIGO DE BARRAS" Width="145" MinWidth="120" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Grid VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Barcode}"
+                                           VerticalAlignment="Center"
+                                           Margin="8,0"
+                                           TextTrimming="CharacterEllipsis"
+                                           Visibility="{Binding CanEditIdentifiers, Converter={StaticResource InverseBoolToVis}}" />
+                                <Border Background="White"
+                                        BorderThickness="1"
+                                        BorderBrush="#E0E0E0"
+                                        CornerRadius="4"
+                                        Margin="4,2"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding CanEditIdentifiers, Converter={StaticResource BoolToVis}}">
+                                    <TextBox Text="{Binding EditBarcode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Padding="6,4"
+                                             VerticalAlignment="Center"
+                                             VerticalContentAlignment="Center"
+                                             Validation.ErrorTemplate="{x:Null}"
+                                             IsEnabled="{Binding CanEditIdentifiers}"
+                                             AutomationProperties.Name="Código de barras editable" />
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+
                 <!-- 2. Estado -->
                 <DataGridTemplateColumn Header="ESTADO" Width="140" MinWidth="130" HeaderStyle="{StaticResource CenterAlignedColumnHeader}">
                     <DataGridTemplateColumn.CellTemplate>
@@ -468,13 +615,13 @@
                                         Command="{Binding Data.CreateProductCommand, Source={StaticResource ViewModelProxy}}"
                                         CommandParameter="{Binding}"
                                         Style="{StaticResource MaterialDesignOutlinedButton}"
-                                        Visibility="{Binding CanCreateProduct, Converter={StaticResource BoolToVis}}"
-                                        IsEnabled="{Binding CanCreateProduct}"
+                                        Visibility="{Binding ShowCreateProductAction, Converter={StaticResource BoolToVis}}"
+                                        IsEnabled="{Binding ShowCreateProductAction}"
                                         FontSize="11"
                                         Padding="8,2"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center"
-                                        ToolTip="Producto nuevo en el catálogo: haga clic para registrar su código de barras y habilitar la línea."
+                                        ToolTip="Producto nuevo en el catálogo: abra el alta para resolver la línea (el código de barras es opcional)."
                                         AutomationProperties.Name="Crear producto desde la línea" />
                             </Grid>
                         </DataTemplate>
@@ -823,7 +970,7 @@
                     <TextBlock Text="Carga una factura en PDF o imagen para comparar costos"
                                Style="{StaticResource EnterpriseEmptyStateTitleStyle}"
                                Margin="0,12,0,0"/>
-                    <TextBlock Text="Selecciona un proveedor arriba y sube el comprobante para iniciar la revisión."
+                    <TextBlock Text="Sube el comprobante para iniciar la revisión; el proveedor se detecta de la imagen o puedes seleccionarlo arriba."
                                Style="{StaticResource EnterpriseEmptyStateSubtitleStyle}"
                                Margin="0,4,0,0"/>
                 </StackPanel>

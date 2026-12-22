@@ -78,6 +78,25 @@ public partial class SupplierInvoiceViewModel
         RefreshCommandStates();
     }
 
+    /// <summary>
+    /// 8.212 (S3): limpia encabezados y mapeos de la ruta tabular sin fabricar mapeos vacíos al
+    /// entrar a la vista previa OCR (la tarjeta de asignación de columnas queda oculta).
+    /// </summary>
+    public void ClearFileHeaders()
+    {
+        foreach (var mapping in ColumnMappings)
+        {
+            mapping.PropertyChanged -= OnColumnMappingChanged;
+        }
+
+        ColumnMappings.Clear();
+        _fileHeaders = [];
+        OnPropertyChanged(nameof(FileHeaders));
+        OnPropertyChanged(nameof(HasFileHeaders));
+        OnPropertyChanged(nameof(HasMappings));
+        RefreshCommandStates();
+    }
+
     private void ApplyCurrentColumnMapping()
     {
         if (_fileHeaders.Count == 0 || ColumnMappings.Count == 0)

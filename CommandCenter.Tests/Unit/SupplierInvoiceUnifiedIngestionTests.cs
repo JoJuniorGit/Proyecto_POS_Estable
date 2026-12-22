@@ -109,12 +109,12 @@ public sealed class SupplierInvoiceUnifiedIngestionTests
     [InlineData(@"C:\invoices\scan.tif")]
     [InlineData(@"C:\invoices\scan.tiff")]
     [InlineData(@"C:\invoices\scan.pdf")]
-    public async Task ProcessFileAsync_RoutesImageAndPdfFiles_ToScanOcrFileAsync_WhenSupplierSelected(string filePath)
+    public async Task ProcessFileAsync_RoutesImageAndPdfFiles_ToOcrWithoutSupplier(string filePath)
     {
         var serviceMock = new Mock<ClientSupplierInvoiceService>();
         var supplier = new SupplierSummaryDto(10, "J-99999999", "Distribuidora Polar", null);
 
-        serviceMock.Setup(s => s.ExtractOcrAsync(filePath, supplier.Id, It.IsAny<SupplierColumnMappingDto?>(), It.IsAny<CancellationToken>()))
+        serviceMock.Setup(s => s.ExtractOcrAsync(filePath, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OcrExtractionResultDto(
                 new List<OcrExtractedLineDto> { new("POL-1", "7591234567890", "Harina Pan 1kg", 10m, 1.25m, 95m, 95m, 95m) },
                 "J-99999999",
@@ -127,26 +127,43 @@ public sealed class SupplierInvoiceUnifiedIngestionTests
 
         await viewModel.ProcessFileAsync(filePath);
 
-        serviceMock.Verify(s => s.ExtractOcrAsync(filePath, supplier.Id, It.IsAny<SupplierColumnMappingDto?>(), It.IsAny<CancellationToken>()), Times.Once);
+        serviceMock.Verify(s => s.ExtractOcrAsync(filePath, null, null, It.IsAny<CancellationToken>()), Times.Once);
         Assert.True(viewModel.IsOcrSource);
         Assert.Equal("Lectura OCR", viewModel.IngestionSourceBadge);
         Assert.Equal("FAC-2026-001", viewModel.DisplayInvoiceNumber);
+        Assert.Equal(supplier.Id, viewModel.SelectedSupplier?.Id);
+        Assert.Single(viewModel.Lines);
+        Assert.Null(viewModel.StagedInvoice);
     }
 
     [Fact]
-    public async Task ProcessFileAsync_ShowsWarning_WhenOcrFileGivenWithoutSelectedSupplier()
+    public async Task ProcessFileAsync_LoadsOcrWithoutSupplier_AndAutoSelectsDetectedSupplier()
     {
         var dialogMock = new Mock<IDialogService>();
         var serviceMock = new Mock<ClientSupplierInvoiceService>();
+        var supplier = new SupplierSummaryDto(10, "J-99999999", "Distribuidora Polar", null);
+        const string filePath = @"C:\invoices\photo.png";
+
+        serviceMock.Setup(s => s.ExtractOcrAsync(filePath, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OcrExtractionResultDto(
+                new List<OcrExtractedLineDto> { new("POL-1", "7591234567890", "Harina Pan 1kg", 10m, 1.25m, 95m, 95m, 95m) },
+                "J-99999999",
+                "Distribuidora Polar",
+                "FAC-2026-001",
+                null));
 
         var viewModel = CreateViewModel(serviceMock.Object, dialogService: dialogMock.Object);
+        viewModel.Suppliers.Add(supplier);
         viewModel.SelectedSupplier = null;
 
-        await viewModel.ProcessFileAsync(@"C:\invoices\photo.png");
+        await viewModel.ProcessFileAsync(filePath);
 
-        dialogMock.Verify(d => d.ShowMessage("Proveedor requerido", It.Is<string>(msg => msg.Contains("proveedor"))), Times.Once);
-        serviceMock.Verify(s => s.ExtractOcrAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<SupplierColumnMappingDto?>(), It.IsAny<CancellationToken>()), Times.Never);
-        Assert.False(viewModel.IsOcrSource);
+        dialogMock.Verify(d => d.ShowMessage(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        Assert.True(viewModel.IsOcrSource);
+        Assert.Equal(supplier.Id, viewModel.SelectedSupplier?.Id);
+        Assert.Equal("Harina Pan 1kg", Assert.Single(viewModel.Lines).EditName);
+        Assert.True(viewModel.CanStageInvoice);
+        Assert.Null(viewModel.StagedInvoice);
     }
 
     [Fact]
@@ -161,7 +178,7 @@ public sealed class SupplierInvoiceUnifiedIngestionTests
 
         dialogMock.Verify(d => d.ShowMessage("Formato no compatible", It.Is<string>(msg => msg.Contains(".docx"))), Times.Once);
         serviceMock.Verify(s => s.ReadHeadersAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        serviceMock.Verify(s => s.ExtractOcrAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<SupplierColumnMappingDto?>(), It.IsAny<CancellationToken>()), Times.Never);
+        serviceMock.Verify(s => s.ExtractOcrAsync(It.IsAny<string>(), It.IsAny<int?>(), It.IsAny<SupplierColumnMappingDto?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

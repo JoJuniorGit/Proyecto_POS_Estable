@@ -133,6 +133,15 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     public bool CanApprove => ResolvedProductId is not null;
     public bool CanCreateProduct => ResolvedProductId is null;
 
+    /// <summary>8.212 (S2/S4): la acción "Crear Producto" solo aplica a líneas ya staged (con Id real).</summary>
+    public bool ShowCreateProductAction => CanCreateProduct && LineId > 0;
+
+    /// <summary>
+    /// 8.212 (S4): los identificadores (código de proveedor / código de barras) solo se editan en
+    /// la vista previa local (Id 0); una vez staged viajan en el staging y el confirm no los corrige.
+    /// </summary>
+    public bool CanEditIdentifiers => IsEditorEnabled && LineId == 0;
+
     /// <summary>8.175: fila resuelta con coincidencia de catálogo ([ACTUALIZAR]) → habilita la edición del vínculo.</summary>
     public bool CanUpdateLink => ResolvedProductId is not null
         && string.Equals(Status, "Update", StringComparison.OrdinalIgnoreCase);
@@ -172,6 +181,14 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
 
     [ObservableProperty]
     private string? _editName;
+
+    /// <summary>8.212 (S4): código de proveedor editable en la vista previa OCR/manual.</summary>
+    [ObservableProperty]
+    private string? _editSupplierCode;
+
+    /// <summary>8.212 (S4): código de barras opcional editable en la vista previa OCR/manual.</summary>
+    [ObservableProperty]
+    private string? _editBarcode;
 
     [ObservableProperty]
     private decimal _editQuantity;
@@ -334,6 +351,8 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         _marginWholesaleOverride = source.MarginWholesaleOverride ?? source.OldProfitMarginWholesale ?? _marginRetailOverride;
         _conversionFactor = source.ConversionFactor <= 0m ? 1m : source.ConversionFactor;
         _editName = source.Name;
+        _editSupplierCode = source.SupplierCode;
+        _editBarcode = source.Barcode;
         _editQuantity = source.Quantity;
         _editUnitCostDocument = source.UnitCostDocument;
         _editQuantityText = FormatQuantityText(_editQuantity);
@@ -436,6 +455,11 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
 
     partial void OnEditNameChanged(string? value) => OnPropertyChanged(nameof(NameConfidenceBand));
 
+    partial void OnIsEditorEnabledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanEditIdentifiers));
+    }
+
     partial void OnEditQuantityChanged(decimal value)
     {
         if (!_isSyncingText)
@@ -507,6 +531,33 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(SuggestedWholesalePriceUSD));
         OnPropertyChanged(nameof(SuggestedWholesalePriceBsS));
+    }
+
+    /// <summary>8.212 (S4): la fila tiene nombre, código de proveedor o código de barras utilizable.</summary>
+    public bool HasReadableIdentifier =>
+        !string.IsNullOrWhiteSpace(EditSupplierCode) ||
+        !string.IsNullOrWhiteSpace(EditBarcode) ||
+        !string.IsNullOrWhiteSpace(EditName);
+
+    /// <summary>
+    /// 8.212 (S4): proyección de la línea editable (vista previa OCR/manual) al contrato de staging.
+    /// Las confianzas OCR de un campo corregido a mano dejan de viajar.
+    /// </summary>
+    public StageLineDto ToStageLine()
+    {
+        var supplierCode = string.IsNullOrWhiteSpace(EditSupplierCode) ? null : EditSupplierCode.Trim();
+        var barcode = string.IsNullOrWhiteSpace(EditBarcode) ? null : EditBarcode.Trim();
+        var name = string.IsNullOrWhiteSpace(EditName) ? null : EditName.Trim();
+        return new StageLineDto(
+            supplierCode,
+            barcode,
+            name,
+            EditQuantity,
+            EditUnitCostDocument,
+            IsEdited(EditName, _source.Name) ? null : _source.OcrNameConfidence,
+            EditQuantity != _source.Quantity ? null : _source.OcrQuantityConfidence,
+            EditUnitCostDocument != _source.UnitCostDocument ? null : _source.OcrUnitCostConfidence,
+            ConversionFactor > 1m ? ConversionFactor : null);
     }
 
     /// <summary>

@@ -16,6 +16,14 @@ import {
   buildConfirmLines,
   buildPriceListApplyItems,
   buildStageLines,
+  buildStageLinesFromDraft,
+  emptyDraftLine,
+  hasReadableIdentifier,
+  isValidEanUpc,
+  matchDetectedSupplier,
+  normalizeSupplierName,
+  normalizeSupplierRif,
+  ocrLinesToDraft,
   processPendingDocuments,
   validateDocumentFile,
 } from './documents';
@@ -195,4 +203,85 @@ test('payload builders map apply, staging and confirmation contracts', () => {
   assert.deepEqual(buildConfirmLines(invoice), [
     { lineId: 11, isApproved: true, marginRetailOverride: null, marginWholesaleOverride: null },
   ]);
+});
+
+test('matchDetectedSupplier prefers normalized RIF then normalized name', () => {
+  const suppliers = [
+    { id: 1, rifOrNit: 'J-12345678-9', commercialName: 'Proveedor Uno' },
+    { id: 2, rifOrNit: 'J-00000000-0', commercialName: 'Distribuidora Polar, C.A.' },
+  ] as unknown as Parameters<typeof matchDetectedSupplier>[0];
+
+  assert.equal(matchDetectedSupplier(suppliers, 'j-12345678-9', 'Otro Nombre')?.id, 1);
+  assert.equal(matchDetectedSupplier(suppliers, 'J-999', 'DISTRIBUIDORA POLAR C A')?.id, 2);
+  assert.equal(matchDetectedSupplier(suppliers, null, 'Proveedor Uno')?.id, 1);
+  assert.equal(matchDetectedSupplier(suppliers, 'J-404', 'Inexistente'), null);
+  assert.equal(matchDetectedSupplier(suppliers, null, null), null);
+  assert.equal(normalizeSupplierRif('j-12.345.678-9'), 'J123456789');
+  assert.equal(normalizeSupplierName('  Distribuidora   Polar, C.A. '), 'DISTRIBUIDORA POLAR C A');
+});
+
+test('editable OCR draft lines map to the staging contract and keep only readable rows', () => {
+  const ocr = {
+    lines: [
+      {
+        supplierCode: 'S1',
+        barcode: '7591234567890',
+        name: 'Producto',
+        quantity: '2',
+        unitCost: '5.5',
+        nameConfidence: 90,
+        quantityConfidence: 80,
+        unitCostConfidence: 70,
+        extractedConversionFactor: null,
+      },
+    ],
+  } as unknown as OcrExtractionResultDto;
+
+  const draft = ocrLinesToDraft(ocr);
+  assert.deepEqual(draft, [
+    {
+      supplierCode: 'S1',
+      barcode: '7591234567890',
+      name: 'Producto',
+      quantity: '2',
+      unitCost: '5.5',
+      ocrNameConfidence: 90,
+      ocrQuantityConfidence: 80,
+      ocrUnitCostConfidence: 70,
+      conversionFactor: null,
+    },
+  ]);
+
+  draft[0] = { ...draft[0], name: 'Producto editado', quantity: '3,5', unitCost: '10,25', barcode: '' };
+  const blank = emptyDraftLine();
+  assert.equal(hasReadableIdentifier(blank), false);
+  assert.deepEqual(buildStageLinesFromDraft([draft[0], blank]), [
+    {
+      supplierCode: 'S1',
+      barcode: null,
+      name: 'Producto editado',
+      quantity: 3.5,
+      unitCostDocument: 10.25,
+      ocrNameConfidence: 90,
+      ocrQuantityConfidence: 80,
+      ocrUnitCostConfidence: 70,
+      conversionFactor: null,
+    },
+  ]);
+
+  assert.deepEqual(buildStageLinesFromDraft([blank]), []);
+  assert.equal(hasReadableIdentifier({ supplierCode: '', barcode: '', name: 'Solo nombre' }), true);
+  assert.equal(hasReadableIdentifier({ supplierCode: 'S1', barcode: '', name: '' }), true);
+  assert.equal(hasReadableIdentifier({ supplierCode: '', barcode: '7591234567890', name: '' }), true);
+});
+
+test('isValidEanUpc accepts only 8 to 14 digits when a barcode is provided', () => {
+  assert.equal(isValidEanUpc(''), false);
+  assert.equal(isValidEanUpc('   '), false);
+  assert.equal(isValidEanUpc('1234567'), false);
+  assert.equal(isValidEanUpc('12345678'), true);
+  assert.equal(isValidEanUpc(' 7591234567890 '), true);
+  assert.equal(isValidEanUpc('12345678901234'), true);
+  assert.equal(isValidEanUpc('123456789012345'), false);
+  assert.equal(isValidEanUpc('12A45678'), false);
 });
