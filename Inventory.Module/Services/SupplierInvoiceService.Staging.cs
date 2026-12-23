@@ -28,32 +28,14 @@ public partial class SupplierInvoiceService
             await UpsertColumnMappingAsync(supplier.Id, request.ColumnMapping, cancellationToken);
         }
 
-        var similarityThreshold = await ReadSimilarityThresholdAsync(cancellationToken);
-        // 8.155/PEF-01 (REQ-SIB-01): los lookups exactos se precargan una sola vez por stage;
-        // el loop resuelve barcode/supplierCode en memoria y solo cae a fuzzy sin match exacto.
-        var matchLookups = await LoadMatchLookupsAsync(supplier.Id, lines, cancellationToken);
+        // 8.155/PEF-01 (REQ-SIB-01) + 8.241: matching explícito (LinkedProductId/CreateNewProduct),
+        // exacto (barcode/supplierCode) y fuzzy reutilizado por la vista previa.
+        var matches = await ResolveLineMatchesAsync(supplier.Id, lines, cancellationToken);
         // 8.166: factores caja→unidad recordados por proveedor+producto; se prefijan por línea.
         var conversionFactorsByProductId = await _context.SupplierProductFactors
             .AsNoTracking()
             .Where(factor => factor.SupplierId == supplier.Id)
             .ToDictionaryAsync(factor => factor.ProductId, factor => factor.ConversionFactor, cancellationToken);
-
-        var exactMatches = new ProductMatch?[lines.Count];
-        var unmatchedNames = new List<string>();
-        for (var index = 0; index < lines.Count; index++)
-        {
-            var exactMatch = TryResolveExactMatch(matchLookups, lines[index]);
-            exactMatches[index] = exactMatch;
-            if (exactMatch is null && !string.IsNullOrWhiteSpace(lines[index].Name))
-            {
-                unmatchedNames.Add(lines[index].Name!);
-            }
-        }
-
-        var fuzzyMatchesByName = await ResolveFuzzyMatchesBatchAsync(
-            unmatchedNames,
-            similarityThreshold,
-            cancellationToken);
 
         var invoice = new SupplierInvoice
         {
@@ -66,10 +48,7 @@ public partial class SupplierInvoiceService
         for (var index = 0; index < lines.Count; index++)
         {
             var line = lines[index];
-            var match = exactMatches[index]
-                ?? (line.Name is not null && fuzzyMatchesByName.TryGetValue(line.Name, out var fuzzyMatch)
-                    ? fuzzyMatch
-                    : new ProductMatch(null, MatchMethod.None));
+            var match = matches[index];
             if (match.Product is not null && match.AdditionalProducts is { Count: > 0 } additionalProducts)
             {
                 var matchedProducts = new List<Product>(1 + additionalProducts.Count) { match.Product };
@@ -147,6 +126,68 @@ public partial class SupplierInvoiceService
             appliedRate);
 
         return ToDetailDto(invoice);
+    }
+
+    /// <summary>
+    /// 8.241: coincidencias de catálogo por línea para la vista previa OCR/manual. No persiste
+    /// factura ni productos; con SupplierId null solo aplican barcode y fuzzy (sin alias de proveedor).
+    /// </summary>
+    public async Task<IReadOnlyList<SupplierInvoiceLineMatchPreviewDto>> PreviewMatchesAsync(
+        SupplierInvoiceMatchPreviewRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var lines = NormalizePreviewLines(request.Lines);
+        if (lines.Count == 0)
+        {
+            return Array.Empty<SupplierInvoiceLineMatchPreviewDto>();
+        }
+
+        var matches = await ResolveLineMatchesAsync(request.SupplierId ?? 0, lines, cancellationToken);
+        return lines
+            .Select((_, index) =>
+            {
+                var product = matches[index].Product;
+                return new SupplierInvoiceLineMatchPreviewDto(
+                    index,
+                    product?.Id,
+                    product?.Name,
+                    product?.SKU,
+                    product?.CostPriceUSD,
+                    product?.StockQuantity,
+                    matches[index].Method.ToString());
+            })
+            .ToArray();
+    }
+
+    private static List<StageLineDto> NormalizePreviewLines(IReadOnlyList<StageLineDto>? sourceLines)
+    {
+        if (sourceLines is null || sourceLines.Count == 0)
+        {
+            return [];
+        }
+
+        if (sourceLines.Count > MaxStageLineCount)
+        {
+            throw new ArgumentException($"The staging request exceeds the maximum of {MaxStageLineCount} rows.", nameof(sourceLines));
+        }
+
+        return sourceLines
+            .Select(line => line is null
+                ? new StageLineDto(null, null, null, 0m, 0m)
+                : new StageLineDto(
+                    OptionalColumn(line.SupplierCode),
+                    OptionalColumn(line.Barcode),
+                    OptionalColumn(line.Name),
+                    line.Quantity,
+                    line.UnitCostDocument,
+                    line.OcrNameConfidence,
+                    line.OcrQuantityConfidence,
+                    line.OcrUnitCostConfidence,
+                    line.ConversionFactor is > 0m and <= MaxInvoiceNumericValue ? line.ConversionFactor : null,
+                    line.LinkedProductId is > 0 ? line.LinkedProductId : null,
+                    line.CreateNewProduct))
+            .ToList();
     }
 
     public async Task<SupplierInvoiceDetailDto?> GetInvoiceAsync(
@@ -519,7 +560,9 @@ public partial class SupplierInvoiceService
                 line.OcrNameConfidence,
                 line.OcrQuantityConfidence,
                 line.OcrUnitCostConfidence,
-                line.ConversionFactor is > 0m and <= MaxInvoiceNumericValue ? line.ConversionFactor : null))
+                line.ConversionFactor is > 0m and <= MaxInvoiceNumericValue ? line.ConversionFactor : null,
+                line.LinkedProductId is > 0 ? line.LinkedProductId : null,
+                line.CreateNewProduct))
             .ToList();
 
         if (lines.Count == 0)

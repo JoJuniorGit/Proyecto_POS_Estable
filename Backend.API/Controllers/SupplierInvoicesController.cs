@@ -64,6 +64,17 @@ public sealed class SupplierInvoicesController : ControllerBase
         return CreatedAtAction(nameof(GetAsync), new { id = invoice.Id }, invoice);
     }
 
+    [HttpPost("match-preview")]
+    [ProducesResponseType(typeof(IReadOnlyList<SupplierInvoiceLineMatchPreviewDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<SupplierInvoiceLineMatchPreviewDto>>> PreviewMatchesAsync(
+        [FromBody] SupplierInvoiceMatchPreviewRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var matches = await _supplierInvoiceService.PreviewMatchesAsync(request, cancellationToken);
+        return Ok(matches);
+    }
+
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(SupplierInvoiceDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

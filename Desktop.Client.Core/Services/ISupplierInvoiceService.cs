@@ -87,3 +87,14 @@ public interface ISupplierInvoiceService
         Task.FromResult<IReadOnlyList<ProductDto>>([]);
 }
 
+/// <summary>
+/// 8.241: capacidad opcional para previsualizar coincidencias de catálogo por línea sin staging.
+/// Se usa una interfaz separada para no romper mocks/stubs existentes de ISupplierInvoiceService.
+/// </summary>
+public interface ISupplierInvoicePreviewMatcher
+{
+    Task<IReadOnlyList<SupplierInvoiceLineMatchPreviewDto>> PreviewMatchesAsync(
+        SupplierInvoiceMatchPreviewRequestDto request,
+        CancellationToken cancellationToken = default);
+}
+

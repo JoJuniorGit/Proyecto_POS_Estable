@@ -163,6 +163,7 @@ public partial class SupplierInvoiceViewModel
             try
             {
                 ProcessOcrExtractionResult(dialogVm.LastExtractionResult);
+                await ApplyOcrPreviewMatchesAsync(cancellationToken);
             }
             catch (Exception ex)
             {
@@ -230,6 +231,7 @@ public partial class SupplierInvoiceViewModel
                 cancellationToken: cancellationToken);
 
             ProcessOcrExtractionResult(result);
+            await ApplyOcrPreviewMatchesAsync(cancellationToken);
         }
         catch (Exception exception)
         {
@@ -297,7 +299,7 @@ public partial class SupplierInvoiceViewModel
         }
         else
         {
-            StatusMessage = $"OCR detectó {Lines.Count} línea(s). Revise o complete las líneas y prepare la factura para revisión.";
+            StatusMessage = $"OCR detectó {Lines.Count} línea(s). Revise las líneas, elija el producto vinculado o marque Crear producto, y confirme la factura.";
         }
 
         if (currencyAdjustedForDetectedRate)

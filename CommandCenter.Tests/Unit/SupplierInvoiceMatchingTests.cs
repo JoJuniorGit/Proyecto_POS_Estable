@@ -220,6 +220,103 @@ public class SupplierInvoiceMatchingTests
         Assert.Empty(await context.Products.ToListAsync());
     }
 
+    [Fact]
+    public async Task PreviewMatchesAsync_ReturnsMatchesByIndexWithoutPersistingInvoice()
+    {
+        var (service, context, _) = CreateService();
+        var supplier = await AddSupplierAsync(context);
+        var product = CreateProduct("Preview product", "7590000000001", 7.5m);
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
+        context.SupplierProductCodes.Add(new SupplierProductCode
+        {
+            SupplierId = supplier.Id,
+            ProductId = product.Id,
+            Code = "PREV-1"
+        });
+        await context.SaveChangesAsync();
+
+        var result = await service.PreviewMatchesAsync(new SupplierInvoiceMatchPreviewRequestDto(
+            supplier.Id,
+            new[]
+            {
+                new StageLineDto(null, "7590000000001", "Preview product", 2m, 8m),
+                new StageLineDto("PREV-1", null, "Preview product", 1m, 8m),
+                new StageLineDto(null, null, "No existe en catalogo", 1m, 8m)
+            }));
+
+        Assert.Equal(3, result.Count);
+        Assert.Equal(0, result[0].LineIndex);
+        Assert.Equal(product.Id, result[0].ProductId);
+        Assert.Equal("Preview product", result[0].ProductName);
+        Assert.Equal("7590000000001", result[0].ProductSku);
+        Assert.Equal(7.5m, result[0].OldCostPriceUSD);
+        Assert.Equal(5m, result[0].OldStockQuantity);
+        Assert.Equal("Barcode", result[0].MatchMethod);
+        Assert.Equal(1, result[1].LineIndex);
+        Assert.Equal(product.Id, result[1].ProductId);
+        Assert.Equal("SupplierCode", result[1].MatchMethod);
+        Assert.Equal(2, result[2].LineIndex);
+        Assert.Null(result[2].ProductId);
+        Assert.Equal("None", result[2].MatchMethod);
+        Assert.Empty(await context.SupplierInvoices.ToListAsync());
+    }
+
+    [Fact]
+    public async Task PreviewMatchesAsync_WithNullSupplier_StillMatchesByBarcode()
+    {
+        var (service, context, _) = CreateService();
+        var product = CreateProduct("Barcode only", "7590000000002", 6m);
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
+
+        var result = await service.PreviewMatchesAsync(new SupplierInvoiceMatchPreviewRequestDto(
+            null,
+            new[] { new StageLineDto(null, "7590000000002", "Barcode only", 1m, 6m) }));
+
+        var line = Assert.Single(result);
+        Assert.Equal(product.Id, line.ProductId);
+        Assert.Equal("Barcode", line.MatchMethod);
+    }
+
+    [Fact]
+    public async Task StageAsync_WithLinkedProductId_LinksExplicitProductAndSkipsAutoMatch()
+    {
+        var (service, context, _) = CreateService();
+        var supplier = await AddSupplierAsync(context);
+        var autoMatchProduct = CreateProduct("Auto match", "BAR-OVERRIDE", 10m);
+        var explicitProduct = CreateProduct("Explicit choice", "SKU-EXPLICIT", 12m);
+        context.Products.AddRange(autoMatchProduct, explicitProduct);
+        await context.SaveChangesAsync();
+
+        var result = await StageLineAsync(
+            service,
+            supplier.Id,
+            new StageLineDto(null, "BAR-OVERRIDE", "Otra cosa", 1m, 11m, LinkedProductId: explicitProduct.Id));
+
+        Assert.Equal(explicitProduct.Id, result.ResolvedProductId);
+        Assert.Equal("Manual", result.MatchMethod);
+    }
+
+    [Fact]
+    public async Task StageAsync_WithCreateNewProduct_LeavesLineUnresolvedEvenIfCatalogMatches()
+    {
+        var (service, context, _) = CreateService();
+        var supplier = await AddSupplierAsync(context);
+        var product = CreateProduct("Producto nuevo", "BAR-NEW", 10m);
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
+
+        var result = await StageLineAsync(
+            service,
+            supplier.Id,
+            new StageLineDto(null, "BAR-NEW", "Producto nuevo", 1m, 11m, CreateNewProduct: true));
+
+        Assert.Null(result.ResolvedProductId);
+        Assert.Equal("New", result.Status);
+        Assert.Equal("None", result.MatchMethod);
+    }
+
     private static (SupplierInvoiceService Service, InventoryDbContext Context, Mock<ISupplierProductSimilaritySearch> SimilaritySearch)
         CreateService(double threshold = DefaultThreshold)
     {

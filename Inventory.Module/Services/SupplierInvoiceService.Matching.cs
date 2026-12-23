@@ -116,6 +116,82 @@ public partial class SupplierInvoiceService
     /// Prioridad barcode > supplierCode/alias de descripción sobre los diccionarios precargados;
     /// null cuando no hay match exacto y corresponde evaluar el fallback fuzzy.
     /// </summary>
+    /// <summary>
+    /// 8.241: resuelve las coincidencias de todas las líneas (match explícito, exacto o fuzzy) sin
+    /// persistir nada. Reutilizado por staging y por la vista previa de coincidencias.
+    /// </summary>
+    private async Task<ProductMatch[]> ResolveLineMatchesAsync(
+        int supplierId,
+        IReadOnlyList<StageLineDto> lines,
+        CancellationToken cancellationToken)
+    {
+        var linkedProductIds = lines
+            .Where(line => !line.CreateNewProduct && line.LinkedProductId is > 0)
+            .Select(line => line.LinkedProductId!.Value)
+            .Distinct()
+            .ToArray();
+        var linkedProductsById = new Dictionary<int, Product>();
+        if (linkedProductIds.Length > 0)
+        {
+            var linkedProducts = await _context.Products
+                .AsNoTracking()
+                .Where(product => !product.IsDeleted && linkedProductIds.Contains(product.Id))
+                .ToListAsync(cancellationToken);
+            linkedProductsById = linkedProducts.ToDictionary(product => product.Id);
+            var missingId = linkedProductIds.FirstOrDefault(id => !linkedProductsById.ContainsKey(id));
+            if (missingId != 0)
+            {
+                throw new KeyNotFoundException($"Product {missingId} was not found or has been deleted.");
+            }
+        }
+
+        var similarityThreshold = await ReadSimilarityThresholdAsync(cancellationToken);
+        var matchLookups = await LoadMatchLookupsAsync(supplierId, lines, cancellationToken);
+        var resolved = new ProductMatch?[lines.Count];
+        var unmatchedNames = new List<string>();
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var line = lines[index];
+            if (line.CreateNewProduct)
+            {
+                resolved[index] = new ProductMatch(null, MatchMethod.None);
+                continue;
+            }
+
+            if (line.LinkedProductId is int linkedProductId)
+            {
+                resolved[index] = new ProductMatch(linkedProductsById[linkedProductId], MatchMethod.Manual);
+                continue;
+            }
+
+            var exactMatch = TryResolveExactMatch(matchLookups, line);
+            resolved[index] = exactMatch;
+            if (exactMatch is null && !string.IsNullOrWhiteSpace(line.Name))
+            {
+                unmatchedNames.Add(line.Name!);
+            }
+        }
+
+        var fuzzyMatchesByName = await ResolveFuzzyMatchesBatchAsync(
+            unmatchedNames,
+            similarityThreshold,
+            cancellationToken);
+        for (var index = 0; index < lines.Count; index++)
+        {
+            if (resolved[index] is not null)
+            {
+                continue;
+            }
+
+            var line = lines[index];
+            resolved[index] = line.Name is not null && fuzzyMatchesByName.TryGetValue(line.Name, out var fuzzyMatch)
+                ? fuzzyMatch
+                : new ProductMatch(null, MatchMethod.None);
+        }
+
+        return resolved!;
+    }
+
     private static ProductMatch? TryResolveExactMatch(MatchLookups lookups, StageLineDto line)
     {
         if (line.Barcode is not null

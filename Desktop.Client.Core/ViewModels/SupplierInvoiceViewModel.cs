@@ -295,9 +295,10 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         (IsOcrSource
             ? StagedInvoice is null && Lines.Count > 0 && HasUsableSupplierFields
             : SelectedSupplier is not null && HasFileHeaders && HasValidColumnMapping());
-    public bool CanConfirmInvoice => CanMutateCatalog && !IsBusy && StagedInvoice is not null &&
-        HasValidAppliedRate &&
-        Lines.Any(line => line.IsApproved && line.CanApprove);
+    public bool CanConfirmInvoice => CanMutateCatalog && !IsBusy && HasValidAppliedRate &&
+        (StagedInvoice is not null
+            ? Lines.Any(line => line.IsApproved && line.CanApprove)
+            : IsOcrSource && Lines.Count > 0 && Lines.Any(line => line.IsApproved));
 
     public SupplierInvoiceViewModel(
         ClientSupplierInvoiceService invoiceService,
@@ -709,6 +710,12 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (StagedInvoice is null && IsOcrSource)
+        {
+            await ConfirmOcrPreviewAsync(cancellationToken);
+            return;
+        }
+
         if (!CanConfirmInvoice || StagedInvoice is null)
         {
             return;
@@ -922,6 +929,13 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (eventArgs.PropertyName is nameof(SupplierInvoiceLineViewModel.CreateProduct)
+            or nameof(SupplierInvoiceLineViewModel.LinkedProductId))
+        {
+            RefreshCommandStates();
+            return;
+        }
+
         if (eventArgs.PropertyName is nameof(SupplierInvoiceLineViewModel.ResolvedProductId)
             or nameof(SupplierInvoiceLineViewModel.CanCreateProduct))
         {
@@ -1001,6 +1015,7 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         StageInvoiceCommand.NotifyCanExecuteChanged();
         AddManualLineCommand.NotifyCanExecuteChanged();
         ConfirmInvoiceCommand.NotifyCanExecuteChanged();
+        ChangeLinkedProductCommand.NotifyCanExecuteChanged();
         UpdateLinkedProductCommand.NotifyCanExecuteChanged();
         ScanInvoiceCommand.NotifyCanExecuteChanged();
         ConfigureOcrScannerCommand.NotifyCanExecuteChanged();

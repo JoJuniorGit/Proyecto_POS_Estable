@@ -53,7 +53,38 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     public string Status => _source.Status;
     public string StatusLabel => ResolvedProductId is null ? "[NUEVO]" : GetStatusLabel(Status);
     public int? ResolvedProductId => _source.ResolvedProductId;
-    public decimal? OldCostPriceUSD => _source.OldCostPriceUSD;
+    public decimal? OldCostPriceUSD => _source.OldCostPriceUSD ?? LinkedProductOldCostUsd;
+
+    /// <summary>8.241: la fila es una vista previa local (OCR/manual, aún sin staging).</summary>
+    public bool IsLocalPreviewLine => LineId == 0;
+
+    /// <summary>8.241: producto efectivo del catálogo (staged o elegido en la vista previa).</summary>
+    public int? EffectiveProductId => ResolvedProductId ?? LinkedProductId;
+
+    /// <summary>8.241: en preview el vínculo se muestra solo si no se marca "Crear producto".</summary>
+    public bool ShowProductLink => !CreateProduct;
+
+    public bool HasLinkedProduct => LinkedProductId is not null;
+
+    public string LinkedProductSummary
+    {
+        get
+        {
+            if (LinkedProductId is null)
+            {
+                return "Sin producto vinculado: use Cambiar o marque Crear producto.";
+            }
+
+            var sku = string.IsNullOrWhiteSpace(LinkedProductSku) ? string.Empty : $" · SKU {LinkedProductSku}";
+            var cost = LinkedProductOldCostUsd is decimal oldCost
+                ? $" · Costo {CurrencyDisplay.PrimaryCurrencySymbol}{oldCost:N2}"
+                : string.Empty;
+            var stock = LinkedProductOldStockQuantity is decimal oldStock
+                ? $" · Stock {oldStock:N3}"
+                : string.Empty;
+            return $"{LinkedProductName}{sku}{cost}{stock}";
+        }
+    }
 
     /// <summary>
     /// Clasificación semántica de la variación de costo contra el catálogo.
@@ -62,7 +93,7 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     {
         get
         {
-            if (ResolvedProductId is null || CanCreateProduct || !OldCostPriceUSD.HasValue)
+            if (EffectiveProductId is null || CanCreateProduct || !OldCostPriceUSD.HasValue)
             {
                 return CostChangeKind.NewProduct;
             }
@@ -131,7 +162,9 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     public bool HasInvalidConversionFactor => ConversionFactor <= 0m || _hasInvalidConversionFactorInput;
 
     public bool CanApprove => ResolvedProductId is not null;
-    public bool CanCreateProduct => ResolvedProductId is null;
+
+    /// <summary>8.241: en preview manda la casilla Crear producto; en staging, la falta de resolución.</summary>
+    public bool CanCreateProduct => IsLocalPreviewLine ? CreateProduct : ResolvedProductId is null;
 
     /// <summary>8.212 (S2/S4): la acción "Crear Producto" solo aplica a líneas ya staged (con Id real).</summary>
     public bool ShowCreateProductAction => CanCreateProduct && LineId > 0;
@@ -161,6 +194,29 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isApproved;
+
+    /// <summary>8.241: vínculo de catálogo elegido/sugerido para la línea (vista previa OCR).</summary>
+    [ObservableProperty]
+    private int? _linkedProductId;
+
+    [ObservableProperty]
+    private string? _linkedProductName;
+
+    [ObservableProperty]
+    private string? _linkedProductSku;
+
+    [ObservableProperty]
+    private decimal? _linkedProductOldCostUsd;
+
+    [ObservableProperty]
+    private decimal? _linkedProductOldStockQuantity;
+
+    [ObservableProperty]
+    private string? _linkedProductMatchMethod;
+
+    /// <summary>8.241: casilla "Crear producto" de la vista previa; oculta el vínculo existente.</summary>
+    [ObservableProperty]
+    private bool _createProduct;
 
     [ObservableProperty]
     private decimal _marginRetailOverride;
@@ -347,6 +403,10 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         WasUnresolved = source.ResolvedProductId is null;
         _isEditorEnabled = WasUnresolved;
         _isApproved = source.IsApproved;
+        _linkedProductId = source.ResolvedProductId;
+        _linkedProductOldCostUsd = source.OldCostPriceUSD;
+        _linkedProductOldStockQuantity = source.OldStockQuantity;
+        _createProduct = source.ResolvedProductId is null;
         _marginRetailOverride = source.MarginRetailOverride ?? source.OldProfitMarginRetail ?? 0m;
         _marginWholesaleOverride = source.MarginWholesaleOverride ?? source.OldProfitMarginWholesale ?? _marginRetailOverride;
         _conversionFactor = source.ConversionFactor <= 0m ? 1m : source.ConversionFactor;
@@ -454,6 +514,67 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     }
 
     partial void OnEditNameChanged(string? value) => OnPropertyChanged(nameof(NameConfidenceBand));
+
+    partial void OnCreateProductChanged(bool value) => NotifyProductLinkChanged();
+
+    partial void OnLinkedProductIdChanged(int? value) => NotifyProductLinkChanged();
+
+    partial void OnLinkedProductNameChanged(string? value) => NotifyProductLinkChanged();
+
+    partial void OnLinkedProductSkuChanged(string? value) => NotifyProductLinkChanged();
+
+    partial void OnLinkedProductOldCostUsdChanged(decimal? value) => NotifyProductLinkChanged();
+
+    partial void OnLinkedProductOldStockQuantityChanged(decimal? value) => NotifyProductLinkChanged();
+
+    /// <summary>8.241: aplica la coincidencia sugerida por el hub a la línea de la vista previa.</summary>
+    public void ApplyPreviewMatch(Core.DTOs.SupplierInvoiceLineMatchPreviewDto match)
+    {
+        ArgumentNullException.ThrowIfNull(match);
+        if (match.ProductId is int productId)
+        {
+            LinkedProductId = productId;
+            LinkedProductName = match.ProductName;
+            LinkedProductSku = match.ProductSku;
+            LinkedProductOldCostUsd = match.OldCostPriceUSD;
+            LinkedProductOldStockQuantity = match.OldStockQuantity;
+            LinkedProductMatchMethod = match.MatchMethod;
+            CreateProduct = false;
+            return;
+        }
+
+        LinkedProductId = null;
+        LinkedProductName = null;
+        LinkedProductSku = null;
+        LinkedProductOldCostUsd = null;
+        LinkedProductOldStockQuantity = null;
+        LinkedProductMatchMethod = match.MatchMethod;
+        CreateProduct = true;
+    }
+
+    /// <summary>8.241: vínculo manual elegido desde el selector de productos.</summary>
+    public void ApplyLinkedProduct(Core.DTOs.ProductDto product)
+    {
+        ArgumentNullException.ThrowIfNull(product);
+        LinkedProductId = product.Id;
+        LinkedProductName = product.Name;
+        LinkedProductSku = product.SKU;
+        LinkedProductOldCostUsd = product.CostPriceUSD;
+        LinkedProductOldStockQuantity = product.StockQuantity;
+        LinkedProductMatchMethod = "Manual";
+        CreateProduct = false;
+    }
+
+    private void NotifyProductLinkChanged()
+    {
+        OnPropertyChanged(nameof(ShowProductLink));
+        OnPropertyChanged(nameof(HasLinkedProduct));
+        OnPropertyChanged(nameof(LinkedProductSummary));
+        OnPropertyChanged(nameof(EffectiveProductId));
+        OnPropertyChanged(nameof(CanCreateProduct));
+        OnPropertyChanged(nameof(OldCostPriceUSD));
+        NotifyPricingChanged();
+    }
 
     partial void OnIsEditorEnabledChanged(bool value)
     {

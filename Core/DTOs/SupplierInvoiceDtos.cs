@@ -25,7 +25,25 @@ public sealed record StageLineDto(
     decimal? OcrQuantityConfidence = null,
     decimal? OcrUnitCostConfidence = null,
     // Factor de conversión caja→unidad extraído por plantilla OCR o preconfigurado (default null = 1).
-    decimal? ConversionFactor = null);
+    decimal? ConversionFactor = null,
+    // 8.241: vínculo explícito elegido en la vista previa; si viene, staging lo respeta sin auto-match.
+    int? LinkedProductId = null,
+    // 8.241: la línea se marcará para crear producto nuevo; staging la deja sin resolver.
+    bool CreateNewProduct = false);
+
+// 8.241: coincidencias de catálogo para la vista previa OCR (sin persistir nada).
+public sealed record SupplierInvoiceMatchPreviewRequestDto(
+    int? SupplierId,
+    IReadOnlyList<StageLineDto> Lines);
+
+public sealed record SupplierInvoiceLineMatchPreviewDto(
+    int LineIndex,
+    int? ProductId,
+    string? ProductName,
+    string? ProductSku,
+    decimal? OldCostPriceUSD,
+    decimal? OldStockQuantity,
+    string MatchMethod);
 
 public sealed record SupplierInvoiceDetailDto(
     int Id,

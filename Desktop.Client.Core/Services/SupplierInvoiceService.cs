@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 
 namespace Desktop.Client.Services;
 
-public partial class SupplierInvoiceService : ISupplierInvoiceService
+public partial class SupplierInvoiceService : ISupplierInvoiceService, ISupplierInvoicePreviewMatcher
 {
     private readonly HttpClient _httpClient;
     private readonly object _stageIdempotencyLock = new();
@@ -172,6 +172,21 @@ public partial class SupplierInvoiceService : ISupplierInvoiceService
             ".pdf" => "application/pdf",
             _ => "application/octet-stream"
         };
+
+    public async Task<IReadOnlyList<SupplierInvoiceLineMatchPreviewDto>> PreviewMatchesAsync(
+        SupplierInvoiceMatchPreviewRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        using var response = await _httpClient.PostAsJsonAsync(
+            "api/supplier-invoices/match-preview",
+            request,
+            cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<SupplierInvoiceLineMatchPreviewDto>>(
+                   cancellationToken: cancellationToken)
+               ?? [];
+    }
 
     public Task<SupplierInvoiceDetailDto> StageAsync(
         StageSupplierInvoiceRequestDto request,

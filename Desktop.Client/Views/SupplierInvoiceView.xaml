@@ -153,7 +153,7 @@
                            Visibility="{Binding ShowOcrImageUnavailableHint, Converter={StaticResource BoolToVis}}" />
 
                 <StackPanel Grid.Column="1">
-                    <TextBlock Text="Vista previa editable: revise la imagen, corrija el proveedor detectado y complete las líneas antes de preparar la factura."
+                    <TextBlock Text="Vista previa editable: revise la imagen, corrija el proveedor detectado y las líneas; elija el producto vinculado o marque Crear producto, y confirme la factura."
                                TextWrapping="Wrap"
                                Foreground="#475569"
                                Margin="0,0,0,8" />
@@ -181,7 +181,7 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button Command="{Binding AddManualLineCommand}"
                                 Style="{StaticResource EnterpriseSecondaryButtonStyle}"
-                                Height="38" Padding="12,0" Margin="0,0,10,0"
+                                Height="38" Padding="12,0"
                                 IsEnabled="{Binding CanAddManualLine}"
                                 ToolTip="Agregar una línea manual editable (nombre, cantidad y costo)"
                                 AutomationProperties.Name="Agregar línea manual">
@@ -189,14 +189,6 @@
                                 <materialDesign:PackIcon Kind="Plus" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="Agregar línea" VerticalAlignment="Center" FontWeight="SemiBold" />
                             </StackPanel>
-                        </Button>
-                        <Button Command="{Binding StageInvoiceCommand}"
-                                Style="{StaticResource EnterprisePrimaryButtonStyle}"
-                                Height="38" Padding="12,0"
-                                IsEnabled="{Binding CanStageInvoice}"
-                                ToolTip="Validar las líneas y el proveedor editados, resolver/crear el proveedor y preparar la factura para revisión"
-                                AutomationProperties.Name="Preparar factura OCR para revisión">
-                            <TextBlock Text="Preparar factura para revisión" VerticalAlignment="Center" FontWeight="SemiBold" />
                         </Button>
                     </StackPanel>
                 </StackPanel>
@@ -456,11 +448,15 @@
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Grid VerticalAlignment="Center">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <Grid Grid.Column="0" VerticalAlignment="Center">
+                                <Grid Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Name}"
                                                VerticalAlignment="Center"
                                                Margin="8,0"
@@ -507,7 +503,7 @@
                                                  AutomationProperties.Name="Nombre OCR editable" />
                                     </Border>
                                 </Grid>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
+                                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
                                     <Button Content="Actualizar"
                                             Command="{Binding Data.UpdateLinkedProductCommand, Source={StaticResource ViewModelProxy}}"
                                             CommandParameter="{Binding}"
@@ -532,6 +528,44 @@
                                             VerticalAlignment="Center"
                                             ToolTip="Producto nuevo en el catálogo: abra el alta para resolver la línea (el código de barras es opcional)."
                                             AutomationProperties.Name="Crear producto desde la línea" />
+                                </StackPanel>
+                                <!-- 8.241: vínculo de catálogo y casilla Crear producto en la vista previa OCR/manual -->
+                                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="4,3,4,2"
+                                            Visibility="{Binding IsLocalPreviewLine, Converter={StaticResource BoolToVis}}">
+                                    <CheckBox IsChecked="{Binding CreateProduct, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              IsEnabled="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}}"
+                                              Content="Crear producto"
+                                              ToolTip="Marque para crear un producto nuevo con el nombre y código de esta línea; desmarque para actualizar precios y existencias de un producto del catálogo."
+                                              AutomationProperties.Name="Crear producto para la línea" />
+                                    <Grid Margin="22,2,0,0"
+                                          Visibility="{Binding ShowProductLink, Converter={StaticResource BoolToVis}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding LinkedProductSummary}"
+                                                   TextWrapping="Wrap"
+                                                   FontSize="11"
+                                                   Foreground="#475569"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="1"
+                                                Content="Cambiar"
+                                                Command="{Binding Data.ChangeLinkedProductCommand, Source={StaticResource ViewModelProxy}}"
+                                                CommandParameter="{Binding}"
+                                                Style="{StaticResource MaterialDesignOutlinedButton}"
+                                                FontSize="11"
+                                                Padding="8,2"
+                                                Margin="6,0,0,0"
+                                                VerticalAlignment="Center"
+                                                ToolTip="Elegir otro producto del catálogo para actualizar precios y existencias."
+                                                AutomationProperties.Name="Cambiar producto vinculado" />
+                                    </Grid>
+                                    <TextBlock Margin="22,2,0,0"
+                                               Text="Se creará un producto nuevo con el nombre y código de esta línea."
+                                               FontSize="11"
+                                               Foreground="#475569"
+                                               Visibility="{Binding CreateProduct, Converter={StaticResource BoolToVis}}" />
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>

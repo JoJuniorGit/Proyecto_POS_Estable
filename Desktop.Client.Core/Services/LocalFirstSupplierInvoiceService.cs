@@ -14,7 +14,7 @@ namespace Desktop.Client.Services;
 /// sus validaciones intactas. OCR y los re-vínculos de una factura ya staged en el hub requieren
 /// conexión; el parser tabular es local.
 /// </summary>
-public sealed class LocalFirstSupplierInvoiceService : ISupplierInvoiceService
+public sealed class LocalFirstSupplierInvoiceService : ISupplierInvoiceService, ISupplierInvoicePreviewMatcher
 {
     private readonly SupplierInvoiceService _inner;
     private readonly ILocalStore _store;
@@ -119,6 +119,23 @@ public sealed class LocalFirstSupplierInvoiceService : ISupplierInvoiceService
             // Alta local transitoria: el hub recibe el proveedor como datos libres (RIF + nombre)
             // al reejecutar el staging; no hay identidad global que inventar.
             return new SupplierSummaryDto(0, request.RifOrNit, request.CommercialName);
+        }
+    }
+
+    public async Task<IReadOnlyList<SupplierInvoiceLineMatchPreviewDto>> PreviewMatchesAsync(
+        SupplierInvoiceMatchPreviewRequestDto request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        try
+        {
+            return await _inner.PreviewMatchesAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (OfflineFallback.ShouldFallback(exception, cancellationToken))
+        {
+            await RequireSnapshotAsync(exception, cancellationToken).ConfigureAwait(false);
+            // Sin hub no hay aliases/fuzzy: la vista previa permite elegir productos manualmente.
+            return Array.Empty<SupplierInvoiceLineMatchPreviewDto>();
         }
     }
 

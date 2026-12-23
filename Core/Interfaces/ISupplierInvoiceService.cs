@@ -11,6 +11,11 @@ public interface ISupplierInvoiceService
         StageSupplierInvoiceRequestDto request,
         CancellationToken cancellationToken = default);
 
+    /// <summary>8.241: coincidencias de catálogo para la vista previa, sin persistir factura.</summary>
+    Task<IReadOnlyList<SupplierInvoiceLineMatchPreviewDto>> PreviewMatchesAsync(
+        SupplierInvoiceMatchPreviewRequestDto request,
+        CancellationToken cancellationToken = default);
+
     Task<SupplierInvoiceDetailDto?> GetInvoiceAsync(
         int invoiceId,
         CancellationToken cancellationToken = default);
