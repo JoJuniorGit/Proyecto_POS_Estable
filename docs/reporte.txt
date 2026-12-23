@@ -21643,3 +21643,23 @@ C2. El preview matching requiere hub en linea (el OCR igual). Si el hub cae entr
 C3. Si falla Confirm tras crear productos nuevos, quedan producto y borrador creados (mismo comportamiento que el flujo staged previo con CreateProductFromLineAsync).
 C4. No hay prueba visual automatizada del XAML; cobertura por tests de ViewModel/servicio + build/XML. Instalador no regenerado.
 Risk: items 2 y 3 (vinculo explicito de producto/RBAC y contrato HTTP aditivo match-preview/StageLineDto) e item 5 (hub y Desktop desplegados); validado con tests de backend/Desktop y despliegue; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXXV - OCR DE FACTURAS: RECUPERAR PUNTOS/COMAS DECIMALES PERDIDOS - 2026-12-23
+
+A. ALCANCE
+A1. Commit 57559063 (feat(8.242)) en V0.20-mobile-remoto; solo Inventory.Module (parser OCR) y tests; sin Mobile.Client/APK, sin push; opencode.json/capturas/xlsx intactos.
+A2. Nuevo partial InvoiceTableParser.NumericNormalization.cs: antes de MapRow se seleccionan los tokens numericos de cantidad/costo unitario/total por columna; se infiere el numero de decimales por columna desde tokens con separador (mayoria estricta); se generan candidatos por escala, interpretacion literal, recorte de checkmark fusionado (p. ej. 4,00✓ -> 4007, 2,00✓ -> 2.004) y reconstruccion por cociente total/costo para cantidad ruidosa con "%" (190,% -> 1.00); se elige el par cantidad*costo mas cercano al total de la fila con desempate por formato de columna (penalizacion) y tolerancia 8%. El total se ancla a la mediana de la columna derecha para ignorar digitos sueltos del margen. Se reescribe el token a decimal canonico solo cuando corresponde; los tokens con separador valido se conservan salvo que la aritmetica demuestre otra lectura (p. ej. 2.4935�, que el parser crudo leia 24935).
+A3. Integrado en InvoiceTableParser.Parse (ruta con encabezado) y en TryParseHeaderlessFormulaLibre (ruta formula libre/headerless). Se omite con OcrTemplate.DecimalSeparator Comma/Dot o CostAmountRule.LineTotal.
+A4. Tests nuevos CommandCenter.Tests/Unit/OcrTableParserNumericPunctuationTests.cs (3): encabezado tipo OCCI con cantidades/precios sin coma, encabezado con 190,%/2.004/0,790, headerless tipo ARAS con 100/4007/100 y 69624/42632/24935 + totales con coma.
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false). Suite OcrTableParser: 54/54. Full: 4934 superados / 67 fallidos (5001; +3 nuevos vs 8.241; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B2. Validacion real con OcrExtractionService/raw2: ARAS 3 lineas exactas -> 1.00/6.9624, 4.00/4.2632, 1.00/2.4935. OCCI 7 lineas -> cantidades 1.00/1.00/1.00/4.00/1.00/2.00/2.00 y costos 2.4000/1.2200/2.2766/2.1700/2.4000/0.790/0.6200; fila 1 con 190,% reconstruida por total/precio; fila 6 2.004+0,790 -> 2.00/0.79. J&R conserva 2 lineas (1.00/12.4000) y Frigorifico conserva 11 nombres con 10/96.84 en la primera. SERG y Montana Dorada no tocados.
+B3. Hub desplegado no single-file con robocopy preservando appsettings*.json/secrets.json/nssm.exe/certs/logs/Receipts; PosBackendService Running; /health 200 Healthy/Connected; Inventory.Module.dll hub = publish (hash D18D1A3296B9BD9482F45B457380306EC32DAC36837DFDFE84AE654092A78F3C). Desktop no requirio cambios ni redeploy.
+
+C. LIMITES
+C1. Corrige puntuacion/escala; no corrige sustituciones de digitos del propio OCR (p. ej. OCCI 1.2200 vs 1.2300 impreso, 2.2766 vs 2.3766) ni mejora cobertura de filas en Santa Barbara/Frigorifico.
+C2. Solo aplica con DecimalSeparator Auto y CostAmountRule.UnitCost; sin total ni separadores explicitos en la columna no divide enteros por heuristica (conservador).
+C3. Las decisiones dependen de la aritmetica total = cantidad * costo unitario de la fila; facturas con descuentos que rompan esa identidad caen al formato explicito de columna.
+C4. No se cambio el motor Tesseract ni el preprocesado de imagen.
+Risk: item 3 (el valor numerico extraido alimenta costos/existencias del Desktop) e item 5 (hub desplegado); cambios acotados al parser con 3 tests nuevos, 54/54 parser y suite completa sin regresiones nuevas; revision nativa RDD no disponible en OpenCode.
