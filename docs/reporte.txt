@@ -21569,3 +21569,35 @@ E3. Tesseract sobre manuscrito es best-effort: lineas con ruido y confianza baja
 E4. Costo: una imagen sin usables paga hasta 12 pasadas OCR (4 orientaciones x 3 modos); en el harness 7.7-16.6 s por imagen sin usables vs 0.5-5.5 s antes. El timeout HTTP del Desktop para facturas no se toco (100 s).
 E5. No se compilo el APK ni se toco Mobile.Client; instalador no regenerado. Revision nativa RDD no disponible en OpenCode.
 Risk: item 5 (binario del hub desplegado); validacion unitaria/focal + harness real; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXXII - OCR FACTURAS IMPRESAS: PARSER HEADERLESS, ALIAS, RAW 2X Y BLOQUE - 2026-12-23
+
+A. ALCANCE
+A1. Commit ba79ce8c (feat(8.239)) en V0.20-mobile-remoto; solo hub/OCR + Core.Interfaces.IOcrEngine + tests; sin Mobile.Client/APK, sin push; opencode.json/capturas/xlsx intactos; docs/ejemplos no commiteado. Pedido: "haz las correcciones (obviando el caso de serg y montaña dorada)".
+A2. Bug 8.238 corregido: OcrExtractionService.RecognizeDocumentAsync ya usa la pagina orientada en Raw (`sourceImage = processed` sobre `oriented`), y el modo Raw escala 2x con Cv2.Resize cubico cuando ambas dimensiones ≤1800 (impresiones/recibos chicos).
+A3. Segmentacion: IOcrEngine suma metodo por defecto RecognizeBlockAsync (delega en RecognizeAsync; stubs no rompen) y TesseractOcrEngine lo implementa con PageSegMode.SingleBlock. OcrExtractionService agrega el modo RawBlock a la escalera de respaldo (Raw -> AdaptiveFallback -> RawBlock) para tablas impresas que Auto segmenta mal (Santa Barbara 270°).
+A4. Seleccion: IsUsableLine exige nombre con NameConfidence ≥25, codigo de proveedor creible (4..24 chars, sin espacios, ≥2 digitos) o barcode 8..14 digitos; IsStrongCandidate cortocircuita con 2+ lineas y confianza ≥55, 1 linea ≥80, o ≥5 lineas con nombre ≥40 (recibo Frigorifico). Evita que lineas basura de baja confianza ganen a Raw bueno.
+A5. InvoiceTableParser: alias/precedencia por orden de keyword (CANT/CANTIDAD gana a UNIDAD/UNID; V.UNIT/P.UNIT/UNIT/PU como costo unitario; PU solo exacto). Se quito alias PROD porque el encabezado "TOTAL PROD" de las facturas SUMERDICA de los ZIP se tomaba como SupplierCode.
+A6. InvoiceTableParser.Headerless.cs: fallback cuando no hay header ni anchors heredados. Formula libre: detecta filas de producto (codigo o unidad + descripcion + numeros, ignorando filas de direccion como "LOCAL NRO 4-10"), infiere clusters de columnas por X (codigo, descripcion, cantidad, costo), arma bandas y mapea con MapRow. Recibo termico: usa anclas de moneda a derecha (total) e izquierda (fila cant x Bs unit) y empareja por Y. Filtra tokens unicos de empaque sin valores (p. ej. "20HX2D").
+
+B. VERIFICACION
+B1. RED/GREEN tests-first: 7 fallos iniciales (alias/headerless/recibo, Raw rotado/upscale, basura) -> GREEN. Tests Ocr|Tesseract|SupplierInvoiceOcrReview 214/214 (+13 nuevos); native smoke TEST_OCR_NATIVE=1 1/1; build Release 0 errores/0 advertencias (-p:NuGetAudit=false).
+B2. Focal Ocr|Tesseract|SupplierInvoice: 513 superados / 4 fallos (mismos tests PostgreSQL baseline sin TEST_POSTGRES_CONNECTION). Full: 4919 superados / 67 fallidos (4986; +13 tests vs 8.238; mismos 67 PG).
+B3. Harness real publicado no single-file (OcrExtractionService + Tesseract/OpenCV, -p:PublishSingleFile=false) sobre los 10 ejemplos; resultados relevantes (despues de 8.239):
+| Archivo | Antes 8.238 | Despues lineas/usables | Orient. | Tiempo | Lineas observadas (resumen) |
+|---|---|---|---|---|---|
+| ARAS DIST, C.A. .jpeg | 0 | 3 / 3 | 0° (Raw 2x) | 6.5s | 7592659000086 AGUA MINERAL CANAIMA 1500X12; 7592658000073 AGUA MINERAL CANAIMA SLX2; 7702011091185 BON BON BUM SURTIDA 456GRX24X15 |
+| J & R DIST, C.A..jpeg | 0 | 2 / 2 | 0° (Raw 2x) | 4.2s | 12056802 CRI CRIO 24(12X27G} VE 1.00 12.4000; 12055663 SAVOY ® LECHE 24(12X30G) VE 1.00 12.4000 |
+| OCCI DIST, C.A..jpeg | 0 | 7 / 7 | 0° (Raw 2x) | 3.9s | BELVITA HONY...; CLUB SOCIAL NAVIDAD...; FAVEP VASO NEGRO...; HIG ROSAL PLUS...; KRAKER BRAN...; ROSAL TOWELS...; SERVILLETA Z PEQ... |
+| FRIGORIFICO CARNICERIA Y BODEGON JUAN PABLO.jpeg | 0 | 11 / 11 | 0° (Raw 2x) | 1.8s | ZOECK CROCANTE (6); ZeCK CLASICO (0); ZOEK DARK (6); BARQUILLA (G); SUNDAE (G); SWING (G); CHOCOPOP (6); PEPPI (G); TINITON (C); IL CLASICO (G); NAPOLITANO' (G) |
+| comercializadora santa barbara - franquicias venezuela pepsico.jpeg | 10 basura (270° Adaptive) | 9 / 9 | 270° (RawBlock SingleBlock) | 41.1s | SANTAL ACTIVE..., DORITOS..., RUFFLES..., PEPITO..., CHEESE..., con nombres/codigos ruidosos |
+| ZIP 09.15.53 (1) / 09.15.54 / 09.15.53 | 11 / 10 / 7 | 11 / 10 / 7 | 0° / 0° / 180° | 1.6 / 1.6 / 32.4s | conservan comportamiento previo |
+C. LIMITES
+C1. Valores numericos en ARAS/OCCI siguen siendo best-effort: Tesseract pierde comas decimales en CANT/V.UNIT (p. ej. 100 por 1,00; 69624 por 6,9624) y suma marcas de verificacion manuscritas (4007 por 4,00); no se agrego correccion automatica de escala para no alterar montos. La vista previa manual editable sigue siendo el camino para corregir.
+C2. Frigorifico: se detectan los 11 nombres de producto (de 12, falta 1/2 LITRO CLASICO); solo la primera fila empareja cantidad/unitario (10 / 96.84 por perdida de digitos en el OCR de la columna izquierda); el resto queda nombre sin qty/costo.
+C3. Santa Barbara tarda ~41s porque evalua 4 orientaciones x 4 modos (incluye RawBlock 2x) y su OCR sigue ruidoso (nombres/codigos aproximados). El resto de las impresas tarda 1.8-6.5s.
+C4. SERG y Montana Dorada se excluyeron por pedido del mantenedor: no se optimizaron y sus resultados cambiaron (Montana ahora 2 lineas); no se usan como criterio de aceptacion. OCCI y J&R conservan proveedor/tasa como best-effort.
+C5. No se compilo APK ni se toco Mobile.Client; instalador no regenerado; revision nativa RDD no disponible en OpenCode.
+D. DEPLOY
+D1. Publish Backend.API no single-file (-c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishReadyToRun=false -p:RunAnalyzers=false -p:NuGetAudit=false) copiado con robocopy a C:\Program Files (x86)\Sistema POS Administrador\BackendAPI preservando appsettings*.json, secrets.json, nssm.exe, certs, logs, Receipts (sin cambios); hashes de Inventory.Module.dll, Core.dll y Backend.API.dll iguales al publish; PosBackendService Running; /health 200 Healthy/Connected.
+Risk: item 5 (binario del hub desplegado); cambio de comportamiento del parser OCR y extension aditiva de IOcrEngine; validado con tests + harness real; revision nativa RDD no disponible en OpenCode.
