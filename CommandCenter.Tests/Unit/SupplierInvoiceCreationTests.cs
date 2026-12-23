@@ -82,6 +82,28 @@ public class SupplierInvoiceCreationTests
         Assert.Equal(36.51m, result.AppliedRate);
     }
 
+    [Fact]
+    public async Task CreateProductFromLineAsync_PersistsEnteredConversionFactorForCreatedProduct()
+    {
+        var (service, context) = CreateService();
+        var inputLine = CreateLine(supplierCode: "BOX-12");
+        inputLine.ConversionFactor = 12m;
+        var invoice = await AddInvoiceAsync(context, CurrencyCodes.Usd, 1m, inputLine);
+        var line = Assert.Single(invoice.Lines);
+
+        var result = await service.CreateProductFromLineAsync(
+            invoice.Id,
+            line.Id,
+            new CreateInvoiceProductRequestDto("", "Producto por caja"));
+
+        var product = Assert.Single(await context.Products.AsNoTracking().ToListAsync());
+        var remembered = await context.SupplierProductFactors.AsNoTracking().SingleAsync();
+        Assert.Equal(invoice.SupplierId, remembered.SupplierId);
+        Assert.Equal(product.Id, remembered.ProductId);
+        Assert.Equal(12m, remembered.ConversionFactor);
+        Assert.Equal(product.Id, Assert.Single(result.Lines).ResolvedProductId);
+    }
+
     [Theory]
     [InlineData("ABCDEFGH")]
     [InlineData("1234567")]

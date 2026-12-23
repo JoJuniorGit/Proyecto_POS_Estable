@@ -29,7 +29,10 @@ public sealed record StageLineDto(
     // 8.241: vínculo explícito elegido en la vista previa; si viene, staging lo respeta sin auto-match.
     int? LinkedProductId = null,
     // 8.241: la línea se marcará para crear producto nuevo; staging la deja sin resolver.
-    bool CreateNewProduct = false);
+    bool CreateNewProduct = false,
+    // 8.249: el C/U (ConversionFactor) fue definido explícitamente y debe prevalecer sobre el
+    // factor recordado del producto/proveedor (también permite volver a 1).
+    bool ExplicitConversionFactor = false);
 
 // 8.241: coincidencias de catálogo para la vista previa OCR (sin persistir nada).
 public sealed record SupplierInvoiceMatchPreviewRequestDto(
@@ -46,7 +49,9 @@ public sealed record SupplierInvoiceLineMatchPreviewDto(
     string MatchMethod,
     // 8.243: márgenes efectivos del producto para prellenar la columna GANANCIA % del preview.
     decimal? OldProfitMarginRetail = null,
-    decimal? OldProfitMarginWholesale = null);
+    decimal? OldProfitMarginWholesale = null,
+    // 8.249: C/U recordado por proveedor+producto para prellenar la columna C/U del preview.
+    decimal? ConversionFactor = null);
 
 public sealed record SupplierInvoiceDetailDto(
     int Id,

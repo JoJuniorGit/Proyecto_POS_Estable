@@ -235,6 +235,12 @@ public class SupplierInvoiceMatchingTests
             ProductId = product.Id,
             Code = "PREV-1"
         });
+        context.SupplierProductFactors.Add(new SupplierProductFactor
+        {
+            SupplierId = supplier.Id,
+            ProductId = product.Id,
+            ConversionFactor = 12m
+        });
         await context.SaveChangesAsync();
 
         var result = await service.PreviewMatchesAsync(new SupplierInvoiceMatchPreviewRequestDto(
@@ -255,6 +261,7 @@ public class SupplierInvoiceMatchingTests
         Assert.Equal(5m, result[0].OldStockQuantity);
         Assert.Equal(20m, result[0].OldProfitMarginRetail);
         Assert.Equal(10m, result[0].OldProfitMarginWholesale);
+        Assert.Equal(12m, result[0].ConversionFactor);
         Assert.Equal("Barcode", result[0].MatchMethod);
         Assert.Equal(1, result[1].LineIndex);
         Assert.Equal(product.Id, result[1].ProductId);
@@ -299,6 +306,32 @@ public class SupplierInvoiceMatchingTests
 
         Assert.Equal(explicitProduct.Id, result.ResolvedProductId);
         Assert.Equal("Manual", result.MatchMethod);
+    }
+
+    [Fact]
+    public async Task StageAsync_ExplicitConversionFactor_OverridesRememberedFactor()
+    {
+        var (service, context, _) = CreateService();
+        var supplier = await AddSupplierAsync(context);
+        var product = CreateProduct("Producto con factor", "SKU-FACTOR", 12m);
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
+        context.SupplierProductFactors.Add(new SupplierProductFactor
+        {
+            SupplierId = supplier.Id,
+            ProductId = product.Id,
+            ConversionFactor = 12m
+        });
+        await context.SaveChangesAsync();
+
+        var result = await StageLineAsync(
+            service,
+            supplier.Id,
+            new StageLineDto(null, "SKU-FACTOR", "Producto con factor", 1m, 12m, ConversionFactor: 6m, ExplicitConversionFactor: true));
+
+        Assert.Equal(product.Id, result.ResolvedProductId);
+        Assert.Equal(6m, result.ConversionFactor);
+        Assert.Equal(2m, result.UnitCostUSD);
     }
 
     [Fact]

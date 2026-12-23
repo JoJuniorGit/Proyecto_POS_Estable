@@ -41,7 +41,7 @@ public sealed class SupplierInvoicePreviewProductLinkTests
                 null),
             PreviewMatches = new[]
             {
-                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Café Molido", "SKU-10", 8m, 5m, "Barcode", 32m, 26m),
+                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Café Molido", "SKU-10", 8m, 5m, "Barcode", 32m, 26m, 6m),
                 new SupplierInvoiceLineMatchPreviewDto(1, null, null, null, null, null, "None"),
                 new SupplierInvoiceLineMatchPreviewDto(2, 12, "Azúcar Refinada", "SKU-12", 3.5m, 7m, "Fuzzy", 25m, 25m)
             }
@@ -69,6 +69,8 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         Assert.Equal(26m, matched.MarginWholesaleOverride);
         Assert.Equal("32", matched.MarginRetailText);
         Assert.Equal("26", matched.MarginWholesaleText);
+        Assert.Equal(6m, matched.ConversionFactor);
+        Assert.False(matched.HasExplicitConversionFactor);
 
         var unmatched = viewModel.Lines[1];
         Assert.True(unmatched.CreateProduct);
@@ -234,7 +236,7 @@ public sealed class SupplierInvoicePreviewProductLinkTests
     }
 
     [Fact]
-    public async Task ChangeLinkedProductCommand_LinkExistingProduct_UpdatesPreviewLine()
+    public async Task ChangeLinkedProductCommand_UsesSimplePickerAndAppliesProductFactor()
     {
         var service = new FakeSupplierInvoiceService
         {
@@ -259,17 +261,27 @@ public sealed class SupplierInvoicePreviewProductLinkTests
             ProfitMarginWholesale = 28m,
             HasWholesale = true
         };
+        service.CatalogProducts = [selectedProduct];
         var dialog = new Mock<IDialogService>();
-        dialog.Setup(serviceDialog => serviceDialog.ShowCreateInvoiceProductDialog(It.IsAny<CreateInvoiceProductDialogViewModel>()))
-            .Callback<CreateInvoiceProductDialogViewModel>(dialogVm => dialogVm.ToggleProductSelection(selectedProduct))
+        dialog.Setup(serviceDialog => serviceDialog.ShowProductPickerDialog(It.IsAny<ProductPickerDialogViewModel>()))
+            .Callback<ProductPickerDialogViewModel>(picker =>
+            {
+                picker.SelectedProducts.Clear();
+                picker.SelectedProducts.Add(new ProductPickerSelection(77, "SKU-77", "Harina P.A.N. 1kg"));
+            })
             .Returns(true);
-        var viewModel = CreateViewModel(service, dialog.Object);
+        var viewModel = CreateViewModel(service, dialog.Object, productService: Mock.Of<IProductService>());
         viewModel.Suppliers.Add(new SupplierSummaryDto(5, "J-12345678-9", "Proveedor Uno", null));
 
         await viewModel.ScanOcrFileAsync(OcrFilePath);
         var line = Assert.Single(viewModel.Lines);
         Assert.True(line.CreateProduct);
         line.CreateProduct = false;
+        line.ConversionFactorText = "4";
+        service.PreviewMatches = new[]
+        {
+            new SupplierInvoiceLineMatchPreviewDto(0, 77, "Harina P.A.N. 1kg", "SKU-77", 6.5m, 12m, "Manual", 35m, 28m, 12m)
+        };
 
         await viewModel.ChangeLinkedProductCommand.ExecuteAsync(line);
 
@@ -283,49 +295,74 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         Assert.True(line.ShowProductLink);
         Assert.Equal(35m, line.MarginRetailOverride);
         Assert.Equal(28m, line.MarginWholesaleOverride);
-        Assert.Equal("35", line.MarginRetailText);
-        Assert.Equal("28", line.MarginWholesaleText);
+        Assert.Equal(12m, line.ConversionFactor);
+        Assert.False(line.HasExplicitConversionFactor);
+        dialog.Verify(
+            serviceDialog => serviceDialog.ShowCreateInvoiceProductDialog(It.IsAny<CreateInvoiceProductDialogViewModel>()),
+            Times.Never);
     }
 
     [Fact]
-    public async Task ChangeLinkedProductCommand_CreateNewMode_MarksCreateProductAndUsesDialogData()
+    public async Task ChangeLinkedProductCommand_WhenSelectedProductHasNoFactor_ResetsFactorToOne()
     {
         var service = new FakeSupplierInvoiceService
         {
             OcrResult = new OcrExtractionResultDto(
-                new[] { new OcrExtractedLineDto(null, null, "Producto OCR", 1m, 5m, 90m, 80m, 70m) },
+                new[] { new OcrExtractedLineDto(null, null, "Producto", 1m, 5m, 90m, 80m, 70m) },
                 "J-12345678-9",
                 "Proveedor Uno",
                 null),
             PreviewMatches = new[]
             {
-                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Existente", "SKU-10", 5m, 1m, "Barcode")
+                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Existente", "SKU-10", 5m, 1m, "Barcode", 20m, 20m, 6m)
             }
         };
+        service.CatalogProducts = [new ProductDto { Id = 88, Name = "Nuevo destino", SKU = "SKU-88" }];
         var dialog = new Mock<IDialogService>();
-        dialog.Setup(serviceDialog => serviceDialog.ShowCreateInvoiceProductDialog(It.IsAny<CreateInvoiceProductDialogViewModel>()))
-            .Callback<CreateInvoiceProductDialogViewModel>(dialogVm =>
+        dialog.Setup(serviceDialog => serviceDialog.ShowProductPickerDialog(It.IsAny<ProductPickerDialogViewModel>()))
+            .Callback<ProductPickerDialogViewModel>(picker =>
             {
-                dialogVm.IsCreateNewMode = true;
-                dialogVm.Name = "Producto Nuevo";
-                dialogVm.Barcode = "7591234567890";
+                picker.SelectedProducts.Clear();
+                picker.SelectedProducts.Add(new ProductPickerSelection(88, "SKU-88", "Nuevo destino"));
             })
             .Returns(true);
-        var viewModel = CreateViewModel(service, dialog.Object);
+        var viewModel = CreateViewModel(service, dialog.Object, productService: Mock.Of<IProductService>());
         viewModel.Suppliers.Add(new SupplierSummaryDto(5, "J-12345678-9", "Proveedor Uno", null));
 
         await viewModel.ScanOcrFileAsync(OcrFilePath);
         var line = Assert.Single(viewModel.Lines);
-        Assert.False(line.CreateProduct);
+        Assert.Equal(6m, line.ConversionFactor);
+        service.PreviewMatches = new[]
+        {
+            new SupplierInvoiceLineMatchPreviewDto(0, 88, "Nuevo destino", "SKU-88", 0m, 0m, "Manual", 20m, 20m, null)
+        };
 
         await viewModel.ChangeLinkedProductCommand.ExecuteAsync(line);
 
-        Assert.True(line.CreateProduct);
-        Assert.Equal("Producto Nuevo", line.EditName);
-        Assert.Equal("7591234567890", line.EditBarcode);
-        Assert.False(line.ShowProductLink);
-        Assert.Equal(30m, line.MarginRetailOverride);
-        Assert.Equal(30m, line.MarginWholesaleOverride);
+        Assert.Equal(88, line.LinkedProductId);
+        Assert.Equal(1m, line.ConversionFactor);
+        Assert.False(line.HasExplicitConversionFactor);
+    }
+
+    [Fact]
+    public void ToStageLine_WhenUserEditsFactor_SendsExplicitFactor()
+    {
+        var line = new SupplierInvoiceLineViewModel(
+            CreateLine(0, "Producto nuevo", resolvedProductId: null, status: "New", isApproved: false),
+            CurrencyCodes.Usd,
+            1m)
+        {
+            CreateProduct = true
+        };
+
+        var unedited = line.ToStageLine();
+        Assert.Null(unedited.ConversionFactor);
+        Assert.False(unedited.ExplicitConversionFactor);
+
+        line.ConversionFactorText = "6";
+        var edited = line.ToStageLine();
+        Assert.Equal(6m, edited.ConversionFactor);
+        Assert.True(edited.ExplicitConversionFactor);
     }
 
     [Fact]
@@ -551,7 +588,8 @@ public sealed class SupplierInvoicePreviewProductLinkTests
     private static SupplierInvoiceViewModel CreateViewModel(
         ClientSupplierInvoiceService invoiceService,
         IDialogService? dialogService = null,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        IProductService? productService = null)
     {
         var userSession = new UserSession();
         userSession.SetUser(new UserDto { Id = 1, Name = "Manager", Role = UserRole.Manager });
@@ -563,7 +601,8 @@ public sealed class SupplierInvoicePreviewProductLinkTests
             dialogService ?? Mock.Of<IDialogService>(),
             Mock.Of<IFilePickerDialog>(),
             exchangeRates.Object,
-            settingsService);
+            settingsService,
+            productService);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
@@ -607,6 +646,14 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         public List<(int InvoiceId, ConfirmSupplierInvoiceRequestDto Request)> ConfirmRequests { get; } = [];
 
         public IReadOnlyList<ProductDto> SearchResults { get; set; } = Array.Empty<ProductDto>();
+
+        public IReadOnlyList<ProductDto> CatalogProducts { get; set; } = Array.Empty<ProductDto>();
+
+        public Task<IReadOnlyList<ProductDto>> GetCatalogProductsByIdsAsync(
+            IReadOnlyList<int> productIds,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ProductDto>>(
+                CatalogProducts.Where(product => productIds.Contains(product.Id)).ToArray());
 
         public Task<OcrExtractionResultDto> ExtractOcrAsync(
             string filePath,
@@ -664,6 +711,11 @@ public sealed class SupplierInvoicePreviewProductLinkTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult(SearchResults);
 
+        public Task<SupplierInvoiceDetailDto?> GetInvoiceAsync(
+            int invoiceId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<SupplierInvoiceDetailDto?>(null);
+
         public Task<List<string>> ReadHeadersAsync(string filePath, CancellationToken cancellationToken = default) =>
             Task.FromResult(new List<string>());
 
@@ -683,11 +735,6 @@ public sealed class SupplierInvoicePreviewProductLinkTests
             CreateSupplierRequestDto request,
             CancellationToken cancellationToken = default) =>
             Task.FromResult(new SupplierSummaryDto(5, request.RifOrNit, request.CommercialName));
-
-        public Task<SupplierInvoiceDetailDto?> GetInvoiceAsync(
-            int invoiceId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult<SupplierInvoiceDetailDto?>(null);
 
         public Task<SupplierInvoiceDetailDto> LinkProductToLineAsync(
             int invoiceId,

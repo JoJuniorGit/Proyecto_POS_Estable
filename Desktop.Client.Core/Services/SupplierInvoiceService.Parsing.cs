@@ -128,7 +128,8 @@ public partial class SupplierInvoiceService
                 name,
                 quantity,
                 unitCost,
-                ConversionFactor: conversionFactor));
+                ConversionFactor: conversionFactor,
+                ExplicitConversionFactor: conversionFactor.HasValue));
         }
 
         if (parsedLines.Count == 0)
@@ -315,7 +316,8 @@ public partial class SupplierInvoiceService
             }
 
             var normalized = NormalizeHeader(header);
-            if (normalized.Contains("divisor", StringComparison.Ordinal) ||
+            if (normalized is "cu" or "cajaporunidad" or "cajasporunidad" ||
+                normalized.Contains("divisor", StringComparison.Ordinal) ||
                 normalized.Contains("factor", StringComparison.Ordinal))
             {
                 return index;

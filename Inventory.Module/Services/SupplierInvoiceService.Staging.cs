@@ -57,12 +57,11 @@ public partial class SupplierInvoiceService
                 for (var productIndex = 0; productIndex < matchedProducts.Count; productIndex++)
                 {
                     var matchedProduct = matchedProducts[productIndex];
-                    var factor = conversionFactorsByProductId.TryGetValue(matchedProduct.Id, out var rememberedProductFactor)
-                        && rememberedProductFactor > 0m
-                        ? rememberedProductFactor
-                        : line.ConversionFactor is > 1m
-                            ? line.ConversionFactor.Value
-                            : 1m;
+                    var factor = ResolveLineConversionFactor(
+                        line,
+                        conversionFactorsByProductId.TryGetValue(matchedProduct.Id, out var rememberedProductFactor)
+                            ? rememberedProductFactor
+                            : null);
                     var productUnitCostUsd = Core.Helpers.PricingCalculator.CalculateInvoiceUnitCostUsd(
                         line.UnitCostDocument,
                         factor,
@@ -88,13 +87,11 @@ public partial class SupplierInvoiceService
                 continue;
             }
 
-            var rememberedFactor = 1m;
-            var hasRememberedFactor = match.Product is not null
-                && conversionFactorsByProductId.TryGetValue(match.Product.Id, out rememberedFactor)
-                && rememberedFactor > 0m;
-            var inputFactor = !hasRememberedFactor && line.ConversionFactor is > 1m
-                ? line.ConversionFactor.Value
-                : 1m;
+            var rememberedFactor = match.Product is not null &&
+                                   conversionFactorsByProductId.TryGetValue(match.Product.Id, out var storedFactor)
+                ? storedFactor
+                : (decimal?)null;
+            var inputFactor = ResolveLineConversionFactor(line, rememberedFactor);
             var unitCostUsd = Core.Helpers.PricingCalculator.CalculateInvoiceUnitCostUsd(
                 line.UnitCostDocument,
                 inputFactor,
@@ -102,14 +99,7 @@ public partial class SupplierInvoiceService
                 appliedRate);
 
             var stagedLine = CreateStagedLine(line, match, unitCostUsd, request.OcrSourced);
-            if (hasRememberedFactor)
-            {
-                stagedLine.ConversionFactor = rememberedFactor;
-            }
-            else if (line.ConversionFactor is > 1m)
-            {
-                stagedLine.ConversionFactor = line.ConversionFactor.Value;
-            }
+            stagedLine.ConversionFactor = inputFactor;
 
             invoice.Lines.Add(stagedLine);
         }
@@ -143,12 +133,29 @@ public partial class SupplierInvoiceService
             return Array.Empty<SupplierInvoiceLineMatchPreviewDto>();
         }
 
-        var matches = await ResolveLineMatchesAsync(request.SupplierId ?? 0, lines, cancellationToken);
+        var supplierId = request.SupplierId ?? 0;
+        var matches = await ResolveLineMatchesAsync(supplierId, lines, cancellationToken);
+        var matchedProductIds = matches
+            .Where(match => match.Product is not null)
+            .Select(match => match.Product!.Id)
+            .Distinct()
+            .ToArray();
+        var rememberedFactors = supplierId > 0 && matchedProductIds.Length > 0
+            ? await _context.SupplierProductFactors
+                .AsNoTracking()
+                .Where(factor => factor.SupplierId == supplierId && matchedProductIds.Contains(factor.ProductId))
+                .ToDictionaryAsync(factor => factor.ProductId, factor => factor.ConversionFactor, cancellationToken)
+            : new Dictionary<int, decimal>();
         return lines
             .Select((_, index) =>
             {
                 var product = matches[index].Product;
                 var (retailMargin, wholesaleMargin) = ResolveEffectiveProductMargins(product);
+                decimal? conversionFactor = product is not null &&
+                                            rememberedFactors.TryGetValue(product.Id, out var rememberedFactor) &&
+                                            rememberedFactor > 0m
+                    ? rememberedFactor
+                    : null;
                 return new SupplierInvoiceLineMatchPreviewDto(
                     index,
                     product?.Id,
@@ -158,7 +165,8 @@ public partial class SupplierInvoiceService
                     product?.StockQuantity,
                     matches[index].Method.ToString(),
                     retailMargin,
-                    wholesaleMargin);
+                    wholesaleMargin,
+                    conversionFactor);
             })
             .ToArray();
     }
@@ -189,8 +197,31 @@ public partial class SupplierInvoiceService
                     line.OcrUnitCostConfidence,
                     line.ConversionFactor is > 0m and <= MaxInvoiceNumericValue ? line.ConversionFactor : null,
                     line.LinkedProductId is > 0 ? line.LinkedProductId : null,
-                    line.CreateNewProduct))
+                    line.CreateNewProduct,
+                    line.ExplicitConversionFactor))
             .ToList();
+    }
+
+    /// <summary>
+    /// 8.249: un C/U explícito del revisor prevalece sobre el factor recordado del producto; si no
+    /// es explícito se conserva el recordado (comportamiento previo) y, sin recordado, se usa el
+    /// factor extraído de la factura cuando es mayor a 1.
+    /// </summary>
+    private static decimal ResolveLineConversionFactor(StageLineDto line, decimal? rememberedFactor)
+    {
+        if (line.ExplicitConversionFactor && line.ConversionFactor is > 0m and <= MaxInvoiceNumericValue)
+        {
+            return line.ConversionFactor.Value;
+        }
+
+        if (rememberedFactor is > 0m)
+        {
+            return rememberedFactor.Value;
+        }
+
+        return line.ConversionFactor is > 1m and <= MaxInvoiceNumericValue
+            ? line.ConversionFactor.Value
+            : 1m;
     }
 
     public async Task<SupplierInvoiceDetailDto?> GetInvoiceAsync(
@@ -565,7 +596,8 @@ public partial class SupplierInvoiceService
                 line.OcrUnitCostConfidence,
                 line.ConversionFactor is > 0m and <= MaxInvoiceNumericValue ? line.ConversionFactor : null,
                 line.LinkedProductId is > 0 ? line.LinkedProductId : null,
-                line.CreateNewProduct))
+                line.CreateNewProduct,
+                line.ExplicitConversionFactor))
             .ToList();
 
         if (lines.Count == 0)

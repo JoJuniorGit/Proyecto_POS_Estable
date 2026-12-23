@@ -114,6 +114,29 @@ public partial class SupplierInvoiceService
                     line.Barcode = barcode;
                 }
 
+                // 8.249: el C/U ingresado para un producto nuevo queda asociado al producto creado.
+                if (line.ConversionFactor is > 1m and <= 10000m)
+                {
+                    var rememberedFactor = await _context.SupplierProductFactors
+                        .FirstOrDefaultAsync(
+                            factor => factor.SupplierId == invoice.SupplierId && factor.ProductId == created.Id,
+                            cancellationToken);
+                    if (rememberedFactor is null)
+                    {
+                        _context.SupplierProductFactors.Add(new SupplierProductFactor
+                        {
+                            SupplierId = invoice.SupplierId,
+                            ProductId = created.Id,
+                            ConversionFactor = line.ConversionFactor
+                        });
+                    }
+                    else
+                    {
+                        rememberedFactor.ConversionFactor = line.ConversionFactor;
+                        rememberedFactor.UpdatedAt = DateTime.UtcNow;
+                    }
+                }
+
                 line.Status = line.UnitCostUSD != 0m
                     ? SupplierInvoiceLineStatus.Update
                     : SupplierInvoiceLineStatus.Unchanged;

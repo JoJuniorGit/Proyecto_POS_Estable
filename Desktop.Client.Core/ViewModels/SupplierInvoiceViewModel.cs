@@ -32,6 +32,8 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
     private readonly IFilePickerDialog _filePicker;
     private readonly IExchangeRateService _exchangeRateService;
     private readonly ISettingsService? _settingsService;
+    private readonly IProductService? _productService;
+    private readonly Desktop.Client.Services.ICategoryService? _categoryService;
 
     // 8.211-T4c2b4d3b (S9): snapshot of the active presentation profile taken when the surface is
     // opened. The combo, labels, rate gating and line propagation resolve from these values instead
@@ -354,7 +356,9 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         IDialogService dialogService,
         IFilePickerDialog filePicker,
         IExchangeRateService exchangeRateService,
-        ISettingsService? settingsService = null)
+        ISettingsService? settingsService = null,
+        IProductService? productService = null,
+        Desktop.Client.Services.ICategoryService? categoryService = null)
     {
         ArgumentNullException.ThrowIfNull(invoiceService);
         ArgumentNullException.ThrowIfNull(userSession);
@@ -367,6 +371,8 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         _dialogService = dialogService;
         _filePicker = filePicker;
         _exchangeRateService = exchangeRateService;
+        _productService = productService;
+        _categoryService = categoryService;
 
         // 8.211-T4c2b4d3b (S9): the combo and labels are resolved once from the active profile.
         // Single offers exactly the primary; Dual always offers USD (identity) plus the secondary.

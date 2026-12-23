@@ -85,44 +85,84 @@ public partial class SupplierInvoiceViewModel
             return;
         }
 
+        if (_productService is null)
+        {
+            StatusMessage = "El selector de productos no está disponible en este contexto.";
+            _dialogService.ShowWarning("Cambiar producto", StatusMessage);
+            return;
+        }
+
         _isCreatingProduct = true;
         try
         {
-            var dialogViewModel = new CreateInvoiceProductDialogViewModel(
-                line,
-                IsLocalSecondaryCurrency,
-                (query, token) => _invoiceService.SearchCatalogProductsAsync(query, token),
-                globalUsdRoundingRule: _globalUsdRoundingRule,
-                localCurrencyLabel: DisplayCurrencyCode(LocalCurrencyOption));
-            if (_dialogService.ShowCreateInvoiceProductDialog(dialogViewModel) != true)
+            var preselected = line.LinkedProductId is int currentProductId &&
+                              !string.IsNullOrWhiteSpace(line.LinkedProductName)
+                ? new[]
+                {
+                    new ProductPickerSelection(
+                        currentProductId,
+                        line.LinkedProductSku ?? string.Empty,
+                        line.LinkedProductName ?? string.Empty)
+                }
+                : null;
+            using var picker = new ProductPickerDialogViewModel(_productService, _categoryService, preselected);
+            if (!_dialogService.ShowProductPickerDialog(picker))
             {
                 return;
             }
 
-            if (dialogViewModel.IsLinkExistingMode)
+            if (picker.SelectedProducts.Count != 1)
             {
-                var selectedProducts = dialogViewModel.GetEffectiveSelectedProducts();
-                if (selectedProducts.Count != 1)
-                {
-                    StatusMessage = "Seleccione un solo producto para vincular la línea.";
-                    _dialogService.ShowWarning("Selección de producto", StatusMessage);
-                    return;
-                }
+                StatusMessage = "Seleccione exactamente un producto para actualizar.";
+                _dialogService.ShowWarning("Selección de producto", StatusMessage);
+                return;
+            }
 
-                var marginOverrides = dialogViewModel.GetSelectedMarginOverrides();
-                var selectedMargin = marginOverrides.FirstOrDefault(item => item.ProductId == selectedProducts[0].Id);
-                line.ApplyLinkedProduct(selectedProducts[0], selectedMargin?.MarginRetail, selectedMargin?.MarginWholesale);
-                StatusMessage = $"Línea vinculada a '{selectedProducts[0].Name}'. Revise y confirme la factura.";
-            }
-            else
+            var selection = picker.SelectedProducts[0];
+            ProductDto product;
+            try
             {
-                line.EditName = dialogViewModel.Name.Trim();
-                line.EditBarcode = dialogViewModel.Barcode.Trim();
-                line.CreateProduct = true;
-                line.MarginRetailOverride = _defaultProfitMarginPercent;
-                line.MarginWholesaleOverride = _defaultProfitMarginPercent;
-                StatusMessage = $"Se creará el producto '{dialogViewModel.Name.Trim()}' al confirmar la factura.";
+                var details = await _invoiceService.GetCatalogProductsByIdsAsync([selection.Id], cancellationToken);
+                product = details.FirstOrDefault(item => item.Id == selection.Id)
+                    ?? new ProductDto { Id = selection.Id, SKU = selection.Sku, Name = selection.Name };
             }
+            catch (Exception exception)
+            {
+                StatusMessage = $"No se pudo cargar el producto seleccionado: {exception.Message}";
+                _dialogService.ShowError("Cambiar producto", StatusMessage);
+                return;
+            }
+
+            decimal? rememberedFactor = null;
+            if (_invoiceService is ISupplierInvoicePreviewMatcher matcher)
+            {
+                try
+                {
+                    var matchRequest = new SupplierInvoiceMatchPreviewRequestDto(
+                        SelectedSupplier?.Id,
+                        new[]
+                        {
+                            line.ToStageLine() with
+                            {
+                                LinkedProductId = product.Id,
+                                CreateNewProduct = false,
+                                ConversionFactor = null,
+                                ExplicitConversionFactor = false
+                            }
+                        });
+                    var match = (await matcher.PreviewMatchesAsync(matchRequest, cancellationToken))
+                        .FirstOrDefault(item => item.ProductId == product.Id);
+                    rememberedFactor = match?.ConversionFactor;
+                }
+                catch (Exception)
+                {
+                    // Sin hub/factor recordado el C/U queda en 1; el usuario puede escribirlo.
+                    rememberedFactor = null;
+                }
+            }
+
+            line.ApplyLinkedProduct(product, conversionFactor: rememberedFactor ?? 1m);
+            StatusMessage = $"Línea vinculada a '{product.Name}'. Revise y confirme la factura.";
         }
         finally
         {

@@ -31,6 +31,7 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     private decimal _appliedRate;
     private bool _isSyncingText;
     private bool _hasInvalidConversionFactorInput;
+    private bool _isConversionFactorExplicit;
     private string _editQuantityText = string.Empty;
     private string _editUnitCostDocumentText = string.Empty;
     private string _conversionFactorText = string.Empty;
@@ -168,6 +169,9 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
 
     /// <summary>8.168: factor efectivo (> 0); usa 1 como fallback seguro ante entradas vacías o &lt;= 0.</summary>
     public decimal EffectiveConversionFactor => ConversionFactor > 0m ? ConversionFactor : 1m;
+
+    /// <summary>8.249: true cuando el usuario editó C/U; prevalece sobre el factor recordado del producto.</summary>
+    public bool HasExplicitConversionFactor => _isConversionFactorExplicit;
 
     /// <summary>8.168: indica si el factor ingresado es inválido (&lt;= 0 o no numérico) sin bloquear filas vecinas.</summary>
     public bool HasInvalidConversionFactor => ConversionFactor <= 0m || _hasInvalidConversionFactorInput;
@@ -387,6 +391,11 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
                 if (TryParseFlexibleDecimal(_conversionFactorText, out var parsed))
                 {
                     _hasInvalidConversionFactorInput = parsed <= 0m;
+                    if (parsed > 0m)
+                    {
+                        _isConversionFactorExplicit = true;
+                    }
+
                     ConversionFactor = parsed;
                 }
                 else
@@ -437,6 +446,7 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         _marginRetailText = FormatEditableDecimal(_marginRetailOverride);
         _marginWholesaleText = FormatEditableDecimal(_marginWholesaleOverride);
         _conversionFactor = source.ConversionFactor <= 0m ? 1m : source.ConversionFactor;
+        _isConversionFactorExplicit = false;
         _editName = source.Name;
         _editSupplierCode = source.SupplierCode;
         _editBarcode = source.Barcode;
@@ -462,6 +472,7 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         EditQuantity = previous.EditQuantity;
         EditUnitCostDocument = previous.EditUnitCostDocument;
         ConversionFactor = previous.ConversionFactor;
+        _isConversionFactorExplicit = previous._isConversionFactorExplicit;
         MarginRetailOverride = previous.MarginRetailOverride;
         MarginWholesaleOverride = previous.MarginWholesaleOverride;
         if (CanApprove && createdProductName is not null)
@@ -495,6 +506,8 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         {
             ConversionFactor = previous.ConversionFactor;
         }
+
+        _isConversionFactorExplicit = previous._isConversionFactorExplicit;
 
         if (isPrimaryLine && previous.MarginRetailOverride > 0m)
         {
@@ -568,6 +581,12 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
             LinkedProductOldCostUsd = match.OldCostPriceUSD;
             LinkedProductOldStockQuantity = match.OldStockQuantity;
             LinkedProductMatchMethod = match.MatchMethod;
+            if (match.ConversionFactor is > 0m)
+            {
+                _isConversionFactorExplicit = false;
+                ConversionFactor = match.ConversionFactor.Value;
+            }
+
             if (match.OldProfitMarginRetail is not null || match.OldProfitMarginWholesale is not null)
             {
                 MarginRetailOverride = decimal.Round(Math.Max(0m, match.OldProfitMarginRetail ?? 0m), 2, MidpointRounding.AwayFromZero);
@@ -594,7 +613,8 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     public void ApplyLinkedProduct(
         Core.DTOs.ProductDto product,
         decimal? marginRetailOverride = null,
-        decimal? marginWholesaleOverride = null)
+        decimal? marginWholesaleOverride = null,
+        decimal? conversionFactor = null)
     {
         ArgumentNullException.ThrowIfNull(product);
         LinkedProductId = product.Id;
@@ -604,6 +624,8 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         LinkedProductOldStockQuantity = product.StockQuantity;
         LinkedProductMatchMethod = "Manual";
         CreateProduct = false;
+        _isConversionFactorExplicit = false;
+        ConversionFactor = conversionFactor is > 0m ? conversionFactor.Value : 1m;
 
         var retail = marginRetailOverride ??
                      (product.ProfitMarginRetail == 0m && product.ProfitPercentage > 0m
@@ -830,6 +852,12 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         var supplierCode = string.IsNullOrWhiteSpace(EditSupplierCode) ? null : EditSupplierCode.Trim();
         var barcode = string.IsNullOrWhiteSpace(EditBarcode) ? null : EditBarcode.Trim();
         var name = string.IsNullOrWhiteSpace(EditName) ? null : EditName.Trim();
+        var explicitFactor = HasExplicitConversionFactor && EffectiveConversionFactor > 0m;
+        decimal? stageFactor = explicitFactor
+            ? EffectiveConversionFactor
+            : ConversionFactor > 1m
+                ? ConversionFactor
+                : null;
         return new StageLineDto(
             supplierCode,
             barcode,
@@ -839,7 +867,8 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
             IsEdited(EditName, _source.Name) ? null : _source.OcrNameConfidence,
             EditQuantity != _source.Quantity ? null : _source.OcrQuantityConfidence,
             EditUnitCostDocument != _source.UnitCostDocument || HasVat ? null : _source.OcrUnitCostConfidence,
-            ConversionFactor > 1m ? ConversionFactor : null);
+            stageFactor,
+            ExplicitConversionFactor: explicitFactor);
     }
 
     /// <summary>

@@ -558,8 +558,8 @@
                                                 Padding="8,2"
                                                 Margin="6,0,0,0"
                                                 VerticalAlignment="Center"
-                                                ToolTip="Elegir otro producto del catálogo para actualizar precios y existencias."
-                                                AutomationProperties.Name="Cambiar producto vinculado" />
+                                                ToolTip="Cambiar únicamente el producto del catálogo que se actualizará con esta línea."
+                                                AutomationProperties.Name="Cambiar producto a actualizar" />
                                     </Grid>
                                     <TextBlock Margin="22,2,0,0"
                                                Text="Se creará un producto nuevo con el nombre y código de esta línea."
@@ -812,8 +812,8 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <!-- 7. Factor -->
-                <DataGridTemplateColumn Header="FACTOR" Width="95" MinWidth="80" HeaderStyle="{StaticResource CenterAlignedColumnHeader}"
+                <!-- 7. C/U (factor caja/unidad asociado al producto) -->
+                <DataGridTemplateColumn Header="C/U" Width="95" MinWidth="80" HeaderStyle="{StaticResource CenterAlignedColumnHeader}"
                                         Visibility="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}, Converter={StaticResource BoolToVis}}">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
@@ -826,7 +826,7 @@
                                     <Style TargetType="Border">
                                         <Setter Property="BorderBrush" Value="#E0E0E0" />
                                         <Setter Property="Background" Value="White" />
-                                        <Setter Property="ToolTip" Value="Factor de conversión (divisor): la factura viene por caja/bulto y el local vende por unidad. Al confirmar: costo unitario ÷ factor y cantidad × factor. Se recuerda por proveedor y producto para las próximas facturas." />
+                                        <Setter Property="ToolTip" Value="C/U (cajas o unidades por paquete): la factura viene por caja/bulto y el local vende por unidad. Se asocia al producto seleccionado (y al producto nuevo si se crea). Al confirmar: costo unitario / C/U y cantidad x C/U." />
                                         <Style.Triggers>
                                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                                 <Setter Property="BorderBrush" Value="#6B21A8" />
@@ -834,7 +834,7 @@
                                             </Trigger>
                                             <DataTrigger Binding="{Binding HasInvalidConversionFactor}" Value="True">
                                                 <Setter Property="BorderBrush" Value="#DC2626" />
-                                                <Setter Property="ToolTip" Value="El factor debe ser un número mayor a cero (mientras esté vacío o en 0 se usa 1 como divisor seguro)." />
+                                                <Setter Property="ToolTip" Value="C/U debe ser un numero mayor a cero (mientras este vacio o en 0 se usa 1 como divisor seguro)." />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -850,7 +850,7 @@
                                          MinWidth="60"
                                          Validation.ErrorTemplate="{x:Null}"
                                          IsEnabled="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}}"
-                                         AutomationProperties.Name="Factor de conversion por producto" />
+                                         AutomationProperties.Name="C/U factor caja por unidad" />
                             </Border>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>

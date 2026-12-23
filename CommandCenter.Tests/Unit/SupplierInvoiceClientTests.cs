@@ -875,7 +875,7 @@ public sealed class SupplierInvoiceClientTests
         worksheet.Cell(1, 1).Value = "Name";
         worksheet.Cell(1, 2).Value = "Quantity";
         worksheet.Cell(1, 3).Value = "Unit Cost";
-        worksheet.Cell(1, 4).Value = "Divisor";
+        worksheet.Cell(1, 4).Value = "C/U";
         worksheet.Cell(2, 1).Value = "Paquete de galletas";
         worksheet.Cell(2, 2).Value = 2m;
         worksheet.Cell(2, 3).Value = 12m;
@@ -891,6 +891,7 @@ public sealed class SupplierInvoiceClientTests
 
         var line = Assert.Single(lines);
         Assert.Equal(6m, line.ConversionFactor);
+        Assert.True(line.ExplicitConversionFactor);
     }
 
     [Fact]
