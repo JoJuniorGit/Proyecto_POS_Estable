@@ -21704,3 +21704,22 @@ C1. El default aplica a lineas nuevas/sin producto (OCR, manuales y staged sin r
 C2. El valor se carga al abrir la vista de factura; si se modifica en Ajustes con la vista ya abierta, reabrir la vista para tomar el nuevo default.
 C3. Sin prueba visual automatizada del XAML; cobertura por tests de backend/ViewModel + build/XML.
 Risk: items 3 y 5 (el default de ganancia afecta precios calculados al confirmar; hub y Desktop desplegados); validado con tests focal/full y despliegue; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXXVIII - OCR OCCI RAW + RECONCILIACION PRECIO/TOTAL + EXCEL DE CORRECCION - 2026-12-23
+
+A. ALCANCE
+A1. Commit 554b2fc5 (fix(8.245)) en V0.20-mobile-remoto; Inventory.Module y tests; sin Mobile.Client/APK, sin push; opencode.json/capturas/xlsx del mantenedor intactos.
+A2. OcrExtractionService.Orientation: nuevo conteo SuspiciousNumericLines (cantidad > 10000 o < 0; costo unitario > 1000000 o < 0). IsStrongCandidate exige 0 lineas sospechosas y IsBetterCandidate compara (UsableLines - SuspiciousNumericLines) antes de confianza, evitando que Primary con cantidades corridas (OCCI 24000/12200/22765) bloquee el fallback Raw.
+A3. InvoiceTableParser.NumericNormalization: reconciliacion aritmetica de precio; si round(total/cantidad, 2) * cantidad == total exacto, el cociente a 2 decimales es positivo y difiere del precio elegido en <= 0.05, se usa el cociente (OCCI fila 2 1.2200 -> 1.23; fila 7 0.6200 -> 0.63; fila 6 con total OCR 1.5900 no cierra con 0.80*2=1.60 y conserva 0.79).
+A4. Excel de correccion manual entregados en docs/correccion_ocr/ (no versionados en git): FRIGORIFICO_CORRECCION.xlsx (12 productos), SANTA_BARBARA_CORRECCION.xlsx (8 productos con codigos), OCCI_CORRECCION.xlsx (7 productos). Primera hoja "Factura" con encabezados Codigo/Descripcion/Cantidad/Precio Unitario (Cantidad y Precio vacios resaltados en amarillo), hoja Instrucciones y pasos de mapeo para Cargar Factura.
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false). Tests nuevos: OcrExtractionOrientationTests (Primary con cantidad 24000 sospechosa vs Raw plausible elige Raw) y OcrTableParserNumericPunctuationTests (reconciliacion 1.23 / 0.63 / conserva 0.79). Full: 4946 superados / 67 fallidos (5013; +2 tests vs 8.244; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B2. Validacion real con OcrExtractionService: OCCI 7 filas en 3.8s usando Raw: cantidades 1.00/1.00/1.00/4.00/1.00/2.00/2.00 y costos 2.4000/1.23/2.2766/2.1700/2.4000/0.790/0.63 (unico digito residual fila 3 impreso 2.3766). Frigorifico 1.9s sigue devolviendo 11 nombres sin cantidades/precios fiables; Santa Barbara ~37s sigue devolviendo 9 filas ruidosas; ambos cubiertos por Excel manual.
+B3. Hub desplegado no single-file preservando appsettings*.json/secrets.json/nssm.exe/certs/logs/Receipts; PosBackendService Running; /health 200 Healthy/Connected; hashes hub=publish: Inventory.Module 085D5C2446A2EC83984BB04A0DED01813943675DFECE967F11652A402E0791B9, Core 6195090CBB11AE503039A6E27E3EBD3DE39A28584810A5835ACA058A2A30F091, Backend.API 29D8D05C70276CC42E75861571E5FB9CE37B2D199B3D3A8AEA55CDDBB8554E78. Desktop sin cambios ni redeploy.
+
+C. LIMITES
+C1. OCCI fila 3 mantiene error de digito OCR (2.2766 vs 2.3766); nombres con typos leves.
+C2. Frigorifico (recibo termico) y Santa Barbara no se resuelven con el OCR actual; se entregan plantillas Excel por factura para carga manual.
+C3. Los Excel usan ClosedXML con primera hoja Factura y hoja Instrucciones; no se versionaron para no commitear datos derivados de facturas reales.
+Risk: item 3 (cambia seleccion de candidato OCR y precio reconciliado que alimenta costos) e item 5 (hub desplegado); validado con tests y OCCI real; revision nativa RDD no disponible en OpenCode.
