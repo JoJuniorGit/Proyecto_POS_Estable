@@ -107,6 +107,7 @@ public sealed partial class InvoiceTableParser
 
             var bands = anchors is { Count: >= MinimumHeaderColumns } ? BuildBands(anchors) : null;
             var medianHeight = ComputeMedianWordHeight(page.Words);
+            var rowsForBandMapping = new List<List<OcrWord>>();
 
             foreach (var row in dataRows)
             {
@@ -117,7 +118,6 @@ public sealed partial class InvoiceTableParser
                     break;
                 }
 
-                OcrExtractedLineDto? line;
                 if (hasPositionMapping)
                 {
                     if (IsLikelyHeaderRow(row, template, customHeaderKeywords))
@@ -125,20 +125,29 @@ public sealed partial class InvoiceTableParser
                         continue;
                     }
 
-                    line = MapRowByPosition(row, ocrTemplate!, medianHeight);
+                    var positionedLine = MapRowByPosition(row, ocrTemplate!, medianHeight);
+                    if (positionedLine is not null)
+                    {
+                        lines.Add(positionedLine);
+                    }
                 }
                 else if (bands is not null)
                 {
-                    line = MapRow(row, bands, ocrTemplate);
+                    rowsForBandMapping.Add(row);
                 }
-                else
-                {
-                    continue;
-                }
+            }
 
-                if (line is not null)
+            if (rowsForBandMapping.Count > 0 && bands is not null)
+            {
+                // 8.242: recuperar comas/puntos perdidos por OCR antes del mapeo por bandas.
+                NormalizeNumericPunctuation(rowsForBandMapping, bands, ocrTemplate);
+                foreach (var row in rowsForBandMapping)
                 {
-                    lines.Add(line);
+                    var line = MapRow(row, bands, ocrTemplate);
+                    if (line is not null)
+                    {
+                        lines.Add(line);
+                    }
                 }
             }
         }

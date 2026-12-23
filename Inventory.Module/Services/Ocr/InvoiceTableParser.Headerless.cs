@@ -160,12 +160,17 @@ public sealed partial class InvoiceTableParser
         bands.Add(new Band(InvoiceColumn.UnitCost, double.PositiveInfinity, unitCostCluster.Center));
 
         var codeLeft = codeCenters.Count > 0 ? codeCenters.Min() : double.NegativeInfinity;
-        var lines = new List<OcrExtractedLineDto>();
-        foreach (var productRow in productRows)
-        {
-            var cleanRow = productRow.Row
+        var cleanRows = productRows
+            .Select(productRow => productRow.Row
                 .Where(word => !IsNoiseSeparatorToken(word.Text) && CenterX(word) >= codeLeft - 0.5)
-                .ToList();
+                .ToList())
+            .ToList();
+        // 8.242: recuperar comas/puntos perdidos por OCR antes de proyectar las filas.
+        NormalizeNumericPunctuation(cleanRows, bands, ocrTemplate);
+
+        var lines = new List<OcrExtractedLineDto>();
+        foreach (var cleanRow in cleanRows)
+        {
             var line = MapRow(cleanRow, bands, ocrTemplate);
             if (line is not null)
             {
