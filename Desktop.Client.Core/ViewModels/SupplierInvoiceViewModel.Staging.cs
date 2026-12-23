@@ -47,9 +47,20 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     /// 8.168/8.172: costo unitario normalizado en USD reactivo en vivo ante cambios de
     /// <see cref="EditUnitCostDocument"/>, <see cref="ConversionFactor"/> y <see cref="AppliedRate"/>.
     /// </summary>
+    /// <summary>8.247: multiplicador de IVA general venezolano para separar costo neto.</summary>
+    public const decimal VatMultiplier = 1.16m;
+
     public decimal UnitCostUSD => CalculateUnitCostUsd();
 
     public decimal UnitCostDocument => _source.UnitCostDocument;
+
+    /// <summary>
+    /// 8.247: costo de la línea usado para staging/confirm. Si HasVat está marcado, el precio de
+    /// factura se toma como bruto con IVA 16% y se divide entre 1,16 para obtener el costo neto.
+    /// </summary>
+    public decimal EffectiveUnitCostDocument => HasVat
+        ? Math.Round(EditUnitCostDocument / VatMultiplier, 4, MidpointRounding.AwayFromZero)
+        : EditUnitCostDocument;
     public string Status => _source.Status;
     public string StatusLabel => ResolvedProductId is null ? "[NUEVO]" : GetStatusLabel(Status);
     public int? ResolvedProductId => _source.ResolvedProductId;
@@ -194,6 +205,10 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isApproved;
+
+    /// <summary>8.247: el precio/costo de la factura incluye IVA 16% (se divide entre 1,16).</summary>
+    [ObservableProperty]
+    private bool _hasVat;
 
     /// <summary>8.241: vínculo de catálogo elegido/sugerido para la línea (vista previa OCR).</summary>
     [ObservableProperty]
@@ -529,6 +544,8 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
 
     partial void OnCreateProductChanged(bool value) => NotifyProductLinkChanged();
 
+    partial void OnHasVatChanged(bool value) => NotifyPricingChanged();
+
     partial void OnLinkedProductIdChanged(int? value) => NotifyProductLinkChanged();
 
     partial void OnLinkedProductNameChanged(string? value) => NotifyProductLinkChanged();
@@ -818,10 +835,10 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
             barcode,
             name,
             EditQuantity,
-            EditUnitCostDocument,
+            EffectiveUnitCostDocument,
             IsEdited(EditName, _source.Name) ? null : _source.OcrNameConfidence,
             EditQuantity != _source.Quantity ? null : _source.OcrQuantityConfidence,
-            EditUnitCostDocument != _source.UnitCostDocument ? null : _source.OcrUnitCostConfidence,
+            EditUnitCostDocument != _source.UnitCostDocument || HasVat ? null : _source.OcrUnitCostConfidence,
             ConversionFactor > 1m ? ConversionFactor : null);
     }
 
@@ -829,15 +846,24 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     /// 8.147-S6/T7b: proyección al confirm con SOLO las correcciones efectivas de campos OCR
     /// (editor habilitado = origen OCR). Un campo sin cambios viaja null.
     /// </summary>
-    public ConfirmLineDto ToConfirmLine() => new(
-        LineId,
-        IsApproved,
-        MarginRetailOverride,
-        MarginWholesaleOverride,
-        IsEditorEnabled && IsEdited(EditName, _source.Name) ? EditName : null,
-        IsEditorEnabled && EditQuantity != _source.Quantity ? EditQuantity : null,
-        IsEditorEnabled && EditUnitCostDocument != _source.UnitCostDocument ? EditUnitCostDocument : null,
-        EffectiveConversionFactor);
+    public ConfirmLineDto ToConfirmLine()
+    {
+        var effectiveDocumentCost = EffectiveUnitCostDocument;
+        var costCorrection = HasVat ||
+                             (IsEditorEnabled && effectiveDocumentCost != _source.UnitCostDocument)
+            ? effectiveDocumentCost
+            : (decimal?)null;
+
+        return new ConfirmLineDto(
+            LineId,
+            IsApproved,
+            MarginRetailOverride,
+            MarginWholesaleOverride,
+            IsEditorEnabled && IsEdited(EditName, _source.Name) ? EditName : null,
+            IsEditorEnabled && EditQuantity != _source.Quantity ? EditQuantity : null,
+            costCorrection,
+            EffectiveConversionFactor);
+    }
 
     public static string GetStatusLabel(string? status) => status?.Trim().ToUpperInvariant() switch
     {
@@ -864,7 +890,8 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
             return 0m;
         }
 
-        if (EditUnitCostDocument == _source.UnitCostDocument
+        if (!HasVat
+            && EditUnitCostDocument == _source.UnitCostDocument
             && EffectiveConversionFactor == 1m
             && _appliedRate == _initialAppliedRate
             && string.Equals(_invoiceCurrency, _initialInvoiceCurrency, StringComparison.OrdinalIgnoreCase))
@@ -875,7 +902,7 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         // The canonical calculator keeps rate 1 as identity (Single primary) and divides a secondary
         // document cost by the applied-rate snapshot.
         return PricingCalculator.CalculateInvoiceUnitCostUsd(
-            EditUnitCostDocument,
+            EffectiveUnitCostDocument,
             EffectiveConversionFactor,
             _invoiceCurrency,
             _appliedRate);

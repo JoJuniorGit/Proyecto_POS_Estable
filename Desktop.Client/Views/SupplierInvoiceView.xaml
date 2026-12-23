@@ -972,7 +972,33 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <!-- 8. Aprobar -->
+                <!-- 8. IVA 16% (marca si el precio/costo de factura incluye IVA; divide entre 1,16) -->
+                <DataGridTemplateColumn Width="105" MinWidth="95"
+                                        HeaderStyle="{StaticResource CenterAlignedColumnHeader}"
+                                        Visibility="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}, Converter={StaticResource BoolToVis}}">
+                    <DataGridTemplateColumn.Header>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox IsChecked="{Binding Data.AreAllLinesVat, Source={StaticResource ViewModelProxy}, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEnabled="{Binding Data.HasVatLines, Source={StaticResource ViewModelProxy}}"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Marcar o desmarcar IVA 16% en todas las líneas (al marcar, el costo unitario se divide entre 1,16)"
+                                      AutomationProperties.Name="Marcar IVA 16 por ciento en todas las líneas" />
+                            <TextBlock Text="IVA 16%" VerticalAlignment="Center" Margin="6,0,0,0" />
+                        </StackPanel>
+                    </DataGridTemplateColumn.Header>
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding HasVat, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEnabled="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Marcar si el precio/costo de la factura incluye IVA 16%: el costo unitario se calcula dividiendo el precio de factura entre 1,16 (neto)."
+                                      AutomationProperties.Name="Producto con IVA 16 por ciento" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+
+                <!-- 9. Aprobar -->
                 <DataGridTemplateColumn Width="115" MinWidth="105"
                                         HeaderStyle="{StaticResource CenterAlignedColumnHeader}"
                                         Visibility="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}, Converter={StaticResource BoolToVis}}">

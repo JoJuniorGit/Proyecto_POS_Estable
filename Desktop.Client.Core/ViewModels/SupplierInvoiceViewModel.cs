@@ -42,6 +42,7 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
     private int _disposed;
     private bool _isCreatingProduct;
     private bool _isUpdatingBulkApproval;
+    private bool _isUpdatingBulkVat;
     private bool _isPropagatingLinkedGroup;
 
     /// <summary>
@@ -271,6 +272,50 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(AreAllApprovableLinesApproved));
             OnPropertyChanged(nameof(CanConfirmInvoice));
             ConfirmInvoiceCommand.NotifyCanExecuteChanged();
+        }
+    }
+
+    /// <summary>8.247: hay líneas para marcar/desmarcar IVA masivamente.</summary>
+    public bool HasVatLines => Lines.Count > 0;
+
+    /// <summary>
+    /// 8.247: estado tri-estado del selector maestro "IVA 16%" (true = todas marcadas,
+    /// false = ninguna/vacío, null = selección parcial).
+    /// </summary>
+    public bool? AreAllLinesVat
+    {
+        get
+        {
+            if (Lines.Count == 0)
+            {
+                return false;
+            }
+
+            var vatCount = Lines.Count(line => line.HasVat);
+            if (vatCount == 0)
+            {
+                return false;
+            }
+
+            return vatCount == Lines.Count ? true : null;
+        }
+        set
+        {
+            var shouldMark = value == true;
+            _isUpdatingBulkVat = true;
+            try
+            {
+                foreach (var line in Lines)
+                {
+                    line.HasVat = shouldMark;
+                }
+            }
+            finally
+            {
+                _isUpdatingBulkVat = false;
+            }
+
+            OnPropertyChanged(nameof(AreAllLinesVat));
         }
     }
 
@@ -946,6 +991,16 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (eventArgs.PropertyName == nameof(SupplierInvoiceLineViewModel.HasVat))
+        {
+            if (!_isUpdatingBulkVat)
+            {
+                OnPropertyChanged(nameof(AreAllLinesVat));
+            }
+
+            return;
+        }
+
         if (eventArgs.PropertyName is nameof(SupplierInvoiceLineViewModel.CreateProduct)
             or nameof(SupplierInvoiceLineViewModel.LinkedProductId))
         {
@@ -1008,6 +1063,8 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         Lines.Clear();
         OnPropertyChanged(nameof(HasApprovableLines));
         OnPropertyChanged(nameof(AreAllApprovableLinesApproved));
+        OnPropertyChanged(nameof(HasVatLines));
+        OnPropertyChanged(nameof(AreAllLinesVat));
         NotifyMetricsChanged();
     }
 
@@ -1015,6 +1072,8 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(HasApprovableLines));
         OnPropertyChanged(nameof(AreAllApprovableLinesApproved));
+        OnPropertyChanged(nameof(HasVatLines));
+        OnPropertyChanged(nameof(AreAllLinesVat));
         OnPropertyChanged(nameof(CanLoadInvoice));
         OnPropertyChanged(nameof(CanSelectFile));
         OnPropertyChanged(nameof(CanOpenRegisterSupplier));

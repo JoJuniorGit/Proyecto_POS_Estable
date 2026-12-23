@@ -159,6 +159,81 @@ public sealed class SupplierInvoicePreviewProductLinkTests
     }
 
     [Fact]
+    public void VatCheckbox_DividesCostBy116_ForDisplayStageAndConfirm()
+    {
+        var line = new SupplierInvoiceLineViewModel(
+            CreateLine(101, "Café", resolvedProductId: 10, status: "Update", isApproved: true),
+            CurrencyCodes.Usd,
+            1m)
+        {
+            EditUnitCostDocument = 116m
+        };
+
+        Assert.False(line.HasVat);
+        Assert.Equal(116m, line.UnitCostUSD);
+        Assert.Equal(116m, line.ToStageLine().UnitCostDocument);
+        Assert.Null(line.ToConfirmLine().UnitCostDocument);
+
+        line.HasVat = true;
+
+        Assert.Equal(100m, line.EffectiveUnitCostDocument);
+        Assert.Equal(100m, line.UnitCostUSD);
+        Assert.Equal(100m, line.ToStageLine().UnitCostDocument);
+        Assert.Equal(100m, line.ToConfirmLine().UnitCostDocument);
+
+        line.HasVat = false;
+
+        Assert.Equal(116m, line.EffectiveUnitCostDocument);
+        Assert.Equal(116m, line.UnitCostUSD);
+        Assert.Equal(116m, line.ToStageLine().UnitCostDocument);
+    }
+
+    [Fact]
+    public async Task VatMasterCheckbox_ChecksAndUnchecksAllPreviewLines_AndTracksPartialState()
+    {
+        var service = new FakeSupplierInvoiceService
+        {
+            OcrResult = new OcrExtractionResultDto(
+                new[]
+                {
+                    new OcrExtractedLineDto(null, null, "Café", 1m, 116m, 90m, 80m, 70m),
+                    new OcrExtractedLineDto(null, null, "Harina", 2m, 116m, 90m, 80m, 70m)
+                },
+                "J-12345678-9",
+                "Proveedor Uno",
+                null),
+            PreviewMatches = new[]
+            {
+                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Café Molido", "SKU-10", 8m, 5m, "Barcode", 20m, 20m),
+                new SupplierInvoiceLineMatchPreviewDto(1, null, null, null, null, null, "None")
+            }
+        };
+        var viewModel = CreateViewModel(service);
+        viewModel.Suppliers.Add(new SupplierSummaryDto(5, "J-12345678-9", "Proveedor Uno", null));
+
+        await viewModel.ScanOcrFileAsync(OcrFilePath);
+
+        Assert.True(viewModel.HasVatLines);
+        Assert.False(viewModel.AreAllLinesVat);
+        Assert.All(viewModel.Lines, line => Assert.False(line.HasVat));
+
+        viewModel.AreAllLinesVat = true;
+
+        Assert.Equal(true, viewModel.AreAllLinesVat);
+        Assert.All(viewModel.Lines, line => Assert.True(line.HasVat));
+        Assert.All(viewModel.Lines, line => Assert.Equal(100m, Math.Round(line.UnitCostUSD, 4)));
+
+        viewModel.Lines[0].HasVat = false;
+
+        Assert.Null(viewModel.AreAllLinesVat);
+
+        viewModel.AreAllLinesVat = false;
+
+        Assert.Equal(false, viewModel.AreAllLinesVat);
+        Assert.All(viewModel.Lines, line => Assert.False(line.HasVat));
+    }
+
+    [Fact]
     public async Task ChangeLinkedProductCommand_LinkExistingProduct_UpdatesPreviewLine()
     {
         var service = new FakeSupplierInvoiceService
