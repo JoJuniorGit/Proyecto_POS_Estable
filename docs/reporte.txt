@@ -21723,3 +21723,25 @@ C1. OCCI fila 3 mantiene error de digito OCR (2.2766 vs 2.3766); nombres con typ
 C2. Frigorifico (recibo termico) y Santa Barbara no se resuelven con el OCR actual; se entregan plantillas Excel por factura para carga manual.
 C3. Los Excel usan ClosedXML con primera hoja Factura y hoja Instrucciones; no se versionaron para no commitear datos derivados de facturas reales.
 Risk: item 3 (cambia seleccion de candidato OCR y precio reconciliado que alimenta costos) e item 5 (hub desplegado); validado con tests y OCCI real; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXXIX - IMPORTACION EXCEL: COLUMNA DIVISOR DE EMPAQUE Y CORRECCION FRIGORIFICO/OCCI - 2026-12-23
+
+A. ALCANCE
+A1. Commit f669037a (feat(8.246)) en V0.20-mobile-remoto; Desktop.Client.Core (parser de archivos) y tests; sin backend/hub, sin Mobile/APK, sin push.
+A2. SupplierInvoiceService.Parsing.FindDivisorColumn detecta automaticamente una columna de divisor por encabezado normalizado con "divisor" o "factor" (Divisor, Factor, Factor de conversion, Divisor paquete, etc.), excluyendo columnas ya mapeadas como Name/Quantity/UnitCost/Code/Barcode. Si la celda tiene numero > 0 se asigna a StageLineDto.ConversionFactor; vacia = null (factor 1); texto invalido o <=0 lanza InvalidDataException indicando fila y "divisor". No requiere mapeo manual ni cambio de contrato/backend.
+A3. Plantillas actualizadas preservando los datos del mantenedor:
+- FRIGORIFICO_CORRECCION.xlsx: se detecto que los importes ingresados en Precio Unitario eran los totales netos de linea (ej. 9455,52 con cantidad 10; suman SUBTTL 134127,39). Precio Unitario se corrigio a Total linea / Cantidad redondeado a 4 decimales (945.552, 866.767, ..., 4333.7333); el total original se conserva en columna F "Total línea"; se agrego E "Divisor"=1.
+- SANTA_BARBARA_CORRECCION.xlsx: datos ingresados (Unidades y Precio Un. impresos) se preservaron sin cambios; se agrego E "Divisor"=1.
+- OCCI_CORRECCION.xlsx: precargado con los 7 valores impresos verificados (1/2.4, 1/1.23, 1/2.3766 FAVEP confirmado por el mantenedor, 4/2.17, 1/2.4, 2/0.79, 2/0.63), codigo fila 6 corregido a 105356, E "Divisor"=1.
+Se actualizo la hoja Instrucciones de los tres libros. Los xlsx siguen sin versionarse en git (docs/correccion_ocr/).
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false). Tests nuevos: ParseFileWithMappingAsync_ParsesXlsxDivisorColumnAutomatically (Divisor=6 -> ConversionFactor=6) y ParseFileWithMappingAsync_InvalidDivisorColumn_ThrowsInvalidData (Divisor=0 -> InvalidDataException). Full: 4948 superados / 67 fallidos (5015; +2 tests vs 8.245; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B2. Desktop single-file win-x64 self-contained publicado y copiado con backup Desktop.Client.prev8.exe; hash nuevo F8C1E4C8083FF2E5A0E0BD9D51778F7999DE5F0463D86686E7B0F4106E8AC92C; appsettings/logs preservados. Hub sin cambios (8.245 ya desplegado). Reiniciar Desktop para tomar el parser con Divisor.
+B3. Archivos Excel verificados leyendo nuevamente con ClosedXML: Frigorifico conserva 12 filas y F=Total linea; Santa conserva 8 filas y valores; OCCI contiene 7 filas con 2.3766 en FAVEP y Divisor=1.
+
+C. LIMITES
+C1. Divisor=1 no convierte; valor >1 usa la semantica existente de ConversionFactor (cantidad x factor, costo unitario / factor al confirmar).
+C2. Frigorifico quedo con costo unitario neto (total linea/cantidad); si se prefiere costo con IVA, reemplazar Precio Unitario por el bruto impreso (ej. 1096,84).
+C3. OCR de Frigorifico/Santa sigue sin resolverse automaticamente; OCCI mantiene el digito residual 2.2766 en escaneo directo (el Excel ya trae 2.3766). Sin prueba visual automatizada de Excel/Desktop.
+Risk: item 3 (el divisor altera cantidad/costo aplicados al confirmar si se carga >1) e item 5 (Desktop desplegado); validado con tests y lectura de los xlsx; revision nativa RDD no disponible en OpenCode.
