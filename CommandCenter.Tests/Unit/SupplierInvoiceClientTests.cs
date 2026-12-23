@@ -867,6 +867,49 @@ public sealed class SupplierInvoiceClientTests
     }
 
     [Fact]
+    public async Task ParseFileWithMappingAsync_ParsesXlsxDivisorColumnAutomatically()
+    {
+        var service = CreateClientService();
+        using var workbook = new XLWorkbook();
+        var worksheet = workbook.Worksheets.Add("Invoice");
+        worksheet.Cell(1, 1).Value = "Name";
+        worksheet.Cell(1, 2).Value = "Quantity";
+        worksheet.Cell(1, 3).Value = "Unit Cost";
+        worksheet.Cell(1, 4).Value = "Divisor";
+        worksheet.Cell(2, 1).Value = "Paquete de galletas";
+        worksheet.Cell(2, 2).Value = 2m;
+        worksheet.Cell(2, 3).Value = 12m;
+        worksheet.Cell(2, 4).Value = 6m;
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var lines = await service.ParseFileWithMappingAsync(
+            stream,
+            ".xlsx",
+            new SupplierColumnMappingDto(null, null, "Name", "Quantity", "Unit Cost"));
+
+        var line = Assert.Single(lines);
+        Assert.Equal(6m, line.ConversionFactor);
+    }
+
+    [Fact]
+    public async Task ParseFileWithMappingAsync_InvalidDivisorColumn_ThrowsInvalidData()
+    {
+        var service = CreateClientService();
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(
+            "Name;Quantity;Unit Cost;Divisor\nCafe;2;4,25;0"));
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
+            () => service.ParseFileWithMappingAsync(
+                stream,
+                ".csv",
+                new SupplierColumnMappingDto(null, null, "Name", "Quantity", "Unit Cost")));
+
+        Assert.Contains("divisor", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task ParseFileWithMappingAsync_ParsesSemicolonCsvWithDecimalComma()
     {
         var service = CreateClientService();

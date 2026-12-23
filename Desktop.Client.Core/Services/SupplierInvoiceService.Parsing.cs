@@ -91,6 +91,7 @@ public partial class SupplierInvoiceService
         var nameIndex = FindColumn(headers, columnMapping.NameColumnName, required: true);
         var quantityIndex = FindColumn(headers, columnMapping.QuantityColumnName, required: true);
         var unitCostIndex = FindColumn(headers, columnMapping.UnitCostColumnName, required: true);
+        var divisorIndex = FindDivisorColumn(headers, columnMapping);
         var parsedLines = new List<StageLineDto>();
 
         for (var rowIndex = 1; rowIndex < rows.Count; rowIndex++)
@@ -109,12 +110,25 @@ public partial class SupplierInvoiceService
 
             var quantity = ParseRequiredDecimal(GetCell(row, quantityIndex), "cantidad", rowIndex + 1);
             var unitCost = ParseRequiredDecimal(GetCell(row, unitCostIndex), "costo unitario", rowIndex + 1);
+            decimal? conversionFactor = null;
+            var divisorValue = GetCell(row, divisorIndex);
+            if (divisorValue is not null)
+            {
+                if (!TryParseDecimal(divisorValue, out var parsedDivisor) || parsedDivisor <= 0m)
+                {
+                    throw new InvalidDataException($"La fila {rowIndex + 1} no contiene un divisor válido.");
+                }
+
+                conversionFactor = parsedDivisor;
+            }
+
             parsedLines.Add(new StageLineDto(
                 supplierCode,
                 barcode,
                 name,
                 quantity,
-                unitCost));
+                unitCost,
+                ConversionFactor: conversionFactor));
         }
 
         if (parsedLines.Count == 0)
@@ -267,6 +281,48 @@ public partial class SupplierInvoiceService
 
         values.Add(value.ToString().Trim());
         return values.ToArray();
+    }
+
+    /// <summary>
+    /// 8.246: detecta una columna de divisor/factor de empaque por encabezado (Divisor, Factor,
+    /// Factor de conversión, Divisor paquete, etc.) sin exigir mapeo manual ni cambio de contrato.
+    /// Devuelve -1 si el archivo no trae esa columna.
+    /// </summary>
+    private static int FindDivisorColumn(IReadOnlyList<string> headers, SupplierColumnMappingDto mapping)
+    {
+        var mappedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var mappedName in new[]
+                 {
+                     mapping.BarcodeColumnName,
+                     mapping.SupplierCodeColumnName,
+                     mapping.NameColumnName,
+                     mapping.QuantityColumnName,
+                     mapping.UnitCostColumnName
+                 })
+        {
+            if (!string.IsNullOrWhiteSpace(mappedName))
+            {
+                mappedNames.Add(mappedName.Trim());
+            }
+        }
+
+        for (var index = 0; index < headers.Count; index++)
+        {
+            var header = headers[index]?.Trim() ?? string.Empty;
+            if (header.Length == 0 || mappedNames.Contains(header))
+            {
+                continue;
+            }
+
+            var normalized = NormalizeHeader(header);
+            if (normalized.Contains("divisor", StringComparison.Ordinal) ||
+                normalized.Contains("factor", StringComparison.Ordinal))
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 
     private static int FindColumn(IReadOnlyList<string> headers, string? columnName, bool required)
