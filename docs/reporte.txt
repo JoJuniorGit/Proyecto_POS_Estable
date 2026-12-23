@@ -21621,3 +21621,25 @@ C1. No hay test de UI automatizado del layout XAML; la cobertura es ViewModel (m
 C2. Las aprobaciones de preview se conservan por posición de línea cuando el staging devuelve la misma cantidad de líneas; si el hub filtrara líneas, no se re-mapean.
 C3. No se tocó Mobile.Client/APK ni el hub; instalador no regenerado.
 Risk: UI Desktop modificada (columnas/scroll) y cambio de comportamiento de aprobación en preview; tests de ViewModel + build/XML; sin prueba visual automatizada.
+
+ANEXO CXXXIV - FACTURAS: VINCULO DE PRODUCTO EN PREVIEW Y CONFIRMACION DIRECTA - 2026-12-23
+
+A. ALCANCE
+A1. Commit 7abab5d0 (feat(8.241)) en V0.20-mobile-remoto; backend (Core + Inventory.Module + Backend.API) y Desktop (Desktop.Client.Core + Desktop.Client); sin Mobile.Client/APK, sin push; opencode.json/capturas/xlsx intactos.
+A2. Se quito el boton "Preparar factura para revisión" de la vista previa OCR (el flujo tabular conserva su staging). En la vista previa OCR/manual cada linea muestra ahora el producto del catalogo sugerido por el hub (nombre, SKU, costo anterior, stock) con boton Cambiar; la casilla "Crear producto" por linea oculta el vinculo y muestra el aviso de alta con el nombre/codigo de la linea. Sin match, la casilla queda marcada por defecto; con match queda desmarcada.
+A3. Backend: StageLineDto admite LinkedProductId (vinculo explicito, MatchMethod Manual) y CreateNewProduct (linea sin auto-match); SupplierInvoiceService.ResolveLineMatchesAsync reutiliza matching exacto/fuzzy para StageAsync y para el nuevo POST /api/supplier-invoices/match-preview (devuelve SupplierInvoiceLineMatchPreviewDto por LineIndex sin persistir factura; con SupplierId null solo barcode/fuzzy). MatchMethod suma Manual.
+A4. Desktop: nueva interfaz ISupplierInvoicePreviewMatcher implementada por SupplierInvoiceService (HTTP match-preview) y LocalFirstSupplierInvoiceService; se usa con deteccion de capacidad para no romper mocks existentes. SupplierInvoiceLineViewModel agrega LinkedProduct*/CreateProduct/ApplyPreviewMatch/ApplyLinkedProduct; SupplierInvoiceViewModel carga matches tras escanear, resuelve Cambiar (un producto existente o modo crear), y ConfirmInvoiceAsync en preview ejecuta en una sola accion: valida aprobadas, resuelve/crea proveedor, StageAsync con vinculos explicitos, CreateProductFromLineAsync para las lineas "Crear producto" aprobadas, y ConfirmAsync; luego recarga/limpia estado como el confirm existente.
+A5. Validaciones al confirmar preview: linea aprobada con identificador legible; si Crear producto: nombre 1..100 y barcode vacio o 8-14 digitos; si no Crear producto: producto vinculado obligatorio. Las lineas no aprobadas no se envian ni modifican.
+
+B. VERIFICACION
+B1. Tests nuevos: backend 4 en SupplierInvoiceMatchingTests (preview matches por indice sin persistir, match por barcode sin supplier, StageLineDto LinkedProductId explicito, CreateNewProduct sin auto-match) y Desktop 6 en SupplierInvoicePreviewProductLinkTests (aplicacion de matches/estado de vinculo, Cambiar existente, Cambiar modo crear, confirm directo con staging+creacion+confirm solo aprobadas, bloqueo sin vinculo, HTTP match-preview). Build Release 0 errores/0 advertencias (-p:NuGetAudit=false); XAML valido.
+B2. Focal SupplierInvoice|CreateInvoiceProduct: 393 superados / 4 fallos (PostgreSQL baseline). Full: 4931 superados / 67 fallidos (4998; +10 tests vs 8.240; misma linea base PG).
+B3. Hub desplegado: publish Backend.API no single-file copiado con robocopy preservando appsettings*.json/secrets.json/nssm.exe/certs/logs/Receipts (sin cambios); hashes Inventory.Module.dll/Core.dll/Backend.API.dll iguales al publish; PosBackendService Running; /health 200 Healthy/Connected.
+B4. Desktop: publish single-file win-x64 self-contained copiado a DesktopClient con backup Desktop.Client.prev5.exe; hash nuevo A0589EAA01D0780F7B8C773096CCEAC369CF0E925C2E794DA032DF47D1762B70; appsettings.json/logs preservados (reiniciar Desktop para verlo).
+
+C. LIMITES
+C1. Cambiar en preview maneja un solo producto por linea; el vinculo 1:N sigue disponible en el flujo staged previo.
+C2. El preview matching requiere hub en linea (el OCR igual). Si el hub cae entre preview y confirm, el fallback offline de LocalFirst no conserva LinkedProductId/CreateNewProduct; en ese caso pueden quedar lineas sin resolver.
+C3. Si falla Confirm tras crear productos nuevos, quedan producto y borrador creados (mismo comportamiento que el flujo staged previo con CreateProductFromLineAsync).
+C4. No hay prueba visual automatizada del XAML; cobertura por tests de ViewModel/servicio + build/XML. Instalador no regenerado.
+Risk: items 2 y 3 (vinculo explicito de producto/RBAC y contrato HTTP aditivo match-preview/StageLineDto) e item 5 (hub y Desktop desplegados); validado con tests de backend/Desktop y despliegue; revision nativa RDD no disponible en OpenCode.
