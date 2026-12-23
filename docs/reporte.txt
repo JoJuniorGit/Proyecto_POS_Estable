@@ -21821,3 +21821,23 @@ C1. ProductDialog no muestra todavia un campo editable de C/U; se administra des
 C2. Los snapshots offline/SQLite de productos no se ampliaron con UnitsPerPackage; el flujo OCR/facturas requiere hub.
 C3. Sin prueba visual automatizada; cobertura por tests backend + build/XML.
 Risk: items 1 y 3 (migracion/columna nueva persistida en productos y cambio de prioridad del C/U en matching/staging/confirm) e item 5 (hub y Desktop desplegados); validado con tests y despliegue; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXLIV - GANANCIAS GLOBALES ASOCIADAS AL PRODUCTO - 2026-12-23
+
+A. ALCANCE
+A1. Commit db51f990 (feat(8.251)) en V0.20-mobile-remoto; Core, Inventory.Module, Desktop.Client.Core, Desktop.Client (tooltips XAML) y tests; sin Mobile/APK, sin push.
+A2. `CreateInvoiceProductRequestDto` agrega `ProfitMarginRetail` y `ProfitMarginWholesale` opcionales; `CreateProductFromLineAsync` valida zero-trust (0..100000 y Mayor <= Detal), resuelve request ?? override de linea ?? 0 (Mayor cae a Detal) y crea el producto con ProfitMarginRetail, ProfitMarginWholesale, ProfitPercentage = retail y HasWholesale = wholesale != retail, ademas del C/U de 8.249. Costo, precios y stock siguen aplicandose solo en confirm.
+A3. Desktop envia las ganancias vigentes de la linea al crear producto desde factura en los tres origenes: confirmacion directa del preview (`PreviewConfirm`), comando Crear Producto del staging (`Suppliers`) y creacion desde el modal de actualizacion (`Links`). El tooltip de GANANCIA % ahora indica que se asocia al producto y se aplica al confirmar.
+A4. Los margenes ya vivian en Product y el confirm los persistia; con 8.251 el comportamiento global es completo tambien al crear un producto (antes nacía con 0% hasta confirmar), espejando el C/U global de 8.250.
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false). Tests nuevos/actualizados: CreateProductFromLine guarda margenes de la linea (30/30) y del request explicito (42.5/27.5, HasWholesale true, ProfitPercentage 42.5) y rechaza margenes invalidos/Mayor>Detal sin efectos; PreviewMatches con proveedor nulo devuelve margenes del producto (33/21); StageAsync usa margenes del producto (33/21 y sugeridos); ConfirmAsync persiste margenes (38/24) y un preview posterior con proveedor nulo los devuelve; Desktop preview directo envia 40/35 al crear producto y CreateProductCommand envia 20/10. Focal 128 OK; full 4964 superados / 67 fallidos (5031; +9 tests vs 8.250; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B2. Hub desplegado no single-file; PosBackendService Running; /health 200 Healthy/Connected; hashes hub=publish: Inventory.Module 291B45B9FA403B71A7CF6E2DFFE612A528F0F244D9620E16CA1311C3830FB98A, Core 19C8D53426AC21D066FAF0BC7D50551B2E822347CAFF5312F533CE9B614F9D52, Backend.API 77A28D1A0CD63CED512D131FC0B551FE27FFA240B12430E07A4F978355D20A1C; configs protegidas intactas.
+B3. Desktop single-file desplegado con backup Desktop.Client.prev13.exe y hash A17306E4EF9C63C5F76C4ADED30268ADDDC3B2D6FB0A262C516A51E44F31A363. Reiniciar Desktop.
+
+C. LIMITES
+C1. El porcentaje por defecto configurable (30%) sigue aplicando solo a lineas nuevas/sin producto; los productos vinculados usan sus propios margenes.
+C2. Crear producto desde factura con Mayor > Detal ahora se rechaza con error de coherencia (antes el producto nacía en 0 y el confirm aplicaba el valor invertido); productos existentes ya se validaban igual al editarse en catalogo.
+C3. ProductDialog sigue sin campo editable de C/U (pendiente de 8.250); los snapshots offline/SQLite no se ampliaron con UnitsPerPackage.
+C4. Sin prueba visual automatizada; cobertura por tests backend/Desktop + build Release.
+Risk: items 3 y 5 (cambio de contrato del request de creacion de producto desde factura, persistencia de margenes al crear y despliegue hub+Desktop); validado con tests y despliegue; revision nativa RDD no disponible en OpenCode.
