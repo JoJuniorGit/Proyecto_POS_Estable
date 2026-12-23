@@ -31,7 +31,9 @@ public sealed partial class InvoiceTableParser
     /// Agrupa las palabras de una página en filas por centro Y (tolerancia 0.6× la altura
     /// mediana) y ordena cada fila de izquierda a derecha por centro X. Ignora texto vacío.
     /// </summary>
-    private static List<List<OcrWord>> ClusterRows(IReadOnlyList<OcrWord> words)
+    private static List<List<OcrWord>> ClusterRows(
+        IReadOnlyList<OcrWord> words,
+        double toleranceFactor = RowToleranceHeightFactor)
     {
         var visible = words.Where(word => !string.IsNullOrWhiteSpace(word.Text)).ToList();
         if (visible.Count == 0)
@@ -39,7 +41,7 @@ public sealed partial class InvoiceTableParser
             return [];
         }
 
-        var tolerance = ComputeRowTolerance(visible);
+        var tolerance = ComputeRowTolerance(visible, toleranceFactor);
         var ordered = visible
             .OrderBy(CenterY)
             .ThenBy(CenterX)
@@ -70,8 +72,10 @@ public sealed partial class InvoiceTableParser
     }
 
     /// <summary>Mediana de las alturas positivas de la página, escalada por el factor de tolerancia.</summary>
-    private static double ComputeRowTolerance(IReadOnlyList<OcrWord> words) =>
-        ComputeMedianWordHeight(words) * RowToleranceHeightFactor;
+    private static double ComputeRowTolerance(
+        IReadOnlyList<OcrWord> words,
+        double factor = RowToleranceHeightFactor) =>
+        ComputeMedianWordHeight(words) * factor;
 
     private static double ComputeMedianWordHeight(IReadOnlyList<OcrWord> words)
     {
@@ -481,9 +485,34 @@ public sealed partial class InvoiceTableParser
         return normalized.ToString();
     }
 
+    private static int FindGenericKeywordIndex(IReadOnlyList<OcrWord> row, bool[] used, InvoiceColumn column)
+    {
+        // 8.240: prioridad por orden del diccionario (p. ej. "cant" gana a "unid"/UNIDAD en la
+        // misma fila de encabezado) y luego por posición izquierda→derecha.
+        foreach (var keyword in GenericKeywords[column])
+        {
+            for (var index = 0; index < row.Count; index++)
+            {
+                if (used[index])
+                {
+                    continue;
+                }
+
+                var normalized = Normalize(row[index].Text);
+                if (normalized.Length > 0 && MatchesGeneric(normalized, keyword))
+                {
+                    return index;
+                }
+            }
+        }
+
+        return -1;
+    }
+
     private static bool MatchesGeneric(string normalizedWord, string keyword) =>
         normalizedWord.Equals(keyword, StringComparison.Ordinal) ||
-        normalizedWord.StartsWith(keyword, StringComparison.Ordinal);
+        (!ExactOnlyGenericKeywords.Contains(keyword) &&
+         normalizedWord.StartsWith(keyword, StringComparison.Ordinal));
 
     private static bool IsRangeUsed(bool[] used, int start, int length)
     {

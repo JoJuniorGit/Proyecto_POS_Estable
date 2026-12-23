@@ -157,6 +157,83 @@ public class OcrExtractionOrientationTests
         Assert.Equal(3, engine.Calls);
     }
 
+    [Fact]
+    public async Task ExtractAsync_WhenOnlyRotatedRawIsUsable_UsesRotatedUpscaledRawCandidate()
+    {
+        var engine = new RawOrientationStubOcrEngine(image =>
+        {
+            var orientation = DetectOrientation(image);
+            if (orientation == 90 && image.PixelWidth == 120 && image.PixelHeight == 240)
+            {
+                return Page([.. Header(), .. Row("RotadaRaw")]);
+            }
+
+            return Page(Word("123", 40, 100), Word("456", 200, 100));
+        });
+        var service = CreateService(engine);
+
+        var result = await service.ExtractAsync(new OcrExtractionRequestDto(CreateMarkedPng(), "factura.png", null, null));
+
+        Assert.Equal("RotadaRaw", Assert.Single(result.Lines).Name);
+        Assert.NotNull(result.PreprocessedPreviewPng);
+        using var preview = Cv2.ImDecode(result.PreprocessedPreviewPng, ImreadModes.Color);
+        Assert.Equal(120, preview.Width);
+        Assert.Equal(240, preview.Height);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_WhenOneRotationYieldsManyLowConfidenceLinesAndAnotherCredibleLine_PicksCredible()
+    {
+        var engine = new OrientationAwareStubOcrEngine(orientation => orientation switch
+        {
+            90 => Page(
+            [
+                .. Header(),
+                .. Row("BasuraUno", confidence: 5),
+                .. Row("BasuraDos", confidence: 8, y: 160),
+                .. Row("BasuraTres", confidence: 10, y: 190)
+            ]),
+            270 => Page([.. Header(), .. Row("Buena", confidence: 90)]),
+            _ => Page(Word("123", 40, 100), Word("456", 200, 100))
+        });
+        var service = CreateService(engine);
+
+        var result = await service.ExtractAsync(new OcrExtractionRequestDto(CreateMarkedPng(), "factura.png", null, null));
+
+        Assert.Equal("Buena", Assert.Single(result.Lines).Name);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_WhenPrimaryHasWeakConfidenceAndRawIsStrong_PrefersRaw()
+    {
+        var engine = new StubOcrEngine(call => call == 0
+            ? Page(
+            [
+                .. Header(),
+                Word("Primario", 40, 130, confidence: 60),
+                Word("2", 200, 130, confidence: 45),
+                Word("4,50", 340, 130, confidence: 45)
+            ])
+            : Page([.. Header(), .. Row("RawFuerte", confidence: 95)]));
+        var service = CreateService(engine);
+
+        var result = await service.ExtractAsync(new OcrExtractionRequestDto(CreateMarkedPng(), "factura.png", null, null));
+
+        Assert.Equal("RawFuerte", Assert.Single(result.Lines).Name);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_WhenOnlyBlockSegmentationYieldsUsableLines_UsesBlockOcr()
+    {
+        var engine = new BlockAwareStubOcrEngine();
+        var service = CreateService(engine);
+
+        var result = await service.ExtractAsync(new OcrExtractionRequestDto(CreateMarkedPng(), "factura.png", null, null));
+
+        Assert.Equal("Bloque", Assert.Single(result.Lines).Name);
+        Assert.True(engine.BlockCalls >= 1);
+    }
+
     private OcrExtractionService CreateService(IOcrEngine engine)
     {
         var documentDecoder = new DocumentPageDecoder(new ImagePageDecoder(_preprocessor), new PdfPageDecoder(72));
@@ -223,6 +300,36 @@ public class OcrExtractionOrientationTests
             var orientation = DetectOrientation(image);
             ObservedOrientations.Add(orientation);
             return Task.FromResult(_pageFactory(orientation));
+        }
+    }
+
+    private sealed class BlockAwareStubOcrEngine : IOcrEngine
+    {
+        public int BlockCalls { get; private set; }
+
+        public Task<OcrPage> RecognizeAsync(OcrImage image, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Page(Word("123", 40, 100), Word("456", 200, 100)));
+
+        public Task<OcrPage> RecognizeBlockAsync(OcrImage image, CancellationToken cancellationToken = default)
+        {
+            BlockCalls++;
+            return Task.FromResult(Page([.. Header(), .. Row("Bloque")]));
+        }
+    }
+
+    private sealed class RawOrientationStubOcrEngine : IOcrEngine
+    {
+        private readonly Func<OcrImage, OcrPage> _pageFactory;
+
+        public RawOrientationStubOcrEngine(Func<OcrImage, OcrPage> pageFactory)
+        {
+            _pageFactory = pageFactory;
+        }
+
+        public Task<OcrPage> RecognizeAsync(OcrImage image, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_pageFactory(image));
         }
     }
 

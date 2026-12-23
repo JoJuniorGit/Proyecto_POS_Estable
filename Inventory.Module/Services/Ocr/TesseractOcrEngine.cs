@@ -39,7 +39,16 @@ public sealed class TesseractOcrEngine : IOcrEngine, IDisposable
     /// <summary>Directorio tessdata efectivo (útil para diagnóstico/tests).</summary>
     public string DataPath => _dataPath;
 
-    public async Task<OcrPage> RecognizeAsync(OcrImage image, CancellationToken cancellationToken = default)
+    public Task<OcrPage> RecognizeAsync(OcrImage image, CancellationToken cancellationToken = default) =>
+        RecognizeAsync(image, PageSegMode.Auto, cancellationToken);
+
+    public Task<OcrPage> RecognizeBlockAsync(OcrImage image, CancellationToken cancellationToken = default) =>
+        RecognizeAsync(image, PageSegMode.SingleBlock, cancellationToken);
+
+    private async Task<OcrPage> RecognizeAsync(
+        OcrImage image,
+        PageSegMode pageSegMode,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(image);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -50,7 +59,7 @@ public sealed class TesseractOcrEngine : IOcrEngine, IDisposable
         await _processGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await Task.Run(() => RecognizeCore(image, cancellationToken), cancellationToken)
+            return await Task.Run(() => RecognizeCore(image, pageSegMode, cancellationToken), cancellationToken)
                 .ConfigureAwait(false);
         }
         finally
@@ -59,13 +68,13 @@ public sealed class TesseractOcrEngine : IOcrEngine, IDisposable
         }
     }
 
-    private OcrPage RecognizeCore(OcrImage image, CancellationToken cancellationToken)
+    private OcrPage RecognizeCore(OcrImage image, PageSegMode pageSegMode, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
         using var pix = Pix.LoadFromMemory(image.EncodedBytes);
-        using var page = _engine.Value.Process(pix);
+        using var page = _engine.Value.Process(pix, pageSegMode);
         using var iterator = page.GetIterator();
         var words = new List<OcrWord>();
 

@@ -12,13 +12,47 @@ namespace Inventory.Module.Services.Ocr;
 /// </summary>
 public sealed partial class OcrExtractionService
 {
+    /// <summary>
+    /// 8.240: candidata fuerte para cortocircuitar el resto de la escalera/búsqueda: varias
+    /// líneas usables con confianza razonable, o una sola línea muy confiable.
+    /// </summary>
+    private const decimal StrongMultiLineConfidence = 55m;
+    private const decimal StrongSingleLineConfidence = 80m;
+    private const decimal StrongReceiptNameConfidence = 40m;
+    private const int StrongReceiptNameLines = 5;
+
     private static readonly int[] RotationFallbacks = [90, 180, 270];
 
     private static readonly OcrPreprocessingMode[] FallbackModes =
     [
         OcrPreprocessingMode.Raw,
-        OcrPreprocessingMode.AdaptiveFallback
+        OcrPreprocessingMode.AdaptiveFallback,
+        OcrPreprocessingMode.RawBlock
     ];
+
+    private static bool IsStrongCandidate(OcrCandidate candidate)
+    {
+        if (candidate.UsableLines <= 0)
+        {
+            return false;
+        }
+
+        if (candidate.UsableLines >= 2 && candidate.Confidence >= StrongMultiLineConfidence)
+        {
+            return true;
+        }
+
+        if (candidate.UsableLines == 1 && candidate.Confidence >= StrongSingleLineConfidence)
+        {
+            return true;
+        }
+
+        // Recibos/facturas con muchas líneas de nombre claras pero sin columnas numéricas legibles
+        // (p. ej. recibo térmico): alcanza para cortocircuitar sin probar rotaciones.
+        return candidate.Lines.Count(line =>
+            !string.IsNullOrWhiteSpace(line.Name) && line.NameConfidence >= StrongReceiptNameConfidence)
+            >= StrongReceiptNameLines;
+    }
 
     private async Task<OcrCandidate> RecognizeBestCandidateAsync(
         IReadOnlyList<OcrImage> pages,
@@ -26,7 +60,7 @@ public sealed partial class OcrExtractionService
         CancellationToken cancellationToken)
     {
         var best = await RecognizeOrientationAsync(pages, 0, request, cancellationToken).ConfigureAwait(false);
-        if (best.UsableLines > 0)
+        if (IsStrongCandidate(best))
         {
             return best;
         }
@@ -65,7 +99,12 @@ public sealed partial class OcrExtractionService
             OcrPreprocessingMode.Primary,
             request,
             cancellationToken).ConfigureAwait(false);
-        if (best.UsableLines > 0 || HasFixedBinarizationThreshold(request.OcrTemplate))
+        if (IsStrongCandidate(best))
+        {
+            return best;
+        }
+
+        if (HasFixedBinarizationThreshold(request.OcrTemplate))
         {
             return best;
         }
@@ -74,7 +113,7 @@ public sealed partial class OcrExtractionService
         {
             var candidate = await RecognizeModeAsync(pages, rotationDegrees, mode, request, cancellationToken)
                 .ConfigureAwait(false);
-            if (candidate.UsableLines > best.UsableLines)
+            if (IsBetterCandidate(candidate, best))
             {
                 best = candidate;
                 _logger.LogInformation(
@@ -84,7 +123,7 @@ public sealed partial class OcrExtractionService
                     rotationDegrees);
             }
 
-            if (best.UsableLines > 0)
+            if (IsStrongCandidate(best))
             {
                 break;
             }
@@ -155,10 +194,43 @@ public sealed partial class OcrExtractionService
         return wordConfidences.Count == 0 ? 0m : wordConfidences.Average();
     }
 
+    /// <summary>
+    /// 8.240: confianza mínima de nombre para contar una línea como usable en la selección de
+    /// orientación/fallback (evita que líneas basura de Adaptive ganen a Raw bueno).
+    /// </summary>
+    private const decimal MinUsableNameConfidence = 25m;
+
     private static bool IsUsableLine(OcrExtractedLineDto line) =>
-        !string.IsNullOrWhiteSpace(line.Name) ||
-        !string.IsNullOrWhiteSpace(line.SupplierCode) ||
-        !string.IsNullOrWhiteSpace(line.Barcode);
+        (!string.IsNullOrWhiteSpace(line.Name) && line.NameConfidence >= MinUsableNameConfidence) ||
+        IsCredibleSupplierCode(line.SupplierCode) ||
+        IsCredibleBarcode(line.Barcode);
+
+    private static bool IsCredibleSupplierCode(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return false;
+        }
+
+        var trimmed = code.Trim();
+        if (trimmed.Length is < 4 or > 24 || trimmed.Any(char.IsWhiteSpace))
+        {
+            return false;
+        }
+
+        return trimmed.Count(char.IsDigit) >= 2;
+    }
+
+    private static bool IsCredibleBarcode(string? barcode)
+    {
+        if (string.IsNullOrWhiteSpace(barcode))
+        {
+            return false;
+        }
+
+        var trimmed = barcode.Trim();
+        return trimmed.Length is >= 8 and <= 14 && trimmed.All(char.IsDigit);
+    }
 
     private static bool HasFixedBinarizationThreshold(SupplierOcrTemplateDto? ocrTemplate) =>
         ocrTemplate is not null && ocrTemplate.BinarizationThreshold is >= 1 and <= 254;

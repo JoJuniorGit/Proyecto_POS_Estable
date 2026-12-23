@@ -235,6 +235,34 @@ public class OcrImagePreprocessorTests
     }
 
     [Fact]
+    public void UpscaleForOcr_SmallImage_DoublesDimensionsAndKeepsSource()
+    {
+        using var source = new Mat(60, 100, MatType.CV_8UC3, Scalar.White);
+        Cv2.Rectangle(source, new Rect(10, 10, 20, 10), Scalar.Black, thickness: -1);
+
+        using var scaled = _sut.UpscaleForOcr(source);
+
+        Assert.Equal(200, scaled.Width);
+        Assert.Equal(120, scaled.Height);
+        Assert.Equal(3, scaled.Channels());
+        Assert.Equal(100, source.Width);
+        var marker = scaled.At<Vec3b>(30, 40);
+        Assert.True(marker.Item0 < 120, $"se esperaba la marca escalada oscura y fue {marker.Item0}");
+    }
+
+    [Fact]
+    public void UpscaleForOcr_LargeImage_ReturnsCopyWithSameDimensions()
+    {
+        using var source = new Mat(100, 2000, MatType.CV_8UC1, Scalar.White);
+
+        using var result = _sut.UpscaleForOcr(source);
+
+        Assert.Equal(2000, result.Width);
+        Assert.Equal(100, result.Height);
+        Assert.NotSame(source, result);
+    }
+
+    [Fact]
     public void DecodePng_InvalidBytes_ThrowsArgumentException()
     {
         Assert.Throws<ArgumentException>(() => _sut.DecodePng(new byte[] { 1, 2, 3, 4 }));

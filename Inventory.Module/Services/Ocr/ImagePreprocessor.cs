@@ -108,6 +108,38 @@ public sealed class ImagePreprocessor
         return EstimateAngleFromInkBounds(binaryInk);
     }
 
+    /// <summary>Dimensión máxima de origen (ambos lados) para el upscale 2x del modo Raw.</summary>
+    public const int RawUpscaleMaxDimension = 1800;
+
+    /// <summary>Factor de escala del modo Raw para impresiones/recibos escaneados chicos.</summary>
+    public const double RawUpscaleFactor = 2.0;
+
+    /// <summary>
+    /// 8.240: duplica con interpolación cúbica las imágenes chicas (ambas dimensiones ≤
+    /// <see cref="RawUpscaleMaxDimension"/>) para recuperar impresión punto-matriz/texto pequeño
+    /// en Tesseract; en imágenes grandes devuelve una copia sin escalar.
+    /// </summary>
+    public Mat UpscaleForOcr(Mat source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.Width > RawUpscaleMaxDimension || source.Height > RawUpscaleMaxDimension)
+        {
+            return source.Clone();
+        }
+
+        var resized = new Mat();
+        Cv2.Resize(
+            source,
+            resized,
+            new Size(
+                (int)Math.Round(source.Width * RawUpscaleFactor),
+                (int)Math.Round(source.Height * RawUpscaleFactor)),
+            0,
+            0,
+            InterpolationFlags.Cubic);
+        return resized;
+    }
+
     /// <summary>Rota la imagen alrededor de su centro con relleno blanco.</summary>
     public Mat Rotate(Mat source, double angleDegrees)
     {

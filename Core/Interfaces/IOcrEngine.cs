@@ -9,6 +9,13 @@ public interface IOcrEngine
 {
     /// <summary>Reconoce las palabras de una página PNG-encoded.</summary>
     Task<OcrPage> RecognizeAsync(OcrImage image, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 8.240: segundo modo de segmentación (bloque uniforme) para tablas impresas cuya
+    /// segmentación automática pierde columnas. Por defecto delega en <see cref="RecognizeAsync"/>.
+    /// </summary>
+    Task<OcrPage> RecognizeBlockAsync(OcrImage image, CancellationToken cancellationToken = default) =>
+        RecognizeAsync(image, cancellationToken);
 }
 
 /// <summary>Página rasterizada a PNG (por D4 el backend produce y sirve las previews).</summary>

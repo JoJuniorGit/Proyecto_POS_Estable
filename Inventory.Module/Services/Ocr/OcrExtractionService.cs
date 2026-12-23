@@ -119,7 +119,8 @@ public sealed partial class OcrExtractionService : IOcrExtractionService
     {
         Primary,
         Raw,
-        AdaptiveFallback
+        AdaptiveFallback,
+        RawBlock
     }
 
     /// <summary>
@@ -151,17 +152,20 @@ public sealed partial class OcrExtractionService : IOcrExtractionService
             var oriented = rotated ?? decoded;
             using var processed = mode switch
             {
-                OcrPreprocessingMode.Raw => null,
+                OcrPreprocessingMode.Raw or OcrPreprocessingMode.RawBlock => _preprocessor.UpscaleForOcr(oriented),
                 OcrPreprocessingMode.AdaptiveFallback => _preprocessor.PreprocessAdaptiveFallback(oriented),
                 _ => ocrTemplate is not null
                     ? _preprocessor.PreprocessWithTemplate(oriented, ocrTemplate)
                     : _preprocessor.Preprocess(oriented)
             };
-            var sourceImage = processed ?? decoded;
+            var sourceImage = processed;
             var encodedPng = _preprocessor.EncodePng(sourceImage);
             firstPagePreviewPng ??= encodedPng;
             var image = new OcrImage(encodedPng, sourceImage.Width, sourceImage.Height);
-            ocrPages.Add(await _ocrEngine.RecognizeAsync(image, cancellationToken).ConfigureAwait(false));
+            var pageResult = mode == OcrPreprocessingMode.RawBlock
+                ? await _ocrEngine.RecognizeBlockAsync(image, cancellationToken).ConfigureAwait(false)
+                : await _ocrEngine.RecognizeAsync(image, cancellationToken).ConfigureAwait(false);
+            ocrPages.Add(pageResult);
         }
 
         return (ocrPages, firstPagePreviewPng);

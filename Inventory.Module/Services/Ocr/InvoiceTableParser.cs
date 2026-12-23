@@ -34,10 +34,13 @@ public sealed partial class InvoiceTableParser
         {
             [InvoiceColumn.Name] = ["descripcion", "detalle", "nombre", "producto", "articulo"],
             [InvoiceColumn.Quantity] = ["cant", "cantidad", "unidades", "unid"],
-            [InvoiceColumn.UnitCost] = ["precio", "costo", "unitario", "importe"],
+            [InvoiceColumn.UnitCost] = ["precio", "costo", "unitario", "importe", "vunit", "punit", "unit", "pu"],
             [InvoiceColumn.SupplierCode] = ["codigo", "cod", "sku", "ref", "referencia"],
             [InvoiceColumn.Barcode] = ["barras", "ean", "barcode", "upc"]
         };
+
+    /// <summary>8.240: alias que solo matchean por igualdad (evita falsos prefijos como "publico").</summary>
+    private static readonly HashSet<string> ExactOnlyGenericKeywords = ["pu"];
 
     /// <summary>
     /// 8.163: palabras normalizadas que marcan el fin de la tabla de ítems en el pie fiscal
@@ -95,7 +98,10 @@ public sealed partial class InvoiceTableParser
             }
             else
             {
-                // Sin anchors (ni propios ni heredados) la página no produce líneas.
+                // 8.240: encabezado ausente/ilegible en facturas impresas (fórmula libre o recibo):
+                // inferir columnas por geometría o emparejar filas de recibo; si no aplica, la
+                // página no produce líneas.
+                lines.AddRange(ParseHeaderlessRows(page.Words, rows, ocrTemplate, customFooterKeywords));
                 continue;
             }
 
@@ -294,22 +300,14 @@ public sealed partial class InvoiceTableParser
                 continue;
             }
 
-            for (var index = 0; index < row.Count; index++)
+            var matchIndex = FindGenericKeywordIndex(row, used, column);
+            if (matchIndex < 0)
             {
-                if (used[index])
-                {
-                    continue;
-                }
-
-                var normalized = Normalize(row[index].Text);
-                if (normalized.Length > 0 &&
-                    GenericKeywords[column].Any(keyword => MatchesGeneric(normalized, keyword)))
-                {
-                    used[index] = true;
-                    anchors.Add(new ColumnAnchor(column, CenterX(row[index])));
-                    break;
-                }
+                continue;
             }
+
+            used[matchIndex] = true;
+            anchors.Add(new ColumnAnchor(column, CenterX(row[matchIndex])));
         }
 
         return (anchors, templateMatches);
@@ -495,6 +493,19 @@ public sealed partial class InvoiceTableParser
             || supplierCode.Value is not null
             || barcode.Value is not null;
         if (!hasIdentifier && quantity.Value is null)
+        {
+            return null;
+        }
+
+        // 8.240: una línea envuelta de descripción que quedó como token único de empaque
+        // (p. ej. "20HX2D") y sin código/cantidad/costo no es un producto.
+        if (sanitizedName is not null &&
+            !sanitizedName.Contains(' ', StringComparison.Ordinal) &&
+            sanitizedName.Any(char.IsDigit) &&
+            supplierCode.Value is null &&
+            barcode.Value is null &&
+            quantity.Value is null &&
+            unitCost.Value is null)
         {
             return null;
         }

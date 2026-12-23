@@ -157,7 +157,7 @@ public class OcrExtractionServiceTests
         var result = await service.ExtractAsync(new OcrExtractionRequestDto(CreatePng(), "factura.png", null, null));
 
         Assert.Empty(result.Lines);
-        Assert.Equal(12, engine.Calls);
+        Assert.Equal(16, engine.Calls);
     }
 
     [Fact]
