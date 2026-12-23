@@ -21601,3 +21601,23 @@ C5. No se compilo APK ni se toco Mobile.Client; instalador no regenerado; revisi
 D. DEPLOY
 D1. Publish Backend.API no single-file (-c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishReadyToRun=false -p:RunAnalyzers=false -p:NuGetAudit=false) copiado con robocopy a C:\Program Files (x86)\Sistema POS Administrador\BackendAPI preservando appsettings*.json, secrets.json, nssm.exe, certs, logs, Receipts (sin cambios); hashes de Inventory.Module.dll, Core.dll y Backend.API.dll iguales al publish; PosBackendService Running; /health 200 Healthy/Connected.
 Risk: item 5 (binario del hub desplegado); cambio de comportamiento del parser OCR y extension aditiva de IOcrEngine; validado con tests + harness real; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXXIII - FACTURAS DESKTOP: COLUMNAS, SCROLL Y APROBAR TODOS - 2026-12-23
+
+A. ALCANCE
+A1. Commit 72f3ccc3 (feat(8.240)) en V0.20-mobile-remoto; solo Desktop (Desktop.Client/Views/SupplierInvoiceView.xaml + Desktop.Client.Core/ViewModels/SupplierInvoiceViewModel.cs) y tests; sin tocar Mobile.Client/APK ni backend.
+A2. Columnas: se quitaron del DataGrid "CÓDIGO PROVEEDOR" y "ESTADO". Las acciones esenciales de Estado ("Actualizar" y "Crear Producto") se reubicaron en la celda PRODUCTO conservando comandos, estilos, visibilidad, tooltips y AutomationProperties; se actualizaron tooltips que mencionaban la columna Estado/código de proveedor.
+A3. Scroll: el DataGrid estaba en Grid.Row="1" (misma fila Auto que la leyenda OCR) dentro de un Grid con fila 2 estrella; con muchas líneas quedaba sin viewport acotado. Se movió a Grid.Row="2" (fila estrella) debajo de la leyenda, habilitando el scroll vertical.
+A4. Aprobar todos: el maestro ignoraba la vista previa OCR/manual porque todas las líneas locales tienen ResolvedProductId null (CanApprove false) y faltaban notificaciones de HasApprovableLines/AreAllApprovableLinesApproved. Ahora en preview (IsOcrSource && StagedInvoice null) el maestro habilita y marca/desmarca todas las líneas (tri-estado); ya staged conserva el comportamiento previo (solo CanApprove). Se notifican ambos estados en RefreshCommandStates. Al "Preparar factura para revisión" las aprobaciones marcadas en preview se conservan en las líneas que el staging resuelve (CanApprove); las nuevas sin resolver no se aprueban automáticamente.
+A5. "Preparar factura para revisión" valida las líneas editadas, resuelve/crea el proveedor desde los campos RIF/nombre editables y crea el borrador staged en hub/local-first para revisión; no actualiza costos/stock hasta "Confirmar y Procesar Factura".
+
+B. VERIFICACION
+B1. RED/GREEN tests-first: nuevo SupplierInvoiceApprovalPreviewTests (2 tests) falló inicialmente (maestro no seleccionaba preview y aprobaciones no sobrevivían al stage) -> GREEN. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false); XAML validado como XML.
+B2. Focal SupplierInvoice|CreateInvoiceProduct: 383 superados / 4 fallos (PostgreSQL baseline). Full: 4921 superados / 67 fallidos (4988; +2 tests vs 8.239; misma línea base PostgreSQL).
+B3. Deploy Desktop: publish single-file Desktop.Client win-x64 self-contained; copiado a C:\Program Files (x86)\Sistema POS Administrador\DesktopClient\Desktop.Client.exe (backup Desktop.Client.prev4.exe; hash nuevo E9925BA060DD993240924A6EC745857DAC3F6EC7D0BD875AABC5F1C7D0ECECDF); appsettings.json y logs preservados. El proceso Desktop abierto (PID 5236) conserva el binario previo hasta reiniciarlo.
+
+C. LIMITES
+C1. No hay test de UI automatizado del layout XAML; la cobertura es ViewModel (maestro/preview/stage) + build/XML válidos. Verificación visual queda al reiniciar el Desktop.
+C2. Las aprobaciones de preview se conservan por posición de línea cuando el staging devuelve la misma cantidad de líneas; si el hub filtrara líneas, no se re-mapean.
+C3. No se tocó Mobile.Client/APK ni el hub; instalador no regenerado.
+Risk: UI Desktop modificada (columnas/scroll) y cambio de comportamiento de aprobación en preview; tests de ViewModel + build/XML; sin prueba visual automatizada.
