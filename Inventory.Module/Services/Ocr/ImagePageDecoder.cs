@@ -6,7 +6,8 @@ namespace Inventory.Module.Services.Ocr;
 /// <summary>
 /// 8.147-T2: decodifica una imagen (PNG/JPG) a una página normalizada. OpenCvSharp decodifica y
 /// re-codifica a PNG de 3 canales para que el motor OCR y las previews reciban siempre el mismo
-/// formato.
+/// formato. ImDecode (OpenCV 4.13) ya aplica la orientación EXIF 1-8 al decodificar (rotaciones
+/// 90/180/270 y espejos); no se re-aplica para evitar una doble rotación.
 /// </summary>
 public sealed class ImagePageDecoder
 {

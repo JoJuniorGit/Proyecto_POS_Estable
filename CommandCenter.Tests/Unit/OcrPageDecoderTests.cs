@@ -132,6 +132,88 @@ public class OcrPageDecoderTests
         Assert.Equal(3, decoded.Channels());
     }
 
+    [Theory]
+    [InlineData(2, 90, 60, 66, 16)]
+    [InlineData(3, 90, 60, 66, 43)]
+    [InlineData(4, 90, 60, 23, 43)]
+    [InlineData(5, 60, 90, 16, 23)]
+    [InlineData(6, 60, 90, 43, 23)]
+    [InlineData(7, 60, 90, 43, 66)]
+    [InlineData(8, 60, 90, 16, 66)]
+    public void ImagePageDecoder_Decode_JpegWithExifOrientation_AppliesTransform(
+        ushort orientation,
+        int expectedWidth,
+        int expectedHeight,
+        int darkX,
+        int darkY)
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+        using var source = new Mat(60, 90, MatType.CV_8UC3, Scalar.White);
+        // Rectángulo negro descentrado (centro 23,16) para distinguir rotación y espejo.
+        Cv2.Rectangle(source, new Rect(4, 4, 38, 24), Scalar.Black, thickness: -1);
+        Assert.True(Cv2.ImEncode(".jpg", source, out var plainJpeg));
+        var jpeg = InjectExifOrientation(plainJpeg, orientation);
+
+        var page = decoder.Decode(jpeg);
+
+        Assert.Equal(expectedWidth, page.PixelWidth);
+        Assert.Equal(expectedHeight, page.PixelHeight);
+        using var decoded = Cv2.ImDecode(page.EncodedBytes, ImreadModes.Color);
+        var dark = decoded.At<Vec3b>(darkY, darkX);
+        var darkGray = (dark.Item0 + dark.Item1 + dark.Item2) / 3;
+        Assert.True(darkGray < 100, $"orientación {orientation}: se esperaba tinta en ({darkX},{darkY}) y fue {darkGray}");
+        var white = decoded.At<Vec3b>(expectedHeight - 1 - darkY, expectedWidth - 1 - darkX);
+        var whiteGray = (white.Item0 + white.Item1 + white.Item2) / 3;
+        Assert.True(whiteGray > 180, $"orientación {orientation}: se esperaba blanco en el extremo opuesto y fue {whiteGray}");
+    }
+
+    [Fact]
+    public void ImagePageDecoder_Decode_JpegWithExifOrientation6_SwapsDimensions()
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+        using var source = new Mat(40, 70, MatType.CV_8UC3, Scalar.White);
+        Assert.True(Cv2.ImEncode(".jpg", source, out var plainJpeg));
+
+        var page = decoder.Decode(InjectExifOrientation(plainJpeg, 6));
+
+        Assert.Equal(40, page.PixelWidth);
+        Assert.Equal(70, page.PixelHeight);
+    }
+
+    [Fact]
+    public void ImagePageDecoder_Decode_JpegWithExifOrientation8_SwapsDimensions()
+    {
+        var decoder = new ImagePageDecoder(_preprocessor);
+        using var source = new Mat(40, 70, MatType.CV_8UC3, Scalar.White);
+        Assert.True(Cv2.ImEncode(".jpg", source, out var plainJpeg));
+
+        var page = decoder.Decode(InjectExifOrientation(plainJpeg, 8));
+
+        Assert.Equal(40, page.PixelWidth);
+        Assert.Equal(70, page.PixelHeight);
+    }
+
+    /// <summary>Inserta un APP1 EXIF mínimo (TIFF little-endian) con el tag Orientation indicado.</summary>
+    private static byte[] InjectExifOrientation(byte[] jpeg, ushort orientation)
+    {
+        Assert.True(jpeg.Length > 2 && jpeg[0] == 0xFF && jpeg[1] == 0xD8, "se esperaba un JPEG con SOI");
+        var app1 = new List<byte>
+        {
+            0xFF, 0xE1, 0x00, 0x22,
+            (byte)'E', (byte)'x', (byte)'i', (byte)'f', 0x00, 0x00,
+            0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00,
+            0x01, 0x00,
+            0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00,
+            (byte)(orientation & 0xFF), (byte)(orientation >> 8), 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00
+        };
+        var result = new List<byte>(jpeg.Length + app1.Count);
+        result.AddRange(jpeg.Take(2));
+        result.AddRange(app1);
+        result.AddRange(jpeg.Skip(2));
+        return result.ToArray();
+    }
+
     [Fact]
     public void ImagePageDecoder_Decode_GarbageBytes_ThrowsArgumentException()
     {

@@ -199,6 +199,41 @@ public class OcrImagePreprocessorTests
         Assert.Equal(128, decoded.At<byte>(0, 0));
     }
 
+    [Theory]
+    [InlineData(0, 120, 80, 12, 22)]
+    [InlineData(90, 80, 120, 57, 12)]
+    [InlineData(180, 120, 80, 107, 57)]
+    [InlineData(270, 80, 120, 22, 107)]
+    public void RotateQuarterTurns_RotatesClockwiseAndSwapsDimensions(
+        int degrees,
+        int expectedWidth,
+        int expectedHeight,
+        int markerX,
+        int markerY)
+    {
+        using var source = new Mat(80, 120, MatType.CV_8UC3, Scalar.White);
+        Cv2.Rectangle(source, new Rect(10, 20, 5, 5), Scalar.Black, thickness: -1);
+
+        using var rotated = _sut.RotateQuarterTurns(source, degrees);
+
+        Assert.Equal(expectedWidth, rotated.Width);
+        Assert.Equal(expectedHeight, rotated.Height);
+        var pixel = rotated.At<Vec3b>(markerY, markerX);
+        Assert.True(
+            pixel.Item0 < 50 && pixel.Item1 < 50 && pixel.Item2 < 50,
+            $"{degrees}°: se esperaba la marca negra en ({markerX},{markerY})");
+        Assert.Equal(120, source.Width);
+        Assert.Equal(80, source.Height);
+    }
+
+    [Fact]
+    public void RotateQuarterTurns_NonRightAngle_ThrowsArgumentException()
+    {
+        using var source = new Mat(10, 10, MatType.CV_8UC1, Scalar.White);
+
+        Assert.Throws<ArgumentException>(() => _sut.RotateQuarterTurns(source, 45));
+    }
+
     [Fact]
     public void DecodePng_InvalidBytes_ThrowsArgumentException()
     {

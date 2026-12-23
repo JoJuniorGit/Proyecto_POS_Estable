@@ -14,7 +14,7 @@ namespace Inventory.Module.Services.Ocr;
 /// parser heurístico de word-boxes y pistas best-effort de RIF/nombre/número de factura. No
 /// toca la base de datos ni aplica nada: la revisión y el confirm siguen en el flujo existente.
 /// </summary>
-public sealed class OcrExtractionService : IOcrExtractionService
+public sealed partial class OcrExtractionService : IOcrExtractionService
 {
     /// <summary>Tamaño máximo de subida del flujo OCR (S4/S7: 20 MB).</summary>
     public const long MaxFileBytes = 20L * 1024 * 1024;
@@ -85,44 +85,14 @@ public sealed class OcrExtractionService : IOcrExtractionService
 
         var pages = _documentDecoder.DecodePages(fileBytes, extension);
 
-        // 8.170: la calidad de la imagen varía. Si el pipeline principal (binarizado automático o
-        // plantilla OCR del proveedor) no produce NINGUNA fila con identificador se escalan
-        // candidatos de respaldo por RESULTADO (raw y luego adaptativo sin deskew), con cortocircuito:
-        // en imágenes buenas el costo de OCR no cambia.
-        var (ocrPages, primaryPreviewPng) = await RecognizeDocumentAsync(
-            pages,
-            OcrPreprocessingMode.Primary,
-            request.OcrTemplate,
-            cancellationToken);
-        var previewPng = primaryPreviewPng;
-        var lines = _parser.Parse(ocrPages, request.ColumnMapping, request.OcrTemplate);
-        if (CountUsableLines(lines) == 0 && (request.OcrTemplate is null || request.OcrTemplate.BinarizationThreshold is < 1 or > 254))
-        {
-            foreach (var mode in new[] { OcrPreprocessingMode.Raw, OcrPreprocessingMode.AdaptiveFallback })
-            {
-                var (candidatePages, candidatePreviewPng) = await RecognizeDocumentAsync(
-                    pages,
-                    mode,
-                    request.OcrTemplate,
-                    cancellationToken);
-                var candidateLines = _parser.Parse(candidatePages, request.ColumnMapping, request.OcrTemplate);
-                if (CountUsableLines(candidateLines) > CountUsableLines(lines))
-                {
-                    ocrPages = candidatePages;
-                    lines = candidateLines;
-                    previewPng = candidatePreviewPng ?? previewPng;
-                    _logger.LogInformation(
-                        "OCR fallback {Mode} selected for '{FileName}': primary pipeline yielded no usable lines.",
-                        mode,
-                        request.FileName);
-                }
-
-                if (CountUsableLines(lines) > 0)
-                {
-                    break;
-                }
-            }
-        }
+        // 8.170: la calidad de la imagen varía. Si el pipeline principal no produce NINGUNA fila
+        // con identificador se escalan candidatos de respaldo por RESULTADO (raw, adaptativo y,
+        // si la imagen parece rotada, 90/180/270), con cortocircuito: en imágenes derechas buenas
+        // el costo de OCR no cambia.
+        var best = await RecognizeBestCandidateAsync(pages, request, cancellationToken);
+        var ocrPages = best.Pages;
+        var lines = best.Lines;
+        var previewPng = best.PreviewPng;
 
         var rawText = FormatRawText(ocrPages);
         var result = new OcrExtractionResultDto(
@@ -159,6 +129,7 @@ public sealed class OcrExtractionService : IOcrExtractionService
     /// </summary>
     private async Task<(IReadOnlyList<OcrPage> Pages, byte[]? FirstPagePreviewPng)> RecognizeDocumentAsync(
         IReadOnlyList<OcrImage> pages,
+        int rotationDegrees,
         OcrPreprocessingMode mode,
         SupplierOcrTemplateDto? ocrTemplate,
         CancellationToken cancellationToken)
@@ -175,13 +146,16 @@ public sealed class OcrExtractionService : IOcrExtractionService
                 throw new ArgumentException("No se pudo decodificar una página del documento para el OCR.");
             }
 
+            Mat? rotated = rotationDegrees == 0 ? null : _preprocessor.RotateQuarterTurns(decoded, rotationDegrees);
+            using var orientedRotation = rotated;
+            var oriented = rotated ?? decoded;
             using var processed = mode switch
             {
                 OcrPreprocessingMode.Raw => null,
-                OcrPreprocessingMode.AdaptiveFallback => _preprocessor.PreprocessAdaptiveFallback(decoded),
+                OcrPreprocessingMode.AdaptiveFallback => _preprocessor.PreprocessAdaptiveFallback(oriented),
                 _ => ocrTemplate is not null
-                    ? _preprocessor.PreprocessWithTemplate(decoded, ocrTemplate)
-                    : _preprocessor.Preprocess(decoded)
+                    ? _preprocessor.PreprocessWithTemplate(oriented, ocrTemplate)
+                    : _preprocessor.Preprocess(oriented)
             };
             var sourceImage = processed ?? decoded;
             var encodedPng = _preprocessor.EncodePng(sourceImage);
@@ -238,10 +212,7 @@ public sealed class OcrExtractionService : IOcrExtractionService
 
     /// <summary>Filas con identificador legible (nombre/código/barras): mismo criterio que el cliente.</summary>
     private static int CountUsableLines(IReadOnlyList<OcrExtractedLineDto> lines) =>
-        lines.Count(line =>
-            !string.IsNullOrWhiteSpace(line.Name) ||
-            !string.IsNullOrWhiteSpace(line.SupplierCode) ||
-            !string.IsNullOrWhiteSpace(line.Barcode));
+        lines.Count(IsUsableLine);
 
     /// <summary>Guardas zero-trust de subida: nombre, contenido, extensión y tamaño (S4/S7).</summary>
     private static byte[] Validate(OcrExtractionRequestDto request)

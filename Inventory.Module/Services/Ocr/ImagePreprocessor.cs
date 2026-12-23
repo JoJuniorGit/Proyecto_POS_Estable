@@ -131,6 +131,35 @@ public sealed class ImagePreprocessor
         return rotated;
     }
 
+    /// <summary>
+    /// Rota la imagen en múltiplos de 90° en sentido horario. A diferencia de <see cref="Rotate"/>,
+    /// 90°/270° intercambian las dimensiones (Cv2.Rotate) sin remuestreo ni recorte.
+    /// </summary>
+    public Mat RotateQuarterTurns(Mat source, int clockwiseDegrees)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var normalized = ((clockwiseDegrees % 360) + 360) % 360;
+        if (normalized % 90 != 0)
+        {
+            throw new ArgumentException("La rotación debe ser un múltiplo de 90 grados.", nameof(clockwiseDegrees));
+        }
+
+        if (normalized == 0)
+        {
+            return source.Clone();
+        }
+
+        var rotated = new Mat();
+        var flags = normalized switch
+        {
+            90 => RotateFlags.Rotate90Clockwise,
+            180 => RotateFlags.Rotate180,
+            _ => RotateFlags.Rotate90Counterclockwise
+        };
+        Cv2.Rotate(source, rotated, flags);
+        return rotated;
+    }
+
     /// <summary>Endereza una imagen binarizada con tinta oscura sobre fondo claro.</summary>
     public Mat Deskew(Mat binarized)
     {
