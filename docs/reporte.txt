@@ -21684,3 +21684,23 @@ C1. Campo vacio conserva el ultimo valor valido (para 0 escribir 0); no se agreg
 C2. Sin prueba visual automatizada del XAML; cobertura por tests de ViewModel/servicio + build/XML.
 C3. La columna solo aparece para roles con CanMutateCatalog; el preview requiere hub actualizado para recibir margenes iniciales del producto (se desplego junto con Desktop).
 Risk: items 3 y 5 (margenes enviados al confirm afectan precios/costos aplicados; hub y Desktop desplegados); validado con tests focal/full y despliegue; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXXVII - GANANCIA POR DEFECTO 30% CONFIGURABLE EN AJUSTES - 2026-12-23
+
+A. ALCANCE
+A1. Commit c7afe2d1 (feat(8.244)) en V0.20-mobile-remoto; Core, Backend.API, Desktop.Client.Core, Desktop.Client y tests; sin Mobile.Client/APK, sin push; opencode.json/capturas/xlsx intactos.
+A2. Nuevo setting Pricing.DefaultProfitMarginPercent con fallback 30% (constante PricingPoliciesDto.DefaultProfitMarginFallback) y maximo 100000 (MaxProfitMarginPercent). PricingPoliciesDto agrega DefaultProfitMarginPercent=30. SettingsController GET parsea invariante/fallback 30 si ausente o ilegible/fuera de rango; PUT valida 0..100000 y persiste invariante; rechaza invalido con 400 sin persistir.
+A3. Ajustes Desktop (tarjeta Politicas de Precios y Redondeo): campo editable "Ganancia por defecto (%)" (DefaultProfitMarginText) con coma o punto, redondeo 2 decimales, rango 0..100000, borde rojo y aviso si invalido (HasInvalidDefaultProfitMarginInput); auto-guarda junto con UsdRoundingRule/CashBsRoundingRule/EnforceMinimumMarginFloor y revierte si el PUT falla; deshabilitado si !CanMutateSettings.
+A4. Facturas Desktop: SupplierInvoiceViewModel carga DefaultProfitMarginPercent al abrir (fallback 30), y las lineas OCR/manuales sin producto (Crear producto o sin match) parten en ese porcentaje para Detal y Mayor (CreatePreviewLine y LoadStagedInvoice para lineas sin resolver); productos vinculados conservan sus margenes; ApplyPreviewMatch conserva el default si el match no trae margenes; Cambiar->modo Crear producto aplica el default. Confirm directo sigue enviando los Overrides del preview.
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false); SettingsView.xaml y SupplierInvoiceView.xaml validos como XML.
+B2. Tests: backend SettingsPricingPolicies (default 30, configurado 37.5, fallback con texto/-1/100001, PUT 25.5 persistido, roundtrip 42.75, PUT invalidos -0.01/100000.01 -> 400 sin persistir); SettingsViewModel (+2: carga 42.5, auto-save "35,5" en bloque de 4 campos, invalidos no guardan ni cambian valor); facturas (+2: sin match/manual 30% en ambas ganancias, configurado 27.5 con producto vinculado conservando 32/26, create-new usa 30). Focal SettingsPricingPolicies|SupplierInvoice: 411 OK / 4 fallos PG baseline. Full: 4944 OK / 67 fallos (5011; +9 tests vs 8.243; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B3. Hub desplegado no single-file preservando appsettings*.json/secrets.json/nssm.exe/certs/logs/Receipts; PosBackendService Running; /health 200 Healthy/Connected; hashes hub=publish: Core E12D196E52A4DABDEDDB60FD7798B5F9C78C64B78D4A28CB1B7837D058280E90, Backend.API 5A1B461180FE0680CE307E5575A9FDCFFC5BE3996E15CCBCA0D53FC6C60EDB57.
+B4. Desktop single-file win-x64 self-contained publicado y copiado a DesktopClient con backup Desktop.Client.prev7.exe; hash nuevo B4589332D68F17A986CDC160CF71091EF3500FBB6723207930DD027BC5CD3997; appsettings/logs preservados. El proceso Desktop abierto mantiene el binario anterior hasta reiniciar.
+
+C. LIMITES
+C1. El default aplica a lineas nuevas/sin producto (OCR, manuales y staged sin resolver); productos existentes conservan sus margenes.
+C2. El valor se carga al abrir la vista de factura; si se modifica en Ajustes con la vista ya abierta, reabrir la vista para tomar el nuevo default.
+C3. Sin prueba visual automatizada del XAML; cobertura por tests de backend/ViewModel + build/XML.
+Risk: items 3 y 5 (el default de ganancia afecta precios calculados al confirmar; hub y Desktop desplegados); validado con tests focal/full y despliegue; revision nativa RDD no disponible en OpenCode.
