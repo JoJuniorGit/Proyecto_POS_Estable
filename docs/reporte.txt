@@ -21745,3 +21745,22 @@ C1. Divisor=1 no convierte; valor >1 usa la semantica existente de ConversionFac
 C2. Frigorifico quedo con costo unitario neto (total linea/cantidad); si se prefiere costo con IVA, reemplazar Precio Unitario por el bruto impreso (ej. 1096,84).
 C3. OCR de Frigorifico/Santa sigue sin resolverse automaticamente; OCCI mantiene el digito residual 2.2766 en escaneo directo (el Excel ya trae 2.3766). Sin prueba visual automatizada de Excel/Desktop.
 Risk: item 3 (el divisor altera cantidad/costo aplicados al confirmar si se carga >1) e item 5 (Desktop desplegado); validado con tests y lectura de los xlsx; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXL - FACTURAS DESKTOP: CASILLA IVA 16% POR LINEA Y MAESTRA - 2026-12-23
+
+A. ALCANCE
+A1. Commit 822c9ef6 (feat(8.247)) en V0.20-mobile-remoto; Desktop.Client.Core, Desktop.Client y tests; sin backend/hub, sin Mobile/APK, sin push.
+A2. SupplierInvoiceLineViewModel.HasVat (default false) y constante VatMultiplier=1.16; EffectiveUnitCostDocument = round(EditUnitCostDocument / 1.16, 4) cuando HasVat está marcado (costo neto) y EditUnitCostDocument cuando no. UnitCostUSD y cálculos de sugeridos/comparación usan EffectiveUnitCostDocument; el fast-path de costo se desactiva con HasVat. ToStageLine envía EffectiveUnitCostDocument y limpia confianza OCR de costo; ToConfirmLine envía la corrección de costo neto cuando HasVat está marcado aunque IsEditorEnabled sea false (líneas staged).
+A3. SupplierInvoiceViewModel: HasVatLines (Lines.Count>0), AreAllLinesVat tri-estado (true todas, false ninguna/vacío, null parcial) con setter que marca/desmarca todas las líneas y guard _isUpdatingBulkVat; cambios por línea actualizan el master; notificaciones en ClearLines/RefreshCommandStates.
+A4. SupplierInvoiceView.xaml: nueva columna "IVA 16%" antes de APROBAR con CheckBox por línea (HasVat) y CheckBox maestro en encabezado (AreAllLinesVat); visible/solo editable con CanMutateCatalog; tooltips: marcar si el precio/costo de factura incluye IVA 16%, el costo unitario se divide entre 1,16 (neto). No se persiste campo IVA en catálogo/línea.
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false); SupplierInvoiceView.xaml válido como XML.
+B2. Tests nuevos en SupplierInvoicePreviewProductLinkTests: VatCheckbox_DividesCostBy116_ForDisplayStageAndConfirm (116->100 en EffectiveUnitCostDocument, UnitCostUSD, ToStageLine, ToConfirmLine; al desmarcar vuelve 116 y ToConfirmLine null); VatMasterCheckbox_ChecksAndUnchecksAllPreviewLines_AndTracksPartialState (default false, master true marca todas y costos 100, desmarcar una deja master null, master false desmarca todas). Full: 4950 superados / 67 fallidos (5017; +2 tests vs 8.246; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B3. Desktop single-file win-x64 self-contained publicado y copiado con backup Desktop.Client.prev9.exe; hash nuevo 67C08E8FE596FDB3DC69B27CD74632CE4FA053ECCB50F4C8EA7C959524BF42E2; appsettings/logs preservados. Hub sin cambios (8.245). Reiniciar Desktop para ver la columna.
+
+C. LIMITES
+C1. La casilla aplica la regla "precio de factura incluye IVA 16% -> costo neto = precio/1,16" al costo enviado a staging/confirm y a los cálculos de la vista previa; no guarda un atributo fiscal en producto ni en la línea.
+C2. Por defecto queda desmarcada; usar el maestro para marcar/desmarcar todas. No se agregó columna IVA a los Excel (se marca en la vista previa antes de confirmar).
+C3. Sin prueba visual automatizada del XAML; cobertura por tests de ViewModel + build/XML.
+Risk: item 3 (el ajuste de IVA altera el costo unitario enviado y los precios sugeridos si se marca) e item 5 (Desktop desplegado); validado con tests y XAML; revision nativa RDD no disponible en OpenCode.
