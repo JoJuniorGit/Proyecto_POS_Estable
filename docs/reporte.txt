@@ -21663,3 +21663,24 @@ C2. Solo aplica con DecimalSeparator Auto y CostAmountRule.UnitCost; sin total n
 C3. Las decisiones dependen de la aritmetica total = cantidad * costo unitario de la fila; facturas con descuentos que rompan esa identidad caen al formato explicito de columna.
 C4. No se cambio el motor Tesseract ni el preprocesado de imagen.
 Risk: item 3 (el valor numerico extraido alimenta costos/existencias del Desktop) e item 5 (hub desplegado); cambios acotados al parser con 3 tests nuevos, 54/54 parser y suite completa sin regresiones nuevas; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXXXVI - FACTURAS DESKTOP: COLUMNA EDITABLE DE PORCENTAJES DE GANANCIA - 2026-12-23
+
+A. ALCANCE
+A1. Commit 53573d7c (feat(8.243)) en V0.20-mobile-remoto; Core, Inventory.Module, Backend.API, Desktop.Client.Core, Desktop.Client y tests; sin Mobile.Client/APK, sin push; opencode.json/capturas/xlsx intactos.
+A2. Grilla SupplierInvoiceView: nueva columna GANANCIA % (Detal y Mayor) con dos TextBox por linea; PRODUCTO reducido de Width=2* MinWidth=230 a Width=1.5* MinWidth=185 para ceder ancho; la columna se oculta si el rol no puede mutar catalogo (mismo criterio que FACTOR). Borde rojo si el texto no vacio del margen es invalido.
+A3. SupplierInvoiceLineViewModel: propiedades MarginRetailText/MarginWholesaleText con parseo flexible (coma o punto), redondeo 2 decimales, rango 0..100000, flags HasInvalidMarginRetailInput/HasInvalidMarginWholesaleInput, sincronizacion con MarginRetailOverride/MarginWholesaleOverride. ApplyPreviewMatch y ApplyLinkedProduct toman los margenes efectivos del producto; ChangeLinkedProduct aplica los margenes elegidos en el dialogo (GetSelectedMarginOverrides).
+A4. Confirm directo OCR (ConfirmOcrPreviewAsync): bloquea si una linea aprobada tiene margen invalido y envia en ConfirmLineDto los MarginRetailOverride/MarginWholesaleOverride editados en el preview (antes usaba los del staging); el flujo staged existente ya los enviaba via ToConfirmLine.
+A5. Backend: SupplierInvoiceLineMatchPreviewDto agrega OldProfitMarginRetail/OldProfitMarginWholesale opcionales; ResolveEffectiveProductMargins se comparte entre CreateStagedLine y PreviewMatchesAsync (fallback ProfitPercentage; Mayor=Detal si no hay mayoreo) para que el preview muestre los margenes vigentes del producto.
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false); XAML valido como XML.
+B2. Tests actualizados/nuevos: SupplierInvoiceMatchingTests (preview devuelve margenes efectivos 20/10 con HasWholesale); SupplierInvoicePreviewProductLinkTests (margenes aplicados al match, Cambiar producto toma margenes 35/28, edicion con coma/punto y rechazo de -1/abc sin cambiar valor, confirm directo envia 32/26 y 40/35 del preview). Focal SupplierInvoice|CreateInvoiceProduct: 394 OK / 4 fallos PG baseline. Full: 4935 OK / 67 fallos (5002; +1 test vs 8.242; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B3. Hub desplegado no single-file preservando appsettings*.json/secrets.json/nssm.exe/certs/logs/Receipts; PosBackendService Running; /health 200 Healthy/Connected; hashes hub=publish: Core E2CD8F02632DACE3D59DDC5C9FC3DFEC0682248A7A8F795A26A33EE53020FC27, Inventory.Module 40FB33932BC9116942CB64755DA7D14A10B39F7EA74BFA82667BB1F4E33AFAB2, Backend.API 70910291DE481C688BE117A8044148344CFBA15128919C85B496625E72E9B211.
+B4. Desktop single-file win-x64 self-contained publicado y copiado a DesktopClient con backup Desktop.Client.prev6.exe; hash nuevo FA6C15141F91CEFA9A39322A92910083DE3F343B4DD77A6E608FE894049E29AC; appsettings/logs preservados. El proceso Desktop abierto mantiene el binario anterior hasta reiniciar.
+
+C. LIMITES
+C1. Campo vacio conserva el ultimo valor valido (para 0 escribir 0); no se agrego advertencia visual Mayor>Detal en la grilla (sigue en el dialogo de vinculo).
+C2. Sin prueba visual automatizada del XAML; cobertura por tests de ViewModel/servicio + build/XML.
+C3. La columna solo aparece para roles con CanMutateCatalog; el preview requiere hub actualizado para recibir margenes iniciales del producto (se desplego junto con Desktop).
+Risk: items 3 y 5 (margenes enviados al confirm afectan precios/costos aplicados; hub y Desktop desplegados); validado con tests focal/full y despliegue; revision nativa RDD no disponible en OpenCode.
