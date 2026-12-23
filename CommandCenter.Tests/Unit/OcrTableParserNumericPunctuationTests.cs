@@ -85,6 +85,30 @@ public class OcrTableParserNumericPunctuationTests
     }
 
     [Fact]
+    public void HeaderTable_ReconcilesSmallPriceDigitErrorFromTotalAndQuantity()
+    {
+        // OCCI: 12200 con total 1,2300 -> 1.23; 0,6200 con total 1,2600 y qty 2 -> 0.63;
+        // 0,7900 con total OCR 1,5900 no cierra a 2 decimales (0.80*2=1.60) y se conserva 0.79.
+        var page = Page(
+        [
+            Word("CODIGO", 40, 100, 55),
+            Word("DESCRIPCION", 150, 100, 85),
+            Word("CANT", 560, 100, 35),
+            Word("PRECIO", 660, 100, 45),
+            .. Row(130, "A", "UNO", "1,00", "12200", "1,2300"),
+            .. Row(165, "B", "DOS", "2,00", "0,6200", "1,2600"),
+            .. Row(200, "C", "TRES", "2,00", "0,7900", "1,5900")
+        ]);
+
+        var lines = _parser.Parse([page], template: null);
+
+        Assert.Equal(3, lines.Count);
+        Assert.Equal(1.23m, lines[0].UnitCost);
+        Assert.Equal(0.63m, lines[1].UnitCost);
+        Assert.Equal(0.79m, lines[2].UnitCost);
+    }
+
+    [Fact]
     public void HeaderlessFormulaLibre_RecoversArasQuantitiesAndPrices_WithoutSeparators()
     {
         // ARAS raw2: cantidad 1,00/4,00/1,00 con checkmark manuscrito (100 / 4007 / 100);

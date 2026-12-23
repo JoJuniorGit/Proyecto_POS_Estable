@@ -223,6 +223,26 @@ public class OcrExtractionOrientationTests
     }
 
     [Fact]
+    public async Task ExtractAsync_WhenPrimaryHasSuspiciousQuantitiesAndRawIsPlausible_PrefersRaw()
+    {
+        var engine = new StubOcrEngine(call => call == 0
+            ? Page(
+            [
+                .. Header(),
+                Word("ProductoSospechoso", 40, 130),
+                Word("24000", 200, 130),
+                Word("2,4000", 340, 130)
+            ])
+            : Page([.. Header(), .. Row("RawPlausible")]));
+        var service = CreateService(engine);
+
+        var result = await service.ExtractAsync(new OcrExtractionRequestDto(CreateMarkedPng(), "factura.png", null, null));
+
+        Assert.Equal("RawPlausible", Assert.Single(result.Lines).Name);
+        Assert.Equal(2, engine.Calls);
+    }
+
+    [Fact]
     public async Task ExtractAsync_WhenOnlyBlockSegmentationYieldsUsableLines_UsesBlockOcr()
     {
         var engine = new BlockAwareStubOcrEngine();

@@ -21,6 +21,10 @@ public sealed partial class OcrExtractionService
     private const decimal StrongReceiptNameConfidence = 40m;
     private const int StrongReceiptNameLines = 5;
 
+    /// <summary>8.245: cotas para detectar columnas corridas (p. ej. precio leído como cantidad).</summary>
+    private const decimal MaxPlausibleQuantity = 10_000m;
+    private const decimal MaxPlausibleUnitCost = 1_000_000m;
+
     private static readonly int[] RotationFallbacks = [90, 180, 270];
 
     private static readonly OcrPreprocessingMode[] FallbackModes =
@@ -37,12 +41,16 @@ public sealed partial class OcrExtractionService
             return false;
         }
 
-        if (candidate.UsableLines >= 2 && candidate.Confidence >= StrongMultiLineConfidence)
+        if (candidate.UsableLines >= 2 &&
+            candidate.Confidence >= StrongMultiLineConfidence &&
+            candidate.SuspiciousNumericLines == 0)
         {
             return true;
         }
 
-        if (candidate.UsableLines == 1 && candidate.Confidence >= StrongSingleLineConfidence)
+        if (candidate.UsableLines == 1 &&
+            candidate.Confidence >= StrongSingleLineConfidence &&
+            candidate.SuspiciousNumericLines == 0)
         {
             return true;
         }
@@ -155,11 +163,29 @@ public sealed partial class OcrExtractionService
         IReadOnlyList<OcrExtractedLineDto> lines)
     {
         var usableLines = CountUsableLines(lines);
-        return new OcrCandidate(pages, previewPng, lines, usableLines, ComputeConfidence(pages, lines));
+        return new OcrCandidate(
+            pages,
+            previewPng,
+            lines,
+            usableLines,
+            ComputeConfidence(pages, lines),
+            CountSuspiciousNumericLines(lines));
     }
+
+    private static int CountSuspiciousNumericLines(IReadOnlyList<OcrExtractedLineDto> lines) =>
+        lines.Count(line =>
+            line.Quantity is < 0m or > MaxPlausibleQuantity ||
+            line.UnitCost is < 0m or > MaxPlausibleUnitCost);
 
     private static bool IsBetterCandidate(OcrCandidate candidate, OcrCandidate current)
     {
+        var candidateScore = candidate.UsableLines - candidate.SuspiciousNumericLines;
+        var currentScore = current.UsableLines - current.SuspiciousNumericLines;
+        if (candidateScore != currentScore)
+        {
+            return candidateScore > currentScore;
+        }
+
         if (candidate.UsableLines != current.UsableLines)
         {
             return candidate.UsableLines > current.UsableLines;
@@ -242,5 +268,6 @@ public sealed partial class OcrExtractionService
         byte[]? PreviewPng,
         IReadOnlyList<OcrExtractedLineDto> Lines,
         int UsableLines,
-        decimal Confidence);
+        decimal Confidence,
+        int SuspiciousNumericLines);
 }

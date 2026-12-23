@@ -168,6 +168,27 @@ public sealed partial class InvoiceTableParser
                 }
             }
 
+            if (totalValue is decimal reconcileTotal &&
+                reconcileTotal > 0m &&
+                chosenQuantity is { Value: > 0m } reconcileQuantity &&
+                chosenUnitCost is not null)
+            {
+                // 8.245: si el total cierra exactamente con un cociente a 2 decimales y el precio
+                // elegido difiere solo en centavos (dígito OCR cambiado), se usa el cociente.
+                var quotient = reconcileTotal / reconcileQuantity.Value;
+                var roundedToCents = Math.Round(quotient, 2, MidpointRounding.AwayFromZero);
+                if (roundedToCents > 0m &&
+                    Math.Abs(roundedToCents - chosenUnitCost.Value) is > 0.0001m and <= 0.05m &&
+                    roundedToCents * reconcileQuantity.Value == reconcileTotal)
+                {
+                    chosenUnitCost = new NumericCandidate(
+                        roundedToCents,
+                        2,
+                        chosenUnitCost.Penalty,
+                        PreserveOriginal: false);
+                }
+            }
+
             if (chosenQuantity is not null && selection.QuantityWordIndex is int chosenQuantityIndex)
             {
                 RewriteNumericWord(row, chosenQuantityIndex, chosenQuantity);
