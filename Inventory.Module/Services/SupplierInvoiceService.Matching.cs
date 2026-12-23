@@ -318,6 +318,23 @@ public partial class SupplierInvoiceService
         return matchesByName;
     }
 
+    /// <summary>8.243: márgenes efectivos del producto (misma regla para staging y preview).</summary>
+    private static (decimal? Retail, decimal? Wholesale) ResolveEffectiveProductMargins(Product? product)
+    {
+        if (product is null)
+        {
+            return (null, null);
+        }
+
+        decimal? retailMargin = product.ProfitMarginRetail == 0m && product.ProfitPercentage > 0m
+            ? product.ProfitPercentage
+            : product.ProfitMarginRetail;
+        decimal? wholesaleMargin = product.HasWholesale
+            ? product.ProfitMarginWholesale
+            : retailMargin;
+        return (retailMargin, wholesaleMargin);
+    }
+
     private static SupplierInvoiceLine CreateStagedLine(
         StageLineDto line,
         ProductMatch match,
@@ -325,16 +342,7 @@ public partial class SupplierInvoiceService
         bool ocrSourced)
     {
         var product = match.Product;
-        decimal? retailMargin = product is null
-            ? null
-            : product.ProfitMarginRetail == 0m && product.ProfitPercentage > 0m
-                ? product.ProfitPercentage
-                : product.ProfitMarginRetail;
-        decimal? wholesaleMargin = product is null
-            ? null
-            : product.HasWholesale
-                ? product.ProfitMarginWholesale
-                : retailMargin;
+        var (retailMargin, wholesaleMargin) = ResolveEffectiveProductMargins(product);
 
         var status = product is null
             ? SupplierInvoiceLineStatus.New

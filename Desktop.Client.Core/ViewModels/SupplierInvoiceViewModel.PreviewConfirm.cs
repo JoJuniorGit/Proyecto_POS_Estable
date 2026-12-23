@@ -109,7 +109,9 @@ public partial class SupplierInvoiceViewModel
                     return;
                 }
 
-                line.ApplyLinkedProduct(selectedProducts[0]);
+                var marginOverrides = dialogViewModel.GetSelectedMarginOverrides();
+                var selectedMargin = marginOverrides.FirstOrDefault(item => item.ProductId == selectedProducts[0].Id);
+                line.ApplyLinkedProduct(selectedProducts[0], selectedMargin?.MarginRetail, selectedMargin?.MarginWholesale);
                 StatusMessage = $"Línea vinculada a '{selectedProducts[0].Name}'. Revise y confirme la factura.";
             }
             else
@@ -147,6 +149,13 @@ public partial class SupplierInvoiceViewModel
             {
                 StatusMessage = OcrMissingIdentifierMessage;
                 _dialogService.ShowWarning("Filas OCR incompletas", OcrMissingIdentifierMessage);
+                return;
+            }
+
+            if (line.HasInvalidMarginRetailInput || line.HasInvalidMarginWholesaleInput)
+            {
+                StatusMessage = "Porcentaje de ganancia inválido: use un número entre 0 y 100000 (coma o punto decimal).";
+                _dialogService.ShowWarning("Ganancia inválida", StatusMessage);
                 return;
             }
 
@@ -236,11 +245,12 @@ public partial class SupplierInvoiceViewModel
             for (var index = 0; index < staged.Lines.Count; index++)
             {
                 var stagedLine = staged.Lines[index];
+                var previewLine = approvedLines[index];
                 confirmLines.Add(new ConfirmLineDto(
                     stagedLine.Id,
                     IsApproved: true,
-                    MarginRetailOverride: stagedLine.MarginRetailOverride ?? stagedLine.OldProfitMarginRetail,
-                    MarginWholesaleOverride: stagedLine.MarginWholesaleOverride ?? stagedLine.OldProfitMarginWholesale,
+                    MarginRetailOverride: previewLine.MarginRetailOverride,
+                    MarginWholesaleOverride: previewLine.MarginWholesaleOverride,
                     ConversionFactor: null));
             }
 

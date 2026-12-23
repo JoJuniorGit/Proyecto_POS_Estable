@@ -148,6 +148,7 @@ public partial class SupplierInvoiceService
             .Select((_, index) =>
             {
                 var product = matches[index].Product;
+                var (retailMargin, wholesaleMargin) = ResolveEffectiveProductMargins(product);
                 return new SupplierInvoiceLineMatchPreviewDto(
                     index,
                     product?.Id,
@@ -155,7 +156,9 @@ public partial class SupplierInvoiceService
                     product?.SKU,
                     product?.CostPriceUSD,
                     product?.StockQuantity,
-                    matches[index].Method.ToString());
+                    matches[index].Method.ToString(),
+                    retailMargin,
+                    wholesaleMargin);
             })
             .ToArray();
     }

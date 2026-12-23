@@ -444,7 +444,7 @@
             </DataGrid.RowStyle>
             <DataGrid.Columns>
                 <!-- 1. Producto + acciones de vínculo/alta (se quitó la columna Estado) -->
-                <DataGridTemplateColumn Header="PRODUCTO" Width="2*" MinWidth="230" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}">
+                <DataGridTemplateColumn Header="PRODUCTO" Width="1.5*" MinWidth="185" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Grid VerticalAlignment="Center">
@@ -736,7 +736,83 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <!-- 6. Factor -->
+                <!-- 6. Ganancia % (Detal / Mayor) -->
+                <DataGridTemplateColumn Header="GANANCIA %" Width="150" MinWidth="135"
+                                        HeaderStyle="{StaticResource CenterAlignedColumnHeader}"
+                                        Visibility="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}, Converter={StaticResource BoolToVis}}">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,2">
+                                <StackPanel Margin="0,0,6,0">
+                                    <TextBlock Text="Detal" FontSize="10" Foreground="#475569" HorizontalAlignment="Center" />
+                                    <Border BorderThickness="1" CornerRadius="4" Margin="0,2,0,0">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="#E0E0E0" />
+                                                <Setter Property="Background" Value="White" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#6B21A8" />
+                                                        <Setter Property="BorderThickness" Value="1.5" />
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding HasInvalidMarginRetailInput}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#DC2626" />
+                                                        <Setter Property="Background" Value="#FEF2F2" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBox Text="{Binding MarginRetailText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Width="50"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Padding="5,4"
+                                                 HorizontalContentAlignment="Right"
+                                                 VerticalContentAlignment="Center"
+                                                 Validation.ErrorTemplate="{x:Null}"
+                                                 IsEnabled="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}}"
+                                                 ToolTip="Porcentaje de ganancia al detal sobre el costo (acepta coma o punto). Se aplica al confirmar la factura."
+                                                 AutomationProperties.Name="Porcentaje de ganancia al detal" />
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Mayor" FontSize="10" Foreground="#475569" HorizontalAlignment="Center" />
+                                    <Border BorderThickness="1" CornerRadius="4" Margin="0,2,0,0">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="#E0E0E0" />
+                                                <Setter Property="Background" Value="White" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#6B21A8" />
+                                                        <Setter Property="BorderThickness" Value="1.5" />
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding HasInvalidMarginWholesaleInput}" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#DC2626" />
+                                                        <Setter Property="Background" Value="#FEF2F2" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBox Text="{Binding MarginWholesaleText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Width="50"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Padding="5,4"
+                                                 HorizontalContentAlignment="Right"
+                                                 VerticalContentAlignment="Center"
+                                                 Validation.ErrorTemplate="{x:Null}"
+                                                 IsEnabled="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}}"
+                                                 ToolTip="Porcentaje de ganancia al mayor sobre el costo (acepta coma o punto). Se aplica al confirmar la factura."
+                                                 AutomationProperties.Name="Porcentaje de ganancia al mayor" />
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+
+                <!-- 7. Factor -->
                 <DataGridTemplateColumn Header="FACTOR" Width="95" MinWidth="80" HeaderStyle="{StaticResource CenterAlignedColumnHeader}"
                                         Visibility="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}, Converter={StaticResource BoolToVis}}">
                     <DataGridTemplateColumn.CellTemplate>

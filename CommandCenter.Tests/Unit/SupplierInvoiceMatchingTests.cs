@@ -226,6 +226,7 @@ public class SupplierInvoiceMatchingTests
         var (service, context, _) = CreateService();
         var supplier = await AddSupplierAsync(context);
         var product = CreateProduct("Preview product", "7590000000001", 7.5m);
+        product.HasWholesale = true;
         context.Products.Add(product);
         await context.SaveChangesAsync();
         context.SupplierProductCodes.Add(new SupplierProductCode
@@ -252,6 +253,8 @@ public class SupplierInvoiceMatchingTests
         Assert.Equal("7590000000001", result[0].ProductSku);
         Assert.Equal(7.5m, result[0].OldCostPriceUSD);
         Assert.Equal(5m, result[0].OldStockQuantity);
+        Assert.Equal(20m, result[0].OldProfitMarginRetail);
+        Assert.Equal(10m, result[0].OldProfitMarginWholesale);
         Assert.Equal("Barcode", result[0].MatchMethod);
         Assert.Equal(1, result[1].LineIndex);
         Assert.Equal(product.Id, result[1].ProductId);

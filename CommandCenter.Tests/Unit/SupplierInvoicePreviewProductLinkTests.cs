@@ -41,9 +41,9 @@ public sealed class SupplierInvoicePreviewProductLinkTests
                 null),
             PreviewMatches = new[]
             {
-                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Café Molido", "SKU-10", 8m, 5m, "Barcode"),
+                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Café Molido", "SKU-10", 8m, 5m, "Barcode", 32m, 26m),
                 new SupplierInvoiceLineMatchPreviewDto(1, null, null, null, null, null, "None"),
-                new SupplierInvoiceLineMatchPreviewDto(2, 12, "Azúcar Refinada", "SKU-12", 3.5m, 7m, "Fuzzy")
+                new SupplierInvoiceLineMatchPreviewDto(2, 12, "Azúcar Refinada", "SKU-12", 3.5m, 7m, "Fuzzy", 25m, 25m)
             }
         };
         var viewModel = CreateViewModel(service);
@@ -65,6 +65,10 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         Assert.Contains("Café Molido", matched.LinkedProductSummary);
         Assert.Contains("SKU-10", matched.LinkedProductSummary);
         Assert.Contains("Stock", matched.LinkedProductSummary);
+        Assert.Equal(32m, matched.MarginRetailOverride);
+        Assert.Equal(26m, matched.MarginWholesaleOverride);
+        Assert.Equal("32", matched.MarginRetailText);
+        Assert.Equal("26", matched.MarginWholesaleText);
 
         var unmatched = viewModel.Lines[1];
         Assert.True(unmatched.CreateProduct);
@@ -103,7 +107,10 @@ public sealed class SupplierInvoicePreviewProductLinkTests
             Name = "Harina P.A.N. 1kg",
             SKU = "SKU-77",
             CostPriceUSD = 6.5m,
-            StockQuantity = 12m
+            StockQuantity = 12m,
+            ProfitMarginRetail = 35m,
+            ProfitMarginWholesale = 28m,
+            HasWholesale = true
         };
         var dialog = new Mock<IDialogService>();
         dialog.Setup(serviceDialog => serviceDialog.ShowCreateInvoiceProductDialog(It.IsAny<CreateInvoiceProductDialogViewModel>()))
@@ -127,6 +134,10 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         Assert.Equal(12m, line.LinkedProductOldStockQuantity);
         Assert.Equal("Manual", line.LinkedProductMatchMethod);
         Assert.True(line.ShowProductLink);
+        Assert.Equal(35m, line.MarginRetailOverride);
+        Assert.Equal(28m, line.MarginWholesaleOverride);
+        Assert.Equal("35", line.MarginRetailText);
+        Assert.Equal("28", line.MarginWholesaleText);
     }
 
     [Fact]
@@ -185,9 +196,9 @@ public sealed class SupplierInvoicePreviewProductLinkTests
                 null),
             PreviewMatches = new[]
             {
-                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Café Molido", "SKU-10", 8m, 5m, "Barcode"),
+                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Café Molido", "SKU-10", 8m, 5m, "Barcode", 32m, 26m),
                 new SupplierInvoiceLineMatchPreviewDto(1, null, null, null, null, null, "None"),
-                new SupplierInvoiceLineMatchPreviewDto(2, 12, "Otro", "SKU-12", 2m, 3m, "Fuzzy")
+                new SupplierInvoiceLineMatchPreviewDto(2, 12, "Otro", "SKU-12", 2m, 3m, "Fuzzy", 20m, 20m)
             }
         };
         service.StageResult = request => CreateInvoice(
@@ -208,6 +219,8 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         viewModel.Suppliers.Add(new SupplierSummaryDto(5, "J-12345678-9", "Proveedor Uno", null));
 
         await viewModel.ScanOcrFileAsync(OcrFilePath);
+        viewModel.Lines[1].MarginRetailText = "40";
+        viewModel.Lines[1].MarginWholesaleText = "35";
         viewModel.Lines[0].IsApproved = true;
         viewModel.Lines[1].IsApproved = true;
         Assert.True(viewModel.CanConfirmInvoice);
@@ -233,6 +246,10 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         Assert.Equal(42, confirmRequest.InvoiceId);
         Assert.Equal(new[] { 101, 102 }, confirmRequest.Request.Lines.Select(line => line.LineId).ToArray());
         Assert.All(confirmRequest.Request.Lines, line => Assert.True(line.IsApproved));
+        Assert.Equal(32m, confirmRequest.Request.Lines[0].MarginRetailOverride);
+        Assert.Equal(26m, confirmRequest.Request.Lines[0].MarginWholesaleOverride);
+        Assert.Equal(40m, confirmRequest.Request.Lines[1].MarginRetailOverride);
+        Assert.Equal(35m, confirmRequest.Request.Lines[1].MarginWholesaleOverride);
         Assert.Equal(CurrencyCodes.Usd, confirmRequest.Request.Currency);
         Assert.Equal(1m, confirmRequest.Request.AppliedRate);
 
@@ -241,6 +258,49 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         Assert.Equal("Factura #42 procesada correctamente.", viewModel.StatusMessage);
         dialog.Verify(d => d.ShowInfo("Factura procesada", viewModel.StatusMessage), Times.Once);
         dialog.Verify(d => d.ShowWarning(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MarginText_AcceptsCommaDecimalAndMarksInvalidInputWithoutChangingValue()
+    {
+        var service = new FakeSupplierInvoiceService
+        {
+            OcrResult = new OcrExtractionResultDto(
+                new[] { new OcrExtractedLineDto(null, null, "Café", 1m, 8m, 90m, 80m, 70m) },
+                "J-12345678-9",
+                "Proveedor Uno",
+                null),
+            PreviewMatches = new[]
+            {
+                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Café Molido", "SKU-10", 8m, 5m, "Barcode", 30m, 25m)
+            }
+        };
+        var viewModel = CreateViewModel(service);
+        viewModel.Suppliers.Add(new SupplierSummaryDto(5, "J-12345678-9", "Proveedor Uno", null));
+
+        await viewModel.ScanOcrFileAsync(OcrFilePath);
+        var line = Assert.Single(viewModel.Lines);
+
+        line.MarginRetailText = "32,5";
+        line.MarginWholesaleText = "27.25";
+        Assert.Equal(32.5m, line.MarginRetailOverride);
+        Assert.Equal(27.25m, line.MarginWholesaleOverride);
+        Assert.False(line.HasInvalidMarginRetailInput);
+        Assert.False(line.HasInvalidMarginWholesaleInput);
+
+        line.MarginRetailText = "-1";
+        line.MarginWholesaleText = "abc";
+        Assert.True(line.HasInvalidMarginRetailInput);
+        Assert.True(line.HasInvalidMarginWholesaleInput);
+        Assert.Equal(32.5m, line.MarginRetailOverride);
+        Assert.Equal(27.25m, line.MarginWholesaleOverride);
+
+        line.MarginRetailText = "40";
+        line.MarginWholesaleText = "35";
+        Assert.False(line.HasInvalidMarginRetailInput);
+        Assert.False(line.HasInvalidMarginWholesaleInput);
+        Assert.Equal(40m, line.MarginRetailOverride);
+        Assert.Equal(35m, line.MarginWholesaleOverride);
     }
 
     [Fact]

@@ -43,7 +43,10 @@ public sealed record SupplierInvoiceLineMatchPreviewDto(
     string? ProductSku,
     decimal? OldCostPriceUSD,
     decimal? OldStockQuantity,
-    string MatchMethod);
+    string MatchMethod,
+    // 8.243: márgenes efectivos del producto para prellenar la columna GANANCIA % del preview.
+    decimal? OldProfitMarginRetail = null,
+    decimal? OldProfitMarginWholesale = null);
 
 public sealed record SupplierInvoiceDetailDto(
     int Id,

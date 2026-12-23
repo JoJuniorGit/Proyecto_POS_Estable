@@ -224,6 +224,16 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     [ObservableProperty]
     private decimal _marginWholesaleOverride;
 
+    private string _marginRetailText = "0";
+    private string _marginWholesaleText = "0";
+    private bool _isSyncingMarginText;
+
+    [ObservableProperty]
+    private bool _hasInvalidMarginRetailInput;
+
+    [ObservableProperty]
+    private bool _hasInvalidMarginWholesaleInput;
+
     /// <summary>8.165: divisor de conversión caja→unidad editable por línea (1 = sin conversión).</summary>
     [ObservableProperty]
     private decimal _conversionFactor;
@@ -409,6 +419,8 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         _createProduct = source.ResolvedProductId is null;
         _marginRetailOverride = source.MarginRetailOverride ?? source.OldProfitMarginRetail ?? 0m;
         _marginWholesaleOverride = source.MarginWholesaleOverride ?? source.OldProfitMarginWholesale ?? _marginRetailOverride;
+        _marginRetailText = FormatEditableDecimal(_marginRetailOverride);
+        _marginWholesaleText = FormatEditableDecimal(_marginWholesaleOverride);
         _conversionFactor = source.ConversionFactor <= 0m ? 1m : source.ConversionFactor;
         _editName = source.Name;
         _editSupplierCode = source.SupplierCode;
@@ -539,6 +551,11 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
             LinkedProductOldCostUsd = match.OldCostPriceUSD;
             LinkedProductOldStockQuantity = match.OldStockQuantity;
             LinkedProductMatchMethod = match.MatchMethod;
+            MarginRetailOverride = decimal.Round(Math.Max(0m, match.OldProfitMarginRetail ?? 0m), 2, MidpointRounding.AwayFromZero);
+            MarginWholesaleOverride = decimal.Round(
+                Math.Max(0m, match.OldProfitMarginWholesale ?? match.OldProfitMarginRetail ?? 0m),
+                2,
+                MidpointRounding.AwayFromZero);
             CreateProduct = false;
             return;
         }
@@ -549,11 +566,16 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         LinkedProductOldCostUsd = null;
         LinkedProductOldStockQuantity = null;
         LinkedProductMatchMethod = match.MatchMethod;
+        MarginRetailOverride = 0m;
+        MarginWholesaleOverride = 0m;
         CreateProduct = true;
     }
 
-    /// <summary>8.241: vínculo manual elegido desde el selector de productos.</summary>
-    public void ApplyLinkedProduct(Core.DTOs.ProductDto product)
+    /// <summary>8.241/8.243: vínculo manual elegido desde el selector de productos.</summary>
+    public void ApplyLinkedProduct(
+        Core.DTOs.ProductDto product,
+        decimal? marginRetailOverride = null,
+        decimal? marginWholesaleOverride = null)
     {
         ArgumentNullException.ThrowIfNull(product);
         LinkedProductId = product.Id;
@@ -563,6 +585,17 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         LinkedProductOldStockQuantity = product.StockQuantity;
         LinkedProductMatchMethod = "Manual";
         CreateProduct = false;
+
+        var retail = marginRetailOverride ??
+                     (product.ProfitMarginRetail == 0m && product.ProfitPercentage > 0m
+                         ? product.ProfitPercentage
+                         : product.ProfitMarginRetail);
+        var wholesale = marginWholesaleOverride ??
+                        (product.HasWholesale || product.ProfitMarginWholesale > 0m
+                            ? product.ProfitMarginWholesale
+                            : retail);
+        MarginRetailOverride = decimal.Round(Math.Max(0m, retail), 2, MidpointRounding.AwayFromZero);
+        MarginWholesaleOverride = decimal.Round(Math.Max(0m, wholesale), 2, MidpointRounding.AwayFromZero);
     }
 
     private void NotifyProductLinkChanged()
@@ -644,14 +677,123 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
 
     partial void OnMarginRetailOverrideChanged(decimal value)
     {
+        if (!_isSyncingMarginText)
+        {
+            SyncMarginText(value, ref _marginRetailText, nameof(MarginRetailText), nameof(HasInvalidMarginRetailInput));
+            HasInvalidMarginRetailInput = false;
+        }
+
         OnPropertyChanged(nameof(SuggestedRetailPriceUSD));
         OnPropertyChanged(nameof(SuggestedRetailPriceBsS));
     }
 
     partial void OnMarginWholesaleOverrideChanged(decimal value)
     {
+        if (!_isSyncingMarginText)
+        {
+            SyncMarginText(value, ref _marginWholesaleText, nameof(MarginWholesaleText), nameof(HasInvalidMarginWholesaleInput));
+            HasInvalidMarginWholesaleInput = false;
+        }
+
         OnPropertyChanged(nameof(SuggestedWholesalePriceUSD));
         OnPropertyChanged(nameof(SuggestedWholesalePriceBsS));
+    }
+
+    private void SyncMarginText(decimal value, ref string backingField, string propertyName, string invalidPropertyName)
+    {
+        var formatted = FormatEditableDecimal(value);
+        if (!string.Equals(backingField, formatted, StringComparison.Ordinal))
+        {
+            backingField = formatted;
+            OnPropertyChanged(propertyName);
+        }
+
+        OnPropertyChanged(invalidPropertyName);
+    }
+
+    /// <summary>8.243: porcentaje de ganancia Detal editable en la grilla (acepta coma o punto).</summary>
+    public string MarginRetailText
+    {
+        get => _marginRetailText;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (string.Equals(_marginRetailText, next, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _marginRetailText = next;
+            OnPropertyChanged();
+            ApplyMarginText(
+                next,
+                value => MarginRetailOverride = value,
+                nameof(MarginRetailOverride),
+                nameof(HasInvalidMarginRetailInput));
+        }
+    }
+
+    /// <summary>8.243: porcentaje de ganancia Mayor editable en la grilla (acepta coma o punto).</summary>
+    public string MarginWholesaleText
+    {
+        get => _marginWholesaleText;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (string.Equals(_marginWholesaleText, next, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _marginWholesaleText = next;
+            OnPropertyChanged();
+            ApplyMarginText(
+                next,
+                value => MarginWholesaleOverride = value,
+                nameof(MarginWholesaleOverride),
+                nameof(HasInvalidMarginWholesaleInput));
+        }
+    }
+
+    private void ApplyMarginText(
+        string raw,
+        Action<decimal> applyValue,
+        string valuePropertyName,
+        string invalidPropertyName)
+    {
+        if (TryParseFlexibleDecimal(raw, out var parsed) && parsed >= 0m && parsed <= 100_000m)
+        {
+            SetInvalidMarginFlag(invalidPropertyName, false);
+            var normalized = decimal.Round(parsed, 2, MidpointRounding.AwayFromZero);
+            _isSyncingMarginText = true;
+            try
+            {
+                applyValue(normalized);
+            }
+            finally
+            {
+                _isSyncingMarginText = false;
+            }
+        }
+        else
+        {
+            SetInvalidMarginFlag(invalidPropertyName, !string.IsNullOrWhiteSpace(raw));
+        }
+    }
+
+    private void SetInvalidMarginFlag(string propertyName, bool value)
+    {
+        if (propertyName == nameof(HasInvalidMarginRetailInput))
+        {
+            if (HasInvalidMarginRetailInput != value)
+            {
+                HasInvalidMarginRetailInput = value;
+            }
+        }
+        else if (HasInvalidMarginWholesaleInput != value)
+        {
+            HasInvalidMarginWholesaleInput = value;
+        }
     }
 
     /// <summary>8.212 (S4): la fila tiene nombre, código de proveedor o código de barras utilizable.</summary>
