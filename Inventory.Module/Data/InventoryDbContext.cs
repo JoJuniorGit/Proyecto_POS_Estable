@@ -153,6 +153,7 @@ public class InventoryDbContext : DbContext
             entity.Property(p => p.IsStockShared).HasDefaultValue(false);
             entity.Property(p => p.HasIndependentPricing).HasDefaultValue(false);
             entity.Property(p => p.ConversionFactor).HasPrecision(18, 4).HasDefaultValue(1.0000m);
+            entity.Property(p => p.UnitsPerPackage).HasPrecision(18, 4);
 
             entity.ToTable(t => {
                 t.HasCheckConstraint("CK_Products_Variant_Flags",

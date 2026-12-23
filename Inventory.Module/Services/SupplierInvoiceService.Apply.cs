@@ -267,6 +267,10 @@ public partial class SupplierInvoiceService
                             throw new KeyNotFoundException($"Product {productId} was not found or has been deleted.");
                         }
 
+                        // 8.250: el C/U confirmado queda asociado globalmente al producto para
+                        // cualquier factura futura, sin depender del proveedor.
+                        product.UnitsPerPackage = line.ConversionFactor;
+
                         // 8.184-T4 (S7): precedencia línea ?? factura — la regla persistida al
                         // resolver la línea contra el catálogo pisa la regla elegida en el confirm.
                         var beforePriceState = ProductPriceVersionWriter.CapturePriceState(product);

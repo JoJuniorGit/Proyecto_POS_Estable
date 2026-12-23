@@ -35,6 +35,8 @@ public class CreateProductDto
     [Range(0, 10000)]
     public decimal ProfitMarginWholesale { get; set; }
 
+    public decimal? UnitsPerPackage { get; set; }
+
     public decimal MinWholesaleQuantity { get; set; } = 6.000m;
     public bool HasWholesale { get; set; }
     public bool IsFractional { get; set; }
@@ -95,6 +97,8 @@ public class UpdateProductDto
 
     [Range(0, 10000)]
     public decimal ProfitMarginWholesale { get; set; }
+
+    public decimal? UnitsPerPackage { get; set; }
 
     public decimal MinWholesaleQuantity { get; set; } = 6.000m;
     public bool HasWholesale { get; set; }

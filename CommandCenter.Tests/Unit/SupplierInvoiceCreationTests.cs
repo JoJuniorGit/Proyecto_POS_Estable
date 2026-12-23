@@ -101,6 +101,7 @@ public class SupplierInvoiceCreationTests
         Assert.Equal(invoice.SupplierId, remembered.SupplierId);
         Assert.Equal(product.Id, remembered.ProductId);
         Assert.Equal(12m, remembered.ConversionFactor);
+        Assert.Equal(12m, product.UnitsPerPackage);
         Assert.Equal(product.Id, Assert.Single(result.Lines).ResolvedProductId);
     }
 

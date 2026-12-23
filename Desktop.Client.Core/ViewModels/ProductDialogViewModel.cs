@@ -128,7 +128,11 @@ public partial class ProductDialogViewModel : ObservableValidator, IDisposable
 
         IsEditMode = product != null;
         DialogTitle = IsEditMode ? "Editar Producto" : "Nuevo Producto";
-        ResultProduct = new CreateProductDto { IsActive = true };
+        ResultProduct = new CreateProductDto
+        {
+            IsActive = true,
+            UnitsPerPackage = product?.UnitsPerPackage
+        };
 
         if (_initialProduct != null)
         {

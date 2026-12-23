@@ -12,6 +12,7 @@ public class ProductDto
     public decimal CostPriceUSD { get; set; }
     public decimal ProfitMarginRetail { get; set; }
     public decimal ProfitMarginWholesale { get; set; }
+    public decimal? UnitsPerPackage { get; set; }
     public decimal MinWholesaleQuantity { get; set; } = 6.000m;
     public bool HasWholesale { get; set; } = false;
     public bool IsFractional { get; set; } = false;

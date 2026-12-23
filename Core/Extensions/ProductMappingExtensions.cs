@@ -26,6 +26,7 @@ public static class ProductMappingExtensions
             CostPriceUSD = canViewCost ? product.CostPriceUSD : 0m,
             ProfitMarginRetail = canViewCost ? product.ProfitMarginRetail : 0m,
             ProfitMarginWholesale = canViewCost ? product.ProfitMarginWholesale : 0m,
+            UnitsPerPackage = product.UnitsPerPackage,
             MinWholesaleQuantity = product.MinWholesaleQuantity,
             HasWholesale = product.HasWholesale,
             IsFractional = product.IsFractional,
@@ -72,6 +73,7 @@ public static class ProductMappingExtensions
             CostPriceUSD = request.CostPriceUSD,
             ProfitMarginRetail = request.ProfitMarginRetail,
             ProfitMarginWholesale = request.ProfitMarginWholesale,
+            UnitsPerPackage = request.UnitsPerPackage,
             MinWholesaleQuantity = request.MinWholesaleQuantity,
             HasWholesale = request.HasWholesale,
             IsFractional = request.IsFractional,
@@ -106,6 +108,7 @@ public static class ProductMappingExtensions
         existing.CostPriceUSD = request.CostPriceUSD;
         existing.ProfitMarginRetail = request.ProfitMarginRetail;
         existing.ProfitMarginWholesale = request.ProfitMarginWholesale;
+        existing.UnitsPerPackage = request.UnitsPerPackage;
         existing.MinWholesaleQuantity = request.MinWholesaleQuantity;
         existing.HasWholesale = request.HasWholesale;
         existing.IsFractional = request.IsFractional;

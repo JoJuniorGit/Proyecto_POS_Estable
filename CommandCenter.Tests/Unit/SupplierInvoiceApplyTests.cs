@@ -67,6 +67,7 @@ public class SupplierInvoiceApplyTests
         var savedProduct = await context.Products.SingleAsync(candidate => candidate.Id == product.Id);
         Assert.Equal(6m, savedProduct.CostPriceUSD);
         Assert.Equal(20m, savedProduct.StockQuantity);
+        Assert.Equal(2m, savedProduct.UnitsPerPackage);
         var movement = await context.StockMovements.SingleAsync();
         Assert.Equal(10m, movement.QuantityChange);
         var persistedLine = await context.SupplierInvoiceLines.SingleAsync(candidate => candidate.Id == line.Id);
@@ -140,6 +141,7 @@ public class SupplierInvoiceApplyTests
         Assert.Equal(invoice.SupplierId, remembered.SupplierId);
         Assert.Equal(product.Id, remembered.ProductId);
         Assert.Equal(12m, remembered.ConversionFactor);
+        Assert.Equal(12m, (await context.Products.SingleAsync(candidate => candidate.Id == product.Id)).UnitsPerPackage);
     }
 
     [Fact]
@@ -169,6 +171,7 @@ public class SupplierInvoiceApplyTests
 
         var remembered = await context.SupplierProductFactors.SingleAsync();
         Assert.Equal(1m, remembered.ConversionFactor);
+        Assert.Equal(1m, (await context.Products.SingleAsync(candidate => candidate.Id == product.Id)).UnitsPerPackage);
     }
 
     [Fact]

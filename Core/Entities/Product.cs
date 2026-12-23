@@ -43,6 +43,12 @@ public class Product : BaseEntity
     [Range(0, 1000, ErrorMessage = "El margen al mayor debe estar entre 0% y 1000%.")]
     public decimal ProfitMarginWholesale { get; set; }
 
+    /// <summary>
+    /// 8.250: C/U (cajas/unidades por paquete) asociado globalmente al producto; null = sin dato
+    /// global (se usa el factor recordado por proveedor o 1).
+    /// </summary>
+    public decimal? UnitsPerPackage { get; set; }
+
     [Range(0, 1000000, ErrorMessage = "La cantidad mínima mayorista no puede ser negativa.")]
     public decimal MinWholesaleQuantity { get; set; } = 6.000m;
 

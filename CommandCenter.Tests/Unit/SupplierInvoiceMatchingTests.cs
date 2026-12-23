@@ -273,6 +273,51 @@ public class SupplierInvoiceMatchingTests
     }
 
     [Fact]
+    public async Task PreviewMatchesAsync_ReturnsProductUnitsPerPackageAcrossSuppliers()
+    {
+        var (service, context, _) = CreateService();
+        var product = CreateProduct("Producto global", "SKU-GLOBAL-CU", 10m);
+        product.UnitsPerPackage = 9m;
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
+
+        var result = await service.PreviewMatchesAsync(new SupplierInvoiceMatchPreviewRequestDto(
+            null,
+            new[] { new StageLineDto(null, "SKU-GLOBAL-CU", "Producto global", 1m, 10m) }));
+
+        var line = Assert.Single(result);
+        Assert.Equal(product.Id, line.ProductId);
+        Assert.Equal(9m, line.ConversionFactor);
+    }
+
+    [Fact]
+    public async Task StageAsync_ProductUnitsPerPackage_OverridesSupplierRememberedFactor()
+    {
+        var (service, context, _) = CreateService();
+        var supplier = await AddSupplierAsync(context);
+        var product = CreateProduct("Producto global", "SKU-GLOBAL-STAGE", 10m);
+        product.UnitsPerPackage = 9m;
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
+        context.SupplierProductFactors.Add(new SupplierProductFactor
+        {
+            SupplierId = supplier.Id,
+            ProductId = product.Id,
+            ConversionFactor = 12m
+        });
+        await context.SaveChangesAsync();
+
+        var result = await StageLineAsync(
+            service,
+            supplier.Id,
+            new StageLineDto(null, "SKU-GLOBAL-STAGE", "Producto global", 1m, 18m));
+
+        Assert.Equal(product.Id, result.ResolvedProductId);
+        Assert.Equal(9m, result.ConversionFactor);
+        Assert.Equal(2m, result.UnitCostUSD);
+    }
+
+    [Fact]
     public async Task PreviewMatchesAsync_WithNullSupplier_StillMatchesByBarcode()
     {
         var (service, context, _) = CreateService();

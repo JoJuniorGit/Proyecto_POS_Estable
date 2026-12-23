@@ -91,6 +91,7 @@ public partial class SupplierInvoiceService
                         CostPriceUSD = 0m,
                         ProfitMarginRetail = 0m,
                         ProfitMarginWholesale = 0m,
+                        UnitsPerPackage = line.ConversionFactor > 0m ? line.ConversionFactor : 1m,
                         PriceUSD = 0m,
                         PriceRetailUSD = 0m,
                         PriceWholesaleUSD = 0m,

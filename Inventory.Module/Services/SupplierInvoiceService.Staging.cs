@@ -61,7 +61,8 @@ public partial class SupplierInvoiceService
                         line,
                         conversionFactorsByProductId.TryGetValue(matchedProduct.Id, out var rememberedProductFactor)
                             ? rememberedProductFactor
-                            : null);
+                            : null,
+                        matchedProduct.UnitsPerPackage);
                     var productUnitCostUsd = Core.Helpers.PricingCalculator.CalculateInvoiceUnitCostUsd(
                         line.UnitCostDocument,
                         factor,
@@ -91,7 +92,7 @@ public partial class SupplierInvoiceService
                                    conversionFactorsByProductId.TryGetValue(match.Product.Id, out var storedFactor)
                 ? storedFactor
                 : (decimal?)null;
-            var inputFactor = ResolveLineConversionFactor(line, rememberedFactor);
+            var inputFactor = ResolveLineConversionFactor(line, rememberedFactor, match.Product?.UnitsPerPackage);
             var unitCostUsd = Core.Helpers.PricingCalculator.CalculateInvoiceUnitCostUsd(
                 line.UnitCostDocument,
                 inputFactor,
@@ -151,11 +152,14 @@ public partial class SupplierInvoiceService
             {
                 var product = matches[index].Product;
                 var (retailMargin, wholesaleMargin) = ResolveEffectiveProductMargins(product);
-                decimal? conversionFactor = product is not null &&
-                                            rememberedFactors.TryGetValue(product.Id, out var rememberedFactor) &&
-                                            rememberedFactor > 0m
-                    ? rememberedFactor
-                    : null;
+                decimal? conversionFactor = product is null
+                    ? null
+                    : product.UnitsPerPackage is > 0m
+                        ? product.UnitsPerPackage
+                        : rememberedFactors.TryGetValue(product.Id, out var rememberedFactor) &&
+                          rememberedFactor > 0m
+                            ? rememberedFactor
+                            : null;
                 return new SupplierInvoiceLineMatchPreviewDto(
                     index,
                     product?.Id,
@@ -207,11 +211,20 @@ public partial class SupplierInvoiceService
     /// es explícito se conserva el recordado (comportamiento previo) y, sin recordado, se usa el
     /// factor extraído de la factura cuando es mayor a 1.
     /// </summary>
-    private static decimal ResolveLineConversionFactor(StageLineDto line, decimal? rememberedFactor)
+    private static decimal ResolveLineConversionFactor(
+        StageLineDto line,
+        decimal? rememberedFactor,
+        decimal? productUnitsPerPackage)
     {
         if (line.ExplicitConversionFactor && line.ConversionFactor is > 0m and <= MaxInvoiceNumericValue)
         {
             return line.ConversionFactor.Value;
+        }
+
+        // 8.250: el C/U global del producto manda sobre cualquier factor recordado por proveedor.
+        if (productUnitsPerPackage is > 0m)
+        {
+            return productUnitsPerPackage.Value;
         }
 
         if (rememberedFactor is > 0m)

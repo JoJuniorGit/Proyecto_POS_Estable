@@ -17,6 +17,7 @@ public static class ProductClientMapping
         CostPriceUSD = source.CostPriceUSD,
         ProfitMarginRetail = source.ProfitMarginRetail,
         ProfitMarginWholesale = source.ProfitMarginWholesale,
+        UnitsPerPackage = source.UnitsPerPackage,
         MinWholesaleQuantity = source.MinWholesaleQuantity,
         HasWholesale = source.HasWholesale,
         IsFractional = source.IsFractional,
@@ -48,6 +49,7 @@ public static class ProductClientMapping
         CostPriceUSD = source.CostPriceUSD,
         ProfitMarginRetail = source.ProfitMarginRetail,
         ProfitMarginWholesale = source.ProfitMarginWholesale,
+        UnitsPerPackage = source.UnitsPerPackage,
         MinWholesaleQuantity = source.MinWholesaleQuantity,
         HasWholesale = source.HasWholesale,
         IsFractional = source.IsFractional,
@@ -83,6 +85,7 @@ public static class ProductClientMapping
         CostPriceUSD = source.CostPriceUSD,
         ProfitMarginRetail = source.ProfitMarginRetail,
         ProfitMarginWholesale = source.ProfitMarginWholesale,
+        UnitsPerPackage = source.UnitsPerPackage,
         MinWholesaleQuantity = source.MinWholesaleQuantity,
         HasWholesale = source.HasWholesale,
         IsFractional = source.IsFractional,
@@ -117,6 +120,7 @@ public static class ProductClientMapping
         target.ProfitMarginRetail = source.ProfitMarginRetail;
         target.ProfitPercentage = source.ProfitMarginRetail;
         target.ProfitMarginWholesale = source.ProfitMarginWholesale;
+        target.UnitsPerPackage = source.UnitsPerPackage;
         target.MinWholesaleQuantity = source.MinWholesaleQuantity;
         target.HasWholesale = source.HasWholesale;
         target.IsFractional = source.IsFractional;

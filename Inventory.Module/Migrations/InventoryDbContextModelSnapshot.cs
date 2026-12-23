@@ -175,6 +175,10 @@ namespace Inventory.Module.Migrations
                         .HasColumnType("numeric(18,4)")
                         .HasDefaultValue(1.0000m);
 
+                    b.Property<decimal?>("UnitsPerPackage")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
                     b.Property<decimal>("Cost")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
