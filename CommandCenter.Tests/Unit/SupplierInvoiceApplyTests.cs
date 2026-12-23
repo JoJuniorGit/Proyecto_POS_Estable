@@ -47,6 +47,35 @@ public class SupplierInvoiceApplyTests
     }
 
     [Fact]
+    public async Task ConfirmAsync_MarginOverridesPersistOnProductAndPreviewAcrossInvoices()
+    {
+        using var context = TestDatabaseFactory.CreateInventoryDbContext();
+        var service = CreateService(context);
+        var product = CreateProduct("GLOBAL-MARGIN-SKU", 4m, 10m, 20m);
+        product.HasWholesale = true;
+        product.ProfitMarginWholesale = 15m;
+        var line = CreateLine(product, 1m, 8m);
+        var invoice = await AddInvoiceAsync(context, line);
+
+        await service.ConfirmAsync(invoice.Id, new ConfirmSupplierInvoiceRequestDto(new[]
+        {
+            new ConfirmLineDto(line.Id, true, 38m, 24m)
+        }));
+
+        var saved = await context.Products.AsNoTracking().SingleAsync(candidate => candidate.Id == product.Id);
+        Assert.Equal(38m, saved.ProfitMarginRetail);
+        Assert.Equal(24m, saved.ProfitMarginWholesale);
+        Assert.Equal(38m, saved.ProfitPercentage);
+        var preview = await service.PreviewMatchesAsync(new SupplierInvoiceMatchPreviewRequestDto(
+            null,
+            new[] { new StageLineDto(null, product.SKU, product.Name, 1m, 8m) }));
+        var match = Assert.Single(preview);
+        Assert.Equal(product.Id, match.ProductId);
+        Assert.Equal(38m, match.OldProfitMarginRetail);
+        Assert.Equal(24m, match.OldProfitMarginWholesale);
+    }
+
+    [Fact]
     public async Task ConfirmAsync_WithConversionFactor_DividesUnitCostAndMultipliesStock()
     {
         // 8.165: producto facturado por caja (P.U. 12 por caja de 2 unidades): el factor divide el

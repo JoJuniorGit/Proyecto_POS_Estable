@@ -273,6 +273,51 @@ public class SupplierInvoiceMatchingTests
     }
 
     [Fact]
+    public async Task PreviewMatchesAsync_WithNullSupplier_ReturnsProductMargins()
+    {
+        var (service, context, _) = CreateService();
+        var product = CreateProduct("Producto con márgenes", "SKU-GLOBAL-MARGIN", 10m);
+        product.HasWholesale = true;
+        product.ProfitMarginRetail = 33m;
+        product.ProfitMarginWholesale = 21m;
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
+
+        var result = await service.PreviewMatchesAsync(new SupplierInvoiceMatchPreviewRequestDto(
+            null,
+            new[] { new StageLineDto(null, "SKU-GLOBAL-MARGIN", "Producto con márgenes", 1m, 10m) }));
+
+        var line = Assert.Single(result);
+        Assert.Equal(product.Id, line.ProductId);
+        Assert.Equal(33m, line.OldProfitMarginRetail);
+        Assert.Equal(21m, line.OldProfitMarginWholesale);
+    }
+
+    [Fact]
+    public async Task StageAsync_UsesProductMarginsRegardlessOfSupplier()
+    {
+        var (service, context, _) = CreateService();
+        var supplier = await AddSupplierAsync(context);
+        var product = CreateProduct("Producto con márgenes", "SKU-GLOBAL-MARGIN-STAGE", 10m);
+        product.HasWholesale = true;
+        product.ProfitMarginRetail = 33m;
+        product.ProfitMarginWholesale = 21m;
+        context.Products.Add(product);
+        await context.SaveChangesAsync();
+
+        var result = await StageLineAsync(
+            service,
+            supplier.Id,
+            new StageLineDto(null, "SKU-GLOBAL-MARGIN-STAGE", "Producto con márgenes", 1m, 10m));
+
+        Assert.Equal(product.Id, result.ResolvedProductId);
+        Assert.Equal(33m, result.MarginRetailOverride);
+        Assert.Equal(21m, result.MarginWholesaleOverride);
+        Assert.Equal(Core.Helpers.PricingCalculator.RoundPriceUp(10m * 1.33m), result.SuggestedRetailPriceUSD);
+        Assert.Equal(Core.Helpers.PricingCalculator.RoundPriceUp(10m * 1.21m), result.SuggestedWholesalePriceUSD);
+    }
+
+    [Fact]
     public async Task PreviewMatchesAsync_ReturnsProductUnitsPerPackageAcrossSuppliers()
     {
         var (service, context, _) = CreateService();

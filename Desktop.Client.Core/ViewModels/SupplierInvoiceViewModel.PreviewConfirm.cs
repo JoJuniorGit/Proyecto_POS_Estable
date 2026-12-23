@@ -279,7 +279,11 @@ public partial class SupplierInvoiceViewModel
                 staged = await _invoiceService.CreateProductFromLineAsync(
                     staged.Id,
                     staged.Lines[index].Id,
-                    new CreateInvoiceProductRequestDto(barcode, productName),
+                    new CreateInvoiceProductRequestDto(
+                        barcode,
+                        productName,
+                        ProfitMarginRetail: previewLine.MarginRetailOverride,
+                        ProfitMarginWholesale: previewLine.MarginWholesaleOverride),
                     cancellationToken);
             }
 

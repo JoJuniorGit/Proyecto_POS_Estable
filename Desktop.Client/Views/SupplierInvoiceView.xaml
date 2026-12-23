@@ -771,7 +771,7 @@
                                                  VerticalContentAlignment="Center"
                                                  Validation.ErrorTemplate="{x:Null}"
                                                  IsEnabled="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}}"
-                                                 ToolTip="Porcentaje de ganancia al detal sobre el costo (acepta coma o punto). Se aplica al confirmar la factura."
+                                                 ToolTip="Porcentaje de ganancia al detal sobre el costo (acepta coma o punto). Se asocia al producto y se aplica al confirmar la factura."
                                                  AutomationProperties.Name="Porcentaje de ganancia al detal" />
                                     </Border>
                                 </StackPanel>
@@ -803,7 +803,7 @@
                                                  VerticalContentAlignment="Center"
                                                  Validation.ErrorTemplate="{x:Null}"
                                                  IsEnabled="{Binding Data.CanMutateCatalog, Source={StaticResource ViewModelProxy}}"
-                                                 ToolTip="Porcentaje de ganancia al mayor sobre el costo (acepta coma o punto). Se aplica al confirmar la factura."
+                                                 ToolTip="Porcentaje de ganancia al mayor sobre el costo (acepta coma o punto). Se asocia al producto y se aplica al confirmar la factura."
                                                  AutomationProperties.Name="Porcentaje de ganancia al mayor" />
                                     </Border>
                                 </StackPanel>

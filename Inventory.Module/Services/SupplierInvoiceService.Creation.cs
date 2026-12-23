@@ -70,6 +70,24 @@ public partial class SupplierInvoiceService
                     throw new ArgumentException("The product name cannot exceed 100 characters.");
                 }
 
+                // 8.251: márgenes zero-trust; se asocian al producto igual que el C/U.
+                if (request.ProfitMarginRetail is < 0m or > MaxMarginOverrideValue ||
+                    request.ProfitMarginWholesale is < 0m or > MaxMarginOverrideValue)
+                {
+                    throw new ArgumentException("The product profit margins are invalid.", nameof(request));
+                }
+
+                var retailMargin = request.ProfitMarginRetail ?? line.MarginRetailOverride ?? 0m;
+                var wholesaleMargin = request.ProfitMarginWholesale
+                    ?? line.MarginWholesaleOverride
+                    ?? retailMargin;
+                if (wholesaleMargin > retailMargin)
+                {
+                    throw new ArgumentException(
+                        "The wholesale profit margin cannot exceed the retail profit margin.",
+                        nameof(request));
+                }
+
                 if (wasResolved)
                 {
                     // 8.175-S5: se valida y reconcilia el grupo previo antes de crear; una
@@ -81,23 +99,23 @@ public partial class SupplierInvoiceService
                     ? barcode
                     : await ResolveFallbackSkuAsync(line, invoice.Id, cancellationToken);
 
-                // 8.146-D5: creación de identidad únicamente; costo, márgenes, precios y stock
-                // se aplican solo en confirm (el producto nace en cero).
+                // 8.146-D5 + 8.249/8.251: al crear desde una línea se persisten C/U y ganancias
+                // ingresadas en el producto; costo, precios y stock se aplican solo en confirm.
                 var created = await _productManagementService.CreateProductFromDtoAsync(
                     new CreateProductDto
                     {
                         Name = name,
                         SKU = sku,
                         CostPriceUSD = 0m,
-                        ProfitMarginRetail = 0m,
-                        ProfitMarginWholesale = 0m,
+                        ProfitMarginRetail = retailMargin,
+                        ProfitMarginWholesale = wholesaleMargin,
                         UnitsPerPackage = line.ConversionFactor > 0m ? line.ConversionFactor : 1m,
                         PriceUSD = 0m,
                         PriceRetailUSD = 0m,
                         PriceWholesaleUSD = 0m,
                         PriceBsS = 0m,
                         StockQuantity = 0m,
-                        HasWholesale = false,
+                        HasWholesale = wholesaleMargin != retailMargin,
                         IsActive = true
                     },
                     cancellationToken);
@@ -146,8 +164,6 @@ public partial class SupplierInvoiceService
                 line.OldProfitMarginWholesale = 0m;
                 line.OldStockQuantity = 0m;
 
-                var retailMargin = line.MarginRetailOverride ?? 0m;
-                var wholesaleMargin = line.MarginWholesaleOverride ?? line.MarginRetailOverride ?? 0m;
                 line.SuggestedRetailPriceUSD = PricingCalculator.RoundPriceUp(
                     line.UnitCostUSD * (1m + retailMargin / 100m));
                 line.SuggestedWholesalePriceUSD = PricingCalculator.RoundPriceUp(

@@ -99,7 +99,11 @@ public sealed record CreateInvoiceProductRequestDto(
     string Name,
     // 8.175-S5: filas 1:N del vínculo previo que el cliente reemplaza al re-resolver la línea.
     // Vacío/null = resolución simple sin absorción de filas existentes.
-    IReadOnlyList<int>? ReplacedLineIds = null);
+    IReadOnlyList<int>? ReplacedLineIds = null,
+    // 8.251: ganancias (Detal/Mayor) ingresadas en la línea; se asocian al producto creado
+    // (el C/U ya viaja en la línea staged). null = usar las de la línea o 0.
+    decimal? ProfitMarginRetail = null,
+    decimal? ProfitMarginWholesale = null);
 
 public sealed record LinkedProductMarginOverrideDto(
     int ProductId,

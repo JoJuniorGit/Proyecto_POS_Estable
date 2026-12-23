@@ -427,6 +427,8 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         Assert.Equal(102, createRequest.LineId);
         Assert.Equal("Harina nueva", createRequest.Request.Name);
         Assert.Equal("7591234567890", createRequest.Request.Barcode);
+        Assert.Equal(40m, createRequest.Request.ProfitMarginRetail);
+        Assert.Equal(35m, createRequest.Request.ProfitMarginWholesale);
 
         var confirmRequest = Assert.Single(service.ConfirmRequests);
         Assert.Equal(42, confirmRequest.InvoiceId);

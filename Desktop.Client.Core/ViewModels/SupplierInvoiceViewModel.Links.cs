@@ -187,7 +187,9 @@ public partial class SupplierInvoiceViewModel
                     new CreateInvoiceProductRequestDto(
                         barcode,
                         productName,
-                        replacedLineIds.Length > 0 ? replacedLineIds : null),
+                        replacedLineIds.Length > 0 ? replacedLineIds : null,
+                        ProfitMarginRetail: anchor.MarginRetailOverride,
+                        ProfitMarginWholesale: anchor.MarginWholesaleOverride),
                     cancellationToken);
                 LoadStagedInvoice(updatedInvoice);
                 PreserveUneditedLineEdits(previousLinesById, editedLineIds);

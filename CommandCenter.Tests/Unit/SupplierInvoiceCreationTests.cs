@@ -20,7 +20,7 @@ public class SupplierInvoiceCreationTests
     private const string LongNameMessage = "The product name cannot exceed 100 characters.";
 
     [Fact]
-    public async Task CreateProductFromLineAsync_CreatesIdentityOnlyProductResolvesLineAndPersistsAlias()
+    public async Task CreateProductFromLineAsync_PersistsLineMarginsResolvesLineAndPersistsAlias()
     {
         var (service, context) = CreateService();
         var invoice = await AddInvoiceAsync(
@@ -44,8 +44,9 @@ public class SupplierInvoiceCreationTests
         Assert.Equal(ValidBarcode, product.SKU);
         Assert.Equal("Harina P.A.N. 1kg", product.Name);
         Assert.Equal(0m, product.CostPriceUSD);
-        Assert.Equal(0m, product.ProfitMarginRetail);
-        Assert.Equal(0m, product.ProfitMarginWholesale);
+        Assert.Equal(30m, product.ProfitMarginRetail);
+        Assert.Equal(30m, product.ProfitMarginWholesale);
+        Assert.Equal(30m, product.ProfitPercentage);
         Assert.Equal(0m, product.PriceUSD);
         Assert.Equal(0m, product.PriceRetailUSD);
         Assert.Equal(0m, product.PriceWholesaleUSD);
@@ -103,6 +104,73 @@ public class SupplierInvoiceCreationTests
         Assert.Equal(12m, remembered.ConversionFactor);
         Assert.Equal(12m, product.UnitsPerPackage);
         Assert.Equal(product.Id, Assert.Single(result.Lines).ResolvedProductId);
+    }
+
+    [Fact]
+    public async Task CreateProductFromLineAsync_ExplicitRequestMargins_OverrideLineAndPersistOnProduct()
+    {
+        var (service, context) = CreateService();
+        var invoice = await AddInvoiceAsync(
+            context,
+            CurrencyCodes.Usd,
+            1m,
+            CreateLine(quantity: 1m, unitCostUsd: 10m, marginRetailOverride: 30m));
+        var line = Assert.Single(invoice.Lines);
+
+        var result = await service.CreateProductFromLineAsync(
+            invoice.Id,
+            line.Id,
+            new CreateInvoiceProductRequestDto(
+                "",
+                "Producto con ganancia",
+                ProfitMarginRetail: 42.5m,
+                ProfitMarginWholesale: 27.5m));
+
+        var product = await context.Products.AsNoTracking().SingleAsync();
+        Assert.Equal(42.5m, product.ProfitMarginRetail);
+        Assert.Equal(27.5m, product.ProfitMarginWholesale);
+        Assert.Equal(42.5m, product.ProfitPercentage);
+        Assert.True(product.HasWholesale);
+        Assert.Equal(0m, product.CostPriceUSD);
+        Assert.Equal(0m, product.PriceRetailUSD);
+        var resultLine = Assert.Single(result.Lines);
+        Assert.Equal(
+            PricingCalculator.RoundPriceUp(10m * 1.425m),
+            resultLine.SuggestedRetailPriceUSD);
+        Assert.Equal(
+            PricingCalculator.RoundPriceUp(10m * 1.275m),
+            resultLine.SuggestedWholesalePriceUSD);
+    }
+
+    [Theory]
+    [InlineData(-1, 10)]
+    [InlineData(10, -1)]
+    [InlineData(100001, 10)]
+    [InlineData(10, 100001)]
+    [InlineData(10, 20)]
+    public async Task CreateProductFromLineAsync_RejectsInvalidMarginsWithoutSideEffects(decimal retail, decimal wholesale)
+    {
+        var (service, context) = CreateService();
+        var invoice = await AddInvoiceAsync(context, CurrencyCodes.Usd, 1m, CreateLine());
+        var line = Assert.Single(invoice.Lines);
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() => service.CreateProductFromLineAsync(
+            invoice.Id,
+            line.Id,
+            new CreateInvoiceProductRequestDto(
+                "",
+                "Producto inválido",
+                ProfitMarginRetail: retail,
+                ProfitMarginWholesale: wholesale)));
+
+        Assert.Contains(
+            retail < 0m || retail > 100000m || wholesale < 0m || wholesale > 100000m
+                ? "The product profit margins are invalid."
+                : "The wholesale profit margin cannot exceed the retail profit margin.",
+            exception.Message);
+        Assert.Empty(await context.Products.AsNoTracking().ToListAsync());
+        var savedLine = await context.SupplierInvoiceLines.AsNoTracking().SingleAsync(candidate => candidate.Id == line.Id);
+        Assert.Null(savedLine.ResolvedProductId);
     }
 
     [Theory]

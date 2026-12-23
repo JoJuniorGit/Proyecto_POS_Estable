@@ -334,7 +334,11 @@ public partial class SupplierInvoiceViewModel
                 var updatedInvoice = await _invoiceService.CreateProductFromLineAsync(
                     StagedInvoice.Id,
                     line.LineId,
-                    new CreateInvoiceProductRequestDto(barcode, productName),
+                    new CreateInvoiceProductRequestDto(
+                        barcode,
+                        productName,
+                        ProfitMarginRetail: line.MarginRetailOverride,
+                        ProfitMarginWholesale: line.MarginWholesaleOverride),
                     cancellationToken);
                 LoadStagedInvoice(updatedInvoice);
                 foreach (var reloadedLine in Lines)

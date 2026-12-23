@@ -673,6 +673,8 @@ public sealed class SupplierInvoiceClientTests
         Assert.NotNull(captured);
         Assert.Equal("7591234567890", captured!.Barcode);
         Assert.Equal("Harina P.A.N. 1kg", captured.Name);
+        Assert.Equal(20m, captured.ProfitMarginRetail);
+        Assert.Equal(10m, captured.ProfitMarginWholesale);
         var line = Assert.Single(viewModel.Lines);
         Assert.True(line.CanApprove);
         Assert.False(line.CanCreateProduct);
