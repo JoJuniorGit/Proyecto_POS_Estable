@@ -327,6 +327,15 @@ public partial class SupplierInvoiceViewModel
         {
             IsEditorEnabled = true
         };
+        if (viewModel.IsLocalPreviewLine &&
+            source.ResolvedProductId is null &&
+            source.MarginRetailOverride is null &&
+            source.MarginWholesaleOverride is null)
+        {
+            viewModel.MarginRetailOverride = _defaultProfitMarginPercent;
+            viewModel.MarginWholesaleOverride = _defaultProfitMarginPercent;
+        }
+
         viewModel.PropertyChanged += OnLinePropertyChanged;
         return viewModel;
     }

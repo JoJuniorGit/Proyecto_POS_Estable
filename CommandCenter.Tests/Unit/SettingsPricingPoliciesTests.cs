@@ -60,6 +60,7 @@ public class SettingsPricingPoliciesTests
         Assert.Equal(RoundingRuleType.ExactMath, dto.UsdRoundingRule);
         Assert.Equal(RoundingRuleType.ExactMath, dto.CashBsRoundingRule);
         Assert.True(dto.EnforceMinimumMarginFloor);
+        Assert.Equal(30m, dto.DefaultProfitMarginPercent);
     }
 
     [Fact]
@@ -69,6 +70,7 @@ public class SettingsPricingPoliciesTests
         await SeedSettingAsync(db, SettingKeys.Pricing.DefaultUsdRoundingRule, "UsdPsychological");
         await SeedSettingAsync(db, SettingKeys.Pricing.DefaultCashBsRoundingRule, "VesCashFriendlyStep5");
         await SeedSettingAsync(db, SettingKeys.Pricing.DefaultEnforceMinimumMarginFloor, "False");
+        await SeedSettingAsync(db, SettingKeys.Pricing.DefaultProfitMarginPercent, "37.5");
         var controller = CreateController(db, canMutateSettings: true);
 
         var result = await controller.GetPricingPoliciesAsync();
@@ -78,6 +80,24 @@ public class SettingsPricingPoliciesTests
         Assert.Equal(RoundingRuleType.UsdPsychological, dto.UsdRoundingRule);
         Assert.Equal(RoundingRuleType.VesCashFriendlyStep5, dto.CashBsRoundingRule);
         Assert.False(dto.EnforceMinimumMarginFloor);
+        Assert.Equal(37.5m, dto.DefaultProfitMarginPercent);
+    }
+
+    [Theory]
+    [InlineData("not-a-number")]
+    [InlineData("-1")]
+    [InlineData("100001")]
+    public async Task GetPricingPolicies_WithInvalidMarginSetting_FallsBackTo30(string stored)
+    {
+        using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
+        await SeedSettingAsync(db, SettingKeys.Pricing.DefaultProfitMarginPercent, stored);
+        var controller = CreateController(db, canMutateSettings: true);
+
+        var result = await controller.GetPricingPoliciesAsync();
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var dto = Assert.IsType<PricingPoliciesDto>(ok.Value);
+        Assert.Equal(30m, dto.DefaultProfitMarginPercent);
     }
 
     [Theory]
@@ -115,7 +135,8 @@ public class SettingsPricingPoliciesTests
         {
             UsdRoundingRule = RoundingRuleType.UsdPsychological,
             CashBsRoundingRule = RoundingRuleType.VesCashFriendlyStep10,
-            EnforceMinimumMarginFloor = false
+            EnforceMinimumMarginFloor = false,
+            DefaultProfitMarginPercent = 25.5m
         });
 
         var ok = Assert.IsType<OkObjectResult>(result);
@@ -123,6 +144,7 @@ public class SettingsPricingPoliciesTests
         Assert.Equal(RoundingRuleType.UsdPsychological, dto.UsdRoundingRule);
         Assert.Equal(RoundingRuleType.VesCashFriendlyStep10, dto.CashBsRoundingRule);
         Assert.False(dto.EnforceMinimumMarginFloor);
+        Assert.Equal(25.5m, dto.DefaultProfitMarginPercent);
 
         // Storage por NOMBRE de enum y bool canónico ("True"/"False").
         Assert.Equal("UsdPsychological", await db.SystemSettings
@@ -133,6 +155,9 @@ public class SettingsPricingPoliciesTests
             .Select(s => s.Value).SingleAsync());
         Assert.Equal("False", await db.SystemSettings
             .Where(s => s.Key == SettingKeys.Pricing.DefaultEnforceMinimumMarginFloor)
+            .Select(s => s.Value).SingleAsync());
+        Assert.Equal("25.5", await db.SystemSettings
+            .Where(s => s.Key == SettingKeys.Pricing.DefaultProfitMarginPercent)
             .Select(s => s.Value).SingleAsync());
     }
 
@@ -146,7 +171,8 @@ public class SettingsPricingPoliciesTests
         {
             UsdRoundingRule = RoundingRuleType.ExactMath,
             CashBsRoundingRule = RoundingRuleType.VesCashFriendlyInteger,
-            EnforceMinimumMarginFloor = true
+            EnforceMinimumMarginFloor = true,
+            DefaultProfitMarginPercent = 42.75m
         });
 
         var result = await controller.GetPricingPoliciesAsync();
@@ -156,6 +182,27 @@ public class SettingsPricingPoliciesTests
         Assert.Equal(RoundingRuleType.ExactMath, dto.UsdRoundingRule);
         Assert.Equal(RoundingRuleType.VesCashFriendlyInteger, dto.CashBsRoundingRule);
         Assert.True(dto.EnforceMinimumMarginFloor);
+        Assert.Equal(42.75m, dto.DefaultProfitMarginPercent);
+    }
+
+    [Theory]
+    [InlineData(-0.01)]
+    [InlineData(100000.01)]
+    public async Task SetPricingPolicies_InvalidDefaultMargin_ReturnsBadRequestAndPersistsNothing(double invalidMargin)
+    {
+        using var db = CreateInMemoryDb(Guid.NewGuid().ToString());
+        var controller = CreateController(db, canMutateSettings: true);
+
+        var result = await controller.SetPricingPoliciesAsync(new PricingPoliciesDto
+        {
+            UsdRoundingRule = RoundingRuleType.ExactMath,
+            CashBsRoundingRule = RoundingRuleType.ExactMath,
+            EnforceMinimumMarginFloor = true,
+            DefaultProfitMarginPercent = (decimal)invalidMargin
+        });
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.False(await db.SystemSettings.AnyAsync());
     }
 
     [Theory]

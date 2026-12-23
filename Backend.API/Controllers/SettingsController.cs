@@ -279,12 +279,23 @@ public class SettingsController : ControllerBase
 
         var floorValue = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Pricing.DefaultEnforceMinimumMarginFloor);
         var enforceFloor = !bool.TryParse(floorValue, out var parsedFloor) || parsedFloor;
+        var marginValue = await _settingsService.GetSettingAsync(Core.Constants.SettingKeys.Pricing.DefaultProfitMarginPercent);
+        var defaultMargin = decimal.TryParse(
+                                marginValue,
+                                NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                                CultureInfo.InvariantCulture,
+                                out var parsedMargin) &&
+                            parsedMargin >= 0m &&
+                            parsedMargin <= PricingPoliciesDto.MaxProfitMarginPercent
+            ? parsedMargin
+            : PricingPoliciesDto.DefaultProfitMarginFallback;
 
         return Ok(new PricingPoliciesDto
         {
             UsdRoundingRule = usdRule,
             CashBsRoundingRule = cashRule,
-            EnforceMinimumMarginFloor = enforceFloor
+            EnforceMinimumMarginFloor = enforceFloor,
+            DefaultProfitMarginPercent = defaultMargin
         });
     }
 
@@ -305,15 +316,25 @@ public class SettingsController : ControllerBase
             return this.ApiBadRequest("Las reglas de redondeo deben ser valores válidos del contrato de políticas de precios.");
         }
 
+        if (request.DefaultProfitMarginPercent < 0m ||
+            request.DefaultProfitMarginPercent > PricingPoliciesDto.MaxProfitMarginPercent)
+        {
+            return this.ApiBadRequest("La ganancia por defecto debe estar entre 0 y 100000.");
+        }
+
         await _settingsService.SetSettingAsync(Core.Constants.SettingKeys.Pricing.DefaultUsdRoundingRule, request.UsdRoundingRule.ToString());
         await _settingsService.SetSettingAsync(Core.Constants.SettingKeys.Pricing.DefaultCashBsRoundingRule, request.CashBsRoundingRule.ToString());
         await _settingsService.SetSettingAsync(Core.Constants.SettingKeys.Pricing.DefaultEnforceMinimumMarginFloor, request.EnforceMinimumMarginFloor.ToString());
+        await _settingsService.SetSettingAsync(
+            Core.Constants.SettingKeys.Pricing.DefaultProfitMarginPercent,
+            request.DefaultProfitMarginPercent.ToString(CultureInfo.InvariantCulture));
 
         return Ok(new PricingPoliciesDto
         {
             UsdRoundingRule = request.UsdRoundingRule,
             CashBsRoundingRule = request.CashBsRoundingRule,
-            EnforceMinimumMarginFloor = request.EnforceMinimumMarginFloor
+            EnforceMinimumMarginFloor = request.EnforceMinimumMarginFloor,
+            DefaultProfitMarginPercent = request.DefaultProfitMarginPercent
         });
     }
 

@@ -551,11 +551,15 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
             LinkedProductOldCostUsd = match.OldCostPriceUSD;
             LinkedProductOldStockQuantity = match.OldStockQuantity;
             LinkedProductMatchMethod = match.MatchMethod;
-            MarginRetailOverride = decimal.Round(Math.Max(0m, match.OldProfitMarginRetail ?? 0m), 2, MidpointRounding.AwayFromZero);
-            MarginWholesaleOverride = decimal.Round(
-                Math.Max(0m, match.OldProfitMarginWholesale ?? match.OldProfitMarginRetail ?? 0m),
-                2,
-                MidpointRounding.AwayFromZero);
+            if (match.OldProfitMarginRetail is not null || match.OldProfitMarginWholesale is not null)
+            {
+                MarginRetailOverride = decimal.Round(Math.Max(0m, match.OldProfitMarginRetail ?? 0m), 2, MidpointRounding.AwayFromZero);
+                MarginWholesaleOverride = decimal.Round(
+                    Math.Max(0m, match.OldProfitMarginWholesale ?? match.OldProfitMarginRetail ?? 0m),
+                    2,
+                    MidpointRounding.AwayFromZero);
+            }
+
             CreateProduct = false;
             return;
         }
@@ -566,8 +570,6 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
         LinkedProductOldCostUsd = null;
         LinkedProductOldStockQuantity = null;
         LinkedProductMatchMethod = match.MatchMethod;
-        MarginRetailOverride = 0m;
-        MarginWholesaleOverride = 0m;
         CreateProduct = true;
     }
 

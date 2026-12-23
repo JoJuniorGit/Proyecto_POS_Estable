@@ -119,6 +119,8 @@ public partial class SupplierInvoiceViewModel
                 line.EditName = dialogViewModel.Name.Trim();
                 line.EditBarcode = dialogViewModel.Barcode.Trim();
                 line.CreateProduct = true;
+                line.MarginRetailOverride = _defaultProfitMarginPercent;
+                line.MarginWholesaleOverride = _defaultProfitMarginPercent;
                 StatusMessage = $"Se creará el producto '{dialogViewModel.Name.Trim()}' al confirmar la factura.";
             }
         }

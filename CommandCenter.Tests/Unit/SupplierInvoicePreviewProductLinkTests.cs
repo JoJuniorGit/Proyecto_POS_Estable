@@ -87,6 +87,78 @@ public sealed class SupplierInvoicePreviewProductLinkTests
     }
 
     [Fact]
+    public async Task ScanOcrFileAsync_UnmatchedAndManualLines_DefaultMarginTo30Percent()
+    {
+        var service = new FakeSupplierInvoiceService
+        {
+            OcrResult = new OcrExtractionResultDto(
+                new[]
+                {
+                    new OcrExtractedLineDto(null, null, "Producto sin match 1", 1m, 5m, 90m, 80m, 70m),
+                    new OcrExtractedLineDto(null, null, "Producto sin match 2", 2m, 6m, 90m, 80m, 70m)
+                },
+                "J-12345678-9",
+                "Proveedor Uno",
+                null),
+            PreviewMatches = new[]
+            {
+                new SupplierInvoiceLineMatchPreviewDto(0, null, null, null, null, null, "None"),
+                new SupplierInvoiceLineMatchPreviewDto(1, null, null, null, null, null, "None")
+            }
+        };
+        var viewModel = CreateViewModel(service);
+        viewModel.Suppliers.Add(new SupplierSummaryDto(5, "J-12345678-9", "Proveedor Uno", null));
+
+        await viewModel.ScanOcrFileAsync(OcrFilePath);
+        viewModel.AddManualLineCommand.Execute(null);
+
+        Assert.Equal(3, viewModel.Lines.Count);
+        Assert.All(viewModel.Lines, line =>
+        {
+            Assert.Equal(30m, line.MarginRetailOverride);
+            Assert.Equal(30m, line.MarginWholesaleOverride);
+            Assert.Equal("30", line.MarginRetailText);
+            Assert.Equal("30", line.MarginWholesaleText);
+        });
+    }
+
+    [Fact]
+    public async Task ScanOcrFileAsync_UsesConfiguredDefaultMargin_AndMatchedProductKeepsItsMargins()
+    {
+        var service = new FakeSupplierInvoiceService
+        {
+            OcrResult = new OcrExtractionResultDto(
+                new[]
+                {
+                    new OcrExtractedLineDto(null, null, "Café", 1m, 8m, 90m, 80m, 70m),
+                    new OcrExtractedLineDto(null, null, "Nuevo", 1m, 5m, 90m, 80m, 70m)
+                },
+                "J-12345678-9",
+                "Proveedor Uno",
+                null),
+            PreviewMatches = new[]
+            {
+                new SupplierInvoiceLineMatchPreviewDto(0, 10, "Café Molido", "SKU-10", 8m, 5m, "Barcode", 32m, 26m),
+                new SupplierInvoiceLineMatchPreviewDto(1, null, null, null, null, null, "None")
+            }
+        };
+        var settings = new Mock<ISettingsService>();
+        settings.Setup(item => item.GetPricingPoliciesAsync())
+            .ReturnsAsync(new PricingPoliciesDto { DefaultProfitMarginPercent = 27.5m });
+        var viewModel = CreateViewModel(service, settingsService: settings.Object);
+        await viewModel.PricingPoliciesLoadTask;
+        viewModel.Suppliers.Add(new SupplierSummaryDto(5, "J-12345678-9", "Proveedor Uno", null));
+
+        await viewModel.ScanOcrFileAsync(OcrFilePath);
+
+        Assert.Equal(32m, viewModel.Lines[0].MarginRetailOverride);
+        Assert.Equal(26m, viewModel.Lines[0].MarginWholesaleOverride);
+        Assert.Equal(27.5m, viewModel.Lines[1].MarginRetailOverride);
+        Assert.Equal(27.5m, viewModel.Lines[1].MarginWholesaleOverride);
+        Assert.Equal("27.5", viewModel.Lines[1].MarginRetailText);
+    }
+
+    [Fact]
     public async Task ChangeLinkedProductCommand_LinkExistingProduct_UpdatesPreviewLine()
     {
         var service = new FakeSupplierInvoiceService
@@ -177,6 +249,8 @@ public sealed class SupplierInvoicePreviewProductLinkTests
         Assert.Equal("Producto Nuevo", line.EditName);
         Assert.Equal("7591234567890", line.EditBarcode);
         Assert.False(line.ShowProductLink);
+        Assert.Equal(30m, line.MarginRetailOverride);
+        Assert.Equal(30m, line.MarginWholesaleOverride);
     }
 
     [Fact]
@@ -401,7 +475,8 @@ public sealed class SupplierInvoicePreviewProductLinkTests
 
     private static SupplierInvoiceViewModel CreateViewModel(
         ClientSupplierInvoiceService invoiceService,
-        IDialogService? dialogService = null)
+        IDialogService? dialogService = null,
+        ISettingsService? settingsService = null)
     {
         var userSession = new UserSession();
         userSession.SetUser(new UserDto { Id = 1, Name = "Manager", Role = UserRole.Manager });
@@ -412,7 +487,8 @@ public sealed class SupplierInvoicePreviewProductLinkTests
             userSession,
             dialogService ?? Mock.Of<IDialogService>(),
             Mock.Of<IFilePickerDialog>(),
-            exchangeRates.Object);
+            exchangeRates.Object,
+            settingsService);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

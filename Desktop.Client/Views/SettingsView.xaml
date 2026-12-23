@@ -311,6 +311,40 @@
                                                           AutomationProperties.AutomationId="Settings_CashRoundingCombo"/>
                                             </Border>
                                         </StackPanel>
+                                        <StackPanel Grid.Column="3" Margin="4,0,0,0">
+                                            <TextBlock Style="{StaticResource SettingsFormLabelStyle}" Text="Ganancia por defecto (%)"/>
+                                            <Border HorizontalAlignment="Left" Width="170" Background="White" BorderThickness="1" CornerRadius="8" Padding="2">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="BorderBrush" Value="#CBD5E1"/>
+                                                        <Style.Triggers>
+                                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                                <Setter Property="BorderBrush" Value="#6D28D9"/>
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding HasInvalidDefaultProfitMarginInput}" Value="True">
+                                                                <Setter Property="BorderBrush" Value="#DC2626"/>
+                                                                <Setter Property="Background" Value="#FEF2F2"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBox Text="{Binding DefaultProfitMarginText, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                         BorderThickness="0"
+                                                         Background="Transparent"
+                                                         Padding="8,6"
+                                                         HorizontalContentAlignment="Right"
+                                                         Validation.ErrorTemplate="{x:Null}"
+                                                         IsEnabled="{Binding UserSession.CanMutateSettings}"
+                                                         ToolTip="Porcentaje de ganancia por defecto (Detal y Mayor) para líneas nuevas o sin producto. Acepta coma o punto."
+                                                         AutomationProperties.AutomationId="Settings_DefaultProfitMarginInput"
+                                                         AutomationProperties.Name="Ganancia por defecto en porcentaje"/>
+                                            </Border>
+                                            <TextBlock Text="Aplica a líneas nuevas/sin producto (0 a 100000)."
+                                                       Style="{StaticResource SettingsHelperStyle}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                            <TextBlock Text="Valor inválido: use un número entre 0 y 100000."
+                                                       Foreground="#DC2626" FontSize="11" Margin="0,2,0,0"
+                                                       Visibility="{Binding HasInvalidDefaultProfitMarginInput, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                                        </StackPanel>
                                     </Grid>
 
                                     <Border Style="{StaticResource SettingsToggleCardStyle}" Margin="0,16,0,0">

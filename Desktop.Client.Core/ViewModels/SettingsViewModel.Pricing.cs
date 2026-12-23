@@ -6,6 +6,7 @@ using Desktop.Client.Messages;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -81,6 +82,54 @@ public partial class SettingsViewModel
         }
     }
 
+    private decimal _defaultProfitMarginPercent = PricingPoliciesDto.DefaultProfitMarginFallback;
+    private string _defaultProfitMarginText = FormatMarginText(PricingPoliciesDto.DefaultProfitMarginFallback);
+
+    [ObservableProperty]
+    private bool _hasInvalidDefaultProfitMarginInput;
+
+    /// <summary>8.244: porcentaje de ganancia por defecto (Detal y Mayor) para líneas nuevas/sin producto.</summary>
+    public decimal DefaultProfitMarginPercent => _defaultProfitMarginPercent;
+
+    public string DefaultProfitMarginText
+    {
+        get => _defaultProfitMarginText;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (string.Equals(_defaultProfitMarginText, next, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _defaultProfitMarginText = next;
+            OnPropertyChanged();
+            if (SupplierInvoiceLineViewModel.TryParseFlexibleDecimal(next, out var parsed) &&
+                parsed >= 0m &&
+                parsed <= PricingPoliciesDto.MaxProfitMarginPercent)
+            {
+                HasInvalidDefaultProfitMarginInput = false;
+                var normalized = decimal.Round(parsed, 2, MidpointRounding.AwayFromZero);
+                if (_defaultProfitMarginPercent != normalized)
+                {
+                    _defaultProfitMarginPercent = normalized;
+                    OnPropertyChanged(nameof(DefaultProfitMarginPercent));
+                    if (!_isApplyingPricingPolicies)
+                    {
+                        QueuePricingPoliciesSave();
+                    }
+                }
+            }
+            else
+            {
+                HasInvalidDefaultProfitMarginInput = true;
+            }
+        }
+    }
+
+    private static string FormatMarginText(decimal value) =>
+        value.ToString("0.##", CultureInfo.InvariantCulture);
+
     /// <summary>Tarea del último auto-guardado de políticas (awaitable en pruebas).</summary>
     public Task PricingPoliciesSaveTask { get; private set; } = Task.CompletedTask;
 
@@ -120,7 +169,8 @@ public partial class SettingsViewModel
         {
             UsdRoundingRule = SelectedUsdRoundingRule?.Rule ?? RoundingRuleType.ExactMath,
             CashBsRoundingRule = SelectedCashBsRoundingRule?.Rule ?? RoundingRuleType.ExactMath,
-            EnforceMinimumMarginFloor = EnforceMinimumMarginFloor
+            EnforceMinimumMarginFloor = EnforceMinimumMarginFloor,
+            DefaultProfitMarginPercent = DefaultProfitMarginPercent
         };
 
         try
@@ -156,17 +206,32 @@ public partial class SettingsViewModel
     private bool IsCurrentSelection(PricingPoliciesDto policies) =>
         (SelectedUsdRoundingRule?.Rule ?? RoundingRuleType.ExactMath) == policies.UsdRoundingRule
         && (SelectedCashBsRoundingRule?.Rule ?? RoundingRuleType.ExactMath) == policies.CashBsRoundingRule
-        && EnforceMinimumMarginFloor == policies.EnforceMinimumMarginFloor;
+        && EnforceMinimumMarginFloor == policies.EnforceMinimumMarginFloor
+        && DefaultProfitMarginPercent == policies.DefaultProfitMarginPercent;
 
     private void ApplyPricingPolicies(PricingPoliciesDto policies)
     {
+        var normalizedMargin = policies.DefaultProfitMarginPercent is >= 0m and <= PricingPoliciesDto.MaxProfitMarginPercent
+            ? decimal.Round(policies.DefaultProfitMarginPercent, 2, MidpointRounding.AwayFromZero)
+            : PricingPoliciesDto.DefaultProfitMarginFallback;
         _isApplyingPricingPolicies = true;
         try
         {
             SelectedUsdRoundingRule = FindOption(UsdRoundingOptions, policies.UsdRoundingRule);
             SelectedCashBsRoundingRule = FindOption(CashBsRoundingOptions, policies.CashBsRoundingRule);
             EnforceMinimumMarginFloor = policies.EnforceMinimumMarginFloor;
-            _appliedPricingPolicies = policies;
+            _defaultProfitMarginPercent = normalizedMargin;
+            _defaultProfitMarginText = FormatMarginText(normalizedMargin);
+            HasInvalidDefaultProfitMarginInput = false;
+            OnPropertyChanged(nameof(DefaultProfitMarginPercent));
+            OnPropertyChanged(nameof(DefaultProfitMarginText));
+            _appliedPricingPolicies = new PricingPoliciesDto
+            {
+                UsdRoundingRule = policies.UsdRoundingRule,
+                CashBsRoundingRule = policies.CashBsRoundingRule,
+                EnforceMinimumMarginFloor = policies.EnforceMinimumMarginFloor,
+                DefaultProfitMarginPercent = normalizedMargin
+            };
         }
         finally
         {

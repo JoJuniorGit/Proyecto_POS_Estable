@@ -59,7 +59,8 @@ public class SettingsPricingPoliciesViewModelTests
         {
             UsdRoundingRule = RoundingRuleType.UsdPsychological,
             CashBsRoundingRule = RoundingRuleType.VesCashFriendlyStep5,
-            EnforceMinimumMarginFloor = false
+            EnforceMinimumMarginFloor = false,
+            DefaultProfitMarginPercent = 42.5m
         });
         using var vm = CreateViewModel();
 
@@ -68,6 +69,9 @@ public class SettingsPricingPoliciesViewModelTests
         Assert.Equal(RoundingRuleType.UsdPsychological, vm.SelectedUsdRoundingRule?.Rule);
         Assert.Equal(RoundingRuleType.VesCashFriendlyStep5, vm.SelectedCashBsRoundingRule?.Rule);
         Assert.False(vm.EnforceMinimumMarginFloor);
+        Assert.Equal(42.5m, vm.DefaultProfitMarginPercent);
+        Assert.Equal("42.5", vm.DefaultProfitMarginText);
+        Assert.False(vm.HasInvalidDefaultProfitMarginInput);
         _settingsServiceMock.Verify(
             service => service.SetPricingPoliciesAsync(It.IsAny<PricingPoliciesDto>()),
             Times.Never);
@@ -86,6 +90,8 @@ public class SettingsPricingPoliciesViewModelTests
         Assert.Equal(RoundingRuleType.ExactMath, vm.SelectedUsdRoundingRule?.Rule);
         Assert.Equal(RoundingRuleType.ExactMath, vm.SelectedCashBsRoundingRule?.Rule);
         Assert.True(vm.EnforceMinimumMarginFloor);
+        Assert.Equal(30m, vm.DefaultProfitMarginPercent);
+        Assert.Equal("30", vm.DefaultProfitMarginText);
         _dialogServiceMock.Verify(
             d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()),
             Times.Never);
@@ -157,6 +163,58 @@ public class SettingsPricingPoliciesViewModelTests
         Assert.False(_lastSavedPolicies!.EnforceMinimumMarginFloor);
         Assert.Equal(RoundingRuleType.ExactMath, _lastSavedPolicies.UsdRoundingRule);
         Assert.Equal(RoundingRuleType.ExactMath, _lastSavedPolicies.CashBsRoundingRule);
+    }
+
+    [Fact]
+    public async Task ChangingDefaultProfitMargin_AutoSavesWholeBlockWithDecimalComma()
+    {
+        CaptureSaves();
+        using var vm = CreateViewModel();
+        await vm.EnsureLoadedAsync();
+
+        vm.DefaultProfitMarginText = "35,5";
+        await vm.PricingPoliciesSaveTask;
+
+        Assert.Equal(35.5m, vm.DefaultProfitMarginPercent);
+        Assert.False(vm.HasInvalidDefaultProfitMarginInput);
+        Assert.NotNull(_lastSavedPolicies);
+        Assert.Equal(35.5m, _lastSavedPolicies!.DefaultProfitMarginPercent);
+        Assert.Equal(RoundingRuleType.ExactMath, _lastSavedPolicies.UsdRoundingRule);
+        Assert.True(_lastSavedPolicies.EnforceMinimumMarginFloor);
+        Assert.Equal("\u2713 Guardado", vm.PricingPoliciesAutoSaveStatus);
+    }
+
+    [Fact]
+    public async Task InvalidDefaultProfitMargin_DoesNotSaveAndKeepsLastValidValue()
+    {
+        CaptureSaves();
+        using var vm = CreateViewModel();
+        await vm.EnsureLoadedAsync();
+
+        vm.DefaultProfitMarginText = "30";
+        await vm.PricingPoliciesSaveTask;
+        _settingsServiceMock.Invocations.Clear();
+
+        vm.DefaultProfitMarginText = "abc";
+        Assert.True(vm.HasInvalidDefaultProfitMarginInput);
+        Assert.Equal(30m, vm.DefaultProfitMarginPercent);
+
+        vm.DefaultProfitMarginText = "-1";
+        Assert.True(vm.HasInvalidDefaultProfitMarginInput);
+        Assert.Equal(30m, vm.DefaultProfitMarginPercent);
+
+        vm.DefaultProfitMarginText = "100001";
+        Assert.True(vm.HasInvalidDefaultProfitMarginInput);
+        Assert.Equal(30m, vm.DefaultProfitMarginPercent);
+        _settingsServiceMock.Verify(
+            service => service.SetPricingPoliciesAsync(It.IsAny<PricingPoliciesDto>()),
+            Times.Never);
+
+        vm.DefaultProfitMarginText = "40";
+        await vm.PricingPoliciesSaveTask;
+        Assert.False(vm.HasInvalidDefaultProfitMarginInput);
+        Assert.Equal(40m, vm.DefaultProfitMarginPercent);
+        Assert.Equal(40m, _lastSavedPolicies!.DefaultProfitMarginPercent);
     }
 
     [Fact]

@@ -50,6 +50,9 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
     /// </summary>
     private RoundingRuleType _globalUsdRoundingRule = RoundingRuleType.ExactMath;
 
+    /// <summary>8.244: ganancia por defecto (Detal/Mayor) para líneas nuevas o sin producto.</summary>
+    private decimal _defaultProfitMarginPercent = PricingPoliciesDto.DefaultProfitMarginFallback;
+
     /// <summary>Tarea de la lectura de políticas globales al abrir la superficie (awaitable en pruebas).</summary>
     public Task PricingPoliciesLoadTask { get; private set; } = Task.CompletedTask;
 
@@ -374,8 +377,14 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         }
 
         _globalUsdRoundingRule = policies.UsdRoundingRule;
+        _defaultProfitMarginPercent = NormalizeDefaultProfitMargin(policies.DefaultProfitMarginPercent);
         RoundingRule = MapGlobalUsdRoundingRule(policies.UsdRoundingRule);
     }
+
+    private static decimal NormalizeDefaultProfitMargin(decimal value) =>
+        value is >= 0m and <= PricingPoliciesDto.MaxProfitMarginPercent
+            ? decimal.Round(value, 2, MidpointRounding.AwayFromZero)
+            : PricingPoliciesDto.DefaultProfitMarginFallback;
 
     /// <summary>8.184-T4 (S7): el canal USD del confirm solo admite ExactMath o Psicológico; el resto (VES) cae a ExactMath.</summary>
     private static RoundingRuleType MapGlobalUsdRoundingRule(RoundingRuleType rule) =>
@@ -811,6 +820,14 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
                 // 8.147-S5/S6 (T7): las líneas OCR y los productos inexistentes permiten editar sus campos.
                 IsEditorEnabled = IsOcrSource || line.ResolvedProductId is null
             };
+            if (line.ResolvedProductId is null &&
+                line.MarginRetailOverride is null &&
+                line.MarginWholesaleOverride is null)
+            {
+                viewModel.MarginRetailOverride = _defaultProfitMarginPercent;
+                viewModel.MarginWholesaleOverride = _defaultProfitMarginPercent;
+            }
+
             if (effectiveRate != invoice.AppliedRate && effectiveRate > 0m)
             {
                 viewModel.UpdateCurrencyAndRate(invoice.Currency, effectiveRate);

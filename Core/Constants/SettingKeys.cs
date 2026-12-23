@@ -23,6 +23,8 @@ public static class SettingKeys
         public const string DefaultUsdRoundingRule = "Pricing.DefaultUsdRoundingRule";
         public const string DefaultCashBsRoundingRule = "Pricing.DefaultCashBsRoundingRule";
         public const string DefaultEnforceMinimumMarginFloor = "Pricing.DefaultEnforceMinimumMarginFloor";
+        // 8.244: porcentaje de ganancia por defecto para líneas nuevas/sin producto (30 si falta).
+        public const string DefaultProfitMarginPercent = "Pricing.DefaultProfitMarginPercent";
     }
 
     // 8.211-T1 (S2): perfil monetario configurable sobre el almacén key-value existente. El modo se
