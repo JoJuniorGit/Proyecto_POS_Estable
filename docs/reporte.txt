@@ -21802,3 +21802,22 @@ C1. El factor recordado es por proveedor+producto; si el proveedor no esta selec
 C2. Cambiar exige exactamente un producto existente (no crea ni edita margenes); para crear producto se usa la casilla Crear producto y las columnas de ganancia.
 C3. Sin prueba visual automatizada del XAML; cobertura por tests de backend/ViewModel + build/XML.
 Risk: items 3 y 5 (el C/U explicito altera costo/cantidad al confirmar y se persistio hub+Desktop); validado con tests y despliegue; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXLIII - C/U GLOBAL ASOCIADO AL PRODUCTO - 2026-12-23
+
+A. ALCANCE
+A1. Commit 9c7f7dee (feat(8.250)) en V0.20-mobile-remoto; Core, Inventory.Module (incluye migracion), Backend.API, Desktop.Client.Core y tests; sin Mobile/APK, sin push.
+A2. Nuevo campo nullable Product.UnitsPerPackage numeric(18,4) (migracion 20261223230000_AddProductUnitsPerPackage + snapshot) expuesto en ProductDto/CreateProductDto/UpdateProductDto, mapeado en ProductMappingExtensions y ProductClientMapping, preservado por ProductDialogViewModel al editar. Null = sin C/U global.
+A3. Backend facturas: PreviewMatchesAsync devuelve product.UnitsPerPackage (>0) y si es null cae al factor recordado de SupplierProductFactors (no requiere proveedor si el producto ya tiene C/U global); Staging prioriza C/U explicito de linea > UnitsPerPackage global > factor recordado proveedor+producto > factor extraido >1 > 1; ConfirmAsync estampa product.UnitsPerPackage = line.ConversionFactor; CreateProductFromLineAsync crea el producto con UnitsPerPackage = factor de la linea y conserva SupplierProductFactor.
+A4. Con esto el C/U de un producto se reutiliza desde cualquier factura/proveedor una vez guardado en el producto; al editarlo en una factura y confirmar se actualiza el C/U global del producto.
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false). Tests nuevos/actualizados: PreviewMatches devuelve C/U global 9 con supplierId null; Stage usa C/U global 9 sobre recordado 12; ConfirmAsync guarda Product.UnitsPerPackage (2 con factor2, 12 al recordar, 1 al resetear); CreateProductFromLineAsync guarda UnitsPerPackage 12 y SupplierProductFactor. Full: 4955 superados / 67 fallidos (5022; +2 tests vs 8.249; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B2. Hub desplegado no single-file aplicando la migracion al iniciar; PosBackendService Running; /health 200 Healthy/Connected; hashes hub=publish: Inventory.Module 3627CE024D008ED9C45EB632B5D39EE625FFDE682442B4A29A92ABF297203D0E, Core 159024E59567933BDF90379790034D2D18394BE371CCE8E9782512DC299BEA59, Backend.API 8F159B07BE81D2FECE268A752D855424A38AD382F5B82BE98F537F06800B049B; configs protegidas intactas.
+B3. Desktop single-file desplegado con backup Desktop.Client.prev12.exe y hash 1EB484EF48EB06F4D49CC21CBCE60F491DFDD567FA0E55C3CC08A8E91ED0BD4E. Reiniciar Desktop.
+
+C. LIMITES
+C1. ProductDialog no muestra todavia un campo editable de C/U; se administra desde las facturas (al confirmar/crear).
+C2. Los snapshots offline/SQLite de productos no se ampliaron con UnitsPerPackage; el flujo OCR/facturas requiere hub.
+C3. Sin prueba visual automatizada; cobertura por tests backend + build/XML.
+Risk: items 1 y 3 (migracion/columna nueva persistida en productos y cambio de prioridad del C/U en matching/staging/confirm) e item 5 (hub y Desktop desplegados); validado con tests y despliegue; revision nativa RDD no disponible en OpenCode.
