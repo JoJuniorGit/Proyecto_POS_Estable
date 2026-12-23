@@ -21455,3 +21455,117 @@ D. LIMITES
 D1. APK no reconstruido por instruccion del mantenedor (no compilar APK hasta indicacion); el fix es del hub.
 D2. El instalador no se regenero; el script queda corregido para el proximo build.
 Risk: item 5 (binario desplegado) e item 2 (endpoint OCR autenticado); verificacion unitaria + harness; reintento UI pendiente.
+
+ANEXO CXXXI - OCR: ORIENTACION EXIF Y ROTACIONES POR RESULTADO - 2026-12-23
+
+A. ALCANCE
+A1. Commit ba81e2f9 (feat(8.238)) en V0.20-mobile-remoto; solo hub/OCR (Inventory.Module/Services/Ocr + tests). Sin Mobile.Client, sin APK, sin push; opencode.json, capturas y docs/Productos_Plantilla_Importacion.xlsx sin tocar; docs/ejemplos no commiteado.
+A2. EXIF: verificado empiricamente que Cv2.ImDecode (OpenCV 4.13) YA aplica la orientacion EXIF 1-8 (rotaciones 90/180/270 con intercambio de dimensiones y espejos): los tests sinteticos con APP1 EXIF Orientation 2-8 (incluidos 6/8) pasaron contra ad9ec806 sin codigo nuevo. Se fijo con tests (OcrPageDecoderTests) y comentario en ImagePageDecoder; no se re-aplica para evitar doble rotacion. SkiaSharp 4.150.1 confirmada transitiva de PDFtoImage (usada solo por el harness para leer EXIF); no se agrego dependencia. PDF no aplica EXIF.
+A3. Rotaciones por resultado: ImagePreprocessor.RotateQuarterTurns usa Cv2.Rotate (90/180/270 intercambian dimensiones, sin recorte). OcrExtractionService + partial OcrExtractionService.Orientation.cs: si Primary/raw/adaptativo no producen lineas usables, prueba 90/180/270 con la misma escalera (preprocesado/deskew + OCR); elige por lineas usables y, en empate, confianza (promedio de confianzas de campos de lineas usables; sin usables, promedio de confianza de palabras); lineas, RawExtractedText, RIF/proveedor/factura/tasa y PreprocessedPreviewPng salen de la orientacion elegida. Cortocircuito si la orientacion derecha (0) ya da lineas usables. OSD no agregado (no hay osd.traineddata; las rotaciones alcanzan).
+
+B. VERIFICACION
+B1. RED/GREEN: tests-first; OcrExtractionOrientationTests 4 fallos (rotacion 90, mejor orientacion, empate por confianza, tope de intentos) antes de implementar. GREEN: Ocr|Tesseract|SupplierInvoiceOcrReview 201/201 (182 base + 19 nuevos: 9 EXIF 2-8/6/8, 5 RotateQuarterTurns, 5 orientacion). Build Release 0 errores / 0 advertencias (-p:NuGetAudit=false).
+B2. Focal Ocr|Tesseract|SupplierInvoice: 500 superados / 4 fallos (SupplierInvoiceSimilarityBatchPostgresTests, SupplierInvoiceMigrationSmokeTests, SupplierInvoiceApplyIntegrationTests x2; carril PostgreSQL sin TEST_POSTGRES_CONNECTION, linea base). Full: 4906 superados / 67 fallidos (4973; base 4887/67 + 19 tests nuevos, mismos 67 PostgreSQL).
+B3. Harness real no single-file (OcrExtractionService + Tesseract/OpenCV, publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishReadyToRun=false -p:RunAnalyzers=false -p:NuGetAudit=false) sobre 7 JPEG sueltos y 3 del ZIP, antes (ad9ec806) y despues (ba81e2f9). Tesseract sobre manuscrito es best-effort: la vista previa manual editable sigue siendo el camino para corregir.
+B4. Hub desplegado: publish no single-file copiado a C:\Program Files (x86)\Sistema POS Administrador\BackendAPI con robocopy preservando appsettings*.json, secrets.json, nssm.exe, certs, logs, Receipts (appsettings.Production.json, secrets.json y nssm.exe sin cambios en tamano/fecha); hashes de Inventory.Module.dll, Core.dll y Backend.API.dll iguales al publish; PosBackendService Running; /health 200 Healthy/Connected; POST /api/supplier-invoices/ocr-extract sin auth 400.
+
+C. TABLA OBSERVADA (ANTES/DESPUES; tiempos reales del harness)
+| Archivo | Momento | Dimensiones | EXIF | Orient. usada | Líneas totales | Líneas usables | RIF | Proveedor | N° factura | Tasa | Tiempo (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| WhatsApp Image 2026-12-04 at 08.53.17.jpeg | antes | 631x1080 | 1 | 0° | 12 | 12 | J-50264127-0 | Entre Avenidas Motatán Guaicaipuro Calle Domicilio Local | — | — | 1779 |
+| WhatsApp Image 2026-12-04 at 08.53.17.jpeg | después | 631x1080 | 1 | 0° | 12 | 12 | J-50264127-0 | Entre Avenidas Motatán Guaicaipuro Calle Domicilio Local | — | — | 1700 |
+| WhatsApp Image 2026-12-04 at 08.57.26.jpeg | antes | 809x1080 | 1 | 0° | 0 | 0 | — | cobro Este Visa Subtotal Barón Mazda Equtvslentes Eliertas Sobeesats ZeOOPeSS eripivamedas Dirección espress | — | — | 3539 |
+| WhatsApp Image 2026-12-04 at 08.57.26.jpeg | después | 809x1080 | 1 | 270° | 10 | 10 | J-28559011-0 | ava Comercializadora | — | 1 | 14997 |
+| WhatsApp Image 2026-12-04 at 09.17.12.jpeg | antes | 1051x1280 | 1 | 0° | 0 | 0 | — | Sit SECTOR enceño EJE VIAL LOCAL SANTA NicoLns hesboun ANTowo | 0071753 | 8 | 4222 |
+| WhatsApp Image 2026-12-04 at 09.17.12.jpeg | después | 1051x1280 | 1 | 0° | 0 | 0 | — | Sit SECTOR enceño EJE VIAL LOCAL SANTA NicoLns hesboun ANTowo | 0071753 | 8 | 16436 |
+| WhatsApp Image 2026-12-04 at 09.17.53.jpeg | antes | 1079x1280 | 1 | 0° | 0 | 0 | — | LIBRE FORMA | 00064942 | 1 | 3982 |
+| WhatsApp Image 2026-12-04 at 09.17.53.jpeg | después | 1079x1280 | 1 | 90° | 0 | 0 | — | RIE pat CÓDIGO | 00064942 | 1 | 16593 |
+| WhatsApp Image 2026-12-04 at 09.18.45.jpeg | antes | 944x1280 | 1 | 0° | 7 | 7 | — | OLA Solver amv calles Sloan Piso CONTROL | — | — | 552 |
+| WhatsApp Image 2026-12-04 at 09.18.45.jpeg | después | 944x1280 | 1 | 0° | 7 | 7 | — | OLA Solver amv calles Sloan Piso CONTROL | — | — | 551 |
+| WhatsApp Image 2026-12-04 at 09.23.47.jpeg | antes | 879x1280 | 1 | 0° | 0 | 0 | — | cau ARAS | 00044848 | 65 | 3058 |
+| WhatsApp Image 2026-12-04 at 09.23.47.jpeg | después | 879x1280 | 1 | 0° | 0 | 0 | — | cau ARAS | 00044848 | 65 | 11614 |
+| WhatsApp Image 2026-12-04 at 09.29.23.jpeg | antes | 334x1280 | 1 | 0° | 0 | 0 | — | BODEON cHRaRCERTA | — | — | 1895 |
+| WhatsApp Image 2026-12-04 at 09.29.23.jpeg | después | 334x1280 | 1 | 90° | 0 | 0 | — | ZOEK IVA PISO SWING SUNDAE RAZON TOTAL SUBTTL FRIGORIFCO poco Faery EFECTIVO DIOS NAPOLITANO QUILLA DARK ART | — | — | 7695 |
+| WhatsApp Image 2026-12-04 at 09.15.53 (1).jpeg [ZIP] | antes | 1280x822 | 1 | 0° | 11 | 11 | — | CONTROL MERCADEO | — | 35119 | 1572 |
+| WhatsApp Image 2026-12-04 at 09.15.53 (1).jpeg [ZIP] | después | 1280x822 | 1 | 0° | 11 | 11 | — | CONTROL MERCADEO | — | 35119 | 1567 |
+| WhatsApp Image 2026-12-04 at 09.15.53.jpeg [ZIP] | antes | 825x1280 | 1 | 0° | 0 | 0 | — | DIR HOPE RAZON CODIGO TOTAL | — | 916.8891 | 3162 |
+| WhatsApp Image 2026-12-04 at 09.15.53.jpeg [ZIP] | después | 825x1280 | 1 | 270° | 7 | 7 | — | DEL DISTRIBUCIONES SUPER CONTROL | — | — | 11222 |
+| WhatsApp Image 2026-12-04 at 09.15.54.jpeg [ZIP] | antes | 1280x799 | 1 | 0° | 10 | 10 | — | CONTROL MERCADEO | — | 916.6491 | 1637 |
+| WhatsApp Image 2026-12-04 at 09.15.54.jpeg [ZIP] | después | 1280x799 | 1 | 0° | 10 | 10 | — | CONTROL MERCADEO | — | 916.6491 | 1638 |
+
+DETALLE DE LINEAS (DESPUES; nombre / cant / costo / codigo / barcode / confianza Nombre-Cant-Costo)
+- 08.53.17.jpeg (12 lineas, 12 usables, 0°, 1700 ms):
+ 1) nus Rod Simply Fem: | — | 1046 | — | — | 23.2/0/43.6
+ 2) \| a2. Ped | — | 44 | — | — | 53.5/0/64.5
+ 3) \|_O1 \|Hinalbs Sparkling sola late | — | — | — | — | 42.7/0/0
+ 4) 03 \|Gatorocte Tropicot Ret | — | — | — | — | 10.4/0/0
+ 5) \| 03 [Gadorede rfondunasfer | — | 1 | — | — | 40.5/0/45.2
+ 6) Ol [Golden Kola Pet | — | 346.01 | — | — | 64.8/0/53.1
+ 7) \| | — | — | — | — | 86.1/0/0
+ 8) POCOS \| ECO NOWHEACIONE | — | — | — | — | 0/0/0
+ 9) DESCRIPCIÓN: | — | — | — | — | 85.5/0/0
+ 10) eo e | — | — | — | — | 19.8/0/0
+ 11) coe | — | 156 | — | — | 12.8/0/24.5
+ 12) sono” | — | 25 | — | — | 2.0/0/36.9
+- 08.57.26.jpeg (10 lineas, 10 usables, 270° AdaptiveFallback, 14997 ms):
+ 1) ‘sunecesdrssesestsnunesversnetssnoseccnecosnspotteveaveaitt | — | — | — | — | 0/0/0
+ 2) Seal, a EN is eet | 48 | — | — | — | 5.0/52.6/0
+ 3) IORITOS MESA BYES 50 OR | — | — | — | — | 0/0/0
+ 4) RUFFLES SUES HERA] | — | — | — | — | 12.5/0/0
+ 5) JORITOS NEGA GUEST 11455R 72x08) | — | — | — | — | 0/0/0
+ 6) ia ue a igen | 5 | — | — | — | 35.9/65.0/0
+ 7) TE HIGOS | — | — | — | — | 13.4/0/0
+ 8) sie | — | — | — | — | 14.7/0/0
+ 9) PET | — | — | — | — | 37.7/0/0
+ 10) SHEESE TRS IAB | — | 460.14 | — | — | 11.9/0/61.0
+- 09.17.12.jpeg: sin lineas (0 usables, 0°, 16436 ms).
+- 09.17.53.jpeg: sin lineas (0 usables, 90° elegido por confianza de palabras 71.1, 16593 ms).
+- 09.18.45.jpeg (7 lineas, 7 usables, 0°, 551 ms):
+ 1) ES GNTO SLY AIATE DUIZALENTE SMa + BE I9P.09096. SUTILES 0A | — | — | — | — | 0/0/0
+ 2) ME EL TAP EUIENTE GRANDE nate Fay Tes FISCAL ES ERECTO O PERCE | — | — | — | — | 0/0/0
+ 3) ' | — | 188289.36 | — | — | 52.3/0/68.2
+ 4) . sheen | — | — | — | — | 0.7/0/0
+ 5) o o | — | — | — | — | 11.6/0/0
+ 6) “x ES | — | — | — | — | 0/0/0
+ 7) Escaneado con CamScanner | — | — | — | — | 91.2/0/0
+- 09.23.47.jpeg: sin lineas (0 usables, 0°, 11614 ms).
+- 09.29.23.jpeg: sin lineas (0 usables, 90° elegido por confianza de palabras 62.7, 7695 ms).
+- 09.15.53 (1).jpeg [ZIP] (11 lineas, 11 usables, 0°, 1567 ms):
+ 1) 007001 — DESOD SS XTREME N CREMA 6X6X306R | — | 7.5900 | — | — | 11.4/0/83.0
+ 2) 008834 — CEPILLO DENT COLGATE PREMIER 84X£UND | — | 0.9539 | — | — | 46.7/0/73.5
+ 3) 020454 — LIMPIADOR FABULOSO BEBE 12X1LT | — | 3.7782 | — | — | 52.0/0/81.3
+ 4) 024773 — LIMPIADOR FABULESO LAVANDA 6X2LT | — | 7.5450 | — | — | 48.3/0/76.3
+ 5) 036132 DESO SS CARBON ABSORB SPRAY 12X150NL | — | 6.0875 | — | — | 40.1/0/75.8
+ 6) 041935 — JABON D PALMO NEUTRA/BALA 48X1006R | — | 1.5463 | — | — | 44.3/0/95.6
+ 7) “E | — | — | — | — | 38.5/0/0
+ 8) OA33GA — DESOD SS 24/7 15 SPRAY 12X150ML | — | 6.0875 | — | — | 32.5/0/95.8
+ 9) 136708 — CREMA COLGATE NENTA 144X90NL, | — | 1.2553 | — | — | 28.7/0/84.7
+ 10) 300974 — TOALLAS HUNEDAS CHICCO ORIGINAL 24472 | — | 1.4754 | — | — | 44.5/0/69.6
+ 11) 500975 TOALLAS HUMEDAS CHICCO ORIGINAL 20X49 | — | 1.4400 | — | — | 38.4/0/46.3
+- 09.15.53.jpeg [ZIP] (7 lineas, 7 usables, 270°, 11222 ms):
+ 1) OHARPU DRENE PROH SECO MALT 12020000" | — | 20000287995.7600 | O00822— | — | 19.9/0/63.7
+ 2) TOALLA HUMEDA DERIOX IAMZANI 24X4SUND | — | 0.8073 | 018425— | — | 6.6/0/92.7
+ 3) TOALLA HUMEDA DERMOX MANZANI 207AND- - - | — | 9.9681 | 2189726— | — | 28.3/0/66.3
+ 4) TOALLA HIFEDA DERMEX ALOE ¥ 24X48UND | — | 0.8073 | 018927— | — | 25.9/0/90.3
+ 5) TOALLA HIREDA DERE ALOE Y -24X72UND— | — | 0.9881 | 018428. | — | 0/0/60.8
+ 6) LECHE LIQ LA PASTOREA COMPLETA 12 HT | — | 2.1348 | 100001— | — | 0/0/77.2
+ 7) = | — | 750 | — | — | 72.9/0/53.1
+- 09.15.54.jpeg [ZIP] (10 lineas, 10 usables, 0°, 1638 ms):
+ 1) 501084 — TOALLAS HUNEDAS CHICCO ORIGINAL 48X24 | — | 0.6594 | — | — | 49.3/0/62.4
+ 2) 501903 ay SECUREZZA CLASSIC L 24X3UND | — | 2.4079 | — | — | 21.5/0/86.1
+ 3) 504948 PS CHOCOLATE L 24X6X285R | — | 0.00 | — | — | 70.7/0/59.2
+ 4) 997825 INFUSION DULCE SUED MC 12X10 | — | 1.9367 | — | — | 9.2/0/82.2
+ 5) PTIJOZ NECTAR NATULAC MANZANA TBI2XALT | — | 1.4633 | — | — | 26.9/0/77.7
+ 6) PTISOL — NECTAR WATULAC DURAZNO TP BX3X250CC | — | 1.8925 | — | — | 58.4/0/88.6
+ 7) PT1502 NECTAR NATULAC MANZANA TP 8X3X250CC | — | 1.8925 | — | — | 57.2/0/94.4
+ 8) PTISOS NECTAR NATULAC PERA TP 8X32250CC | — | 1.8925 | — | — | 13.3/0/82.6
+ 9) 100358 — CREMA COLGATE TRIPLE A 72K150HL | — | 2.0225 | — | — | 43.0/0/93.0
+ 10) X05258 — DESOD SS 24/7 X5 ROLL-ON 12XS0ML | — | 2.7958 | — | — | 42.5/0/94.4
+
+E. RESUMEN Y LIMITES
+E1. Antes daban 0 usables: 08.57.26 -> 10 usables (270°), ZIP 09.15.53 -> 7 usables (270°). Las otras 4 sin usables siguen en 0: 09.17.12 (0°), 09.17.53 (90° por confianza, sin lineas), 09.23.47 (0°), 09.29.23 (90° por confianza, sin lineas). Las 4 que ya tenian usables conservan el resultado y cortocircuitan (08.53.17=12, 09.18.45=7, ZIP 09.15.53(1)=11, ZIP 09.15.54=10).
+E2. Se leen mejor: 08.53.17 (RIF J-50264127-0, 12 lineas), ZIP 09.15.53(1) (11 lineas, tasa 35119), ZIP 09.15.54 (10 lineas, tasa 916.6491) y ZIP 09.15.53 tras 270° (7 lineas con codigo de proveedor y nombres reconocibles, sin tasa/RIF). 08.57.26 tras 270° rescata RIF J-28559011-0 y 10 lineas pero con confianza baja.
+E3. Tesseract sobre manuscrito es best-effort: lineas con ruido y confianza baja; la vista previa manual editable sigue siendo el camino para corregir. 09.18.45 produce 7 lineas "usables" que son basura de CamScanner y el cortocircuito por usables la deja sin rotar (comportamiento pedido).
+E4. Costo: una imagen sin usables paga hasta 12 pasadas OCR (4 orientaciones x 3 modos); en el harness 7.7-16.6 s por imagen sin usables vs 0.5-5.5 s antes. El timeout HTTP del Desktop para facturas no se toco (100 s).
+E5. No se compilo el APK ni se toco Mobile.Client; instalador no regenerado. Revision nativa RDD no disponible en OpenCode.
+Risk: item 5 (binario del hub desplegado); validacion unitaria/focal + harness real; revision nativa RDD no disponible en OpenCode.
