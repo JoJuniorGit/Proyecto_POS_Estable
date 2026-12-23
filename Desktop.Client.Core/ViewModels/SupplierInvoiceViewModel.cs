@@ -203,8 +203,17 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasSummaryMetrics));
     }
 
-    /// <summary>8.168: indica si existen líneas resueltas que pueden aprobarse masivamente.</summary>
-    public bool HasApprovableLines => Lines.Any(line => line.CanApprove);
+    /// <summary>
+    /// 8.240: en la vista previa OCR/manual (sin staging) todas las filas locales se pueden
+    /// marcar con el maestro; ya staged solo las resolubles (<see cref="SupplierInvoiceLineViewModel.CanApprove"/>).
+    /// </summary>
+    private bool IsApprovalPreviewMode => IsOcrSource && StagedInvoice is null;
+
+    private bool CanToggleBulkApproval(SupplierInvoiceLineViewModel line) =>
+        IsApprovalPreviewMode || line.CanApprove;
+
+    /// <summary>8.168/8.240: indica si existen líneas que pueden aprobarse masivamente.</summary>
+    public bool HasApprovableLines => Lines.Any(CanToggleBulkApproval);
 
     /// <summary>
     /// 8.168: estado tri-estado del selector maestro "Aprobar todas" en el encabezado de la columna
@@ -218,7 +227,7 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
             var approvedCount = 0;
             foreach (var line in Lines)
             {
-                if (!line.CanApprove)
+                if (!CanToggleBulkApproval(line))
                 {
                     continue;
                 }
@@ -245,7 +254,7 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
             {
                 foreach (var line in Lines)
                 {
-                    if (line.CanApprove)
+                    if (CanToggleBulkApproval(line))
                     {
                         line.IsApproved = shouldApprove;
                     }
@@ -563,13 +572,15 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
                     return;
                 }
 
+                var previewApprovals = Lines.Select(line => line.IsApproved).ToArray();
                 var previewLines = Lines.Select(line => line.ToStageLine()).ToArray();
                 await StagePreparedLinesAsync(
                     previewLines,
                     columnMapping: null,
                     ocrSourced: true,
                     cancellationToken,
-                    supplierOverride: supplier);
+                    supplierOverride: supplier,
+                    previewApprovals: previewApprovals);
             }
             catch (Exception exception)
             {
@@ -623,7 +634,8 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         SupplierColumnMappingDto? columnMapping,
         bool ocrSourced,
         CancellationToken cancellationToken,
-        SupplierSummaryDto? supplierOverride = null)
+        SupplierSummaryDto? supplierOverride = null,
+        IReadOnlyList<bool>? previewApprovals = null)
     {
         var supplier = supplierOverride
             ?? SelectedSupplier
@@ -655,7 +667,37 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
         }
 
         LoadStagedInvoice(invoice);
+        if (previewApprovals is not null)
+        {
+            ApplyPreviewApprovals(previewApprovals);
+        }
+
         StatusMessage = $"Factura #{invoice.Id} preparada. Revise las líneas antes de confirmar.";
+    }
+
+    /// <summary>
+    /// 8.240: conserva las aprobaciones marcadas en la vista previa OCR/manual sobre las líneas
+    /// que el staging dejó resolubles (las nuevas sin resolver no se aprueban automáticamente).
+    /// </summary>
+    private void ApplyPreviewApprovals(IReadOnlyList<bool> previewApprovals)
+    {
+        if (previewApprovals.Count != Lines.Count)
+        {
+            return;
+        }
+
+        for (var index = 0; index < Lines.Count; index++)
+        {
+            if (previewApprovals[index] && Lines[index].CanApprove && !Lines[index].IsApproved)
+            {
+                Lines[index].IsApproved = true;
+            }
+        }
+
+        OnPropertyChanged(nameof(HasApprovableLines));
+        OnPropertyChanged(nameof(AreAllApprovableLinesApproved));
+        OnPropertyChanged(nameof(CanConfirmInvoice));
+        ConfirmInvoiceCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand(CanExecute = nameof(CanConfirmInvoice))]
@@ -940,6 +982,8 @@ public partial class SupplierInvoiceViewModel : ObservableObject, IDisposable
 
     private void RefreshCommandStates()
     {
+        OnPropertyChanged(nameof(HasApprovableLines));
+        OnPropertyChanged(nameof(AreAllApprovableLinesApproved));
         OnPropertyChanged(nameof(CanLoadInvoice));
         OnPropertyChanged(nameof(CanSelectFile));
         OnPropertyChanged(nameof(CanOpenRegisterSupplier));

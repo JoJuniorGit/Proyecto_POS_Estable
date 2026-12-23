@@ -183,7 +183,7 @@
                                 Style="{StaticResource EnterpriseSecondaryButtonStyle}"
                                 Height="38" Padding="12,0" Margin="0,0,10,0"
                                 IsEnabled="{Binding CanAddManualLine}"
-                                ToolTip="Agregar una línea manual editable (nombre, cantidad, costo, código de proveedor y código de barras opcional)"
+                                ToolTip="Agregar una línea manual editable (nombre, cantidad y costo)"
                                 AutomationProperties.Name="Agregar línea manual">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <materialDesign:PackIcon Kind="Plus" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -334,7 +334,7 @@
                 </WrapPanel>
             </Border>
 
-            <DataGrid Grid.Row="1"
+            <DataGrid Grid.Row="2"
                   ItemsSource="{Binding Lines}"
                   AutoGenerateColumns="False"
                   CanUserAddRows="False"
@@ -445,94 +445,94 @@
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding CanCreateProduct}" Value="True">
                             <Setter Property="Opacity" Value="0.9" />
-                            <Setter Property="ToolTip" Value="Producto nuevo: use 'Crear Producto' en la columna Estado para resolver la línea (el código de barras es opcional)." />
+                            <Setter Property="ToolTip" Value="Producto nuevo: use 'Crear Producto' en la fila para resolver la línea (el código de barras es opcional)." />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </DataGrid.RowStyle>
             <DataGrid.Columns>
-                <!-- 1. Producto -->
-                <DataGridTemplateColumn Header="PRODUCTO" Width="2*" MinWidth="180" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}">
+                <!-- 1. Producto + acciones de vínculo/alta (se quitó la columna Estado) -->
+                <DataGridTemplateColumn Header="PRODUCTO" Width="2*" MinWidth="230" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Grid VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Name}"
-                                           VerticalAlignment="Center"
-                                           Margin="8,0"
-                                           TextTrimming="CharacterEllipsis"
-                                           Visibility="{Binding IsEditorEnabled, Converter={StaticResource InverseBoolToVis}}" />
-                                <Border Background="White"
-                                        BorderThickness="1"
-                                        CornerRadius="4"
-                                        Margin="4,2"
-                                        VerticalAlignment="Center"
-                                        Visibility="{Binding IsEditorEnabled, Converter={StaticResource BoolToVis}}">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="BorderBrush" Value="#E0E0E0" />
-                                            <Setter Property="Background" Value="White" />
-                                            <Style.Triggers>
-                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                    <Setter Property="BorderBrush" Value="#6B21A8" />
-                                                    <Setter Property="BorderThickness" Value="1.5" />
-                                                </Trigger>
-                                                <DataTrigger Binding="{Binding NameConfidenceBand}" Value="Yellow">
-                                                    <Setter Property="Background" Value="#FEF9C3" />
-                                                    <Setter Property="BorderBrush" Value="#F59E0B" />
-                                                    <Setter Property="BorderThickness" Value="3,1,1,1" />
-                                                    <Setter Property="ToolTip" Value="Confianza OCR media (60–84 %): verifique el nombre contra la factura física. Al editarlo se marca como revisado." />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding NameConfidenceBand}" Value="Red">
-                                                    <Setter Property="Background" Value="#FEE2E2" />
-                                                    <Setter Property="BorderBrush" Value="#EF4444" />
-                                                    <Setter Property="BorderThickness" Value="3,1,1,1" />
-                                                    <Setter Property="ToolTip" Value="Confianza OCR baja (&lt; 60 %): lectura incierta, revise o corrija manualmente el nombre." />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <TextBox Text="{Binding EditName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                             Background="Transparent"
-                                             BorderThickness="0"
-                                             Padding="6,4"
-                                             VerticalAlignment="Center"
-                                             VerticalContentAlignment="Center"
-                                             Validation.ErrorTemplate="{x:Null}"
-                                             IsEnabled="{Binding IsEditorEnabled}"
-                                             AutomationProperties.Name="Nombre OCR editable" />
-                                </Border>
-                            </Grid>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-
-                <!-- 1b. Código proveedor (editable en la vista previa OCR/manual) -->
-                <DataGridTemplateColumn Header="CÓDIGO PROVEEDOR" Width="130" MinWidth="110" HeaderStyle="{StaticResource EnterpriseTableColumnHeaderStyle}">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Grid VerticalAlignment="Center">
-                                <TextBlock Text="{Binding SupplierCode}"
-                                           VerticalAlignment="Center"
-                                           Margin="8,0"
-                                           TextTrimming="CharacterEllipsis"
-                                           Visibility="{Binding CanEditIdentifiers, Converter={StaticResource InverseBoolToVis}}" />
-                                <Border Background="White"
-                                        BorderThickness="1"
-                                        BorderBrush="#E0E0E0"
-                                        CornerRadius="4"
-                                        Margin="4,2"
-                                        VerticalAlignment="Center"
-                                        Visibility="{Binding CanEditIdentifiers, Converter={StaticResource BoolToVis}}">
-                                    <TextBox Text="{Binding EditSupplierCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                             Background="Transparent"
-                                             BorderThickness="0"
-                                             Padding="6,4"
-                                             VerticalAlignment="Center"
-                                             VerticalContentAlignment="Center"
-                                             Validation.ErrorTemplate="{x:Null}"
-                                             IsEnabled="{Binding CanEditIdentifiers}"
-                                             AutomationProperties.Name="Código de proveedor editable" />
-                                </Border>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}"
+                                               VerticalAlignment="Center"
+                                               Margin="8,0"
+                                               TextTrimming="CharacterEllipsis"
+                                               Visibility="{Binding IsEditorEnabled, Converter={StaticResource InverseBoolToVis}}" />
+                                    <Border Background="White"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Margin="4,2"
+                                            VerticalAlignment="Center"
+                                            Visibility="{Binding IsEditorEnabled, Converter={StaticResource BoolToVis}}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="BorderBrush" Value="#E0E0E0" />
+                                                <Setter Property="Background" Value="White" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                        <Setter Property="BorderBrush" Value="#6B21A8" />
+                                                        <Setter Property="BorderThickness" Value="1.5" />
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding NameConfidenceBand}" Value="Yellow">
+                                                        <Setter Property="Background" Value="#FEF9C3" />
+                                                        <Setter Property="BorderBrush" Value="#F59E0B" />
+                                                        <Setter Property="BorderThickness" Value="3,1,1,1" />
+                                                        <Setter Property="ToolTip" Value="Confianza OCR media (60–84 %): verifique el nombre contra la factura física. Al editarlo se marca como revisado." />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding NameConfidenceBand}" Value="Red">
+                                                        <Setter Property="Background" Value="#FEE2E2" />
+                                                        <Setter Property="BorderBrush" Value="#EF4444" />
+                                                        <Setter Property="BorderThickness" Value="3,1,1,1" />
+                                                        <Setter Property="ToolTip" Value="Confianza OCR baja (&lt; 60 %): lectura incierta, revise o corrija manualmente el nombre." />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBox Text="{Binding EditName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Padding="6,4"
+                                                 VerticalAlignment="Center"
+                                                 VerticalContentAlignment="Center"
+                                                 Validation.ErrorTemplate="{x:Null}"
+                                                 IsEnabled="{Binding IsEditorEnabled}"
+                                                 AutomationProperties.Name="Nombre OCR editable" />
+                                    </Border>
+                                </Grid>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
+                                    <Button Content="Actualizar"
+                                            Command="{Binding Data.UpdateLinkedProductCommand, Source={StaticResource ViewModelProxy}}"
+                                            CommandParameter="{Binding}"
+                                            Style="{StaticResource MaterialDesignOutlinedButton}"
+                                            Background="#FFF3E0" BorderBrush="#FB8C00" Foreground="#1F2937"
+                                            FontSize="11" FontWeight="SemiBold" Padding="10,2"
+                                            Cursor="Hand"
+                                            Margin="0,0,4,0"
+                                            Visibility="{Binding CanUpdateLink, Converter={StaticResource BoolToVis}}"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center"
+                                            ToolTip="Editar el vínculo con el catálogo: márgenes, re-vinculación (1:1 o 1:N) o crear un producto nuevo."
+                                            AutomationProperties.Name="Actualizar producto vinculado" />
+                                    <Button Content="Crear Producto"
+                                            Command="{Binding Data.CreateProductCommand, Source={StaticResource ViewModelProxy}}"
+                                            CommandParameter="{Binding}"
+                                            Style="{StaticResource MaterialDesignOutlinedButton}"
+                                            Visibility="{Binding ShowCreateProductAction, Converter={StaticResource BoolToVis}}"
+                                            IsEnabled="{Binding ShowCreateProductAction}"
+                                            FontSize="11"
+                                            Padding="8,2"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            ToolTip="Producto nuevo en el catálogo: abra el alta para resolver la línea (el código de barras es opcional)."
+                                            AutomationProperties.Name="Crear producto desde la línea" />
+                                </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
@@ -565,64 +565,6 @@
                                              IsEnabled="{Binding CanEditIdentifiers}"
                                              AutomationProperties.Name="Código de barras editable" />
                                 </Border>
-                            </Grid>
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-
-                <!-- 2. Estado -->
-                <DataGridTemplateColumn Header="ESTADO" Width="140" MinWidth="130" HeaderStyle="{StaticResource CenterAlignedColumnHeader}">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <!-- 8.175-S1: las filas resueltas con coincidencia de catálogo ofrecen la
-                                     edición del vínculo; el badge estático queda para Unchanged/Conflict. -->
-                                <Button Content="Actualizar"
-                                        Command="{Binding Data.UpdateLinkedProductCommand, Source={StaticResource ViewModelProxy}}"
-                                        CommandParameter="{Binding}"
-                                        Style="{StaticResource MaterialDesignOutlinedButton}"
-                                        Background="#FFF3E0" BorderBrush="#FB8C00" Foreground="#1F2937"
-                                        FontSize="11" FontWeight="SemiBold" Padding="10,2"
-                                        Cursor="Hand"
-                                        Visibility="{Binding CanUpdateLink, Converter={StaticResource BoolToVis}}"
-                                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        ToolTip="Editar el vínculo con el catálogo: márgenes, re-vinculación (1:1 o 1:N) o crear un producto nuevo."
-                                        AutomationProperties.Name="Actualizar producto vinculado" />
-                                <Border Padding="8,3" CornerRadius="8" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        Visibility="{Binding ShowStaticStatusBadge, Converter={StaticResource BoolToVis}}">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="#E3F2FD" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding StatusLabel}" Value="[NUEVO]">
-                                                    <Setter Property="Background" Value="#E8F5E9" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding StatusLabel}" Value="[ACTUALIZAR]">
-                                                    <Setter Property="Background" Value="#FFF3E0" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding StatusLabel}" Value="[UNCHANGED]">
-                                                    <Setter Property="Background" Value="#ECEFF1" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding StatusLabel}" Value="[CONFLICT]">
-                                                    <Setter Property="Background" Value="#FFEBEE" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <TextBlock Text="{Binding StatusLabel}" FontWeight="SemiBold" Foreground="#1F2937" VerticalAlignment="Center" />
-                                </Border>
-                                <Button Content="Crear Producto"
-                                        Command="{Binding Data.CreateProductCommand, Source={StaticResource ViewModelProxy}}"
-                                        CommandParameter="{Binding}"
-                                        Style="{StaticResource MaterialDesignOutlinedButton}"
-                                        Visibility="{Binding ShowCreateProductAction, Converter={StaticResource BoolToVis}}"
-                                        IsEnabled="{Binding ShowCreateProductAction}"
-                                        FontSize="11"
-                                        Padding="8,2"
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Center"
-                                        ToolTip="Producto nuevo en el catálogo: abra el alta para resolver la línea (el código de barras es opcional)."
-                                        AutomationProperties.Name="Crear producto desde la línea" />
                             </Grid>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
