@@ -21782,3 +21782,23 @@ C1. Aplica 16% fijo sobre el costo de factura de cada linea marcada; no persiste
 C2. El 16% se aplica antes de margen/redondeo de precio sugerido (el costo final con IVA alimenta el calculo de precios).
 C3. Sin prueba visual automatizada del XAML; cobertura por tests de ViewModel + build/XML.
 Risk: item 3 (el ajuste modifica el costo unitario enviado y los precios sugeridos de las lineas marcadas) e item 5 (Desktop desplegado); validado con tests y XAML; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXLII - FACTURAS: C/U ASOCIADO AL PRODUCTO Y CAMBIAR SIMPLIFICADO - 2026-12-23
+
+A. ALCANCE
+A1. Commit 0485e05a (feat(8.249)) en V0.20-mobile-remoto; Core, Inventory.Module, Backend.API, Desktop.Client.Core, Desktop.Client y tests; sin Mobile/APK, sin push.
+A2. Renombrada la columna FACTOR a C/U en SupplierInvoiceView (Header="C/U"; tooltip: cajas/unidades por paquete asociado al producto seleccionado/nuevo; al confirmar costo unitario / C/U y cantidad x C/U). Los Excel docs/correccion_ocr tambien cambiaron el encabezado Divisor por C/U (valores y datos preservados); el parser detecta C/U, divisor, factor, caja por unidad.
+A3. Backend: SupplierInvoiceLineMatchPreviewDto agrega ConversionFactor opcional; PreviewMatchesAsync devuelve el factor recordado de SupplierProductFactors para proveedor+producto; StageLineDto agrega ExplicitConversionFactor opcional y ResolveLineConversionFactor prioriza el C/U explicito (permite volver a 1) sobre el recordado, manteniendo recordado si no hay edicion; CreateProductFromLineAsync persiste SupplierProductFactor (C/U >1) del producto nuevo.
+A4. Desktop: SupplierInvoiceLineViewModel.HasExplicitConversionFactor (se marca al editar ConversionFactorText), ApplyPreviewMatch carga el ConversionFactor del match, ApplyLinkedProduct recibe conversionFactor (1 si el producto no tiene); el boton Cambiar abre ProductPickerDialogViewModel (selector simple existente) con IProductService/ICategoryService inyectados, exige un solo producto, obtiene el producto y consulta su C/U recordado con match-preview usando LinkedProductId, y aplica el vinculo sin abrir el modal hibrido de creacion/margenes/redondeo. El boton Actualizar de filas staged conserva el modal hibrido previo. Al crear producto desde la linea el C/U editado viaja explicito al staging y se guarda con el producto.
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false); SupplierInvoiceView.xaml valido.
+B2. Tests: backend (PreviewMatchesAsync devuelve ConversionFactor 12; StageAsync con ExplicitConversionFactor 6 sobre recordado 12 deja 6 y costo 2; CreateProductFromLineAsync persiste SupplierProductFactor 12 para el nuevo producto); Desktop (ChangeLinkedProduct usa picker simple, no llama ShowCreateInvoiceProductDialog, aplica producto+margenes+factor 12; producto sin factor deja C/U=1; ToStageLine con C/U editado envia 6 explicit; ApplyPreviewMatch carga factor 6; parser xlsx con encabezado C/U asigna 6 explicit). Full: 4953 superados / 67 fallidos (5020; +3 tests vs 8.248; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B3. Hub desplegado no single-file preservando configuraciones; PosBackendService Running; /health 200 Healthy/Connected; hashes hub=publish: Inventory.Module 5F4C8E1FEA4BFDD0C4EC4E0940477E952EF83157DBB59AE76069C940857D9C7C, Core 6BF9234DC44E376FEC647DA61FEB7F8AA3F0DFC5BC0E172AC7F7C20D7F2BD4CF, Backend.API 63EC121FDBB6F47402E20BC75652E93488270D32411536D61A007DC4E334077A.
+B4. Desktop single-file desplegado con backup Desktop.Client.prev11.exe y hash 1CE0640F84CA10E547AAEDB57A068C26B4FBB2E87ADE5BAC5DB3100998C4B938. Reiniciar Desktop para ver C/U y el nuevo selector.
+
+C. LIMITES
+C1. El factor recordado es por proveedor+producto; si el proveedor no esta seleccionado en la vista previa, no se puede consultar el recordado y C/U queda en 1 hasta elegir/confirmar.
+C2. Cambiar exige exactamente un producto existente (no crea ni edita margenes); para crear producto se usa la casilla Crear producto y las columnas de ganancia.
+C3. Sin prueba visual automatizada del XAML; cobertura por tests de backend/ViewModel + build/XML.
+Risk: items 3 y 5 (el C/U explicito altera costo/cantidad al confirmar y se persistio hub+Desktop); validado con tests y despliegue; revision nativa RDD no disponible en OpenCode.
