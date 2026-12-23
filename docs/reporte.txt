@@ -21764,3 +21764,21 @@ C1. La casilla aplica la regla "precio de factura incluye IVA 16% -> costo neto 
 C2. Por defecto queda desmarcada; usar el maestro para marcar/desmarcar todas. No se agregó columna IVA a los Excel (se marca en la vista previa antes de confirmar).
 C3. Sin prueba visual automatizada del XAML; cobertura por tests de ViewModel + build/XML.
 Risk: item 3 (el ajuste de IVA altera el costo unitario enviado y los precios sugeridos si se marca) e item 5 (Desktop desplegado); validado con tests y XAML; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXLI - CORRECCION CASILLA IVA 16%: SUMAR 16% EXTRA AL COSTO FINAL - 2026-12-23
+
+A. ALCANCE
+A1. Commit 870cb1b2 (fix(8.248)) en V0.20-mobile-remoto; Desktop.Client.Core, Desktop.Client y tests; sin backend/hub, sin Mobile/APK, sin push.
+A2. Correccion del mantenedor: la casilla IVA 16% suma un porcentaje extra al costo final, no separa IVA de un precio bruto. EffectiveUnitCostDocument pasa de dividir entre 1,16 a multiplicar por 1,16 (round 4 decimales) cuando HasVat esta marcado; UnitCostUSD, sugeridos, comparacion, ToStageLine y ToConfirmLine usan el costo con IVA extra; al desmarcar vuelve al costo base. Tooltips y comentarios actualizados ("costo final x 1,16 / suma 16% extra").
+A3. Master AreAllLinesVat y casilla por linea sin cambios de estructura; siguen marcando/desmarcando todas las lineas y el estado parcial.
+
+B. VERIFICACION
+B1. Build Release 0 errores/0 advertencias (-p:NuGetAudit=false); SupplierInvoiceView.xaml valido.
+B2. Tests actualizados: VatCheckbox_MultipliesFinalCostBy116_ForDisplayStageAndConfirm (100 -> 116 al marcar en EffectiveUnitCostDocument/UnitCostUSD/ToStageLine/ToConfirmLine; al desmarcar vuelve 100 y ToConfirmLine null) y VatMasterCheckbox (lineas 100 -> 116 al marcar todas; parcial/ninguna). Full: 4950 superados / 67 fallidos (5017; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B3. Desktop single-file win-x64 self-contained publicado y copiado con backup Desktop.Client.prev10.exe; hash nuevo A6D76F122B08D995C4EAB7A798BC979633805EC98FBB740D02A1CA2342F5C3C3; appsettings/logs preservados. Hub sin cambios.
+
+C. LIMITES
+C1. Aplica 16% fijo sobre el costo de factura de cada linea marcada; no persiste atributo fiscal en producto/linea. Default desmarcado.
+C2. El 16% se aplica antes de margen/redondeo de precio sugerido (el costo final con IVA alimenta el calculo de precios).
+C3. Sin prueba visual automatizada del XAML; cobertura por tests de ViewModel + build/XML.
+Risk: item 3 (el ajuste modifica el costo unitario enviado y los precios sugeridos de las lineas marcadas) e item 5 (Desktop desplegado); validado con tests y XAML; revision nativa RDD no disponible en OpenCode.
