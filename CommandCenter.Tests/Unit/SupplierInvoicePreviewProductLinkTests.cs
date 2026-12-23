@@ -159,33 +159,33 @@ public sealed class SupplierInvoicePreviewProductLinkTests
     }
 
     [Fact]
-    public void VatCheckbox_DividesCostBy116_ForDisplayStageAndConfirm()
+    public void VatCheckbox_MultipliesFinalCostBy116_ForDisplayStageAndConfirm()
     {
         var line = new SupplierInvoiceLineViewModel(
             CreateLine(101, "Café", resolvedProductId: 10, status: "Update", isApproved: true),
             CurrencyCodes.Usd,
             1m)
         {
-            EditUnitCostDocument = 116m
+            EditUnitCostDocument = 100m
         };
 
         Assert.False(line.HasVat);
-        Assert.Equal(116m, line.UnitCostUSD);
-        Assert.Equal(116m, line.ToStageLine().UnitCostDocument);
+        Assert.Equal(100m, line.UnitCostUSD);
+        Assert.Equal(100m, line.ToStageLine().UnitCostDocument);
         Assert.Null(line.ToConfirmLine().UnitCostDocument);
 
         line.HasVat = true;
 
-        Assert.Equal(100m, line.EffectiveUnitCostDocument);
-        Assert.Equal(100m, line.UnitCostUSD);
-        Assert.Equal(100m, line.ToStageLine().UnitCostDocument);
-        Assert.Equal(100m, line.ToConfirmLine().UnitCostDocument);
-
-        line.HasVat = false;
-
         Assert.Equal(116m, line.EffectiveUnitCostDocument);
         Assert.Equal(116m, line.UnitCostUSD);
         Assert.Equal(116m, line.ToStageLine().UnitCostDocument);
+        Assert.Equal(116m, line.ToConfirmLine().UnitCostDocument);
+
+        line.HasVat = false;
+
+        Assert.Equal(100m, line.EffectiveUnitCostDocument);
+        Assert.Equal(100m, line.UnitCostUSD);
+        Assert.Equal(100m, line.ToStageLine().UnitCostDocument);
     }
 
     [Fact]
@@ -196,8 +196,8 @@ public sealed class SupplierInvoicePreviewProductLinkTests
             OcrResult = new OcrExtractionResultDto(
                 new[]
                 {
-                    new OcrExtractedLineDto(null, null, "Café", 1m, 116m, 90m, 80m, 70m),
-                    new OcrExtractedLineDto(null, null, "Harina", 2m, 116m, 90m, 80m, 70m)
+                    new OcrExtractedLineDto(null, null, "Café", 1m, 100m, 90m, 80m, 70m),
+                    new OcrExtractedLineDto(null, null, "Harina", 2m, 100m, 90m, 80m, 70m)
                 },
                 "J-12345678-9",
                 "Proveedor Uno",
@@ -221,7 +221,7 @@ public sealed class SupplierInvoicePreviewProductLinkTests
 
         Assert.Equal(true, viewModel.AreAllLinesVat);
         Assert.All(viewModel.Lines, line => Assert.True(line.HasVat));
-        Assert.All(viewModel.Lines, line => Assert.Equal(100m, Math.Round(line.UnitCostUSD, 4)));
+        Assert.All(viewModel.Lines, line => Assert.Equal(116m, Math.Round(line.UnitCostUSD, 4)));
 
         viewModel.Lines[0].HasVat = false;
 

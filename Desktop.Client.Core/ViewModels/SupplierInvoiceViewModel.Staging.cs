@@ -47,7 +47,7 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     /// 8.168/8.172: costo unitario normalizado en USD reactivo en vivo ante cambios de
     /// <see cref="EditUnitCostDocument"/>, <see cref="ConversionFactor"/> y <see cref="AppliedRate"/>.
     /// </summary>
-    /// <summary>8.247: multiplicador de IVA general venezolano para separar costo neto.</summary>
+    /// <summary>8.247/8.248: multiplicador de IVA general venezolano (16% adicional al costo final).</summary>
     public const decimal VatMultiplier = 1.16m;
 
     public decimal UnitCostUSD => CalculateUnitCostUsd();
@@ -55,11 +55,11 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     public decimal UnitCostDocument => _source.UnitCostDocument;
 
     /// <summary>
-    /// 8.247: costo de la línea usado para staging/confirm. Si HasVat está marcado, el precio de
-    /// factura se toma como bruto con IVA 16% y se divide entre 1,16 para obtener el costo neto.
+    /// 8.247/8.248: costo de la línea usado para staging/confirm. Si HasVat está marcado, se suma
+    /// un 16% extra al costo final (costo de factura * 1,16).
     /// </summary>
     public decimal EffectiveUnitCostDocument => HasVat
-        ? Math.Round(EditUnitCostDocument / VatMultiplier, 4, MidpointRounding.AwayFromZero)
+        ? Math.Round(EditUnitCostDocument * VatMultiplier, 4, MidpointRounding.AwayFromZero)
         : EditUnitCostDocument;
     public string Status => _source.Status;
     public string StatusLabel => ResolvedProductId is null ? "[NUEVO]" : GetStatusLabel(Status);
@@ -206,7 +206,7 @@ public sealed partial class SupplierInvoiceLineViewModel : ObservableObject
     [ObservableProperty]
     private bool _isApproved;
 
-    /// <summary>8.247: el precio/costo de la factura incluye IVA 16% (se divide entre 1,16).</summary>
+    /// <summary>8.247/8.248: suma 16% de IVA extra al costo final de la línea.</summary>
     [ObservableProperty]
     private bool _hasVat;
 
