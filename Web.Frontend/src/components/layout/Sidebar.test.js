@@ -29,6 +29,7 @@ const ALL_LABELS = [
   'Catálogo',
   'Conteo Físico',
   'Historial de Ventas',
+  'Auditoría',
   'Rentabilidad',
   'Salud de Inventario',
   'Caja',

@@ -23,6 +23,7 @@ import AccessDenied from './navigation/AccessDenied';
 const PosPage = lazy(() => import('./pages/PosPage'));
 const CatalogPage = lazy(() => import('./pages/CatalogPage'));
 const HistoryPage = lazy(() => import('./pages/HistoryPage'));
+const AuditPage = lazy(() => import('./pages/AuditPage'));
 const ProfitabilityPage = lazy(() => import('./pages/ProfitabilityPage'));
 const InventoryHealthPage = lazy(() => import('./pages/InventoryHealthPage'));
 const PendingOrdersPage = lazy(() => import('./pages/PendingOrdersPage'));
@@ -184,6 +185,8 @@ function MainApp() {
         return <CatalogPage />;
       case 'history':
         return <HistoryPage />;
+      case 'audit':
+        return <AuditPage />;
       case 'profitability':
         return <ProfitabilityPage />;
       case 'inventory-health':

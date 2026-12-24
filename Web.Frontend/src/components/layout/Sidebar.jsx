@@ -39,6 +39,7 @@ const NAV_SECTIONS = [
   {
     label: 'ANÁLISIS',
     items: [
+      { id: 'audit', label: 'Auditoría', icon: ClipboardList },
       { id: 'profitability', label: 'Rentabilidad', icon: TrendingUp },
       { id: 'inventory-health', label: 'Salud de Inventario', icon: BarChart3 },
     ],
