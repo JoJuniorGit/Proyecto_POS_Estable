@@ -279,8 +279,8 @@ public partial class App : Application
             client.BaseAddress = baseAddressUri;
         }));
 
-        // 8.177-T3 (S2/S3): cliente del Centro de Auditoría de Kardex (mismo pipeline HTTP).
-        ConfigureClient(builder.Services.AddHttpClient<IStockKardexClientService, StockKardexClientService>(client =>
+        // Auditoría de ventas cerradas por medio de pago (mismo pipeline HTTP).
+        ConfigureClient(builder.Services.AddHttpClient<IAuditClientService, AuditClientService>(client =>
         {
             client.BaseAddress = baseAddressUri;
         }));
@@ -354,7 +354,7 @@ public partial class App : Application
         builder.Services.AddSingleton<MainViewModel>();
         builder.Services.AddSingleton<PosViewModel>();
         builder.Services.AddSingleton<InventoryViewModel>();
-        builder.Services.AddSingleton<StockKardexViewModel>();
+        builder.Services.AddSingleton<SalesAuditViewModel>();
         builder.Services.AddSingleton<StockCountViewModel>();
         builder.Services.AddSingleton<SalesHistoryViewModel>();
         builder.Services.AddSingleton<PendingOrdersViewModel>(sp => new Desktop.Client.ViewModels.PendingOrdersViewModel(

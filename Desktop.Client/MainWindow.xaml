@@ -53,8 +53,8 @@
         <DataTemplate DataType="{x:Type vm:SupplierInvoiceViewModel}">
             <views:SupplierInvoiceView/>
         </DataTemplate>
-        <DataTemplate DataType="{x:Type vm:StockKardexViewModel}">
-            <views:StockKardexView/>
+        <DataTemplate DataType="{x:Type vm:SalesAuditViewModel}">
+            <views:AuditView/>
         </DataTemplate>
         <DataTemplate DataType="{x:Type vm:StockCountViewModel}">
             <views:StockCountView/>
@@ -221,18 +221,6 @@
                             </StackPanel>
                         </Button>
 
-                        <Button x:Name="BtnDailyClosure"
-                                AutomationProperties.AutomationId="Nav_BtnDailyClosure"
-                                Style="{DynamicResource NavItemButtonStyle}"
-                                Command="{Binding NavigateToDailyClosureCommand}"
-                                Visibility="{Binding UserSession.CurrentUser.Role, Converter={StaticResource RoleViewVisibilityConverter}, ConverterParameter=closing}"
-                                ToolTip="Cierre de Caja y Arqueo">
-                            <StackPanel Orientation="Horizontal">
-                                <materialDesign:PackIcon Kind="CalculatorVariant" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Cierre de Caja" Margin="10,0,0,0" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-
                         <!-- Sección: Inventario -->
                         <TextBlock Text="INVENTARIO"
                                    Style="{DynamicResource NavSectionHeaderStyle}"
@@ -260,18 +248,6 @@
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="FormatListNumbered" Width="18" Height="18" VerticalAlignment="Center"/>
                                 <TextBlock Text="Conteo Físico" Margin="10,0,0,0" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-
-                        <Button x:Name="BtnStockKardex"
-                                AutomationProperties.AutomationId="Nav_BtnStockKardex"
-                                Style="{DynamicResource NavItemButtonStyle}"
-                                Command="{Binding NavigateToStockKardexCommand}"
-                                Visibility="{Binding UserSession.CurrentUser.Role, Converter={StaticResource RoleViewVisibilityConverter}, ConverterParameter=kardex}"
-                                ToolTip="Centro de Auditoría de Inventario (Kardex)">
-                            <StackPanel Orientation="Horizontal">
-                                <materialDesign:PackIcon Kind="ClipboardListOutline" Width="18" Height="18" VerticalAlignment="Center"/>
-                                <TextBlock Text="Kardex / Auditoría" Margin="10,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
 
@@ -304,6 +280,18 @@
                                    Style="{DynamicResource NavSectionHeaderStyle}"
                                    Margin="16,12,8,4"
                                    Visibility="{Binding UserSession.CurrentUser.Role, Converter={StaticResource RoleCategoryVisibilityConverter}, ConverterParameter=Administration}"/>
+
+                        <Button x:Name="BtnAudit"
+                                AutomationProperties.AutomationId="Nav_BtnAudit"
+                                Style="{DynamicResource NavItemButtonStyle}"
+                                Command="{Binding NavigateToAuditCommand}"
+                                Visibility="{Binding UserSession.CurrentUser.Role, Converter={StaticResource RoleViewVisibilityConverter}, ConverterParameter=audit}"
+                                ToolTip="Auditoría de ventas cerradas por medio de pago">
+                            <StackPanel Orientation="Horizontal">
+                                <materialDesign:PackIcon Kind="ClipboardListOutline" Width="18" Height="18" VerticalAlignment="Center"/>
+                                <TextBlock Text="Auditoría" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
 
                         <Button x:Name="BtnUsersManagement"
                                 AutomationProperties.AutomationId="Nav_BtnUsersManagement"

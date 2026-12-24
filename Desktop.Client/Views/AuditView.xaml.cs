@@ -2,9 +2,9 @@ using System.Windows.Controls;
 
 namespace Desktop.Client.Views;
 
-public partial class StockKardexView : UserControl
+public partial class AuditView : UserControl
 {
-    public StockKardexView()
+    public AuditView()
     {
         InitializeComponent();
     }

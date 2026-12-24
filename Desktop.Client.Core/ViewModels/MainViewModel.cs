@@ -52,7 +52,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private DailyClosureViewModel? _dailyClosureViewModel;
     private UsersManagementViewModel? _usersManagementViewModel;
     private AuthorizationNotificationViewModel? _authorizationNotificationViewModel;
-    private StockKardexViewModel? _stockKardexViewModel;
+    private SalesAuditViewModel? _salesAuditViewModel;
     private StockCountViewModel? _stockCountViewModel;
     private CreditReceivablesViewModel? _creditReceivablesViewModel;
     private ProfitabilityViewModel? _profitabilityViewModel;
@@ -84,7 +84,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IExchangeRateService? exchangeRateService = null,
         SupplierInvoiceViewModel? supplierInvoiceViewModel = null,
         AuthorizationNotificationViewModel? authorizationNotificationViewModel = null,
-        StockKardexViewModel? stockKardexViewModel = null,
+        SalesAuditViewModel? salesAuditViewModel = null,
         StockCountViewModel? stockCountViewModel = null,
         CreditReceivablesViewModel? creditReceivablesViewModel = null,
         ProfitabilityViewModel? profitabilityViewModel = null,
@@ -106,7 +106,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _dailyClosureViewModel = dailyClosureViewModel;
         _usersManagementViewModel = usersManagementViewModel;
         _authorizationNotificationViewModel = authorizationNotificationViewModel;
-        _stockKardexViewModel = stockKardexViewModel;
+        _salesAuditViewModel = salesAuditViewModel;
         _stockCountViewModel = stockCountViewModel;
         _creditReceivablesViewModel = creditReceivablesViewModel;
         _profitabilityViewModel = profitabilityViewModel;
@@ -226,7 +226,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _dailyClosureViewModel,
             _usersManagementViewModel,
             _authorizationNotificationViewModel,
-            _stockKardexViewModel,
+            _salesAuditViewModel,
             _stockCountViewModel,
             _creditReceivablesViewModel,
             _profitabilityViewModel
@@ -388,12 +388,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void NavigateToStockKardex()
+    private void NavigateToAudit()
     {
-        if (!CanNavigate(WpfNavigationPolicy.Kardex) || _stockKardexViewModel == null) return;
-        Title = "KARDEX / AUDITORÍA DE INVENTARIO";
-        CurrentViewModel = _stockKardexViewModel;
-        _stockKardexViewModel.EnsureLoadedAsync().SafeFireAndForget("MainViewModel.NavigateToStockKardex");
+        if (!CanNavigate(WpfNavigationPolicy.Audit) || _salesAuditViewModel == null) return;
+        Title = "AUDITORÍA DE VENTAS";
+        CurrentViewModel = _salesAuditViewModel;
+        _salesAuditViewModel.EnsureLoadedAsync().SafeFireAndForget("MainViewModel.NavigateToAudit");
     }
 
     [RelayCommand]

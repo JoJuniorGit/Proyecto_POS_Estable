@@ -30,7 +30,7 @@ public static class WpfNavigationPolicy
     public const string Register = "register";
     public const string Closing = "closing";
     public const string StockCount = "stock-count";
-    public const string Kardex = "kardex";
+    public const string Audit = "audit";
     public const string Import = "import";
     public const string SupplierInvoices = "supplier-invoices";
     public const string Settings = "settings";
@@ -40,7 +40,7 @@ public static class WpfNavigationPolicy
     private static readonly string[] AllViews =
     {
         Pos, Pending, Pickups, Credit, Catalog, History, Profitability, Register, Closing,
-        StockCount, Kardex, Import, SupplierInvoices, Settings, Exchange, Users
+        StockCount, Audit, Import, SupplierInvoices, Settings, Exchange, Users
     };
 
     private static readonly IReadOnlyDictionary<UserRole, HashSet<string>> ViewsByRole =
@@ -62,9 +62,9 @@ public static class WpfNavigationPolicy
             [WpfNavigationCategory.Operations] = new[] { Pending, Pickups, Credit, Closing },
             [WpfNavigationCategory.Inventory] = new[]
             {
-                Catalog, StockCount, Kardex, Import, SupplierInvoices
+                Catalog, StockCount, Import, SupplierInvoices
             },
-            [WpfNavigationCategory.Administration] = new[] { Users, Settings, Exchange, Profitability }
+            [WpfNavigationCategory.Administration] = new[] { Users, Settings, Exchange, Profitability, Audit }
         };
 
     public static bool CanAccess(UserRole? role, string? view)

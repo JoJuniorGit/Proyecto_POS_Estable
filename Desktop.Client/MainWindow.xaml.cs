@@ -25,7 +25,7 @@ public partial class MainWindow : Window
             [typeof(CashDrawerViewModel)] = () => new CashDrawerView(),
             [typeof(ImportProductsViewModel)] = () => new ImportProductsView(),
             [typeof(SupplierInvoiceViewModel)] = () => new SupplierInvoiceView(),
-            [typeof(StockKardexViewModel)] = () => new StockKardexView(),
+            [typeof(SalesAuditViewModel)] = () => new AuditView(),
             [typeof(StockCountViewModel)] = () => new StockCountView(),
             [typeof(UsersManagementViewModel)] = () => new UsersManagementView(),
             [typeof(DailyClosureViewModel)] = () => new DailyClosureView(),
