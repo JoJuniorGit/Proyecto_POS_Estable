@@ -21861,3 +21861,23 @@ C2. La reasignacion de ventas y el rollover siguen siendo los del cierre complet
 C3. Si el usuario elige manualmente otra fecha en Historial, el default deja de seguirlo hasta Limpiar filtros; en Web el refresco automatico es al montar/enfocar/volver a la pestana.
 C4. Bundle Backend.API/wwwroot no regenerado; sin prueba visual automatizada de la UI Web/WPF (tests de componente/ViewModel + build).
 Risk: item 3 (se retira la seccion Cierre Diario y el modal de cierre simple; CERRAR CAJA pasa a ejecutar el cierre completo que reasigna BusinessDay, comportamiento pedido explicitamente); verificado con tests, build y lint.
+
+ANEXO CXLVI - HISTORIAL DE VENTAS: SELECTOR UNICO SIN PAGINACION (SOLO SCROLL) Y DESPLIEGUE LOCAL 8.252 - 2026-12-24
+
+A. ALCANCE
+A1. Commits e321115f (Web) y 3eb56487 (Desktop) en V0.20-mobile-remoto; Web.Frontend, Desktop.Client.Core, Desktop.Client y tests; sin Mobile/APK, sin instalador, sin push.
+A2. Web: HistoryPage elimina la paginacion (EnterprisePagination, currentPage/PAGE_SIZE/handlePageChange) y usa getAllSalesHistory (historyApi) que recorre el endpoint en paginas de 100 y acumula todas las ventas del dia de caja/busqueda; tabla/cards en scroll con pie compacto de Total del periodo y cantidad; selector unico Fecha de caja con default del endpoint y refresco al enfocar/cerrar. historyApi.test.js cubre la acumulacion multipagina y el corte por hasMore=false.
+A3. Desktop: SalesHistoryViewModel elimina propiedades/comandos de paginacion y carga todas las paginas del dia con GetSalesHistoryAsync (pageSize 25) antes de filtrar; SalesHistoryView quita los controles de pagina (PageSummary, botones, PageNumbers, Ir a) y conserva solo el pie de Total del Periodo + cantidad; SalesHistoryView.xaml.cs quita handlers de TargetPageTextBox. Tests de paginacion reemplazados por carga multipagina/filtro.
+A4. La causa de que el usuario siguiera viendo "desde/hasta" era que el hub instalado servia un bundle wwwroot del 09/12. Se regenero el bundle con npm run build, se publico Backend.API no single-file y se copio a la instalacion preservando appsettings*.json/secrets.json/nssm.exe/certs/logs/Receipts; se publico Desktop single-file y se copio con backup Desktop.Client.prev18.exe.
+
+B. VERIFICACION
+B1. Build Release CommandCenter.slnx -p:NuGetAudit=false: 0 errores / 0 advertencias.
+B2. Web: npm test 877/877; npm run lint 0 warnings / 0 errors.
+B3. .NET: focal (SalesHistoryViewModel, CurrentBusinessDay, EffectiveUsdTotal, WpfNavigationSpanishLabels) 38/38; suite completa 5001 superados / 67 fallidos (5068; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION).
+B4. Instalacion local: PosBackendService Running; /health 200 Healthy/Connected en 5000 y 5001; index servido referencia assets/index-CwrTxoj1.js; assets/HistoryPage-B5XpN2hk.js servido 200 con Fecha de caja y sin EnterprisePagination; Backend.API.exe actualizado 24/12 05:21; appsettings.json y secrets.json preservados. Desktop.Client.exe nuevo hash 5BCC18F7A2CAE11F4DFE7069C4DD6E268E8BEB31C823B9BDB98A905C07519396 con backup Desktop.Client.prev18.exe hash 7DF798E6A3B57AB11C984D0EA6BB646378369000A23C7316B939CDCFD690675D; appsettings.json preservado.
+
+C. LIMITES
+C1. El historial ahora carga todas las ventas del dia en una sola lista con scroll (sin controles de pagina); dias con cientos de ventas pueden tardar mas en pintar (Web) o cargar varias peticiones secuenciales.
+C2. No se commitea el bundle regenerado en Backend.API/wwwroot (se restauro a HEAD tras publicar); la instalacion y publish/ conservan el bundle nuevo.
+C3. Sin prueba visual automatizada de la UI; cobertura por tests de componente/ViewModel, build, lint y verificacion HTTP del bundle servido.
+Risk: item 3 (se quita la paginacion del contrato de UI del Historial y se carga el dia completo; cambio pedido explicitamente) e item 5 (actualizacion de hub y Desktop en la instalacion local); verificado con tests, build, lint y health/asset check.
