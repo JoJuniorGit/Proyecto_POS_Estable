@@ -52,9 +52,6 @@ public static class ServiceCollectionExtensions
         // 8.180-T1 (T1): sesiones de conteo físico ciego del Paso 6 — ciclo de vida, descuadre y
         // apply atómico de ajustes.
         builder.Services.AddScoped<IStockCountService, StockCountService>();
-        // 8.177-T2: Centro de Auditoría del Kardex — consulta unificada activa + archivo, KPIs y
-        // exportación con encabezado legal.
-        builder.Services.AddScoped<IStockKardexService, StockKardexService>();
         builder.Services.AddScoped<ISupplierProductSimilaritySearch, PostgresSupplierProductSimilaritySearch>();
         builder.Services.AddScoped<ISupplierInvoiceService, SupplierInvoiceService>();
         // 06-E: parser/comparador de listas de precio de proveedor en el hub (D2=A).
