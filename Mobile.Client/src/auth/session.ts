@@ -268,3 +268,8 @@ export function canManageCatalog(user: StoredUser | null): boolean {
 export function canSell(user: StoredUser | null): boolean {
   return user?.role === 3 || user?.role === 2 || user?.role === 1;
 }
+
+/** 8.253: Auditoría de ventas por medio de pago (Admin/Manager). */
+export function canViewAudit(user: StoredUser | null): boolean {
+  return user?.role === 3 || user?.role === 2;
+}

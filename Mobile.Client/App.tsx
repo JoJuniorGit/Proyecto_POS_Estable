@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState, type ComponentProps } from 'react';
+import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { Feather } from '@expo/vector-icons';
 import { useApp, ServicesProvider } from './src/state/services';
 import { useSync } from './src/state/useSync';
 import { PairingScreen } from './src/ui/screens/PairingScreen';
@@ -11,9 +12,10 @@ import { SaleScreen } from './src/ui/screens/SaleScreen';
 import { HistoryScreen } from './src/ui/screens/HistoryScreen';
 import { DocumentsScreen } from './src/ui/screens/DocumentsScreen';
 import { SyncScreen } from './src/ui/screens/SyncScreen';
+import { AuditScreen } from './src/ui/screens/AuditScreen';
 import { Button, Card, Screen, Subtitle, Title } from './src/ui/components';
 import { theme } from './src/ui/theme';
-import { canManageCatalog } from './src/auth/session';
+import { canManageCatalog, canViewAudit, type StoredUser } from './src/auth/session';
 import type { Product } from './src/db/store';
 
 export default function App() {
@@ -26,7 +28,7 @@ export default function App() {
 }
 
 function Root() {
-  const { session, reloadSession } = useApp();
+  const { session, reloadSession, previewMode } = useApp();
   const [unlocked, setUnlocked] = useState(false);
 
   useEffect(() => {
@@ -41,6 +43,10 @@ function Root() {
       setUnlocked(false);
     }
   }, [unlocked, session.windowExpired, session.revoked, session.paired]);
+
+  // Web review preview (?preview=1): open straight into the shell so the UI can be explored
+  // without pairing, login or PIN setup; the seeded demo session is only for display.
+  if (previewMode) return <MainApp />;
 
   if (!session.paired) return <PairingScreen />;
   if (!session.hasPin) {
@@ -92,7 +98,57 @@ function RevokedScreen() {
   );
 }
 
-type Tab = 'catalog' | 'sale' | 'history' | 'documents' | 'sync';
+type Tab = 'catalog' | 'sale' | 'history' | 'audit' | 'documents' | 'sync';
+type FeatherName = ComponentProps<typeof Feather>['name'];
+
+interface NavItem {
+  id: Tab;
+  label: string;
+  icon: FeatherName;
+  adminOnly?: boolean;
+}
+
+const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
+  {
+    label: 'PRINCIPAL',
+    items: [
+      { id: 'sale', label: 'Punto de Venta', icon: 'shopping-cart' },
+      { id: 'history', label: 'Historial de Ventas', icon: 'clock' },
+    ],
+  },
+  {
+    label: 'ANÁLISIS',
+    items: [
+      { id: 'audit', label: 'Auditoría', icon: 'clipboard', adminOnly: true },
+    ],
+  },
+  {
+    label: 'INVENTARIO',
+    items: [
+      { id: 'catalog', label: 'Catálogo de Productos', icon: 'package' },
+      { id: 'documents', label: 'Facturas y precios', icon: 'file-text', adminOnly: true },
+    ],
+  },
+  {
+    label: 'SISTEMA',
+    items: [{ id: 'sync', label: 'Sincronización', icon: 'refresh-cw' }],
+  },
+];
+
+function roleLabel(user: StoredUser | null): string {
+  if (user?.role === 3) return 'Administrador';
+  if (user?.role === 2) return 'Gerente';
+  if (user?.role === 1) return 'Cajero';
+  return 'Usuario';
+}
+
+function sectionLabel(tab: Tab): string {
+  for (const section of NAV_SECTIONS) {
+    const item = section.items.find((candidate) => candidate.id === tab);
+    if (item) return item.label;
+  }
+  return 'CommandCenter POS';
+}
 
 function MainApp() {
   const { auth, reloadSession, session } = useApp();
@@ -100,7 +156,14 @@ function MainApp() {
   const [tab, setTab] = useState<Tab>('catalog');
   const [seed, setSeed] = useState<Product | null>(null);
   const [onlineLogin, setOnlineLogin] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const canManage = canManageCatalog(session.user);
+  const canAudit = canViewAudit(session.user);
+
+  const go = (next: Tab) => {
+    setTab(next);
+    setMenuOpen(false);
+  };
 
   const unpair = async () => {
     await auth.clearCredentials();
@@ -123,12 +186,32 @@ function MainApp() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.banner}>
-        <Text style={styles.bannerText}>
-          {session.user?.name ?? 'Usuario'} · {session.hubUrl}
-        </Text>
-        <Pressable onPress={() => setTab('sync')}>
-          <Text style={styles.bannerLink}>{sync.syncing ? 'Sincronizando…' : sync.error ? 'Sync con error' : 'Sync'}</Text>
+      <View style={styles.topBar}>
+        <Pressable
+          style={styles.menuButton}
+          onPress={() => setMenuOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Abrir menú"
+        >
+          <Feather name="menu" size={20} color={theme.colors.text} />
+        </Pressable>
+        <View style={styles.topBarText}>
+          <Text style={styles.topBarTitle} numberOfLines={1}>
+            {sectionLabel(tab)}
+          </Text>
+          <Text style={styles.topBarSubtitle} numberOfLines={1}>
+            {`${session.user?.name ?? 'Usuario'} · ${session.hubUrl ?? ''}`}
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => go('sync')}
+          accessibilityRole="button"
+          style={styles.syncShortcut}
+        >
+          {sync.error ? <View style={styles.dot} /> : null}
+          <Text style={styles.bannerLink}>
+            {sync.syncing ? 'Sincronizando…' : sync.error ? 'Sync con error' : 'Sync'}
+          </Text>
         </Pressable>
       </View>
 
@@ -151,6 +234,7 @@ function MainApp() {
           />
         ) : null}
         {tab === 'history' ? <HistoryScreen onGoSync={() => setTab('sync')} /> : null}
+        {tab === 'audit' && canAudit ? <AuditScreen /> : null}
         {tab === 'documents' && canManage ? (
           <DocumentsScreen onGoSync={() => setTab('sync')} />
         ) : null}
@@ -163,49 +247,185 @@ function MainApp() {
         ) : null}
       </View>
 
-      <View style={styles.tabBar}>
-        {([
-          ['catalog', 'Catálogo'],
-          ['sale', 'Venta'],
-          ['history', 'Historial'],
-          ...(canManage ? ([['documents', 'Facturas']] as Array<[Tab, string]>) : []),
-          ['sync', 'Sync'],
-        ] as Array<[Tab, string]>).map(([key, label]) => (
-          <Pressable key={key} style={styles.tabButton} onPress={() => setTab(key)}>
-            <Text style={[styles.tabLabel, tab === key && styles.tabLabelActive]}>{label}</Text>
-            {key === 'sync' && sync.error ? <View style={styles.dot} /> : null}
-          </Pressable>
-        ))}
-      </View>
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <View style={styles.drawerOverlay}>
+          <View style={styles.drawer}>
+            <View style={styles.drawerHeader}>
+              <View style={styles.drawerBrandBadge}>
+                <Feather name="shopping-cart" size={16} color="#ffffff" />
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.drawerBrand}>CommandCenter POS</Text>
+                <Text style={styles.drawerBrandSub}>{`${roleLabel(session.user)} · Sistema POS`}</Text>
+              </View>
+              <Pressable
+                onPress={() => setMenuOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Cerrar menú"
+                style={styles.drawerCloseButton}
+              >
+                <Feather name="x" size={20} color={theme.colors.muted} />
+              </Pressable>
+            </View>
+
+            <ScrollView style={styles.drawerNav} contentContainerStyle={styles.drawerNavContent}>
+              {NAV_SECTIONS.map((section) => {
+                const items = section.items.filter((item) => !item.adminOnly || canManage);
+                if (items.length === 0) return null;
+                return (
+                  <View key={section.label} style={styles.navSection}>
+                    <Text style={styles.navSectionLabel}>{section.label}</Text>
+                    {items.map((item) => {
+                      const active = tab === item.id;
+                      return (
+                        <Pressable
+                          key={item.id}
+                          onPress={() => go(item.id)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          style={[styles.navItem, active && styles.navItemActive]}
+                        >
+                          <Feather
+                            name={item.icon}
+                            size={18}
+                            color={active ? '#ffffff' : theme.colors.text}
+                          />
+                          <Text style={[styles.navItemLabel, active && styles.navItemLabelActive]}>
+                            {item.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.drawerFooter}>
+              <View style={styles.drawerUserIcon}>
+                <Feather name="user" size={14} color={theme.colors.muted} />
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.drawerUserName}>{session.user?.name ?? 'Sin sesión'}</Text>
+                <Text style={styles.drawerUserMeta}>{roleLabel(session.user)}</Text>
+              </View>
+            </View>
+          </View>
+          <Pressable
+            style={styles.drawerBackdrop}
+            onPress={() => setMenuOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Cerrar menú"
+          />
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.colors.bg },
+  flex: { flex: 1 },
   content: { flex: 1 },
-  banner: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    gap: 10,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     backgroundColor: theme.colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
-    gap: 8,
   },
-  bannerText: { flex: 1, fontSize: 11, color: theme.colors.muted },
-  bannerLink: { fontSize: 12, fontWeight: '700', color: theme.colors.primary },
-  tabBar: {
-    flexDirection: 'row',
+  menuButton: {
+    width: 38,
+    height: 38,
+    borderRadius: theme.radius.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: theme.colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
   },
-  tabButton: { flex: 1, alignItems: 'center', paddingVertical: 12, gap: 2 },
-  tabLabel: { fontSize: 13, fontWeight: '600', color: theme.colors.muted },
-  tabLabelActive: { color: theme.colors.primary, fontWeight: '800' },
+  topBarText: { flex: 1, minWidth: 0 },
+  topBarTitle: { fontSize: 15, fontWeight: '800', color: theme.colors.text },
+  topBarSubtitle: { fontSize: 11, color: theme.colors.muted },
+  syncShortcut: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6 },
+  bannerLink: { fontSize: 12, fontWeight: '700', color: theme.colors.primary },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.colors.danger },
   revokedHero: { gap: 6, paddingVertical: 12 },
+
+  drawerOverlay: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(15,23,42,0.45)' },
+  drawer: {
+    width: 292,
+    maxWidth: '84%',
+    backgroundColor: theme.colors.navBg,
+    borderRightWidth: 1,
+    borderRightColor: theme.colors.navBorder,
+  },
+  drawerBackdrop: { flex: 1 },
+  drawerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.navBorder,
+  },
+  drawerBrandBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: theme.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerBrand: { fontSize: 16, fontWeight: '800', color: theme.colors.primary },
+  drawerBrandSub: { fontSize: 11, color: theme.colors.muted, marginTop: 1 },
+  drawerCloseButton: { padding: 4 },
+  drawerNav: { flex: 1 },
+  drawerNavContent: { paddingVertical: 8 },
+  navSection: { marginBottom: 10 },
+  navSectionLabel: {
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 4,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    color: theme.colors.muted,
+  },
+  navItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 8,
+    marginVertical: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: theme.radius.sm,
+  },
+  navItemActive: { backgroundColor: theme.colors.navActive },
+  navItemLabel: { fontSize: 14, fontWeight: '600', color: theme.colors.text },
+  navItemLabelActive: { color: '#ffffff', fontWeight: '700' },
+  drawerFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.navBorder,
+  },
+  drawerUserIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: theme.colors.chip,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerUserName: { fontSize: 13, fontWeight: '700', color: theme.colors.text },
+  drawerUserMeta: { fontSize: 11, color: theme.colors.muted },
 });

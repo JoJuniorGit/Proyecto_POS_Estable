@@ -2,20 +2,30 @@ import {
   API_PATHS,
   type ClaimPairingRequest,
   type ConfirmSupplierInvoiceRequestDto,
-  type CreateInvoiceProductRequestDto,
+  type CreateInvoiceProductPayload,
   type CreateSupplierRequestDto,
+  type CurrentBusinessDayDto,
+  type HubProductHitDto,
+  type HubSaleHistoryDto,
   type LinkInvoiceProductRequestDto,
   type LoginRequest,
   type LoginResultDto,
   type OcrExtractionResultDto,
+  type PagedResultDto,
   type PairingClaimResponse,
   type PaymentMethodDto,
   type PriceListApplyRequestDto,
   type PriceListApplyResultDto,
   type PriceListPreviewDto,
+  type PricingPoliciesDto,
+  type SalesAuditResponseDto,
   type ServerPairingInfo,
   type StageSupplierInvoiceRequestDto,
   type SupplierInvoiceDetailDto,
+  type SupplierInvoiceLineMatchPreviewDto,
+  type SupplierInvoiceMatchPreviewRequestDto,
+  type SupplierLastUploadDto,
+  type SupplierProductPriceDto,
   type SupplierSummaryDto,
   type SyncChange,
   type SyncPull,
@@ -171,7 +181,7 @@ export class HubApi {
   async createProductFromInvoiceLine(
     invoiceId: number,
     lineId: number,
-    request: CreateInvoiceProductRequestDto,
+    request: CreateInvoiceProductPayload,
   ): Promise<SupplierInvoiceDetailDto> {
     return this.request<SupplierInvoiceDetailDto>(
       `${API_PATHS.supplierInvoices}/${invoiceId}/lines/${lineId}/create-product`,
@@ -179,18 +189,98 @@ export class HubApi {
     );
   }
 
-  async priceListPreview(file: UploadFile, supplierId?: number): Promise<PriceListPreviewDto> {
-    return this.multipart<PriceListPreviewDto>(
-      API_PATHS.priceListPreview,
-      file,
-      supplierId ? { supplierId: String(supplierId) } : {},
-    );
+  /** 8.241: catalog matches for the OCR/manual invoice preview (read-only). */
+  async previewInvoiceMatches(
+    request: SupplierInvoiceMatchPreviewRequestDto,
+  ): Promise<SupplierInvoiceLineMatchPreviewDto[]> {
+    return this.request<SupplierInvoiceLineMatchPreviewDto[]>(API_PATHS.supplierInvoiceMatchPreview, {
+      method: 'POST',
+      body: request,
+    });
+  }
+
+  async priceListPreview(
+    file: UploadFile,
+    supplierId?: number,
+    autoCreateMissing = false,
+  ): Promise<PriceListPreviewDto> {
+    const fields: Record<string, string> = {};
+    if (supplierId) fields.supplierId = String(supplierId);
+    if (autoCreateMissing) fields.autoCreateMissing = 'true';
+    return this.multipart<PriceListPreviewDto>(API_PATHS.priceListPreview, file, fields);
   }
 
   async applyPriceList(request: PriceListApplyRequestDto): Promise<PriceListApplyResultDto> {
     return this.request<PriceListApplyResultDto>(API_PATHS.priceListApply, {
       method: 'POST',
       body: request,
+    });
+  }
+
+  /** Precios por distribuidora: último precio de cada proveedor para el producto del hub. */
+  async getSupplierPrices(productId: number): Promise<SupplierProductPriceDto[]> {
+    return this.request<SupplierProductPriceDto[]>(`${API_PATHS.supplierPrices}/${productId}`, {
+      method: 'GET',
+    });
+  }
+
+  /** Último archivo de lista aplicado por proveedor (para los espacios de proveedores). */
+  async getSupplierLastUploads(): Promise<SupplierLastUploadDto[]> {
+    return this.request<SupplierLastUploadDto[]>(`${API_PATHS.supplierPrices}/last-uploads`, {
+      method: 'GET',
+    });
+  }
+
+  /** Resuelve el id del hub de un producto local por SKU (el catálogo local no guarda ids). */
+  async findHubProductBySku(sku: string): Promise<HubProductHitDto | null> {
+    const normalized = sku.trim().toUpperCase();
+    if (!normalized) return null;
+    const page = await this.request<PagedResultDto<HubProductHitDto>>(
+      `${API_PATHS.products}?filter=${encodeURIComponent(normalized)}&page=1&pageSize=20`,
+      { method: 'GET' },
+    );
+    const items = page.items ?? [];
+    return (
+      items.find((item) => (item.sku ?? '').trim().toUpperCase() === normalized)
+      ?? (items.length === 1 ? items[0] : null)
+    );
+  }
+
+  async getPricingPolicies(): Promise<PricingPoliciesDto> {
+    return this.request<PricingPoliciesDto>(API_PATHS.pricingPolicies, { method: 'GET' });
+  }
+
+  async getCurrentBusinessDay(): Promise<CurrentBusinessDayDto> {
+    return this.request<CurrentBusinessDayDto>(API_PATHS.currentBusinessDay, { method: 'GET' });
+  }
+
+  /** Historial de ventas del hub (Admin/Manager/Cashier). Filtra por BusinessDay y búsqueda. */
+  async getSalesHistory(params: {
+    page: number;
+    pageSize: number;
+    startDate?: string | null;
+    endDate?: string | null;
+    search?: string | null;
+  }): Promise<PagedResultDto<HubSaleHistoryDto>> {
+    let path = `${API_PATHS.salesHistory}?page=${params.page}&pageSize=${params.pageSize}`;
+    if (params.startDate) path += `&startDate=${encodeURIComponent(params.startDate)}`;
+    if (params.endDate) path += `&endDate=${encodeURIComponent(params.endDate)}`;
+    const term = params.search?.trim();
+    if (term) path += `&search=${encodeURIComponent(term)}`;
+    return this.request<PagedResultDto<HubSaleHistoryDto>>(path, { method: 'GET' });
+  }
+
+  /** 8.253: Auditoría de ventas de una caja cerrada (Admin/Manager). Sin id, el hub elige la última. */
+  async getSalesAudit(closureId: number | null = null): Promise<SalesAuditResponseDto> {
+    const query = closureId !== null && closureId !== undefined
+      ? `?closureId=${encodeURIComponent(String(closureId))}`
+      : '';
+    return this.request<SalesAuditResponseDto>(`${API_PATHS.salesAudit}${query}`, { method: 'GET' });
+  }
+
+  async getSaleHistoryDetail(saleId: number): Promise<HubSaleHistoryDto> {
+    return this.request<HubSaleHistoryDto>(`${API_PATHS.salesHistory}/${saleId}/history-detail`, {
+      method: 'GET',
     });
   }
 

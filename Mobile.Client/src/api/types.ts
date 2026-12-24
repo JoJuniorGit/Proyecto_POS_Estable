@@ -20,7 +20,6 @@ export type SyncSnapshotExchangeRateDto = components['schemas']['SyncSnapshotExc
 export type SyncSnapshotPriceVersionDto = components['schemas']['SyncSnapshotPriceVersionDto'];
 export type SupplierSummaryDto = components['schemas']['SupplierSummaryDto'];
 export type StageSupplierInvoiceRequestDto = components['schemas']['StageSupplierInvoiceRequestDto'];
-export type StageLineDto = components['schemas']['StageLineDto'];
 export type SupplierInvoiceDetailDto = components['schemas']['SupplierInvoiceDetailDto'];
 export type SupplierInvoiceLineDto = components['schemas']['SupplierInvoiceLineDto'];
 export type OcrExtractedLineDto = components['schemas']['OcrExtractedLineDto'];
@@ -30,6 +29,168 @@ export type ConfirmLineDto = components['schemas']['ConfirmLineDto'];
 export type CreateInvoiceProductRequestDto = components['schemas']['CreateInvoiceProductRequestDto'];
 export type LinkInvoiceProductRequestDto = components['schemas']['LinkInvoiceProductRequestDto'];
 export type CreateSupplierRequestDto = components['schemas']['CreateSupplierRequestDto'];
+
+// The checked-in OpenAPI schema predates these additive hub contracts (8.241-8.252 + supplier
+// prices); they mirror Core/DTOs until `npm run api:types` is regenerated against a live hub.
+export type StageLineDto = components['schemas']['StageLineDto'] & {
+  /** 8.241: explicit product link chosen in the preview; staging skips auto-match. */
+  linkedProductId?: number | string | null;
+  /** 8.241: line will create a new product; staging leaves it unresolved. */
+  createNewProduct?: boolean;
+  /** 8.249: explicit C/U (conversion factor) prevails over the remembered factor. */
+  explicitConversionFactor?: boolean;
+};
+
+export type CreateInvoiceProductRequestDtoExtra = {
+  /** 8.251: profit margins entered on the line are stored on the created product. */
+  profitMarginRetail?: number | string | null;
+  profitMarginWholesale?: number | string | null;
+};
+
+export type CreateInvoiceProductPayload = CreateInvoiceProductRequestDto & CreateInvoiceProductRequestDtoExtra;
+
+/** 8.252: current open business day (last closure + 1, or Venezuela local date). */
+export interface CurrentBusinessDayDto {
+  businessDay: string;
+}
+
+/** Hub sales history row (GET /api/sales/history). Tolerant to legacy key casing. */
+export interface HubSaleHistoryDto {
+  id?: number | string | null;
+  invoiceNumber?: number | string | null;
+  date?: string | null;
+  dateLocal?: string | null;
+  syncId?: string | null;
+  businessDay?: string | null;
+  totalUSD?: number | string | null;
+  totalUsd?: number | string | null;
+  effectiveTotalUSD?: number | string | null;
+  effectiveTotalUsd?: number | string | null;
+  appliedRate?: number | string | null;
+  totalBsS?: number | string | null;
+  status?: string | null;
+  finalPaidAmountBsS?: number | string | null;
+  cashierName?: string | null;
+  customerName?: string | null;
+  customerCedula?: string | null;
+  conflictReason?: string | null;
+  items?: HubSaleHistoryItemDto[] | null;
+  payments?: HubSaleHistoryPaymentDto[] | null;
+}
+
+export interface HubSaleHistoryItemDto {
+  id?: number | string | null;
+  productName?: string | null;
+  quantity?: number | string | null;
+  unitPrice?: number | string | null;
+  unitPriceBsS?: number | string | null;
+  subtotalBsS?: number | string | null;
+  isCustomPrice?: boolean | null;
+}
+
+export interface HubSaleHistoryPaymentDto {
+  methodName?: string | null;
+  amountBsS?: number | string | null;
+  reference?: string | null;
+}
+
+/** 8.253: Auditoría de ventas por medio de pago (GET /api/audit/sales). */
+export interface SalesAuditClosureDto {
+  id?: number | string | null;
+  businessDay?: string | null;
+  closedAtUtc?: string | null;
+  cashierName?: string | null;
+}
+
+export interface SalesAuditPaymentRowDto {
+  saleId?: number | string | null;
+  invoiceNumber?: number | string | null;
+  paymentDateUtc?: string | null;
+  customerName?: string | null;
+  paymentMethodName?: string | null;
+  referenceNumber?: string | null;
+  amountUsd?: number | string | null;
+  amountBsS?: number | string | null;
+  currencyCode?: string | null;
+  isCashAdvance?: boolean | null;
+}
+
+export interface SalesAuditGroupDto {
+  key?: string | null;
+  label?: string | null;
+  count?: number | string | null;
+  totalAmountUsd?: number | string | null;
+  totalAmountBsS?: number | string | null;
+  items?: SalesAuditPaymentRowDto[] | null;
+}
+
+export interface SalesAuditResponseDto {
+  closures?: SalesAuditClosureDto[] | null;
+  selectedClosure?: SalesAuditClosureDto | null;
+  groups?: SalesAuditGroupDto[] | null;
+}
+
+/** 8.244: pricing policy defaults returned by GET api/settings/pricing-policies. */
+export interface PricingPoliciesDto {
+  usdRoundingRule?: number | string | null;
+  cashBsRoundingRule?: number | string | null;
+  enforceMinimumMarginFloor?: boolean;
+  defaultProfitMarginPercent?: number | string | null;
+}
+
+/** 8.241: preview of catalog matches for OCR/manual invoice lines (read-only). */
+export interface SupplierInvoiceMatchPreviewRequestDto {
+  supplierId: number | null;
+  lines: StageLineDto[];
+}
+
+export interface SupplierInvoiceLineMatchPreviewDto {
+  lineIndex: number | string;
+  productId: number | string | null;
+  productName: string | null;
+  productSku: string | null;
+  oldCostPriceUSD: number | string | null;
+  oldStockQuantity: number | string | null;
+  matchMethod: string;
+  oldProfitMarginRetail?: number | string | null;
+  oldProfitMarginWholesale?: number | string | null;
+  conversionFactor?: number | string | null;
+}
+
+/** Distributor price for a product (GET api/supplier-prices/{productId}). */
+export interface SupplierProductPriceDto {
+  supplierId: number | string;
+  supplierName: string;
+  priceUsd: number | string;
+  updatedAtUtc: string;
+  fileName?: string | null;
+}
+
+/** Last uploaded price list per supplier (GET api/supplier-prices/last-uploads). */
+export interface SupplierLastUploadDto {
+  supplierId: number | string;
+  supplierName: string;
+  fileName?: string | null;
+  lastUploadedAtUtc?: string | null;
+}
+
+/** Minimal hub product hit used to resolve a local SKU to its hub id. */
+export interface HubProductHitDto {
+  id: number | string;
+  sku?: string | null;
+  name?: string | null;
+  costPriceUSD?: number | string | null;
+  profitMarginRetail?: number | string | null;
+  profitMarginWholesale?: number | string | null;
+  hasWholesale?: boolean;
+  unitsPerPackage?: number | string | null;
+}
+
+export interface PagedResultDto<T> {
+  items?: T[] | null;
+  totalCount?: number | string | null;
+  hasMore?: boolean | null;
+}
 
 // 06-E: contrato de listas de precio del hub (endpoints nuevos; se regenera el schema con
 // `npm run api:types` cuando el hub actualizado esté disponible).
@@ -143,4 +304,11 @@ export const API_PATHS = {
   ocrExtract: '/api/supplier-invoices/ocr-extract',
   priceListPreview: '/api/price-lists/preview',
   priceListApply: '/api/price-lists/apply',
+  supplierPrices: '/api/supplier-prices',
+  products: '/api/products',
+  salesHistory: '/api/sales/history',
+  salesAudit: '/api/audit/sales',
+  pricingPolicies: '/api/settings/pricing-policies',
+  currentBusinessDay: '/api/shifts/current-business-day',
+  supplierInvoiceMatchPreview: '/api/supplier-invoices/match-preview',
 } as const;
