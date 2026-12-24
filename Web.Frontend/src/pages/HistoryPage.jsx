@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { getSalesHistory, getSaleHistoryDetail } from '../services/historyApi';
+import { getAllSalesHistory, getSaleHistoryDetail } from '../services/historyApi';
 import { getCurrentBusinessDay } from '../services/shiftApi';
 import { Search, Filter, Loader2, Calendar, ChevronRight, ChevronDown, RefreshCw, CheckCircle, Clock, XCircle, ReceiptText, Eye, X } from 'lucide-react';
 import { useExchangeRate } from '../context/ExchangeRateContext';
@@ -11,11 +11,8 @@ import { filterHistorySales, accumulateCashierNames, areSecondaryFiltersActive, 
 import { useMediaQuery } from '../utils/useMediaQuery';
 import { useTopbarConfig } from '../context/TopbarContext';
 import { useInvoicingEnabled } from '../context/InvoicingContext';
-import EnterprisePagination from '../components/ui/enterprise/EnterprisePagination';
 import RoleGuard from '../navigation/RoleGuard';
 import './HistoryPage.css';
-
-const PAGE_SIZE = 25;
 
 function toIsoLocalDate(value) {
   if (!value) return null;
@@ -74,8 +71,6 @@ function HistoryPageContent() {
   const businessDayTouchedRef = useRef(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
 
   const [expandedSaleId, setExpandedSaleId] = useState(null);
   const [saleDetails, setSaleDetails] = useState({});
@@ -92,12 +87,10 @@ function HistoryPageContent() {
   const flyoutRef = useRef(null);
   const funnelButtonRef = useRef(null);
 
-  // Búsqueda multicampo con debounce: al escribir, la vista se actualiza sola
-  // (300 ms) y vuelve a la primera página.
+  // Búsqueda multicampo con debounce: al escribir, la vista se actualiza sola (300 ms).
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchTerm);
-      setCurrentPage(1);
     }, 300);
     return () => clearTimeout(timer);
   }, [searchTerm]);
@@ -134,24 +127,18 @@ function HistoryPageContent() {
     };
   }, [refreshCurrentBusinessDay]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [businessDay]);
-
-  // 8.7-M9: un SOLO efecto orquestador con AbortController para la lista de ventas.
-  // Los handlers de búsqueda/paginación/fecha solo cambian estado.
+  // Historial sin paginación (solo scroll): un efecto orquestador con AbortController carga
+  // todas las ventas del día de caja y búsqueda actuales.
   useEffect(() => {
     if (!businessDayReady) return undefined;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
 
-    getSalesHistory(currentPage, PAGE_SIZE, businessDay, businessDay, debouncedSearch, controller.signal)
+    getAllSalesHistory(businessDay, businessDay, debouncedSearch, controller.signal)
       .then((data) => {
         const items = data?.items || data?.Items || (Array.isArray(data) ? data : []);
-        const total = data?.totalCount ?? data?.TotalCount ?? items.length;
         setSales(items);
-        setTotalCount(total);
         setCashierOptions((prev) => accumulateCashierNames(prev, items));
       })
       .catch((err) => {
@@ -165,7 +152,7 @@ function HistoryPageContent() {
       });
 
     return () => controller.abort();
-  }, [businessDayReady, currentPage, businessDay, debouncedSearch, reloadToken]);
+  }, [businessDayReady, businessDay, debouncedSearch, reloadToken]);
 
   useEffect(() => {
     if (!isSecondaryFilterOpen) return;
@@ -188,14 +175,14 @@ function HistoryPageContent() {
   }, [isSecondaryFilterOpen]);
 
   const handleSearchClick = () => {
-    setCurrentPage(1);
+    setDebouncedSearch(searchTerm);
+    setReloadToken((t) => t + 1);
   };
 
   const handleBusinessDayChange = (value) => {
     const next = value || currentBusinessDay;
     businessDayTouchedRef.current = next !== currentBusinessDay;
     setBusinessDay(next);
-    setCurrentPage(1);
   };
 
   // Equivalente a ClearFiltersCommand de la WPF: limpia búsqueda, filtros secundarios y
@@ -213,7 +200,6 @@ function HistoryPageContent() {
     setIsSecondaryFilterOpen(false);
     setCashierDropdownOpen(false);
     setCashierActiveIndex(-1);
-    setCurrentPage(1);
     setReloadToken((t) => t + 1);
   };
 
@@ -280,12 +266,6 @@ function HistoryPageContent() {
     setDraftHideTestSales(false);
   };
 
-const handlePageChange = (newPage) => {
-    const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
-    if (newPage < 1 || newPage > totalPages || newPage === currentPage) return;
-    setCurrentPage(newPage);
-  };
-
   const toggleExpand = async (id) => {
     if (expandedSaleId === id) {
       setExpandedSaleId(null);
@@ -315,12 +295,10 @@ const handlePageChange = (newPage) => {
     }
   };
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const hasActiveSecondaryFilters = areSecondaryFiltersActive({ cashierFilter, hideTestSales });
   const { visibleSales, hiddenCount } = filterHistorySales(sales, { cashierFilter, hideTestSales });
 
-  // WPF SalesHistoryViewModel.TotalBsSForThePeriod/TotalUsdForThePeriod: la suma cubre las
-  // ventas visibles de la página, no el universo paginado completo (el contrato solo pagina).
+  // Totales sobre todas las ventas visibles del día de caja (sin paginación).
   const visiblePeriodTotals = visibleSales.reduce(
     (accumulator, sale) => ({
       local: accumulator.local + Number(sale.finalPaidAmountBsS || 0),
@@ -928,35 +906,22 @@ const handlePageChange = (newPage) => {
           </>
         )}
 
-        {/*
-          El endpoint /api/sales/history solo devuelve items/totalCount/hasMore: no existe un
-          total monetario del período. Se muestra el conteo del servidor como "Total del
-          período" y NO se suma la página visible, que produciría un total engañoso.
-        */}
-        {totalCount > 0 && (
-          <EnterprisePagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            totalCount={totalCount}
-            pageSize={PAGE_SIZE}
-            onPageChange={handlePageChange}
-            loading={loading}
-            itemLabel="ventas"
-            leading={(
-              <span
-                className="hist-period-total"
-                title="Suma de las ventas visibles en la página actual"
-              >
-                Total del período: <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
-                {isDual && (
-                  <>
-                    {' · '}
-                    <strong>{formatPrimary(visiblePeriodTotals.primary)}</strong>
-                  </>
-                )}
-              </span>
-            )}
-          />
+        {sales.length > 0 && (
+          <div className="hist-scroll-footer">
+            <span
+              className="hist-period-total"
+              title="Suma de las ventas visibles del día de caja seleccionado"
+            >
+              Total del período: <strong>{formatSecondary(visiblePeriodTotals.local)}</strong>
+              {isDual && (
+                <>
+                  {' · '}
+                  <strong>{formatPrimary(visiblePeriodTotals.primary)}</strong>
+                </>
+              )}
+            </span>
+            <span className="hist-scroll-count">{visibleSales.length} ventas</span>
+          </div>
         )}
       </section>
       )}

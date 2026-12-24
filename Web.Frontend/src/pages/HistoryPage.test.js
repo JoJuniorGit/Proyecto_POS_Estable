@@ -124,7 +124,15 @@ describe('HistoryPage — perfil monetario [8.211-T4b2b2a]', () => {
     assert.doesNotMatch(source, /hist-start-date/);
     assert.doesNotMatch(source, /startDate/);
     assert.match(source, /getCurrentBusinessDay/);
-    assert.match(source, /getSalesHistory\(currentPage, PAGE_SIZE, businessDay, businessDay/);
+    assert.match(source, /getAllSalesHistory\(businessDay, businessDay, debouncedSearch/);
     assert.match(source, /\/api\/shifts\/current-business-day|getCurrentBusinessDay/);
+  });
+
+  it('7. renders a scroll-only history without pagination controls', () => {
+    assert.doesNotMatch(source, /EnterprisePagination/);
+    assert.doesNotMatch(source, /currentPage/);
+    assert.doesNotMatch(source, /hist-end-date/);
+    assert.match(source, /hist-table-scroll/);
+    assert.match(source, /hist-scroll-footer/);
   });
 });
