@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.Common;
 using Core.Diagnostics;
 using Desktop.Client.Navigation;
@@ -122,6 +123,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_healthPollingService != null) _healthPollingService.OnHealthRecovered += OnHealthRecovered;
         if (_loginViewModel != null) _loginViewModel.LoginSuccess += OnLoginSuccess;
         if (UserSession != null) UserSession.SessionChanged += OnSessionChanged;
+        WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.OpenClosureViewMessage>(
+            this,
+            (recipient, _) => ((MainViewModel)recipient).NavigateToDailyClosure());
 
         if (UserSession != null && !UserSession.IsLoggedIn)
         {
@@ -181,6 +185,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
+        WeakReferenceMessenger.Default.Unregister<Desktop.Client.Messages.OpenClosureViewMessage>(this);
 
         if (_healthPollingService != null)
         {
@@ -477,6 +483,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (!CanNavigate(WpfNavigationPolicy.Import) || _importProductsViewModel == null) return;
         Title = "IMPORTACIÓN Y EXPORTACIÓN DE PRODUCTOS";
         CurrentViewModel = _importProductsViewModel;
+        _importProductsViewModel.RefreshImportContextAsync()
+            .SafeFireAndForget("MainViewModel.NavigateToImportProducts");
     }
 
     [RelayCommand]
@@ -491,7 +499,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void NavigateToDailyClosure()
     {
         if (!CanNavigate(WpfNavigationPolicy.Closing) || _dailyClosureViewModel == null) return;
-        Title = "CIERRE DIARIO Y ARQUEO DE CAJA";
+        Title = "CIERRE DE CAJA Y ARQUEO";
         CurrentViewModel = _dailyClosureViewModel;
         _dailyClosureViewModel.LoadExpectedTotalsAsync().SafeFireAndForget("MainViewModel.NavigateToDailyClosure");
     }

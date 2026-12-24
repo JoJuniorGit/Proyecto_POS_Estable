@@ -203,7 +203,7 @@
                 </Border>
 
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Cierre Diario y Arqueo de Caja"
+                    <TextBlock Text="Cierre de Caja y Arqueo"
                                AutomationProperties.AutomationId="DailyClosure_Title"
                                FontSize="22"
                                FontWeight="Bold"

@@ -226,7 +226,7 @@
                                 Style="{DynamicResource NavItemButtonStyle}"
                                 Command="{Binding NavigateToDailyClosureCommand}"
                                 Visibility="{Binding UserSession.CurrentUser.Role, Converter={StaticResource RoleViewVisibilityConverter}, ConverterParameter=closing}"
-                                ToolTip="Cierre Diario y Arqueo de Caja">
+                                ToolTip="Cierre de Caja y Arqueo">
                             <StackPanel Orientation="Horizontal">
                                 <materialDesign:PackIcon Kind="CalculatorVariant" Width="18" Height="18" VerticalAlignment="Center"/>
                                 <TextBlock Text="Cierre de Caja" Margin="10,0,0,0" VerticalAlignment="Center"/>

@@ -105,7 +105,7 @@ public partial class SalesHistoryViewModel
         DraftHideTestTransactions = false;
     }
 
-    /// <summary>Resets the visible filters and returns to today's Venezuela business day.</summary>
+    /// <summary>Resets the visible filters and returns to the current open business day.</summary>
     [RelayCommand]
     private async System.Threading.Tasks.Task ClearFiltersAsync()
     {
@@ -117,11 +117,8 @@ public partial class SalesHistoryViewModel
         DraftHideTestTransactions = false;
         IsFilterFlyoutOpen = false;
 
-        var today = Core.Helpers.TimeZoneHelper.GetVenezuelaDate().ToDateTime(TimeOnly.MinValue);
-        _startDate = today;
-        _endDate = today;
-        OnPropertyChanged(nameof(StartDate));
-        OnPropertyChanged(nameof(EndDate));
+        _userSelectedBusinessDay = false;
+        await RefreshCurrentBusinessDayAsync();
 
         CurrentPage = 1;
         await LoadHistoryAsync();

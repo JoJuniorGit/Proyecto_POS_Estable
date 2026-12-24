@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.Messaging;
 using Core.DTOs;
 using Core.Entities;
 using Desktop.Client.Services;
@@ -179,45 +180,39 @@ public class PettyCashWpfViewModelTests
     }
 
     [Fact]
-    public async Task CloseCashDrawer_WithUsd_PersistsClosingBalanceUsd()
+    public async Task CloseCashDrawer_Admin_OpensClosureViewWithoutClosingSessionDirectly()
     {
         var cash = IdleCash();
         var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>()))
-            .ReturnsAsync(new CashDrawerCloseResult(700m, 25.5m));
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, 25.5m))
-            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
-
         var rate = new Mock<IExchangeRateService>();
         rate.SetupGet(r => r.CurrentRate).Returns(50m);
 
         var vm = NewViewModel(cash, rate, dialog, LoggedUser(UserRole.Admin));
         vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
 
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
+        var recipient = new object();
+        int requests = 0;
+        WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.OpenClosureViewMessage>(
+            recipient,
+            (_, _) => requests++);
+        try
+        {
+            await vm.CloseCashDrawerCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            WeakReferenceMessenger.Default.Unregister<Desktop.Client.Messages.OpenClosureViewMessage>(recipient);
+        }
 
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, 25.5m), Times.Once);
-    }
-
-    [Fact]
-    public async Task CloseCashDrawer_WithoutUsd_KeepsLegacyBehavior()
-    {
-        var cash = IdleCash();
-        var dialog = new Mock<IDialogService>();
-        dialog.Setup(d => d.ShowCashDrawerCloseDialogAsync(50m, 0m, It.IsAny<decimal?>()))
-            .ReturnsAsync(new CashDrawerCloseResult(700m, null));
-        cash.Setup(s => s.CloseSessionAsync(700m, 50m, (decimal?)null))
-            .ReturnsAsync(new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Closed });
-
-        var rate = new Mock<IExchangeRateService>();
-        rate.SetupGet(r => r.CurrentRate).Returns(50m);
-
-        var vm = NewViewModel(cash, rate, dialog, LoggedUser(UserRole.Manager));
-        vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
-
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
-
-        cash.Verify(s => s.CloseSessionAsync(700m, 50m, (decimal?)null), Times.Once);
+        Assert.Equal(1, requests);
+        cash.Verify(s => s.CloseSessionAsync(
+            It.IsAny<decimal>(),
+            It.IsAny<decimal>(),
+            It.IsAny<decimal?>()), Times.Never);
+        dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
+            It.IsAny<decimal>(),
+            It.IsAny<decimal>(),
+            It.IsAny<decimal?>()), Times.Never);
     }
 
     [Fact]
@@ -231,8 +226,22 @@ public class PettyCashWpfViewModelTests
         var vm = NewViewModel(cash, rate, dialog, LoggedUser(UserRole.Cashier));
         vm.ActiveSession = new CashDrawerSessionDto { Id = 3, Status = CashDrawerStatus.Open };
 
-        await vm.CloseCashDrawerCommand.ExecuteAsync(null);
+        var recipient = new object();
+        int requests = 0;
+        WeakReferenceMessenger.Default.Register<Desktop.Client.Messages.OpenClosureViewMessage>(
+            recipient,
+            (_, _) => requests++);
+        try
+        {
+            await vm.CloseCashDrawerCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            WeakReferenceMessenger.Default.Unregister<Desktop.Client.Messages.OpenClosureViewMessage>(recipient);
+        }
 
+        Assert.Equal(0, requests);
+        dialog.Verify(d => d.ShowWarning("Cierre de Caja", It.IsAny<string>()), Times.Once);
         dialog.Verify(d => d.ShowCashDrawerCloseDialogAsync(
             It.IsAny<decimal>(),
             It.IsAny<decimal>(),

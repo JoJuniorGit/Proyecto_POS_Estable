@@ -768,7 +768,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         {
             // Admin Mode (Detailed)
             var sb = new System.Text.StringBuilder();
-            sb.AppendLine("=== RESUMEN DE CIERRE DIARIO (AUDITORÍA) ===");
+            sb.AppendLine("=== RESUMEN DE CIERRE DE CAJA (AUDITORÍA) ===");
             sb.AppendLine($"Fecha: {dateStr}");
             sb.AppendLine($"Administrador: {userName}");
             sb.AppendLine();
@@ -859,7 +859,7 @@ public partial class DailyClosureViewModel : ObservableObject, IDisposable
         }
 
         string confirmMessage = BuildConfirmationMessage(actualClosingBalanceUsd);
-        string dialogTitle = IsBlindClosing ? "Confirmar Arqueo a Ciegas" : "Confirmar Cierre Diario (Admin)";
+        string dialogTitle = IsBlindClosing ? "Confirmar Arqueo a Ciegas" : "Confirmar Cierre de Caja (Admin)";
 
         bool confirmed = _dialogService.ShowConfirm(dialogTitle, confirmMessage);
         if (!confirmed) return;

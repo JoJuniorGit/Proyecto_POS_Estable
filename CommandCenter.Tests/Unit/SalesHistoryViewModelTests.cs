@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
 using Core.DTOs;
+using Desktop.Client.Messages;
 using Desktop.Client.Services;
 using Desktop.Client.ViewModels;
 using Moq;
@@ -40,7 +41,7 @@ public class SalesHistoryViewModelTests
     }
 
     [Fact]
-    public void DefaultDateRange_WhenInitialized_UsesVenezuelaBusinessDay()
+    public void DefaultBusinessDay_WhenInitialized_UsesVenezuelaBusinessDay()
     {
         // Hotfix CI/timezone: el backend interpreta las fechas como días calendario de Venezuela
         // (TimeZoneHelper.GetUtcRange) — el default del VM debe ser la jornada VE, no la fecha
@@ -48,8 +49,81 @@ public class SalesHistoryViewModelTests
         var vm = CreateViewModel();
 
         var expectedVenezuelaDay = Core.Helpers.TimeZoneHelper.GetVenezuelaDate().ToDateTime(TimeOnly.MinValue);
-        Assert.Equal(expectedVenezuelaDay, vm.StartDate);
-        Assert.Equal(expectedVenezuelaDay, vm.EndDate);
+        Assert.Equal(expectedVenezuelaDay, vm.SelectedBusinessDay);
+    }
+
+    [Fact]
+    public async Task EnsureLoaded_AdoptsServerCurrentBusinessDayAsDefaultSelector()
+    {
+        var serverDay = Core.Helpers.TimeZoneHelper.GetVenezuelaDate().AddDays(1);
+        var closureClient = new Mock<IDailyClosureClientService>();
+        closureClient
+            .Setup(c => c.GetCurrentBusinessDayAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(serverDay);
+        _salesServiceMock
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<SaleHistoryDto>(), 0));
+
+        var vm = new SalesHistoryViewModel(_salesServiceMock.Object, action => action(), closureClient: closureClient.Object);
+        try
+        {
+            await vm.EnsureLoadedAsync();
+
+            var expected = serverDay.ToDateTime(TimeOnly.MinValue);
+            Assert.Equal(expected, vm.SelectedBusinessDay);
+            _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(
+                1,
+                25,
+                It.Is<DateTime?>(d => d.HasValue && d.Value.Date == expected),
+                It.Is<DateTime?>(d => d.HasValue && d.Value.Date == expected),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            vm.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task ShiftClosedMessage_UpdatesDefaultBusinessDayToNextOpenDay()
+    {
+        var currentDay = Core.Helpers.TimeZoneHelper.GetVenezuelaDate();
+        var closureClient = new Mock<IDailyClosureClientService>();
+        closureClient
+            .Setup(c => c.GetCurrentBusinessDayAsync(It.IsAny<CancellationToken>()))
+            .Returns(() => Task.FromResult(currentDay));
+        _salesServiceMock
+            .Setup(s => s.GetSalesHistoryAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((new List<SaleHistoryDto>(), 0));
+
+        var vm = new SalesHistoryViewModel(_salesServiceMock.Object, action => action(), closureClient: closureClient.Object);
+        try
+        {
+            await vm.EnsureLoadedAsync();
+            Assert.Equal(currentDay.ToDateTime(TimeOnly.MinValue), vm.SelectedBusinessDay);
+
+            currentDay = currentDay.AddDays(1);
+            WeakReferenceMessenger.Default.Send(new ShiftClosedMessage());
+            var expectedDay = currentDay.ToDateTime(TimeOnly.MinValue);
+            for (int i = 0; i < 100 && vm.SelectedBusinessDay?.Date != expectedDay; i++)
+            {
+                await Task.Delay(10);
+            }
+
+            Assert.Equal(expectedDay, vm.SelectedBusinessDay);
+            _salesServiceMock.Verify(s => s.GetSalesHistoryAsync(
+                1,
+                25,
+                It.Is<DateTime?>(d => d.HasValue && d.Value.Date == expectedDay),
+                It.Is<DateTime?>(d => d.HasValue && d.Value.Date == expectedDay),
+                It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            vm.Dispose();
+        }
     }
 
     [Fact]

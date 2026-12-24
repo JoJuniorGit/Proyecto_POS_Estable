@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Desktop.Client.Services;
@@ -71,8 +72,16 @@ public class CreateClosureDetailRequest
     public decimal ActualAmountBsS { get; set; }
 }
 
+public class CurrentBusinessDayDto
+{
+    public DateOnly BusinessDay { get; set; }
+}
+
 public interface IDailyClosureClientService
 {
     Task<List<ExpectedTotalDto>> GetExpectedTotalsAsync(DateTime dateUtc, DateTime? cutoffUtc = null);
     Task<DailyClosureDto> CreateClosureAsync(CreateClosureRequest request);
+
+    /// <summary>Día de caja abierto vigente (último cierre + 1; fecha local si no hay cierres).</summary>
+    Task<DateOnly> GetCurrentBusinessDayAsync(CancellationToken cancellationToken = default);
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Desktop.Client.Services;
@@ -45,5 +46,18 @@ public class DailyClosureClientService : IDailyClosureClientService
                 $"No se pudo guardar el cierre: {(int)response.StatusCode} {response.ReasonPhrase}. {errorBody}");
         }
         return await response.Content.ReadFromJsonAsync<DailyClosureDto>() ?? new();
+    }
+
+    public async Task<DateOnly> GetCurrentBusinessDayAsync(CancellationToken cancellationToken = default)
+    {
+        var response = await _httpClient.GetAsync("api/shifts/current-business-day", cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var dto = await response.Content.ReadFromJsonAsync<CurrentBusinessDayDto>(cancellationToken);
+        if (dto is null || dto.BusinessDay == default)
+        {
+            throw new InvalidOperationException("El servidor no devolvió un día de caja válido.");
+        }
+
+        return dto.BusinessDay;
     }
 }

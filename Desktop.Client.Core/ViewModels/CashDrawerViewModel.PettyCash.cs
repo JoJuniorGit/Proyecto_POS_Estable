@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using Desktop.Client.Services;
 
 namespace Desktop.Client.ViewModels;
@@ -285,61 +286,21 @@ public partial class CashDrawerViewModel
     }
 
     [RelayCommand]
-    private async Task CloseCashDrawerAsync()
+    private Task CloseCashDrawerAsync()
     {
-        if (ActiveSession is null || _dialogService is null) return;
+        if (ActiveSession is null || _dialogService is null) return Task.CompletedTask;
 
         if (!CanCloseCashDrawer)
         {
             _dialogService.ShowWarning("Cierre de Caja", "Solo un Administrador o Gerente puede cerrar la sesión de caja.");
-            return;
+            return Task.CompletedTask;
         }
 
-        var rate = _exchangeRateService.CurrentRate;
-        if (rate <= 0m)
-        {
-            _dialogService.ShowWarning("Cierre de Caja", "Configure la tasa de cambio vigente antes de cerrar la caja.");
-            return;
-        }
-
-        try
-        {
-            // El teórico USD del arqueo se consulta al abrir el diálogo; el panel puede estar
-            // cerrado y el conteo debe reflejar la gaveta dura real del turno.
-            decimal? theoreticalUsd = null;
-            if (CanViewTheoreticalBalance && ActiveSession is { } session)
-            {
-                try
-                {
-                    var balances = await _cashDrawerService.GetPhysicalBalancesAsync(session.Id);
-                    if (balances is not null)
-                    {
-                        PettyCashPhysicalBalanceBsS = balances.BsS;
-                        PettyCashPhysicalBalanceUsd = balances.Usd;
-                    }
-                }
-                catch (Exception)
-                {
-                    // Informativo: un fallo de lectura no bloquea el cierre; el servidor valida.
-                }
-
-                theoreticalUsd = PettyCashPhysicalBalanceUsd;
-            }
-
-            var result = await _dialogService.ShowCashDrawerCloseDialogAsync(rate, CurrentBalanceBsS, theoreticalUsd);
-            if (result is null) return;
-
-            await _cashDrawerService.CloseSessionAsync(
-                result.ActualClosingBalanceLocal,
-                rate,
-                result.ActualClosingBalanceUsd);
-            await LoadSessionAsync();
-            _dialogService.ShowInfo("Cierre de Caja", "La sesión de caja se cerró correctamente.");
-        }
-        catch (Exception ex)
-        {
-            _dialogService.ShowError("Cierre de Caja", $"No se pudo cerrar la sesión de caja: {ex.Message}");
-        }
+        // Cerrar caja es cerrar el día de negocio: la vista de Cierre de Caja ejecuta el arqueo,
+        // registra el DailyClosure y hace el rollover de la sesión (las ventas posteriores pasan
+        // al día siguiente).
+        WeakReferenceMessenger.Default.Send(new Desktop.Client.Messages.OpenClosureViewMessage());
+        return Task.CompletedTask;
     }
 
     private void NotifyPettyCashChanged()

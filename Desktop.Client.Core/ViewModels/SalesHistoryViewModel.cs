@@ -23,12 +23,15 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
     private readonly ISalesService _salesService;
     private readonly ISettingsService? _settingsService;
     private readonly OfflineSalesService? _offlineSales;
+    private readonly IDailyClosureClientService? _closureClient;
     private readonly Action<Action> _dispatchAction;
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _selectionCts;
     private bool _hasLoaded;
     private bool _isDirty;
     private bool _invoicingEnabled;
+    private DateTime _currentBusinessDay;
+    private bool _userSelectedBusinessDay;
 
     public bool InvoicingEnabled
     {
@@ -162,28 +165,21 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _totalUsdForThePeriod, value);
     }
 
-    private DateTime? _startDate;
-    public DateTime? StartDate
+    private DateTime? _selectedBusinessDay;
+    /// <summary>
+    /// Fecha de caja seleccionada en el historial. Filtra por BusinessDay (el mismo día como
+    /// inicio y fin); por defecto sigue al día de caja abierto actual y cambia tras un cierre.
+    /// </summary>
+    public DateTime? SelectedBusinessDay
     {
-        get => _startDate;
+        get => _selectedBusinessDay;
         set
         {
-            if (SetProperty(ref _startDate, value))
+            var normalized = value?.Date;
+            if (SetProperty(ref _selectedBusinessDay, normalized))
             {
-                OnStartDateChanged(value);
-            }
-        }
-    }
-
-    private DateTime? _endDate;
-    public DateTime? EndDate
-    {
-        get => _endDate;
-        set
-        {
-            if (SetProperty(ref _endDate, value))
-            {
-                OnEndDateChanged(value);
+                _userSelectedBusinessDay = true;
+                LoadHistoryAsync().SafeFireAndForget("SalesHistoryViewModel.SelectedBusinessDayChanged");
             }
         }
     }
@@ -371,11 +367,17 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         set => SetProperty(ref _totalBsSForThePeriod, value);
     }
 
-    public SalesHistoryViewModel(ISalesService salesService, Action<Action>? dispatchAction = null, ISettingsService? settingsService = null, OfflineSalesService? offlineSales = null)
+    public SalesHistoryViewModel(
+        ISalesService salesService,
+        Action<Action>? dispatchAction = null,
+        ISettingsService? settingsService = null,
+        OfflineSalesService? offlineSales = null,
+        IDailyClosureClientService? closureClient = null)
     {
         _salesService = salesService;
         _settingsService = settingsService;
         _offlineSales = offlineSales;
+        _closureClient = closureClient;
         _dispatchAction = dispatchAction ?? (action => action());
 
         // Hotfix (CI/timezone): el backend interpreta las fechas del historial como DÍAS CALENDARIO
@@ -383,8 +385,8 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         // no la fecha local de la máquina: en un cliente fuera de VE divergían y la venta recién
         // hecha quedaba fuera del rango "Hoy" (fallo determinista entre 00:00Z y 04:00Z).
         var venezuelaToday = Core.Helpers.TimeZoneHelper.GetVenezuelaDate().ToDateTime(TimeOnly.MinValue);
-        _startDate = venezuelaToday;
-        _endDate = venezuelaToday;
+        _currentBusinessDay = venezuelaToday;
+        _selectedBusinessDay = venezuelaToday;
 
         WeakReferenceMessenger.Default.Register<TimeZoneChangedMessage>(this, (_r, _m) =>
         {
@@ -395,6 +397,11 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         {
             _isDirty = true;
         });
+
+        WeakReferenceMessenger.Default.Register<ShiftClosedMessage>(this, (_r, _m) =>
+        {
+            _dispatchAction(() => OnShiftClosedAsync().SafeFireAndForget("SalesHistoryViewModel.ShiftClosed"));
+        });
     }
 
     public async Task EnsureLoadedAsync()
@@ -402,6 +409,12 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         if (_settingsService is not null)
         {
             InvoicingEnabled = await _settingsService.GetInvoicingEnabledAsync();
+        }
+
+        if (await RefreshCurrentBusinessDayAsync())
+        {
+            CurrentPage = 1;
+            _isDirty = true;
         }
 
         if (!_hasLoaded || _isDirty)
@@ -412,8 +425,49 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnStartDateChanged(DateTime? _value) => LoadHistoryAsync().SafeFireAndForget("SalesHistoryViewModel.StartDateChanged");
-    private void OnEndDateChanged(DateTime? _value) => LoadHistoryAsync().SafeFireAndForget("SalesHistoryViewModel.EndDateChanged");
+    private async Task OnShiftClosedAsync()
+    {
+        if (!await RefreshCurrentBusinessDayAsync())
+        {
+            return;
+        }
+
+        CurrentPage = 1;
+        _isDirty = false;
+        _hasLoaded = true;
+        await LoadHistoryAsync();
+    }
+
+    /// <summary>
+    /// Sincroniza el día de caja abierto con el servidor (último cierre + 1). Devuelve true solo
+    /// si el valor por defecto cambió y el usuario no había elegido otra fecha manualmente.
+    /// </summary>
+    private async Task<bool> RefreshCurrentBusinessDayAsync()
+    {
+        DateOnly? serverDay = null;
+        if (_closureClient is not null)
+        {
+            try
+            {
+                serverDay = await _closureClient.GetCurrentBusinessDayAsync();
+            }
+            catch
+            {
+                // Sin red o endpoint no disponible: se conserva la fecha local como fallback.
+            }
+        }
+
+        var next = (serverDay ?? Core.Helpers.TimeZoneHelper.GetVenezuelaDate()).ToDateTime(TimeOnly.MinValue);
+        _currentBusinessDay = next;
+        if (_userSelectedBusinessDay || _selectedBusinessDay?.Date == next.Date)
+        {
+            return false;
+        }
+
+        _selectedBusinessDay = next;
+        OnPropertyChanged(nameof(SelectedBusinessDay));
+        return true;
+    }
 
     private void OnSelectedSaleChanged(SaleHistoryDto? _value)
     {
@@ -536,7 +590,8 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         try
         {
             int serverPage = CurrentPage > 0 ? CurrentPage : 1;
-            var (_items, _total) = await _salesService.GetSalesHistoryAsync(serverPage, PageSize, StartDate, EndDate, SearchText, _token);
+            var businessDay = SelectedBusinessDay;
+            var (_items, _total) = await _salesService.GetSalesHistoryAsync(serverPage, PageSize, businessDay, businessDay, SearchText, _token);
 
             if (_token.IsCancellationRequested) return;
 
@@ -547,7 +602,7 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
             {
                 serverPage++;
                 skipGuard++;
-                buffer = (await _salesService.GetSalesHistoryAsync(serverPage, PageSize, StartDate, EndDate, SearchText, _token)).Item1;
+                buffer = (await _salesService.GetSalesHistoryAsync(serverPage, PageSize, businessDay, businessDay, SearchText, _token)).Item1;
                 if (_token.IsCancellationRequested) return;
             }
 
