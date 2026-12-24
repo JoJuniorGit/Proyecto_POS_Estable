@@ -63,6 +63,7 @@ Una fila está **“Al día”** solo si: (a) el estado PC es `OK`, (b) el estad
 | Caja | Caja chica | OK | No aplica v1 | `PettyCash` | — | Solo PC |
 | Crédito | CxC, abonos, estados de cuenta | OK | No aplica v1 | `CreditClientDtos`, tests | — | Solo PC |
 | Reportes | Reportes y exportaciones | OK | No aplica v1 | Controladores/servicios | — | Solo PC |
+| Auditoría | Ventas de caja cerrada por Punto, Biopago y Transferencia / Pago Móvil | OK | OK | `SalesAuditServiceTests`, `SalesAuditControllerTests`, `SalesAuditViewModelTests`, `AuditNavigationTests`; Web `AuditPage.test.js` + `auditApi.test.js` | `src/domain/salesAudit.test.ts` (dominio + GET del HubApi) | Admin/Manager; Desktop (PC principal y secundarias), Web y Mobile; solo lectura, scroll sin paginación; requiere hub en línea (Mobile sin caché local) |
 | Settings | Settings globales | OK | Parcial (lectura) | `SettingsController` | `store.test.ts` snapshot/pull settings | Móvil lee; no muta |
 | Settings | Switch de facturación | OK | Parcial (lectura) | Handoff 0 + tests de facturación | `store.test.ts` pull `Invoicing.Enabled` | `Invoicing.Enabled`, default false |
 | Vínculo | Pairing LAN + QR | OK | Parcial | `PairingController`, tests | `PairingScreen` + `client.ts` parse QR; sin E2E hardware | Token efímero single-use |

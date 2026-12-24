@@ -22,14 +22,17 @@ S8. Pruebas: backend (servicio + controller + clasificador), Desktop (ViewModel 
 
 ## Tasks
 
-- [ ] T1. Backend: DTOs, `ISalesAuditService`/`SalesAuditService`, `SalesAuditController`, registro DI y pruebas (S2-S4, S8). Route: inline.
-- [ ] T2. Desktop: quitar Kardex (vista, VM, cliente, navegación, DI) y agregar vista/VM/cliente de Auditoría + pruebas (S1, S5, S8). Route: inline.
-- [ ] T3. Backend: eliminar el soporte de Kardex (controller, servicio, DTOs, interfaz, DI, pruebas) (S1). Route: inline.
-- [ ] T4. Web: página/servicio/ruta/sidebar de Auditoría + pruebas (S6, S8). Route: inline.
-- [ ] T5. Mobile: pantalla/servicio/API/demo/menú de Auditoría + pruebas (S7, S8). Route: inline.
-- [ ] T6. Verificación integral, ANEXO, mapa de paridad y estado final (S8). Route: inline.
+- [x] T1. Backend: DTOs, `ISalesAuditService`/`SalesAuditService`, `SalesAuditController`, registro DI y pruebas (S2-S4, S8). Route: inline. Commit 6aef34d0.
+- [x] T2. Desktop: quitar Kardex (vista, VM, cliente, navegación, DI) y agregar vista/VM/cliente de Auditoría + pruebas (S1, S5, S8). Route: inline. Commit 5d3155bc.
+- [x] T3. Backend: eliminar el soporte de Kardex (controller, servicio, DTOs, interfaz, DI, pruebas) (S1). Route: inline. Commit 605abad3.
+- [x] T4. Web: página/servicio/ruta/sidebar de Auditoría + pruebas (S6, S8). Route: inline. Commit bc31cfcf.
+- [x] T5. Mobile: pantalla/servicio/API/demo/menú de Auditoría + pruebas (S7, S8). Route: inline. Commit ab8786ef.
+- [x] T6. Verificación integral, ANEXO, mapa de paridad y estado final (S8). Route: inline. Commit docs(8.253).
 
 ## Log
 
 L1. (2026-12-24) Usuario: «vamos a quitarlo y hacer una seccion nueva llamada "auditoría" que va a mostrar tres listas separando las ventas de la ultima caja cerrada (y que se puedan seleccionar cajas anteriores) por punto, biopago, y transferencia/pago móvil para su revisión. no debe haber paginación, sino scroll. y agregala tambien para que sea visible a las pc secundarias y la app movil»
 L2. (2026-12-24) Decisiones de alcance: «caja cerrada» = cierre de caja (`DailyClosure`, el flujo «CERRAR CAJA» que cierra el día de negocio) y «cajas anteriores» = cierres previos; ventas de la caja = ventas `Completed` con `BusinessDay` del cierre. «Punto» agrupa los métodos de tarjeta/punto de venta (incluye TDD y TDC); «Biopago» y «Transferencia / Pago Móvil» por nombre. Desktop es la app de PC principal y PC secundarias; además se agrega en Web y Mobile para cubrir las tres superficies. Acceso Admin/Manager como el Kardex retirado.
+L3. (2026-12-24) T1: `GET /api/audit/sales?closureId=` (Admin/Manager, security stamp) con `SalesAuditResponseDto` (closures, selectedClosure, groups Punto/Biopago/Transferencia-Pago Móvil), `SalesAuditService` sobre `DailyClosures` + `SalePayments` de ventas `Completed` del `BusinessDay`, clasificador por nombre normalizado y DI. Foco `SalesAudit` 23/23. T2: Desktop reemplaza Kardex por `SalesAuditViewModel`/`AuditView`/`AuditClientService`; nav `audit` Admin/Manager (misma app para PC secundarias); `StockMovementLabels` extraído para `AdjustStockDialog`; `WpfNavigationPolicyTests` actualizado y `AuditNavigationTests`; foco 45/45. Build Release 0/0. T3: retirados `StockMovementsController`, `StockKardexService(.Export)`, `IStockKardexService`, `StockKardexDtos`, DI y pruebas; foco 41/41.
+L4. (2026-12-24) T4 Web: `audit` en `roleViews` (Admin/Manager), item «Auditoría» en sidebar, `AuditPage` + `auditApi` (`/api/audit/sales`), selector de caja, tres listas con scroll, totales y estados; pruebas `auditApi.test.js` + `AuditPage.test.js` + `Sidebar.test.js`. `npm test` 884/884, `npm run lint` 0/0, `npm run build` OK a directorio temporal. T5 Mobile: `HubApi.getSalesAudit`, DTOs, `domain/salesAudit.ts`, `AuditScreen` (ModalSheet selector, Screen scroll, tres listas), item «Auditoría» adminOnly en menú, demo preview; `npm test` 59/59 y `npm run typecheck` OK.
+L5. (2026-12-24) T6 verificación integral: build Release 0/0; suite .NET completa 4937 superados / 67 fallidos (5004; los 67 son la línea base PostgreSQL sin `TEST_POSTGRES_CONNECTION`, sin fallos nuevos); focal SalesAudit 30/30 (incluye traducción EF en SQLite), SalesAuditViewModel+AuditNavigation+WpfNavigationPolicy 45/45; Web 884/884, lint 0/0, build temporal OK; Mobile 59/59, typecheck OK. ANEXO CXLVII en `docs/reporte.txt` y fila «Auditoría» en `docs/mapa-paridad-pc-movil.md`. Límites: requiere hub en línea (sin cache local en PC secundaria/Mobile); clasificación por nombre del método; WPF/E2E visual no ejecutados; bundle `wwwroot` y snapshot OpenAPI no regenerados; RDD nativa no disponible en OpenCode.

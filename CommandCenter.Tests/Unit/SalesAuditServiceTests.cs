@@ -218,6 +218,40 @@ public sealed class SalesAuditServiceTests
         });
     }
 
+    [Fact]
+    public async Task GetSalesAuditAsync_OnSqlite_TranslatesQueryAndReturnsGroups()
+    {
+        var (db, connection) = TestDatabaseFactory.CreateSqliteSalesDbContext();
+        await using var _ = db;
+        using var __ = connection;
+
+        db.PaymentMethods.AddRange(
+            new PaymentMethod { Id = 101, Name = "BIOpago", Currency = "Bs.S", DisplayOrder = 10 },
+            new PaymentMethod { Id = 102, Name = "Tarjeta (Punto de Venta)", Currency = "Bs.S", DisplayOrder = 11 });
+        db.DailyClosures.Add(new DailyClosure
+        {
+            Id = 5,
+            ClosureDate = new DateTime(2026, 12, 21, 22, 0, 0, DateTimeKind.Utc),
+            BusinessDay = LatestDay,
+            UserId = "cajero-sin-id"
+        });
+        await db.SaveChangesAsync();
+
+        var sale = AddSale(db, LatestDay, SaleStatus.Completed, 2001, "Cliente SQLite", new DateTime(2026, 12, 21, 15, 0, 0, DateTimeKind.Utc));
+        await db.SaveChangesAsync();
+        await AddPaymentAsync(db, sale.Id, 101, 2m, 80m, "BIO-SQL", new DateTime(2026, 12, 21, 15, 1, 0, DateTimeKind.Utc));
+        await AddPaymentAsync(db, sale.Id, 102, 1m, 40m, "PDV-SQL", new DateTime(2026, 12, 21, 15, 0, 30, DateTimeKind.Utc));
+
+        var service = new SalesAuditService(db);
+        var response = await service.GetSalesAuditAsync(null);
+
+        Assert.Equal(5, response.SelectedClosure!.Id);
+        Assert.Equal("cajero-sin-id", response.SelectedClosure.CashierName);
+        Assert.Equal("PDV-SQL", response.Groups[0].Items[0].ReferenceNumber);
+        Assert.Equal("BIO-SQL", response.Groups[1].Items[0].ReferenceNumber);
+        Assert.Equal(0, response.Groups[2].Count);
+    }
+
     [Theory]
     [InlineData("Tarjeta (Punto de Venta)", SalesAuditPaymentCategory.Punto)]
     [InlineData("Punto de Venta", SalesAuditPaymentCategory.Punto)]
