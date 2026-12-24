@@ -215,135 +215,11 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
         {
             await Task.Delay(300, token);
             if (token.IsCancellationRequested) return;
-            CurrentPage = 1;
             await LoadHistoryAsync();
         }
         catch (OperationCanceledException)
         {
         }
-    }
-
-    private int _currentPage = 1;
-    public int CurrentPage
-    {
-        get => _currentPage;
-        set
-        {
-            if (SetProperty(ref _currentPage, value))
-            {
-                NotifyPaginationCanExecute();
-            }
-        }
-    }
-
-    private int _pageSize = 25;
-    public int PageSize
-    {
-        get => _pageSize;
-        set
-        {
-            if (SetProperty(ref _pageSize, value))
-            {
-                NotifyPaginationCanExecute();
-            }
-        }
-    }
-
-    private int _totalItems = 0;
-    public int TotalItems
-    {
-        get => _totalItems;
-        set
-        {
-            if (SetProperty(ref _totalItems, value))
-            {
-                NotifyPaginationCanExecute();
-            }
-        }
-    }
-
-    public ObservableCollection<PageNumberItem> PageNumbers { get; } = new();
-
-    private string _pageSummary = string.Empty;
-    public string PageSummary
-    {
-        get => _pageSummary;
-        set => SetProperty(ref _pageSummary, value);
-    }
-
-    private string _targetPageInput = "1";
-    public string TargetPageInput
-    {
-        get => _targetPageInput;
-        set => SetProperty(ref _targetPageInput, value);
-    }
-
-    public int TotalPages => _totalItems > 0 ? (int)Math.Ceiling((double)_totalItems / _pageSize) : 1;
-
-    public bool CanGoFirst => _currentPage > 1 && TotalPages > 1;
-    public bool CanGoPrevious => _currentPage > 1 && TotalPages > 1;
-    public bool CanGoNext => _currentPage < TotalPages && TotalPages > 1;
-    public bool CanGoLast => _currentPage < TotalPages && TotalPages > 1;
-    public bool CanGoToPreviousPage => CanGoPrevious;
-    public bool CanGoToNextPage => CanGoNext;
-
-    public string PaginationPageText => $"Página {_currentPage} de {TotalPages}";
-
-    public string PaginationSummaryText
-    {
-        get
-        {
-            if (_totalItems <= 0) return "Mostrando 0 registros";
-            int start = (_currentPage - 1) * _pageSize + 1;
-            int end = Math.Min(_currentPage * _pageSize, _totalItems);
-            return $"Mostrando {start}-{end} de {_totalItems}";
-        }
-    }
-
-    public void UpdatePageNumbers()
-    {
-        PageNumbers.Clear();
-
-        if (TotalPages <= 0 || _totalItems == 0)
-        {
-            CurrentPage = 0;
-            PageSummary = "Pág. 0 de 0 · 0 ventas";
-            TargetPageInput = "0";
-            NotifyPaginationCanExecute();
-            return;
-        }
-
-        if (CurrentPage <= 0) CurrentPage = 1;
-        if (CurrentPage > TotalPages) CurrentPage = TotalPages;
-
-        int startPage = Math.Max(1, CurrentPage - 2);
-        int endPage = Math.Min(TotalPages, CurrentPage + 2);
-
-        for (int p = startPage; p <= endPage; p++)
-        {
-            PageNumbers.Add(new PageNumberItem
-            {
-                PageNumber = p,
-                IsActive = (p == CurrentPage)
-            });
-        }
-
-        PageSummary = $"Pág. {CurrentPage} de {TotalPages} · {_totalItems} ventas";
-        TargetPageInput = CurrentPage.ToString();
-        NotifyPaginationCanExecute();
-    }
-
-    public void NotifyPaginationCanExecute()
-    {
-        OnPropertyChanged(nameof(TotalPages));
-        OnPropertyChanged(nameof(PaginationPageText));
-        OnPropertyChanged(nameof(PaginationSummaryText));
-        OnPropertyChanged(nameof(CanGoFirst));
-        OnPropertyChanged(nameof(CanGoPrevious));
-        OnPropertyChanged(nameof(CanGoNext));
-        OnPropertyChanged(nameof(CanGoLast));
-        OnPropertyChanged(nameof(CanGoToPreviousPage));
-        OnPropertyChanged(nameof(CanGoToNextPage));
     }
 
     private bool _isLoading = false;
@@ -413,7 +289,6 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 
         if (await RefreshCurrentBusinessDayAsync())
         {
-            CurrentPage = 1;
             _isDirty = true;
         }
 
@@ -432,7 +307,6 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
             return;
         }
 
-        CurrentPage = 1;
         _isDirty = false;
         _hasLoaded = true;
         await LoadHistoryAsync();
@@ -589,26 +463,28 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
 
         try
         {
-            int serverPage = CurrentPage > 0 ? CurrentPage : 1;
             var businessDay = SelectedBusinessDay;
-            var (_items, _total) = await _salesService.GetSalesHistoryAsync(serverPage, PageSize, businessDay, businessDay, SearchText, _token);
-
-            if (_token.IsCancellationRequested) return;
-
-            var buffer = _items;
-            int total = _total;
-            int skipGuard = 0;
-            while (serverPage * PageSize < total && skipGuard < 50 && buffer.Any() && !buffer.Any(IsSaleVisible))
+            var buffer = new List<SaleHistoryDto>();
+            const int fetchPageSize = 25;
+            const int maxFetchPages = 200;
+            for (int serverPage = 1; serverPage <= maxFetchPages; serverPage++)
             {
-                serverPage++;
-                skipGuard++;
-                buffer = (await _salesService.GetSalesHistoryAsync(serverPage, PageSize, businessDay, businessDay, SearchText, _token)).Item1;
+                var (pageItems, _) = await _salesService.GetSalesHistoryAsync(
+                    serverPage,
+                    fetchPageSize,
+                    businessDay,
+                    businessDay,
+                    SearchText,
+                    _token);
                 if (_token.IsCancellationRequested) return;
-            }
 
-            if (CurrentPage != serverPage)
-            {
-                CurrentPage = serverPage;
+                var pageList = pageItems?.ToList() ?? new List<SaleHistoryDto>();
+                buffer.AddRange(pageList);
+                int serverReturned = pageList.Count(item => !OfflineSalesService.IsLocalSaleId(item.Id));
+                if (serverReturned < fetchPageSize)
+                {
+                    break;
+                }
             }
 
             foreach (var _item in buffer)
@@ -617,10 +493,8 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
             }
             ReplaceCollection(Cashiers, _knownCashiers.OrderBy(_c => _c, StringComparer.OrdinalIgnoreCase));
 
-            _pageBuffer = buffer.ToList();
-            TotalItems = total;
+            _pageBuffer = buffer;
             ApplyCurrentPageFilter();
-            UpdatePageNumbers();
             SelectedSale = null;
             ClearSelectedDetailState();
         }
@@ -640,78 +514,6 @@ public partial class SalesHistoryViewModel : ObservableObject, IDisposable
             {
                 IsLoading = false;
             }
-        }
-    }
-
-    [RelayCommand]
-    private async Task FirstPageAsync()
-    {
-        if (CanGoFirst)
-        {
-            CurrentPage = 1;
-            await LoadHistoryAsync();
-        }
-    }
-
-    [RelayCommand]
-    private async Task PreviousPageAsync()
-    {
-        if (CanGoPrevious)
-        {
-            CurrentPage--;
-            await LoadHistoryAsync();
-        }
-    }
-
-    [RelayCommand]
-    private async Task NextPageAsync()
-    {
-        if (CanGoNext)
-        {
-            CurrentPage++;
-            await LoadHistoryAsync();
-        }
-    }
-
-    [RelayCommand]
-    private async Task LastPageAsync()
-    {
-        if (CanGoLast)
-        {
-            CurrentPage = TotalPages;
-            await LoadHistoryAsync();
-        }
-    }
-
-    [RelayCommand]
-    private async Task GoToPageAsync(int page)
-    {
-        if (page >= 1 && page <= TotalPages && page != CurrentPage)
-        {
-            CurrentPage = page;
-            await LoadHistoryAsync();
-        }
-    }
-
-    [RelayCommand]
-    private async Task SubmitGoToPageAsync()
-    {
-        if (int.TryParse(TargetPageInput, out int target) && TotalPages > 0)
-        {
-            int clamped = Math.Clamp(target, 1, TotalPages);
-            if (clamped != CurrentPage)
-            {
-                CurrentPage = clamped;
-                await LoadHistoryAsync();
-            }
-            else
-            {
-                TargetPageInput = CurrentPage.ToString();
-            }
-        }
-        else
-        {
-            TargetPageInput = CurrentPage > 0 ? CurrentPage.ToString() : "1";
         }
     }
 

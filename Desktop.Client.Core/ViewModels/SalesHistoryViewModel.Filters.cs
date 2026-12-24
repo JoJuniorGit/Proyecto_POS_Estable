@@ -120,7 +120,6 @@ public partial class SalesHistoryViewModel
         _userSelectedBusinessDay = false;
         await RefreshCurrentBusinessDayAsync();
 
-        CurrentPage = 1;
         await LoadHistoryAsync();
     }
 

@@ -626,103 +626,24 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- PIE INTEGRADO DE LA TARJETA -->
+                    <!-- PIE: total del período (sin paginación; el historial solo hace scroll) -->
                     <Border Grid.Row="1" Style="{StaticResource EnterprisePaginationFooterStyle}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
-                                <TextBlock Text="Total del Período:" Foreground="#334155" FontSize="13"
-                                           FontWeight="SemiBold" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding TotalBsSForThePeriod, Converter={StaticResource LocalAmountConverter}}"
-                                           AutomationProperties.AutomationId="SalesHistory_PeriodTotal"
-                                           Foreground="#6D28D9" FontSize="15" FontWeight="Bold"
-                                           VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
-                                <TextBlock Text="{Binding TotalUsdForThePeriod, Converter={StaticResource PrimaryAmountConverter}}"
-                                           Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
-                                           Foreground="#475569" FontSize="13" FontWeight="SemiBold"
-                                           VerticalAlignment="Center" Margin="10,1,0,0"
-                                           Typography.NumeralAlignment="Tabular"/>
-                            </StackPanel>
-
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"
-                                        VerticalAlignment="Center">
-                                <TextBlock AutomationProperties.AutomationId="SalesHistory_PageSummary"
-                                           Text="{Binding PageSummary}" VerticalAlignment="Center"
-                                           FontSize="13" FontWeight="SemiBold" Margin="0,0,12,0" Foreground="#334155"/>
-
-                                <Button Command="{Binding FirstPageCommand}"
-                                        IsEnabled="{Binding CanGoFirst}"
-                                        Style="{StaticResource PagerButtonStyle}"
-                                        Margin="0,0,4,0" ToolTip="Primera Página">
-                                    <materialDesign:PackIcon Kind="PageFirst" Width="16" Height="16"/>
-                                </Button>
-
-                                <Button Command="{Binding PreviousPageCommand}"
-                                        IsEnabled="{Binding CanGoPrevious}"
-                                        Style="{StaticResource PagerButtonStyle}"
-                                        Margin="0,0,4,0" ToolTip="Página Anterior">
-                                    <materialDesign:PackIcon Kind="ChevronLeft" Width="16" Height="16"/>
-                                </Button>
-
-                                <ItemsControl ItemsSource="{Binding PageNumbers}" VerticalAlignment="Center">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <StackPanel Orientation="Horizontal"/>
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Command="{Binding DataContext.GoToPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding PageNumber}"
-                                                    Content="{Binding PageNumber}"
-                                                    Style="{StaticResource PagerNumberButtonStyle}"
-                                                    Margin="2,0"/>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
-                                <Button Command="{Binding NextPageCommand}"
-                                        IsEnabled="{Binding CanGoNext}"
-                                        Style="{StaticResource PagerButtonStyle}"
-                                        Margin="4,0,4,0" ToolTip="Página Siguiente">
-                                    <materialDesign:PackIcon Kind="ChevronRight" Width="16" Height="16"/>
-                                </Button>
-
-                                <Button Command="{Binding LastPageCommand}"
-                                        IsEnabled="{Binding CanGoLast}"
-                                        Style="{StaticResource PagerButtonStyle}"
-                                        Margin="0,0,12,0" ToolTip="Última Página">
-                                    <materialDesign:PackIcon Kind="PageLast" Width="16" Height="16"/>
-                                </Button>
-
-                                <Rectangle Width="1" Height="20" Fill="#E2E8F0" Margin="0,0,12,0"/>
-
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="Ir a:" VerticalAlignment="Center" FontSize="11.5"
-                                               Margin="0,0,6,0" Foreground="#64748B"/>
-                                    <TextBox x:Name="TargetPageTextBox"
-                                             Text="{Binding TargetPageInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                             PreviewTextInput="NumberValidationTextBox"
-                                             GotFocus="TargetPageInput_GotFocus"
-                                             PreviewMouseLeftButtonDown="TargetPageInput_PreviewMouseLeftButtonDown"
-                                             Style="{StaticResource EnterpriseGoToPageTextBoxStyle}"
-                                             Margin="0,0,6,0">
-                                        <TextBox.InputBindings>
-                                            <KeyBinding Key="Return" Command="{Binding SubmitGoToPageCommand}"/>
-                                        </TextBox.InputBindings>
-                                    </TextBox>
-                                    <Button Command="{Binding SubmitGoToPageCommand}"
-                                            Style="{StaticResource EnterprisePagerGoButtonStyle}"
-                                            ToolTip="Ir a la página especificada">
-                                        <materialDesign:PackIcon Kind="ArrowRight" Width="15" Height="15"/>
-                                    </Button>
-                                </StackPanel>
-                            </StackPanel>
-                        </Grid>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock Text="Total del Período:" Foreground="#334155" FontSize="13"
+                                       FontWeight="SemiBold" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding TotalBsSForThePeriod, Converter={StaticResource LocalAmountConverter}}"
+                                       AutomationProperties.AutomationId="SalesHistory_PeriodTotal"
+                                       Foreground="#6D28D9" FontSize="15" FontWeight="Bold"
+                                       VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                            <TextBlock Text="{Binding TotalUsdForThePeriod, Converter={StaticResource PrimaryAmountConverter}}"
+                                       Visibility="{Binding Source={x:Static core:MonetaryProfilePresenter.Instance}, Path=IsSingle, Converter={StaticResource DualOnlyVisibilityConverter}}"
+                                       Foreground="#475569" FontSize="13" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" Margin="10,1,0,0"
+                                       Typography.NumeralAlignment="Tabular"/>
+                            <TextBlock Text="{Binding Sales.Count, StringFormat={}{0} ventas}"
+                                       Foreground="#64748B" FontSize="12.5" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" Margin="16,0,0,0"/>
+                        </StackPanel>
                     </Border>
                 </Grid>
             </Border>
