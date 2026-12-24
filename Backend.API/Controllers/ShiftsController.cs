@@ -180,6 +180,14 @@ public class ShiftsController : ControllerBase
         return this.ApiNotFound("No existe ningún cierre de caja registrado todavía.");
     }
 
+    [HttpGet("current-business-day")]
+    [Authorize(Roles = "Admin,Manager,Cashier")]
+    public async Task<ActionResult<CurrentBusinessDayDto>> GetCurrentBusinessDayAsync(CancellationToken cancellationToken = default)
+    {
+        var businessDay = await _dailyClosureService.GetCurrentBusinessDayAsync(cancellationToken);
+        return Ok(new CurrentBusinessDayDto(businessDay));
+    }
+
     [HttpGet("{id}/report")]
     [Authorize(Roles = "Admin,Manager,Cashier")]
     public async Task<ActionResult> GetReportByIdAsync(int id, CancellationToken cancellationToken)

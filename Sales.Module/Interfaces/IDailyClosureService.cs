@@ -74,6 +74,10 @@ public interface IDailyClosureService
     Task<CloseShiftResult> CreateClosureFromCommandAsync(CreateClosureCommand command, CancellationToken cancellationToken);
     Task<DailyClosureResponseDto?> GetClosureAsync(int id, CancellationToken cancellationToken = default);
     Task<DailyClosureResponseDto?> GetLatestClosureAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Día de caja abierto vigente para ventas nuevas: último cierre + 1, o fecha local si no hay cierres.</summary>
+    Task<DateOnly> GetCurrentBusinessDayAsync(CancellationToken cancellationToken = default);
+
     Task<string?> GetCashierDisplayNameAsync(int userId, CancellationToken cancellationToken = default);
 
     // 8.7-B5: los comprobantes se escriben DESPUÉS del commit de la transacción Serializable,

@@ -354,6 +354,17 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
         return ShiftReportMapper.MapClosure(closure, pettyCashSummary);
     }
 
+    public async Task<DateOnly> GetCurrentBusinessDayAsync(CancellationToken cancellationToken = default)
+    {
+        var lastClosureBusinessDay = await _context.DailyClosures
+            .AsNoTracking()
+            .OrderByDescending(dc => dc.Id)
+            .Select(dc => (DateOnly?)dc.BusinessDay)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return BusinessDayResolver.ResolveOpenBusinessDay(lastClosureBusinessDay, DateTime.UtcNow);
+    }
+
     /// <summary>
     /// T2b (S2): ventana del cierre ya persistido. Al releerlo no existe la sesion cerrada; se
     /// reconstruye con el cierre inmediatamente anterior como ancla (el rollover abre la sesion
