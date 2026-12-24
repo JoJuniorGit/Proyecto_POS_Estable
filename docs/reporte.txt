@@ -21841,3 +21841,23 @@ C2. Crear producto desde factura con Mayor > Detal ahora se rechaza con error de
 C3. ProductDialog sigue sin campo editable de C/U (pendiente de 8.250); los snapshots offline/SQLite no se ampliaron con UnitsPerPackage.
 C4. Sin prueba visual automatizada; cobertura por tests backend/Desktop + build Release.
 Risk: items 3 y 5 (cambio de contrato del request de creacion de producto desde factura, persistencia de margenes al crear y despliegue hub+Desktop); validado con tests y despliegue; revision nativa RDD no disponible en OpenCode.
+
+ANEXO CXLV - CIERRE DE CAJA COMO CIERRE DEL DIA Y FECHA DE CAJA EN HISTORIAL - 2026-12-24
+
+A. ALCANCE
+A1. Commits 8b10dc61, 04b67f5d y d0c4dc62 en V0.20-mobile-remoto; Sales.Module, Backend.API, Desktop.Client.Core, Desktop.Client, Web.Frontend y tests; sin migracion, sin Mobile/APK, sin push ni despliegue.
+A2. Backend: GET /api/shifts/current-business-day (Admin/Manager/Cashier) devuelve CurrentBusinessDayDto { businessDay } calculado por DailyClosureService.GetCurrentBusinessDayAsync con BusinessDayResolver.ResolveOpenBusinessDay(ultimo DailyClosure por Id, UtcNow): ultimo cierre + 1, o fecha local de Venezuela si no hay cierres.
+A3. Web: sidebar sin Cierre Diario; Layout titula closing como Cierre de Caja; en RegisterPage la accion CERRAR CAJA (Admin/Manager/Cashier) navega a la vista closing, que ejecuta el cierre completo existente (/api/shifts/close: DailyClosure, reasignacion de ventas antes/despues del corte y rollover de sesion); se elimino CashDrawerCloseModal y su test; HistoryPage reemplaza el rango desde/hasta por un unico selector Fecha de caja que filtra por BusinessDay (mismo dia), default del endpoint, refresco al enfocar/volver visible si el usuario no cambio la fecha y reset en Limpiar filtros; shiftApi agrega getCurrentBusinessDay/normalizeBusinessDay.
+A4. Desktop: OpenClosureViewMessage + registro en MainViewModel (desregistrado en Dispose); CashDrawerViewModel.CloseCashDrawerCommand valida permiso y solicita la vista de cierre en vez de cerrar solo la sesion; titulos/tooltips/dialogo/recibo renombrados a Cierre de Caja; IDailyClosureClientService.GetCurrentBusinessDayAsync; SalesHistoryViewModel usa SelectedBusinessDay (default del dia de caja del servidor, actualiza con ShiftClosedMessage si el usuario no eligio otra fecha y ClearFiltersAsync vuelve al dia actual); SalesHistoryView muestra un DatePicker Fecha de caja.
+
+B. VERIFICACION
+B1. Build Release CommandCenter.slnx -p:NuGetAudit=false: 0 errores / 0 advertencias.
+B2. Web: npm test 874/874 y npm run lint 0 warnings / 0 errors.
+B3. .NET: focal (CurrentBusinessDay, SalesHistoryViewModel, PettyCashWpfViewModel, WpfNavigationSpanishLabels, BusinessDayResolver, ClosureDtoBoundary, DailyClosureControllerTests, CancellationPropagationTests) 79/79; suite completa 5014 superados / 67 fallidos (5081; misma linea base PostgreSQL sin TEST_POSTGRES_CONNECTION que 8.251, mas tests nuevos).
+
+C. LIMITES
+C1. No se crea historial/listado de sesiones de caja ni de DailyClosures; solo el selector de fecha de caja por BusinessDay.
+C2. La reasignacion de ventas y el rollover siguen siendo los del cierre completo existente; CERRAR CAJA ahora abre ese flujo (no cierra la gaveta en un paso).
+C3. Si el usuario elige manualmente otra fecha en Historial, el default deja de seguirlo hasta Limpiar filtros; en Web el refresco automatico es al montar/enfocar/volver a la pestana.
+C4. Bundle Backend.API/wwwroot no regenerado; sin prueba visual automatizada de la UI Web/WPF (tests de componente/ViewModel + build).
+Risk: item 3 (se retira la seccion Cierre Diario y el modal de cierre simple; CERRAR CAJA pasa a ejecutar el cierre completo que reasigna BusinessDay, comportamiento pedido explicitamente); verificado con tests, build y lint.
