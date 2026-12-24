@@ -156,6 +156,7 @@ public static class ServiceCollectionExtensions
         // default 5 s.
         builder.Services.AddHostedService<Backend.API.Jobs.AuthorizationExpiryJob>();
         builder.Services.AddScoped<Sales.Module.Interfaces.IDailyClosureService, Sales.Module.Services.DailyClosureService>();
+        builder.Services.AddScoped<Sales.Module.Interfaces.ISalesAuditService, Sales.Module.Services.SalesAuditService>();
         builder.Services.AddScoped<Core.Interfaces.ITodayExchangeRateProvider, Backend.API.Services.TodayExchangeRateProvider>();
         var idempotencyTtlHours = builder.Configuration.GetValue<double?>("Idempotency:TtlHours") ?? 24.0;
         builder.Services.AddScoped<Core.Interfaces.IIdempotencyService>(sp =>
