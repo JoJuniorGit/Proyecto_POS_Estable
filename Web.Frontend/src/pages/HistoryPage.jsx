@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { getSalesHistory, getSaleHistoryDetail } from '../services/historyApi';
+import { getCurrentBusinessDay } from '../services/shiftApi';
 import { Search, Filter, Loader2, Calendar, ChevronRight, ChevronDown, RefreshCw, CheckCircle, Clock, XCircle, ReceiptText, Eye, X } from 'lucide-react';
 import { useExchangeRate } from '../context/ExchangeRateContext';
 import { useMonetaryProfile } from '../context/MonetaryProfileContext';
@@ -21,6 +22,11 @@ function toIsoLocalDate(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function todayClientIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /**
@@ -59,14 +65,13 @@ function HistoryPageContent() {
   const isMobile = useMediaQuery('(max-width: 640px)');
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(false);
-  // Filtro inicial: solo el día en curso (la tabla oculta los días anteriores
-  // hasta que el usuario cambie manualmente el rango). Fecha local en formato YYYY-MM-DD.
-  const todayIso = () => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
-  const [startDate, setStartDate] = useState(todayIso);
-  const [endDate, setEndDate] = useState(todayIso);
+  // Filtro inicial: «Fecha de caja» del día de negocio abierto actual. Arranca con la fecha
+  // local y el servidor (último cierre + 1) es la fuente de verdad al montar y al volver a
+  // enfocar la pestaña; al cerrar caja el valor por defecto cambia al día siguiente.
+  const [currentBusinessDay, setCurrentBusinessDay] = useState(todayClientIso);
+  const [businessDay, setBusinessDay] = useState(todayClientIso);
+  const [businessDayReady, setBusinessDayReady] = useState(false);
+  const businessDayTouchedRef = useRef(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -97,14 +102,51 @@ function HistoryPageContent() {
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  // 8.7-M9: un SOLO efecto orquestador con AbortController para la lista de ventas.
-  // Los handlers de búsqueda/paginación/fechas solo cambian estado.
+  const refreshCurrentBusinessDay = useCallback(async () => {
+    try {
+      const day = await getCurrentBusinessDay();
+      if (!day) return null;
+      setCurrentBusinessDay(day);
+      if (!businessDayTouchedRef.current) {
+        setBusinessDay((prev) => (prev === day ? prev : day));
+      }
+      return day;
+    } catch {
+      return null;
+    } finally {
+      setBusinessDayReady(true);
+    }
+  }, []);
+
   useEffect(() => {
+    refreshCurrentBusinessDay();
+    const syncIfDefault = () => {
+      if (!businessDayTouchedRef.current) refreshCurrentBusinessDay();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') syncIfDefault();
+    };
+    window.addEventListener('focus', syncIfDefault);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', syncIfDefault);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [refreshCurrentBusinessDay]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [businessDay]);
+
+  // 8.7-M9: un SOLO efecto orquestador con AbortController para la lista de ventas.
+  // Los handlers de búsqueda/paginación/fecha solo cambian estado.
+  useEffect(() => {
+    if (!businessDayReady) return undefined;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
 
-    getSalesHistory(currentPage, PAGE_SIZE, startDate, endDate, debouncedSearch, controller.signal)
+    getSalesHistory(currentPage, PAGE_SIZE, businessDay, businessDay, debouncedSearch, controller.signal)
       .then((data) => {
         const items = data?.items || data?.Items || (Array.isArray(data) ? data : []);
         const total = data?.totalCount ?? data?.TotalCount ?? items.length;
@@ -123,7 +165,7 @@ function HistoryPageContent() {
       });
 
     return () => controller.abort();
-  }, [currentPage, startDate, endDate, debouncedSearch, reloadToken]);
+  }, [businessDayReady, currentPage, businessDay, debouncedSearch, reloadToken]);
 
   useEffect(() => {
     if (!isSecondaryFilterOpen) return;
@@ -149,13 +191,21 @@ function HistoryPageContent() {
     setCurrentPage(1);
   };
 
+  const handleBusinessDayChange = (value) => {
+    const next = value || currentBusinessDay;
+    businessDayTouchedRef.current = next !== currentBusinessDay;
+    setBusinessDay(next);
+    setCurrentPage(1);
+  };
+
   // Equivalente a ClearFiltersCommand de la WPF: limpia búsqueda, filtros secundarios y
-  // vuelve al día en curso antes de recargar (la recarga se fuerza con reloadToken).
-  const handleClearFilters = () => {
+  // vuelve al día de caja abierto actual antes de recargar (la recarga se fuerza con reloadToken).
+  const handleClearFilters = async () => {
     setSearchTerm('');
     setDebouncedSearch('');
-    setStartDate(todayIso());
-    setEndDate(todayIso());
+    businessDayTouchedRef.current = false;
+    const day = await refreshCurrentBusinessDay();
+    if (!day) setBusinessDay(currentBusinessDay);
     setCashierFilter('');
     setHideTestSales(false);
     setDraftCashierFilter('');
@@ -328,24 +378,13 @@ const handlePageChange = (newPage) => {
           </div>
 
           <div className="hist-field hist-field-date">
-            <label className="ent-field-label" htmlFor="hist-start-date">Día de negocio (desde)</label>
+            <label className="ent-field-label" htmlFor="hist-business-day">Fecha de caja</label>
             <input
-              id="hist-start-date"
+              id="hist-business-day"
               type="date"
               className="ent-input hist-date-input"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </div>
-
-          <div className="hist-field hist-field-date">
-            <label className="ent-field-label" htmlFor="hist-end-date">Día de negocio (hasta)</label>
-            <input
-              id="hist-end-date"
-              type="date"
-              className="ent-input hist-date-input"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              value={businessDay}
+              onChange={(e) => handleBusinessDayChange(e.target.value)}
             />
           </div>
 

@@ -8,7 +8,6 @@ import React from 'react';
 import HistoryPage from '../../pages/HistoryPage.jsx';
 import RegisterPage from '../../pages/RegisterPage.jsx';
 import CashDrawerOpenModal from './CashDrawerOpenModal.jsx';
-import CashDrawerCloseModal from './CashDrawerCloseModal.jsx';
 import CashInModal from './CashInModal.jsx';
 import CashOutModal from './CashOutModal.jsx';
 import CashAdvanceModal from './CashAdvanceModal.jsx';
@@ -85,22 +84,6 @@ function renderWithProviders(node) {
 
 function renderPage(page) {
   return renderWithProviders(page);
-}
-
-function renderCloseModal(overrides = {}) {
-  return visibleText(renderToString(
-    React.createElement(CashDrawerCloseModal, {
-      isOpen: true,
-      onClose: () => {},
-      sessionId: 42,
-      exchangeRate: 400,
-      expectedCashBsS: 1250.5,
-      expectedCashUsd: 20,
-      role: 'Admin',
-      onSuccess: () => {},
-      ...overrides,
-    })
-  ));
 }
 
 function renderOpenModal(overrides = {}) {
@@ -204,27 +187,7 @@ describe('8.211-T4b2b2a — RegisterPage and HistoryPage labels', () => {
 describe('8.211-T4b2b2a — cash drawer and petty cash labels', () => {
   beforeEach(() => storage.clear());
 
-  it('7. CashDrawerCloseModal in Dual USD/COP uses COP for the local count and keeps USD', () => {
-    useProfile(DUAL_USD_COP);
-    const html = renderCloseModal();
-
-    assert.match(html, /Efectivo esperado COP:/);
-    assert.match(html, /Efectivo COP contado/);
-    assert.match(html, /Efectivo USD contado \(opcional\)/);
-    assert.match(html, /Tasa vigente: COP [\d.,]+ \/ USD/);
-  });
-
-  it('8. CashDrawerCloseModal in Single COP hides the USD count, equivalence and rate', () => {
-    useProfile(SINGLE_COP);
-    const html = renderCloseModal();
-
-    assert.match(html, /Efectivo COP contado/);
-    assert.doesNotMatch(html, /USD/);
-    assert.doesNotMatch(html, /\$/);
-    assert.doesNotMatch(html, /Tasa vigente/);
-  });
-
-  it('9. CashDrawerOpenModal in Dual USD/COP labels both drawers with the profile', () => {
+  it('7. CashDrawerOpenModal in Dual USD/COP labels both drawers with the profile', () => {
     useProfile(DUAL_USD_COP);
     const html = renderOpenModal();
 
@@ -255,14 +218,6 @@ describe('8.211-T4b2b2a — cash drawer and petty cash labels', () => {
     assert.doesNotMatch(singleHtml, /\$/);
   });
 
-  it('12. Dual USD/VES keeps Bs.S local labels and USD primary', () => {
-    useProfile(DUAL_USD_VES);
-    const html = renderCloseModal();
-
-    assert.match(html, /Efectivo esperado Bs\.S:/);
-    assert.match(html, /Efectivo Bs\.S contado/);
-    assert.match(html, /Efectivo USD contado \(opcional\)/);
-  });
 });
 
 describe('8.211-T4b2b2a — cash input precision parity', () => {

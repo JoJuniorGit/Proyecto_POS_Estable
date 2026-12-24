@@ -29,7 +29,7 @@ const VIEW_TITLES = {
   'inventory-health': 'Salud de Inventario',
   'stock-count': 'Conteo Físico',
   register: 'Caja Registradora',
-  closing: 'Cierre Diario',
+  closing: 'Cierre de Caja',
   settings: 'Configuración',
   exchange: 'Tasa de Cambio',
 };

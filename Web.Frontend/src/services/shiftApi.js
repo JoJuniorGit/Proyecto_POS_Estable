@@ -71,3 +71,25 @@ export async function getCurrentShiftReport() {
 export async function getShiftReportById(shiftId) {
   return await api.get(`/api/shifts/${shiftId}/report`);
 }
+
+const BUSINESS_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Normaliza el día de caja que devuelve el servidor (yyyy-MM-dd). Devuelve null si no es válido.
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function normalizeBusinessDay(value) {
+  if (typeof value !== 'string') return null;
+  const candidate = value.trim().slice(0, 10);
+  return BUSINESS_DAY_PATTERN.test(candidate) ? candidate : null;
+}
+
+/**
+ * Día de caja abierto vigente para ventas nuevas (último cierre + 1, o fecha local si no hay cierres).
+ * @returns {Promise<string|null>}
+ */
+export async function getCurrentBusinessDay() {
+  const data = await api.get('/api/shifts/current-business-day');
+  return normalizeBusinessDay(data?.businessDay ?? data?.BusinessDay);
+}

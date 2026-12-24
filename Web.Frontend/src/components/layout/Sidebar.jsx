@@ -6,7 +6,6 @@ import {
   PackageCheck,
   HandCoins,
   Landmark,
-  ClipboardCheck,
   ClipboardList,
   Settings,
   DollarSign,
@@ -35,7 +34,6 @@ const NAV_SECTIONS = [
       { id: 'stock-count', label: 'Conteo Físico', icon: ClipboardList },
       { id: 'history', label: 'Historial de Ventas', icon: History },
       { id: 'register', label: 'Caja', icon: Landmark },
-      { id: 'closing', label: 'Cierre Diario', icon: ClipboardCheck },
     ],
   },
   {

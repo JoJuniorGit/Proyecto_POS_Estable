@@ -29,7 +29,6 @@ import CashAdvanceModal from '../components/register/CashAdvanceModal';
 import PettyCashPanel from '../components/register/PettyCashPanel';
 import PettyCashExpenseModal from '../components/register/PettyCashExpenseModal';
 import PettyCashCancelModal from '../components/register/PettyCashCancelModal';
-import CashDrawerCloseModal from '../components/register/CashDrawerCloseModal';
 import CashDrawerOpenModal from '../components/register/CashDrawerOpenModal';
 import { getPettyCashExpenses, getPettyCashPhysicalBalances } from '../services/pettyCashApi';
 import { getPhysicalMethodBalances } from '../services/cashDrawerApi';
@@ -45,15 +44,15 @@ import RoleGuard from '../navigation/RoleGuard';
 import { normalizeRole } from '../navigation/roleViews';
 import { CashTransactionSource, getSourceLabel, matchesSourceFilter } from '../constants/cashTransactionSource';
 
-export default function RegisterPage() {
+export default function RegisterPage({ onNavigate } = {}) {
   return (
     <RoleGuard view="register" message="No tienes permisos para ver el registro de caja.">
-      <RegisterPageContent />
+      <RegisterPageContent onNavigate={onNavigate} />
     </RoleGuard>
   );
 }
 
-function RegisterPageContent() {
+function RegisterPageContent({ onNavigate } = {}) {
   const { exchangeRate } = useExchangeRate();
   const { user } = useAuth();
   const {
@@ -70,7 +69,10 @@ function RegisterPageContent() {
   // sesión (solo supervisión). El gate del servidor sigue siendo la autoridad final.
   const role = normalizeRole(user?.role);
   const showPettyCash = canUsePettyCash(role);
-  const showCloseCashDrawer = canCloseCashDrawerSession(role);
+  // El cierre de caja es el cierre del día de negocio: Admin/Manager/Cashier abren el flujo
+  // completo de arqueo y cierre (el servidor aplica el cierre ciego si corresponde).
+  const showCloseCashDrawer = canUsePettyCash(role);
+  const showSupervisoryBalances = canCloseCashDrawerSession(role);
 
   const [session, setSession] = useState(null);
   const [physicalMethodBalances, setPhysicalMethodBalances] = useState([]);
@@ -104,9 +106,16 @@ function RegisterPageContent() {
   const [isPettyCashPanelOpen, setIsPettyCashPanelOpen] = useState(false);
   const [isPettyCashExpenseOpen, setIsPettyCashExpenseOpen] = useState(false);
   const [cancelTargetExpense, setCancelTargetExpense] = useState(null);
-  const [isCloseCashDrawerOpen, setIsCloseCashDrawerOpen] = useState(false);
   const [isOpenCashDrawerOpen, setIsOpenCashDrawerOpen] = useState(false);
   const pettyCashSummary = summarizePettyCashExpenses(pettyCashExpenses);
+
+  const handleCloseCashDrawer = () => {
+    if (typeof onNavigate === 'function') {
+      onNavigate('closing');
+      return;
+    }
+    window.location.hash = 'closing';
+  };
 
   // Si la sesión o el permiso desaparecen, no dejar la subsección activa sin contenido.
   useEffect(() => {
@@ -130,7 +139,7 @@ function RegisterPageContent() {
       const rows = await getPettyCashExpenses(sessionId);
       setPettyCashExpenses(Array.isArray(rows) ? rows : []);
 
-      if (showCloseCashDrawer) {
+      if (showSupervisoryBalances) {
         try {
           setPettyCashBalances(await getPettyCashPhysicalBalances(sessionId));
         } catch (balancesErr) {
@@ -147,7 +156,7 @@ function RegisterPageContent() {
     } finally {
       setPettyCashLoading(false);
     }
-  }, [showPettyCash, showCloseCashDrawer]);
+  }, [showPettyCash, showSupervisoryBalances]);
 
   const loadSession = useCallback(async () => {
     setLoading(true);
@@ -371,11 +380,9 @@ function RegisterPageContent() {
             <button
               type="button"
               className="btn btn-outline flex-align-center justify-content-center gap-2 register-action-btn"
-              onClick={() => setIsCloseCashDrawerOpen(true)}
+              onClick={handleCloseCashDrawer}
               disabled={!session}
-              title={isDual
-                ? `Arqueo y cierre de la sesión de caja (conteo ${primaryCurrencyLabel} opcional)`
-                : 'Arqueo y cierre de la sesión de caja'}
+              title="Cierre de caja y arqueo del turno (finaliza el día de negocio)"
             >
               <Lock size={18} /> CERRAR CAJA
             </button>
@@ -820,19 +827,6 @@ function RegisterPageContent() {
           isOpen={Boolean(cancelTargetExpense)}
           onClose={() => setCancelTargetExpense(null)}
           expense={cancelTargetExpense}
-          role={role}
-          onSuccess={loadSession}
-        />
-      )}
-
-      {showCloseCashDrawer && (
-        <CashDrawerCloseModal
-          isOpen={isCloseCashDrawerOpen}
-          onClose={() => setIsCloseCashDrawerOpen(false)}
-          exchangeRate={exchangeRate}
-          expectedCashBsS={expectedCashBsS}
-          expectedCashUsd={pettyCashBalances?.usd ?? null}
-          physicalMethodBalances={physicalMethodBalances}
           role={role}
           onSuccess={loadSession}
         />

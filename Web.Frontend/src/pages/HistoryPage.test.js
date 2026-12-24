@@ -14,6 +14,11 @@ import { ExchangeRateProvider } from '../context/ExchangeRateContext';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(path.resolve(__dirname, 'HistoryPage.jsx'), 'utf-8');
 
+// React intercala marcadores de comentario entre nodos de texto en SSR.
+function visibleText(html) {
+  return html.replace(/<!--[\s\S]*?-->/g, '');
+}
+
 globalThis.sessionStorage = {
   getItem: () => JSON.stringify({ id: 1, name: 'Cashier Test', cedula: 'V-1', role: 'Cashier' }),
   setItem: () => {},
@@ -99,16 +104,27 @@ describe('HistoryPage — perfil monetario [8.211-T4b2b2a]', () => {
 
     let html = '';
     assert.doesNotThrow(() => {
-      html = renderToString(
+      html = visibleText(renderToString(
         <AuthProvider>
           <ExchangeRateProvider>
             <HistoryPage />
           </ExchangeRateProvider>
         </AuthProvider>
-      );
+      ));
     });
     assert.match(html, /Buscar \(Comprobante \/ Cliente \/ Cajero\)/);
     assert.doesNotMatch(html, /Historial de Ventas/);
     assert.doesNotMatch(html, /Total Bs\.S/);
+    assert.match(html, /Fecha de caja/);
+  });
+
+  it('6. filters sales by a single Fecha de caja selector defaulted to the server business day', () => {
+    assert.match(source, /Fecha de caja/);
+    assert.doesNotMatch(source, /Día de negocio \(desde\)/);
+    assert.doesNotMatch(source, /hist-start-date/);
+    assert.doesNotMatch(source, /startDate/);
+    assert.match(source, /getCurrentBusinessDay/);
+    assert.match(source, /getSalesHistory\(currentPage, PAGE_SIZE, businessDay, businessDay/);
+    assert.match(source, /\/api\/shifts\/current-business-day|getCurrentBusinessDay/);
   });
 });

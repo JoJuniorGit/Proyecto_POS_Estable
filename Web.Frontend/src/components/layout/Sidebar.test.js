@@ -32,7 +32,6 @@ const ALL_LABELS = [
   'Rentabilidad',
   'Salud de Inventario',
   'Caja',
-  'Cierre Diario',
   'Configuración',
   'Tasa de Cambio',
 ];
@@ -40,7 +39,7 @@ const ALL_LABELS = [
 const EXPECTED_LABELS = {
   Admin: ALL_LABELS,
   Manager: ALL_LABELS,
-  Cashier: ['Punto de Venta', 'Pedidos Guardados', 'Retiros Pendientes', 'Catálogo', 'Conteo Físico', 'Historial de Ventas', 'Caja', 'Cierre Diario'],
+  Cashier: ['Punto de Venta', 'Pedidos Guardados', 'Retiros Pendientes', 'Catálogo', 'Conteo Físico', 'Historial de Ventas', 'Caja'],
   Driver: ['Retiros Pendientes', 'Historial de Ventas'],
 };
 
@@ -90,6 +89,13 @@ describe('Sidebar per-role menu [8.130]', () => {
     const text = renderSidebar(undefined);
     for (const label of ALL_LABELS) {
       assert.strictEqual(text.includes(label), false, `anonymous → "${label}"`);
+    }
+  });
+
+  it('removes the Cierre Diario section from every role menu (closure lives inside Caja)', () => {
+    for (const role of ['Admin', 'Manager', 'Cashier', 'Driver']) {
+      const text = renderSidebar(role);
+      assert.strictEqual(text.includes('Cierre Diario'), false, `${role} must not show Cierre Diario`);
     }
   });
 });

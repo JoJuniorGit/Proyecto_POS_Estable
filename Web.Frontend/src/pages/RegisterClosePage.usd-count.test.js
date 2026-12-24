@@ -19,7 +19,7 @@ describe('RegisterClosePage - conteo USD opcional', () => {
   });
 
   it('sends the optional USD count through closeShift', () => {
-    assert.match(source, /closeShift\(\s*payloadAmounts\s*,\s*actualClosingBalanceUsd\s*\)/);
+    assert.match(source, /closeShift\(\s*payloadAmounts\s*,\s*actualClosingBalanceUsd\b/);
   });
 
   it('gates expected/difference USD through the supervisor role helper', () => {

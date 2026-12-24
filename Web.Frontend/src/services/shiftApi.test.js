@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import {
   buildCloseShiftPayload,
   canViewUsdReconciliation,
+  normalizeBusinessDay,
   validateActualClosingBalanceUsd,
 } from './shiftApi.js';
 
@@ -41,5 +42,14 @@ describe('shiftApi - conteo USD del cierre diario', () => {
     assert.strictEqual(canViewUsdReconciliation('Cashier'), false);
     assert.strictEqual(canViewUsdReconciliation('Driver'), false);
     assert.strictEqual(canViewUsdReconciliation(null), false);
+  });
+
+  it('normalizes the current business day returned by the closure endpoint', () => {
+    assert.strictEqual(normalizeBusinessDay('2026-12-25'), '2026-12-25');
+    assert.strictEqual(normalizeBusinessDay('2026-12-25T00:00:00Z'), '2026-12-25');
+    assert.strictEqual(normalizeBusinessDay('24/12/2026'), null);
+    assert.strictEqual(normalizeBusinessDay(''), null);
+    assert.strictEqual(normalizeBusinessDay(null), null);
+    assert.strictEqual(normalizeBusinessDay(20261225), null);
   });
 });

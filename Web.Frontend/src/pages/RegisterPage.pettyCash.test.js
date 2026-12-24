@@ -58,12 +58,12 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     assert.match(html, /CERRAR CAJA/);
   });
 
-  it('2. renders Caja Chica for a Cashier but not the session close action', () => {
+  it('2. renders Caja Chica and the Cierre de Caja entry for a Cashier (blind closure)', () => {
     currentRole = 'Cashier';
     const html = renderPage();
 
     assert.match(html, /CAJA CHICA/);
-    assert.doesNotMatch(html, /CERRAR CAJA/);
+    assert.match(html, /CERRAR CAJA/);
   });
 
   it('3. keeps the Driver out of the register view entirely', () => {
@@ -74,13 +74,13 @@ describe('RegisterPage — caja chica y cierre de sesión [T5]', () => {
     assert.doesNotMatch(html, /CAJA CHICA/);
   });
 
-  it('4. wires the panel, both petty cash modals and the close modal through the service', () => {
+  it('4. wires the panel, both petty cash modals and the closure navigation through the service', () => {
     assert.match(source, /getPettyCashExpenses/);
     assert.match(source, /getPettyCashPhysicalBalances/);
     assert.match(source, /PettyCashPanel/);
     assert.match(source, /PettyCashExpenseModal/);
     assert.match(source, /PettyCashCancelModal/);
-    assert.match(source, /CashDrawerCloseModal/);
+    assert.match(source, /onNavigate\('closing'\)/);
     assert.match(source, /canUsePettyCash/);
     assert.match(source, /canCloseCashDrawerSession/);
     assert.match(source, /register-subnav/);

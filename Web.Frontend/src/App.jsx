@@ -195,7 +195,7 @@ function MainApp() {
       case 'credit':
         return <CreditReceivablesPage />;
       case 'register':
-        return <RegisterPage />;
+        return <RegisterPage onNavigate={handleNavigate} />;
       case 'closing':
         return <RegisterClosePage />;
       case 'stock-count':
