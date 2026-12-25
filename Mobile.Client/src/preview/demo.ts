@@ -1156,6 +1156,45 @@ export function createPreviewApi(): HubApi {
       invoices.set(invoiceId, detail);
       return clone(detail);
     },
+    // 8.254: preview sin cartera CxC (la sección muestra estado vacío en modo demo).
+    getCreditReceivables: async () => ({
+      items: [],
+      totalOpenUSD: 0,
+      totalOverdueUSD: 0,
+      openCount: 0,
+      todayRate: Number(RATE),
+      totalCount: 0,
+      page: 1,
+      pageSize: 50,
+      hasMore: false,
+      frequentDebtors: [],
+    }),
+    createCreditDebt: async () => ({
+      receivableId: 1,
+      saleId: 1,
+      customerId: 1,
+      customerName: 'Cliente Demo',
+      origin: 'ManualDebt',
+      originalUSD: 0,
+      balanceUSD: 0,
+      originalBsS: 0,
+      historicalRate: Number(RATE),
+      status: 'Vigente',
+    }),
+    registerCreditPayment: async () => ({ paymentId: 1, amountUSD: 0, amountBsS: 0, paymentRate: Number(RATE) }),
+    getCreditStatement: async (customerId: number) => ({
+      profile: { customerId, customerName: 'Cliente Demo', creditLimitUSD: 0, currentDebtUSD: 0, availableCreditUSD: 0, utilizationPercent: 0, paymentTermDays: 30, creditGraceDays: 0, overdueUSD: 0, overdueCount: 0 },
+      todayRate: Number(RATE),
+      currentDebtTodayBsS: 0,
+      receivables: [],
+      payments: [],
+    }),
+    getCustomers: async () => [],
+    startOnlineSale: async () => ({ id: 1, status: 'Pending' }),
+    addOnlineSaleItem: async () => undefined,
+    updateOnlineSaleCustomer: async () => undefined,
+    addOnlineReceivableLine: async () => undefined,
+    completeOnlineSale: async () => 1,
   };
 
   return api as unknown as HubApi;

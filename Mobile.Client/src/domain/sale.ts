@@ -216,7 +216,11 @@ export function setRate(draft: DraftSale, rate: string, neverRoundDown: boolean)
   });
 }
 
-export function previewPayments(draft: DraftSale, inputs: PaymentInput[]): CheckoutPreview {
+export function previewPayments(
+  draft: DraftSale,
+  inputs: PaymentInput[],
+  extra: { totalUsd?: string; totalBsS?: string } = {},
+): CheckoutPreview {
   const payments: ComputedPayment[] = inputs.map((input) => {
     const rate = draft.rate;
     const raw = D(input.amount || 0);
@@ -247,20 +251,23 @@ export function previewPayments(draft: DraftSale, inputs: PaymentInput[]): Check
 
   const paidUsd = roundDigital(payments.reduce((sum, payment) => sum.plus(payment.amount), D(0)));
   const paidBsS = roundDigital(payments.reduce((sum, payment) => sum.plus(payment.amountBsS), D(0)));
-  const remainingUsd = DecimalMaxZero(roundDigital(draft.totalUsd.minus(paidUsd)));
-  const remainingBsS = DecimalMaxZero(roundDigital(draft.totalBsS.minus(paidBsS)));
+  // 8.254: línea cobrable de deuda CxC (solo venta en línea) suma al total a cobrar.
+  const totalUsd = roundDigital(draft.totalUsd.plus(D(extra.totalUsd ?? 0)));
+  const totalBsS = roundDigital(draft.totalBsS.plus(D(extra.totalBsS ?? 0)));
+  const remainingUsd = DecimalMaxZero(roundDigital(totalUsd.minus(paidUsd)));
+  const remainingBsS = DecimalMaxZero(roundDigital(totalBsS.minus(paidBsS)));
   const isFullyPaid = !(
     remainingUsd.gt(UNDERPAYMENT_TOLERANCE_USD) &&
     remainingBsS.gt(D(UNDERPAYMENT_TOLERANCE_USD).mul(draft.rate))
   );
-  const roundingAdjustment = remainingUsd.lte(0.01) ? roundDigital(paidBsS.minus(draft.totalBsS)) : D(0);
-  const paidExcess = roundDigital(paidBsS.minus(draft.totalBsS));
+  const roundingAdjustment = remainingUsd.lte(0.01) ? roundDigital(paidBsS.minus(totalBsS)) : D(0);
+  const paidExcess = roundDigital(paidBsS.minus(totalBsS));
   const changeBsS = paidExcess.gt(D(UNDERPAYMENT_TOLERANCE_USD).mul(draft.rate)) ? paidExcess : D(0);
   const changeUsd = changeBsS.gt(0) ? toUsd(changeBsS, draft.rate) : D(0);
 
   return {
-    totalUsd: draft.totalUsd,
-    totalBsS: draft.totalBsS,
+    totalUsd,
+    totalBsS,
     paidUsd,
     paidBsS,
     remainingUsd,

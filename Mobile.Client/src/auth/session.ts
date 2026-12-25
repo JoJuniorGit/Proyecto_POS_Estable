@@ -273,3 +273,8 @@ export function canSell(user: StoredUser | null): boolean {
 export function canViewAudit(user: StoredUser | null): boolean {
   return user?.role === 3 || user?.role === 2;
 }
+
+/** 8.254: Cuentas por Cobrar visible para Admin/Gerente/Cajero (Driver bloqueado). */
+export function canViewCredit(user: StoredUser | null): boolean {
+  return user?.role === 3 || user?.role === 2 || user?.role === 1;
+}

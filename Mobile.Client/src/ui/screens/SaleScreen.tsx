@@ -6,7 +6,7 @@ import { useApp } from '../../state/services';
 import { expoRandomBytes } from '../../runtime/random';
 import { uuidV7 } from '../../domain/uuid';
 import { venezuelaDate } from '../../domain/businessDay';
-import { formatBs, formatQty, formatUsd } from '../../domain/money';
+import { D, formatBs, formatQty, formatUsd, toBsS } from '../../domain/money';
 import {
   addItem,
   completeSale,
@@ -21,6 +21,8 @@ import {
 } from '../../domain/sale';
 import { Button, Card, Chip, Field, ModalSheet, Pill, Row, Screen, Subtitle, Title } from '../components';
 import { ScannerModal } from '../ScannerModal';
+import { SupplierPricesModal, type SupplierPricesTarget } from '../SupplierPricesModal';
+import { DebtLineSheet, type OnlineDebtCustomer, type OnlineDebtLineInput } from '../DebtLineSheet';
 import { theme } from '../theme';
 
 export function SaleScreen({
@@ -34,8 +36,11 @@ export function SaleScreen({
   onGoSync: () => void;
   onSaleCompleted: () => void;
 }) {
-  const { store, session, dataVersion } = useApp();
+  const { store, session, dataVersion, api } = useApp();
   const [draft, setDraft] = useState<DraftSale | null>(null);
+  const [debtLines, setDebtLines] = useState<OnlineDebtLineInput[]>([]);
+  const [onlineCustomer, setOnlineCustomer] = useState<OnlineDebtCustomer | null>(null);
+  const [debtSheetOpen, setDebtSheetOpen] = useState(false);
   const [rate, setRate] = useState('0');
   const [defaultCashRule, setDefaultCashRule] = useState(0);
   const [neverRoundDown, setNeverRoundDown] = useState(true);
@@ -51,6 +56,7 @@ export function SaleScreen({
   const [customPrice, setCustomPrice] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [supplierPrices, setSupplierPrices] = useState<SupplierPricesTarget | null>(null);
   const seededProduct = useRef<string | null>(null);
   const allowedCustomPrice = canManageCatalog(session.user);
 
@@ -126,14 +132,34 @@ export function SaleScreen({
     onSeedConsumed();
   }, [seed, draft, addProduct, onSeedConsumed]);
 
+  const debtTotals = useMemo(() => {
+    const rate = draft?.rate ?? D(0);
+    return debtLines.reduce(
+      (acc, line) => {
+        const amount = D(line.amountUSD);
+        return { usd: acc.usd.plus(amount), bsS: acc.bsS.plus(toBsS(amount, rate)) };
+      },
+      { usd: D(0), bsS: D(0) },
+    );
+  }, [debtLines, draft?.rate]);
+
   const preview = useMemo(() => {
     if (!draft) return null;
     try {
-      return previewPayments(draft, payments);
+      return previewPayments(
+        draft,
+        payments,
+        debtLines.length > 0
+          ? { totalUsd: debtTotals.usd.toFixed(), totalBsS: debtTotals.bsS.toFixed() }
+          : {},
+      );
     } catch {
       return null;
     }
-  }, [draft, payments]);
+  }, [draft, payments, debtLines.length, debtTotals.usd, debtTotals.bsS]);
+
+  const totalDebtUsd = debtTotals.usd.toNumber();
+  const hasCart = (draft?.lines.length ?? 0) > 0 || debtLines.length > 0;
 
   const selectedMethod = methods.find((method) => method.name === methodName) ?? null;
 
@@ -161,8 +187,93 @@ export function SaleScreen({
     setReference('');
   };
 
+  const completeOnline = async () => {
+    if (!draft || !preview) return;
+    if (!preview.isFullyPaid) {
+      Alert.alert('Cobro incompleto', 'Los pagos no cubren la totalidad de la venta.');
+      return;
+    }
+    if (!api) {
+      Alert.alert('Sin conexión', 'La venta con línea de deuda requiere conexión con el hub.');
+      return;
+    }
+    if (!onlineCustomer) {
+      Alert.alert('Cliente requerido', 'Seleccione el cliente de la deuda antes de cobrar.');
+      return;
+    }
+    if (draft.lines.some((line) => line.isCustomPrice)) {
+      Alert.alert('No disponible', 'El precio manual no está disponible en ventas con deuda en línea.');
+      return;
+    }
+
+    const rateNumber = draft.rate.toNumber();
+    setBusy(true);
+    try {
+      const opened = await api.startOnlineSale(session.user?.id ?? null);
+      const saleId = Number(opened.id);
+      if (!Number.isFinite(saleId) || saleId <= 0) throw new Error('No se pudo iniciar la venta en línea.');
+      await api.updateOnlineSaleCustomer(saleId, onlineCustomer.id);
+      for (const line of draft.lines) {
+        const hit = await api.findHubProductBySku(line.product.sku);
+        if (!hit) {
+          throw new Error(`El producto '${line.product.name}' (${line.product.sku}) no está sincronizado en el hub.`);
+        }
+        await api.addOnlineSaleItem(saleId, Number(hit.id), line.quantity.toNumber(), rateNumber);
+      }
+      for (const line of debtLines) {
+        await api.addOnlineReceivableLine(saleId, {
+          receivableId: line.receivableId,
+          amountUSD: Number(line.amountUSD),
+          exchangeRate: rateNumber,
+        });
+      }
+      const paymentPayload = preview.payments.map((payment) => {
+        const method = methods.find((candidate) => candidate.name === payment.methodName);
+        if (!method) throw new Error(`Método de pago no encontrado: ${payment.methodName}`);
+        return {
+          paymentMethodId: method.id,
+          amount: payment.amount.toNumber(),
+          amountBsS: payment.amountBsS.toNumber(),
+          amountLocal: payment.amountBsS.toNumber(),
+          referenceNumber: payment.referenceNumber,
+        };
+      });
+      const invoice = await api.completeOnlineSale(saleId, {
+        exchangeRate: rateNumber,
+        payments: paymentPayload,
+        roundingAdjustment: preview.roundingAdjustment.toNumber(),
+        cashierId: session.user?.id ?? null,
+        isPendingPickup: false,
+      });
+
+      Alert.alert(
+        'Venta registrada',
+        `Factura N° ${String(invoice).padStart(5, '0')} completada en el hub. La deuda fue imputada y cada cobro queda en el historial.`,
+      );
+      setDraft(createDraft({
+        syncId: uuidV7(expoRandomBytes),
+        rate,
+        cashierId: session.user?.id ?? null,
+      }));
+      setPayments([]);
+      setDebtLines([]);
+      setOnlineCustomer(null);
+      setSearch('');
+      setMessage('Venta en línea registrada.');
+      onSaleCompleted();
+    } catch (error) {
+      Alert.alert('No se pudo cobrar', error instanceof Error ? error.message : 'Error al completar la venta en línea.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const complete = async () => {
     if (!draft || !preview) return;
+    if (debtLines.length > 0) {
+      await completeOnline();
+      return;
+    }
     if (!preview.isFullyPaid) {
       Alert.alert('Cobro incompleto', 'Los pagos no cubren la totalidad de la venta.');
       return;
@@ -234,6 +345,22 @@ export function SaleScreen({
         <Chip label="Actualizar tasa" onPress={() => draft && setDraft(setDraftRate(draft, rate, neverRoundDown))} />
       </Row>
 
+      <Button
+        title="Agregar deuda (en línea)"
+        variant="secondary"
+        small
+        onPress={() => {
+          if (!api) {
+            Alert.alert('Sin conexión', 'Agregar una deuda al carrito requiere conexión con el hub.');
+            return;
+          }
+          setDebtSheetOpen(true);
+        }}
+      />
+      {onlineCustomer && debtLines.length > 0 ? (
+        <Text style={styles.note}>{`Cliente de la deuda: ${onlineCustomer.name}`}</Text>
+      ) : null}
+
       <Field
         label="Agregar producto"
         placeholder="Buscar por nombre, SKU o código"
@@ -241,8 +368,8 @@ export function SaleScreen({
         onChangeText={setSearch}
       />
       {results.map((product) => (
-        <Pressable key={product.localId} onPress={() => addProduct(product)}>
-          <Card style={styles.result}>
+        <Card key={product.localId} style={styles.result}>
+          <Pressable onPress={() => addProduct(product)} style={styles.resultPress}>
             <View style={styles.resultText}>
               <Text style={styles.resultName}>{product.name}</Text>
               <Text style={styles.resultDetail}>
@@ -250,11 +377,19 @@ export function SaleScreen({
               </Text>
             </View>
             <Pill label="Agregar" tone="success" />
-          </Card>
-        </Pressable>
+          </Pressable>
+          {allowedCustomPrice ? (
+            <Button
+              title="Precios de distribuidoras"
+              variant="ghost"
+              small
+              onPress={() => setSupplierPrices({ name: product.name, sku: product.sku })}
+            />
+          ) : null}
+        </Card>
       ))}
 
-      {draft?.lines.length === 0 ? (
+      {!hasCart ? (
         <Card>
           <Text style={styles.emptyTitle}>Carrito vacío</Text>
           <Text style={styles.note}>Busque un producto o escanee su código para comenzar.</Text>
@@ -329,7 +464,32 @@ export function SaleScreen({
         </Card>
       ))}
 
-      {draft && draft.lines.length > 0 ? (
+      {debtLines.map((line) => (
+        <Card key={`debt-${line.receivableId}`}>
+          <View style={styles.lineHead}>
+            <View style={styles.resultText}>
+              <Text style={styles.resultName}>{line.label}</Text>
+              <Text style={styles.resultDetail}>Línea cobrable de deuda · sin inventario</Text>
+            </View>
+            <Text style={styles.lineTotal}>{formatUsd(Number(line.amountUSD))}</Text>
+          </View>
+          <Row gap={8}>
+            <Pill label="Deuda" tone="warning" />
+            <Button
+              title="Quitar"
+              small
+              variant="ghost"
+              onPress={() => {
+                const next = debtLines.filter((current) => current.receivableId !== line.receivableId);
+                setDebtLines(next);
+                if (next.length === 0) setOnlineCustomer(null);
+              }}
+            />
+          </Row>
+        </Card>
+      ))}
+
+      {draft && hasCart ? (
         <Card>
           <Row gap={8} style={styles.totalsRow}>
             <View style={styles.totalBox}>
@@ -344,10 +504,15 @@ export function SaleScreen({
           <Text style={styles.note}>
             Subtotal {formatUsd(draft.subtotal)} · {formatBs(draft.subtotalBsS)}
           </Text>
+          {debtLines.length > 0 ? (
+            <Text style={styles.note}>
+              {`Incluye deuda por ${formatUsd(totalDebtUsd)} · cobro en línea con factura.`}
+            </Text>
+          ) : null}
         </Card>
       ) : null}
 
-      {draft && draft.lines.length > 0 ? (
+      {draft && hasCart ? (
         <Card>
           <Text style={styles.sectionTitle}>Pagos</Text>
           {methods.length === 0 ? (
@@ -419,7 +584,7 @@ export function SaleScreen({
           ) : null}
 
           <Button
-            title="Cobrar venta"
+            title={debtLines.length > 0 ? 'Cobrar en línea' : 'Cobrar venta'}
             onPress={complete}
             loading={busy}
             disabled={!preview?.isFullyPaid}
@@ -466,6 +631,32 @@ export function SaleScreen({
           setScanner(false);
         }}
       />
+
+      <SupplierPricesModal
+        visible={supplierPrices !== null}
+        product={supplierPrices}
+        onClose={() => setSupplierPrices(null)}
+      />
+
+      <DebtLineSheet
+        visible={debtSheetOpen}
+        onClose={() => setDebtSheetOpen(false)}
+        onAdd={(line, customer) => {
+          if (onlineCustomer && onlineCustomer.id !== customer.id) {
+            Alert.alert(
+              'Cliente distinto',
+              'Todas las deudas agregadas a la venta deben pertenecer al mismo cliente.',
+            );
+            return;
+          }
+          setDebtLines((current) => [
+            ...current.filter((existing) => existing.receivableId !== line.receivableId),
+            line,
+          ]);
+          setOnlineCustomer(customer);
+          setMessage(null);
+        }}
+      />
     </Screen>
   );
 }
@@ -483,6 +674,7 @@ const styles = StyleSheet.create({
   success: { color: theme.colors.success, fontSize: 12 },
   note: { fontSize: 12, color: theme.colors.muted, lineHeight: 17 },
   result: { paddingVertical: 10 },
+  resultPress: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   resultText: { flex: 1 },
   resultName: { fontSize: 14, fontWeight: '700', color: theme.colors.text },
   resultDetail: { fontSize: 12, color: theme.colors.muted },

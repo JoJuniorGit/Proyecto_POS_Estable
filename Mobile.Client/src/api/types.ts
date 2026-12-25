@@ -291,6 +291,138 @@ export type SyncPull = {
 };
 export type SyncPushResultResponse = { items: SyncPushResult[] };
 
+export interface CreditFrequentDebtorDto {
+  customerId?: number | string | null;
+  customerName?: string | null;
+  customerCedulaOrRif?: string | null;
+  openCount?: number | string | null;
+  totalBalanceUSD?: number | string | null;
+  totalBalanceTodayBsS?: number | string | null;
+  hasOverdue?: boolean | null;
+}
+
+export interface CreditReceivableItemDto {
+  receivableId?: number | string | null;
+  customerId?: number | string | null;
+  customerName?: string | null;
+  customerCedulaOrRif?: string | null;
+  saleId?: number | string | null;
+  invoiceNumber?: number | string | null;
+  originalUSD?: number | string | null;
+  balanceUSD?: number | string | null;
+  originalBsS?: number | string | null;
+  historicalRate?: number | string | null;
+  balanceTodayBsS?: number | string | null;
+  issuedAtUtc?: string | null;
+  dueDateUtc?: string | null;
+  status?: string | null;
+  isOverdue?: boolean | null;
+  origin?: string | null;
+  concept?: string | null;
+}
+
+export interface CreditReceivablesListDto {
+  items?: CreditReceivableItemDto[] | null;
+  totalOpenUSD?: number | string | null;
+  totalOverdueUSD?: number | string | null;
+  openCount?: number | string | null;
+  todayRate?: number | string | null;
+  totalCount?: number | string | null;
+  page?: number | string | null;
+  pageSize?: number | string | null;
+  hasMore?: boolean | null;
+  frequentDebtors?: CreditFrequentDebtorDto[] | null;
+}
+
+export interface CustomerSummaryDto {
+  id: number | string;
+  name?: string | null;
+  cedulaOrRif?: string | null;
+  isDefault?: boolean | null;
+}
+
+export interface CreateCreditDebtRequestDto {
+  customerId: number;
+  exchangeRate: number;
+  concept?: string | null;
+  items?: Array<{ productId: number; quantity: number }>;
+  amountUSD?: number | null;
+  amountBsS?: number | null;
+  idempotencyKey?: string | null;
+}
+
+export interface CreateCreditDebtResultDto {
+  receivableId?: number | string | null;
+  saleId?: number | string | null;
+  customerId?: number | string | null;
+  customerName?: string | null;
+  concept?: string | null;
+  origin?: string | null;
+  originalUSD?: number | string | null;
+  balanceUSD?: number | string | null;
+  originalBsS?: number | string | null;
+  historicalRate?: number | string | null;
+  issuedAtUtc?: string | null;
+  dueDateUtc?: string | null;
+  status?: string | null;
+}
+
+export interface CreditPaymentRegisterRequestDto {
+  customerId: number;
+  amountUSD: number;
+  paymentMethodId: number;
+  referenceNumber?: string | null;
+  receivableIds?: number[] | null;
+  idempotencyKey?: string | null;
+}
+
+export interface CreditPaymentResultDto {
+  paymentId?: number | string | null;
+  customerId?: number | string | null;
+  amountUSD?: number | string | null;
+  amountBsS?: number | string | null;
+  paymentRate?: number | string | null;
+  fxDifferenceBsS?: number | string | null;
+  receivedAtUtc?: string | null;
+  paymentMethodId?: number | string | null;
+  referenceNumber?: string | null;
+  isReplay?: boolean | null;
+}
+
+export interface CreditStatementDto {
+  profile?: {
+    customerId?: number | string | null;
+    customerName?: string | null;
+    creditLimitUSD?: number | string | null;
+    currentDebtUSD?: number | string | null;
+    availableCreditUSD?: number | string | null;
+    utilizationPercent?: number | string | null;
+    paymentTermDays?: number | string | null;
+    creditGraceDays?: number | string | null;
+    overdueUSD?: number | string | null;
+    overdueCount?: number | string | null;
+  } | null;
+  todayRate?: number | string | null;
+  currentDebtTodayBsS?: number | string | null;
+  receivables?: Array<CreditReceivableItemDto> | null;
+  payments?: Array<{
+    paymentId?: number | string | null;
+    amountUSD?: number | string | null;
+    amountBsS?: number | string | null;
+    paymentRate?: number | string | null;
+    fxDifferenceBsS?: number | string | null;
+    receivedAtUtc?: string | null;
+    paymentMethodName?: string | null;
+    referenceNumber?: string | null;
+  }> | null;
+}
+
+export interface OnlineSaleSummaryDto {
+  id: number | string;
+  status?: string | null;
+  totalUSD?: number | string | null;
+}
+
 export const API_PATHS = {
   login: '/api/Auth/login',
   pairingInfo: '/api/Pairing/info',
@@ -311,4 +443,9 @@ export const API_PATHS = {
   pricingPolicies: '/api/settings/pricing-policies',
   currentBusinessDay: '/api/shifts/current-business-day',
   supplierInvoiceMatchPreview: '/api/supplier-invoices/match-preview',
+  customers: '/api/sales/customers',
+  creditReceivables: '/api/sales/credit-receivables',
+  creditDebts: '/api/sales/credit-debts',
+  creditPayments: '/api/sales/credit-payments',
+  salesStart: '/api/sales/start',
 } as const;

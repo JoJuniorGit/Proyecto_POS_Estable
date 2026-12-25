@@ -13,9 +13,10 @@ import { HistoryScreen } from './src/ui/screens/HistoryScreen';
 import { DocumentsScreen } from './src/ui/screens/DocumentsScreen';
 import { SyncScreen } from './src/ui/screens/SyncScreen';
 import { AuditScreen } from './src/ui/screens/AuditScreen';
+import { CreditScreen } from './src/ui/screens/CreditScreen';
 import { Button, Card, Screen, Subtitle, Title } from './src/ui/components';
 import { theme } from './src/ui/theme';
-import { canManageCatalog, canViewAudit, type StoredUser } from './src/auth/session';
+import { canManageCatalog, canViewAudit, canViewCredit, type StoredUser } from './src/auth/session';
 import type { Product } from './src/db/store';
 
 export default function App() {
@@ -98,7 +99,7 @@ function RevokedScreen() {
   );
 }
 
-type Tab = 'catalog' | 'sale' | 'history' | 'audit' | 'documents' | 'sync';
+type Tab = 'catalog' | 'sale' | 'history' | 'audit' | 'credit' | 'documents' | 'sync';
 type FeatherName = ComponentProps<typeof Feather>['name'];
 
 interface NavItem {
@@ -114,6 +115,7 @@ const NAV_SECTIONS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { id: 'sale', label: 'Punto de Venta', icon: 'shopping-cart' },
       { id: 'history', label: 'Historial de Ventas', icon: 'clock' },
+      { id: 'credit', label: 'Cuentas por Cobrar', icon: 'credit-card' },
     ],
   },
   {
@@ -159,6 +161,7 @@ function MainApp() {
   const [menuOpen, setMenuOpen] = useState(false);
   const canManage = canManageCatalog(session.user);
   const canAudit = canViewAudit(session.user);
+  const canCredit = canViewCredit(session.user);
 
   const go = (next: Tab) => {
     setTab(next);
@@ -235,6 +238,7 @@ function MainApp() {
         ) : null}
         {tab === 'history' ? <HistoryScreen onGoSync={() => setTab('sync')} /> : null}
         {tab === 'audit' && canAudit ? <AuditScreen /> : null}
+        {tab === 'credit' && canCredit ? <CreditScreen /> : null}
         {tab === 'documents' && canManage ? (
           <DocumentsScreen onGoSync={() => setTab('sync')} />
         ) : null}
@@ -270,7 +274,10 @@ function MainApp() {
 
             <ScrollView style={styles.drawerNav} contentContainerStyle={styles.drawerNavContent}>
               {NAV_SECTIONS.map((section) => {
-                const items = section.items.filter((item) => !item.adminOnly || canManage);
+                const items = section.items.filter((item) => {
+                  if (item.id === 'credit' && !canCredit) return false;
+                  return !item.adminOnly || canManage;
+                });
                 if (items.length === 0) return null;
                 return (
                   <View key={section.label} style={styles.navSection}>

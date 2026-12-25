@@ -1,5 +1,13 @@
 import {
   API_PATHS,
+  type CreateCreditDebtRequestDto,
+  type CreateCreditDebtResultDto,
+  type CreditPaymentRegisterRequestDto,
+  type CreditPaymentResultDto,
+  type CreditReceivableItemDto,
+  type CreditReceivablesListDto,
+  type CreditStatementDto,
+  type CustomerSummaryDto,
   type ClaimPairingRequest,
   type ConfirmSupplierInvoiceRequestDto,
   type CreateInvoiceProductPayload,
@@ -11,6 +19,7 @@ import {
   type LoginRequest,
   type LoginResultDto,
   type OcrExtractionResultDto,
+  type OnlineSaleSummaryDto,
   type PagedResultDto,
   type PairingClaimResponse,
   type PaymentMethodDto,
@@ -284,9 +293,131 @@ export class HubApi {
     });
   }
 
+  /** 8.254 (S1): cartera CxC en línea con deudores frecuentes. */
+  async getCreditReceivables(params: {
+    customerId?: number | null;
+    page?: number;
+    pageSize?: number;
+    search?: string;
+  } = {}): Promise<CreditReceivablesListDto> {
+    const query: string[] = [];
+    if (params.customerId !== null && params.customerId !== undefined) {
+      query.push(`customerId=${encodeURIComponent(String(params.customerId))}`);
+    }
+    if (params.search?.trim()) query.push(`search=${encodeURIComponent(params.search.trim())}`);
+    query.push(`page=${encodeURIComponent(String(params.page ?? 1))}`);
+    query.push(`pageSize=${encodeURIComponent(String(params.pageSize ?? 50))}`);
+    return this.request<CreditReceivablesListDto>(
+      `${API_PATHS.creditReceivables}?${query.join('&')}`,
+      { method: 'GET' },
+    );
+  }
+
+  /** 8.254 (S2): alta de deuda de crédito desde CxC (productos o monto manual). */
+  async createCreditDebt(request: CreateCreditDebtRequestDto): Promise<CreateCreditDebtResultDto> {
+    const key = request.idempotencyKey || createIdempotencyKey('debt');
+    return this.request<CreateCreditDebtResultDto>(API_PATHS.creditDebts, {
+      method: 'POST',
+      body: { ...request, idempotencyKey: key },
+      headers: { 'Idempotency-Key': key },
+    });
+  }
+
+  /** 8.254 (S3): abono CxC en línea (tasa resuelta server-side). */
+  async registerCreditPayment(request: CreditPaymentRegisterRequestDto): Promise<CreditPaymentResultDto> {
+    const key = request.idempotencyKey || createIdempotencyKey('pay');
+    return this.request<CreditPaymentResultDto>(API_PATHS.creditPayments, {
+      method: 'POST',
+      body: { ...request, idempotencyKey: key },
+      headers: { 'Idempotency-Key': key },
+    });
+  }
+
+  /** 8.254: estado de cuenta dual en línea del cliente. */
+  async getCreditStatement(customerId: number): Promise<CreditStatementDto> {
+    return this.request<CreditStatementDto>(`/api/sales/customers/${customerId}/credit-statement`, {
+      method: 'GET',
+    });
+  }
+
+  /** 8.254: búsqueda de clientes registrados para nueva deuda o línea cobrable. */
+  async getCustomers(query = ''): Promise<CustomerSummaryDto[]> {
+    const trimmed = query.trim();
+    const path = trimmed
+      ? `${API_PATHS.customers}?query=${encodeURIComponent(trimmed)}`
+      : API_PATHS.customers;
+    const response = await this.request<{ items?: CustomerSummaryDto[] } | CustomerSummaryDto[]>(
+      path,
+      { method: 'GET' },
+    );
+    if (Array.isArray(response)) return response;
+    return response?.items ?? [];
+  }
+
+  /** 8.254 (S7): venta en línea para carrito con línea cobrable de deuda. */
+  async startOnlineSale(cashierId: number | null = null): Promise<OnlineSaleSummaryDto> {
+    const path = cashierId !== null
+      ? `${API_PATHS.salesStart}?cashierId=${encodeURIComponent(String(cashierId))}`
+      : API_PATHS.salesStart;
+    return this.request<OnlineSaleSummaryDto>(path, { method: 'POST' });
+  }
+
+  async addOnlineSaleItem(saleId: number, productId: number, quantity: number, exchangeRate: number): Promise<void> {
+    const key = createIdempotencyKey('item');
+    await this.request<unknown>(`/api/sales/${saleId}/items`, {
+      method: 'POST',
+      body: { productId, quantity, exchangeRate },
+      headers: { 'Idempotency-Key': key },
+    });
+  }
+
+  async updateOnlineSaleCustomer(saleId: number, customerId: number): Promise<void> {
+    await this.request<unknown>(`/api/sales/${saleId}/customer`, {
+      method: 'PUT',
+      body: { customerId },
+    });
+  }
+
+  async addOnlineReceivableLine(
+    saleId: number,
+    request: { receivableId: number; amountUSD: number; exchangeRate: number },
+  ): Promise<void> {
+    const key = createIdempotencyKey('debt-line');
+    await this.request<unknown>(`/api/sales/${saleId}/receivable-lines`, {
+      method: 'POST',
+      body: request,
+      headers: { 'Idempotency-Key': key },
+    });
+  }
+
+  async completeOnlineSale(
+    saleId: number,
+    request: {
+      exchangeRate: number;
+      payments: Array<{
+        paymentMethodId: number;
+        amount: number;
+        amountBsS: number;
+        amountLocal: number;
+        referenceNumber?: string | null;
+      }>;
+      roundingAdjustment: number;
+      cashierId?: number | null;
+      isPendingPickup?: boolean;
+    },
+  ): Promise<number> {
+    const key = createIdempotencyKey('complete');
+    const response = await this.request<number | string>(`/api/sales/${saleId}/complete`, {
+      method: 'POST',
+      body: { ...request, isPendingPickup: request.isPendingPickup ?? false },
+      headers: { 'Idempotency-Key': key },
+    });
+    return Number(response);
+  }
+
   private async request<T>(
     path: string,
-    options: { method: 'GET' | 'POST'; body?: unknown; auth?: boolean },
+    options: { method: 'GET' | 'POST' | 'PUT'; body?: unknown; auth?: boolean; headers?: Record<string, string> },
   ): Promise<T> {
     const { text } = await this.raw(path, options);
     return JSON.parse(text) as T;
@@ -332,12 +463,13 @@ export class HubApi {
 
   private async raw(
     path: string,
-    options: { method: 'GET' | 'POST'; body?: unknown; auth?: boolean },
+    options: { method: 'GET' | 'POST' | 'PUT'; body?: unknown; auth?: boolean; headers?: Record<string, string> },
   ): Promise<{ response: Response; text: string }> {
     const auth = options.auth !== false;
     const headers: Record<string, string> = {
       Accept: 'application/json',
       'X-Client-Version': CLIENT_VERSION,
+      ...(options.headers ?? {}),
     };
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     if (auth && this.token) headers.Authorization = `Bearer ${this.token}`;
@@ -406,6 +538,11 @@ export function parsePairingPayload(payload: string): { hubUrl: string | null; c
 export function normalizePairingCode(code: string): string {
   const compact = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   return compact.length === 8 ? `${compact.slice(0, 4)}-${compact.slice(4)}` : code.trim().toUpperCase();
+}
+
+function createIdempotencyKey(prefix: string): string {
+  const random = Math.random().toString(36).slice(2, 10);
+  return `${prefix}-${Date.now()}-${random}`;
 }
 
 function extractProblemDetail(body: string): string | null {

@@ -154,3 +154,23 @@ test('fractional quantities round to three decimals, integers never go below one
   const whole = addItem(createDraft({ syncId: 'draft-8', rate: '36.5', cashierId: 1 }), product(), '0.2', options);
   assert.equal(whole.lines[0].quantity.toFixed(0), '1');
 });
+
+test('previewPayments suma la linea cobrable de deuda al total y exige cobertura completa', () => {
+  const draft = addItem(createDraft({ syncId: 'draft-debt', rate: '36.5', cashierId: 1 }), product(), 1, options);
+  const preview = previewPayments(draft, [{ methodName: 'Cash USD', currencyCode: 'USD', amount: '25' }], {
+    totalUsd: '15',
+    totalBsS: '547.5',
+  });
+  assert.equal(preview.totalUsd.toFixed(2), '25.00');
+  assert.equal(preview.totalBsS.toFixed(2), '912.50');
+  assert.equal(preview.isFullyPaid, true);
+  assert.equal(preview.remainingUsd.toFixed(2), '0.00');
+
+  const partial = previewPayments(draft, [{ methodName: 'Cash USD', currencyCode: 'USD', amount: '20' }], {
+    totalUsd: '15',
+    totalBsS: '547.5',
+  });
+  assert.equal(partial.isFullyPaid, false);
+  assert.equal(partial.remainingUsd.toFixed(2), '5.00');
+});
+

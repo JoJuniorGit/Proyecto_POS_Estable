@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AuthService, canManageCatalog, canSell, type SecureStorage } from './session';
+import { AuthService, canManageCatalog, canSell, canViewCredit, type SecureStorage } from './session';
 import { deterministicRandom, fixedClock } from '../test/fixtures';
 
 function memoryStorage(): SecureStorage & { data: Map<string, string> } {
@@ -110,3 +110,11 @@ test('cashier cannot manage catalog but can sell', async () => {
   assert.equal(canManageCatalog(snapshot.user), false);
   assert.equal(canSell(snapshot.user), true);
 });
+
+test('Cuentas por Cobrar visible para Admin, Gerente y Cajero; Driver bloqueado', async () => {
+  const roles = [3, 2, 1].map((role) => ({ id: 1, cedula: 'V-1', name: 'U', role, isActive: true }));
+  for (const user of roles) assert.equal(canViewCredit(user), true);
+  assert.equal(canViewCredit({ id: 2, cedula: 'V-2', name: 'Driver', role: 4, isActive: true }), false);
+  assert.equal(canViewCredit(null), false);
+});
+
