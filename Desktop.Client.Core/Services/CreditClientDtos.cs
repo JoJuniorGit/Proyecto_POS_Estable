@@ -91,6 +91,77 @@ public class CreditReceivablesClientDto
     public int? Page { get; set; }
     public int? PageSize { get; set; }
     public bool HasMore { get; set; }
+
+    /// <summary>8.254: acceso rápido a clientes con deuda abierta (deudores frecuentes).</summary>
+    public List<CreditFrequentDebtorClientDto> FrequentDebtors { get; set; } = new();
+}
+
+/// <summary>8.254 (S1): cliente con deuda abierta para el acceso rápido de CxC.</summary>
+public class CreditFrequentDebtorClientDto
+{
+    public int CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string CustomerCedulaOrRif { get; set; } = string.Empty;
+    public int OpenCount { get; set; }
+    public decimal TotalBalanceUSD { get; set; }
+    public decimal TotalBalanceTodayBsS { get; set; }
+    public bool HasOverdue { get; set; }
+
+    [JsonIgnore]
+    public string BalanceDisplay => CurrencyDisplay.FormatPrimary(TotalBalanceUSD);
+
+    [JsonIgnore]
+    public string MetricDisplay => OpenCount == 1
+        ? $"1 deuda{(HasOverdue ? " · en mora" : string.Empty)}"
+        : $"{OpenCount} deudas{(HasOverdue ? " · en mora" : string.Empty)}";
+
+    [JsonIgnore]
+    public string Initials
+    {
+        get
+        {
+            var parts = CustomerName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return "?";
+            return parts.Length == 1
+                ? parts[0][..Math.Min(2, parts[0].Length)].ToUpperInvariant()
+                : string.Concat(char.ToUpperInvariant(parts[0][0]), char.ToUpperInvariant(parts[1][0]));
+        }
+    }
+}
+
+/// <summary>8.254 (S2): alta de deuda de crédito desde CxC (productos o monto manual).</summary>
+public class CreateCreditDebtRequestClientDto
+{
+    public int CustomerId { get; set; }
+    public decimal ExchangeRate { get; set; }
+    public string? Concept { get; set; }
+    public List<CreateCreditDebtItemClientDto> Items { get; set; } = new();
+    public decimal? AmountUSD { get; set; }
+    public decimal? AmountBsS { get; set; }
+    public string? IdempotencyKey { get; set; }
+}
+
+public class CreateCreditDebtItemClientDto
+{
+    public int ProductId { get; set; }
+    public decimal Quantity { get; set; }
+}
+
+public class CreateCreditDebtResultClientDto
+{
+    public int ReceivableId { get; set; }
+    public int SaleId { get; set; }
+    public int CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string? Concept { get; set; }
+    public string Origin { get; set; } = string.Empty;
+    public decimal OriginalUSD { get; set; }
+    public decimal BalanceUSD { get; set; }
+    public decimal OriginalBsS { get; set; }
+    public decimal HistoricalRate { get; set; }
+    public DateTime IssuedAtUtc { get; set; }
+    public DateTime DueDateUtc { get; set; }
+    public string Status { get; set; } = string.Empty;
 }
 
 /// <summary>Obligación CxC con snapshot de emisión y equivalente Bs.S del saldo a la tasa del día.</summary>
@@ -111,6 +182,15 @@ public class CreditReceivableClientItemDto
     public DateTime DueDateUtc { get; set; }
     public string Status { get; set; } = string.Empty;
     public bool IsOverdue { get; set; }
+
+    /// <summary>8.254: CreditSale (venta a crédito legacy), ProductDebt o ManualDebt.</summary>
+    public string Origin { get; set; } = "CreditSale";
+
+    /// <summary>8.254: concepto o resumen de la deuda creada desde CxC.</summary>
+    public string? Concept { get; set; }
+
+    [JsonIgnore]
+    public bool IsCxCOnlyDebt => !string.Equals(Origin, "CreditSale", StringComparison.OrdinalIgnoreCase);
 
     [JsonIgnore]
     public bool IsOpen => BalanceUSD > 0.005m
@@ -164,7 +244,17 @@ public class CreditReceivableClientItemDto
         : Math.Clamp(PaidAmountUSD / OriginalUSD * 100m, 0m, 100m);
 
     [JsonIgnore]
-    public string InvoiceDisplay => InvoiceNumber.HasValue ? $"F{InvoiceNumber.Value:D5}" : $"V{SaleId}";
+    public string InvoiceDisplay => InvoiceNumber.HasValue
+        ? $"F{InvoiceNumber.Value:D5}"
+        : (IsCxCOnlyDebt ? $"Deuda #{ReceivableId}" : $"V{SaleId}");
+
+    [JsonIgnore]
+    public string ConceptDisplay => string.IsNullOrWhiteSpace(Concept) ? "Deuda de crédito" : Concept!.Trim();
+
+    [JsonIgnore]
+    public string DocumentSubtitle => IsCxCOnlyDebt
+        ? $"CxC · {ConceptDisplay}"
+        : $"Venta #{SaleId}";
 
     [JsonIgnore]
     public string IssuedDateDisplay => ToVenezuelaDisplay(IssuedAtUtc, "dd/MM/yyyy");
@@ -211,9 +301,16 @@ public class CreditStatementReceivableClientDto
     public DateTime DueDateUtc { get; set; }
     public string Status { get; set; } = string.Empty;
     public bool IsOverdue { get; set; }
+    public string Origin { get; set; } = "CreditSale";
+    public string? Concept { get; set; }
 
     [JsonIgnore]
-    public string InvoiceDisplay => InvoiceNumber.HasValue ? $"F{InvoiceNumber.Value:D5}" : $"V{SaleId}";
+    public bool IsCxCOnlyDebt => !string.Equals(Origin, "CreditSale", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public string InvoiceDisplay => InvoiceNumber.HasValue
+        ? $"F{InvoiceNumber.Value:D5}"
+        : (IsCxCOnlyDebt ? $"Deuda #{ReceivableId}" : $"V{SaleId}");
 }
 
 public class CreditStatementPaymentClientDto
@@ -415,9 +512,16 @@ public class PaidReceivableClientItemDto
     public decimal TotalPaidLocalHistorical { get; set; }
     public int PaymentsCount { get; set; }
     public string PaymentMethodsSummary { get; set; } = string.Empty;
+    public string Origin { get; set; } = "CreditSale";
+    public string? Concept { get; set; }
 
     [JsonIgnore]
-    public string InvoiceDisplay => InvoiceNumber.HasValue ? $"F{InvoiceNumber.Value:D5}" : $"V{SaleId}";
+    public bool IsCxCOnlyDebt => !string.Equals(Origin, "CreditSale", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public string InvoiceDisplay => InvoiceNumber.HasValue
+        ? $"F{InvoiceNumber.Value:D5}"
+        : (IsCxCOnlyDebt ? $"Deuda #{ObligationId}" : $"V{SaleId}");
 
     [JsonIgnore]
     public string CustomerInitials
@@ -473,10 +577,17 @@ public class ReceivablePaymentTimelineClientDto
     public decimal BalanceUsd { get; set; }
     public DateTime IssuedAt { get; set; }
     public DateTime DueDate { get; set; }
+    public string Origin { get; set; } = "CreditSale";
+    public string? Concept { get; set; }
     public List<ObligationPaymentTimelineItemClientDto> Payments { get; set; } = new();
 
     [JsonIgnore]
-    public string InvoiceDisplay => InvoiceNumber.HasValue ? $"F{InvoiceNumber.Value:D5}" : $"V{SaleId}";
+    public bool IsCxCOnlyDebt => !string.Equals(Origin, "CreditSale", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public string InvoiceDisplay => InvoiceNumber.HasValue
+        ? $"F{InvoiceNumber.Value:D5}"
+        : (IsCxCOnlyDebt ? $"Deuda #{ObligationId}" : $"V{SaleId}");
 
     [JsonIgnore]
     public string OriginalDisplay => CurrencyDisplay.FormatPrimary(OriginalAmountUsd);

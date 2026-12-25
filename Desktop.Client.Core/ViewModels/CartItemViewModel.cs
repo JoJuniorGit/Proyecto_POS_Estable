@@ -27,6 +27,8 @@ public partial class CartItemViewModel : ObservableObject
         get => _quantityText;
         set
         {
+            // 8.254: la línea cobrable de deuda es de monto fijo (cantidad 1); no se edita aquí.
+            if (!IsProductLine) return;
             if (SetProperty(ref _quantityText, value))
             {
                 OnQuantityTextChanged(value);
@@ -85,6 +87,13 @@ public partial class CartItemViewModel : ObservableObject
     public bool IsWholesaleApplied => _saleItem.IsWholesaleApplied;
     public decimal UnitPrice => _saleItem.UnitPrice;
 
+    /// <summary>8.254: línea cobrable de deuda CxC agregada al carrito (sin inventario).</summary>
+    public bool IsReceivableCollection => string.Equals(_saleItem.LineKind, "ReceivableCollection", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsProductLine => !IsReceivableCollection;
+
+    public int? ReceivableId => _saleItem.ReceivableId;
+
     /// <summary>
     /// 8.185-T5 (S1/S4): precio efectivo unitario en Bs.S del carrito — mismo punto único de
     /// cálculo que Catálogo/Modal/POS (helper del cliente sobre USD × tasa vigente), con la regla
@@ -92,13 +101,15 @@ public partial class CartItemViewModel : ObservableObject
     /// 8.185 (regla null/ExactMath) conservan el techo canónico 8.104, igual que el servidor.
     /// Las líneas históricas muestran el valor persistido (inmutabilidad post-8.183).
     /// </summary>
-    public decimal UnitPriceBsS => _isHistorical 
-        ? _saleItem.UnitPriceBsS 
-        : EffectivePriceVesHelper.EffectiveBsS(
-            _saleItem.UnitPrice,
-            _currentExchangeRate,
-            _saleItem.IsCustomPrice ? null : _saleItem.RoundingRuleCashBs,
-            _neverRoundDownCashBs);
+    public decimal UnitPriceBsS => IsReceivableCollection
+        ? (_isHistorical ? _saleItem.UnitPriceBsS : PricingHelper.ToBsS(_saleItem.UnitPrice, _currentExchangeRate))
+        : _isHistorical
+            ? _saleItem.UnitPriceBsS
+            : EffectivePriceVesHelper.EffectiveBsS(
+                _saleItem.UnitPrice,
+                _currentExchangeRate,
+                _saleItem.IsCustomPrice ? null : _saleItem.RoundingRuleCashBs,
+                _neverRoundDownCashBs);
     public string SKU => "-";
 
     public string QuantityDisplay => _saleItem.Quantity % 1m == 0m
@@ -110,7 +121,7 @@ public partial class CartItemViewModel : ObservableObject
     /// paso (1 en Und, 0.100 en Kg/Lt, 100 en Grs/Ml, etc.). Eliminar es decision explicita
     /// del operador (🗑 de la fila o tecla Supr), nunca consecuencia de restar.
     /// </summary>
-    public bool CanDecrease => _saleItem.Quantity > StepAmount;
+    public bool CanDecrease => IsProductLine && _saleItem.Quantity > StepAmount;
 
     public decimal StepAmount => _saleItem.UnitOfMeasure switch
     {
@@ -148,12 +159,14 @@ public partial class CartItemViewModel : ObservableObject
 
     public void IncrementQuantity()
     {
+        if (!IsProductLine) return;
         decimal newQty = Math.Round(_saleItem.Quantity + StepAmount, 3, MidpointRounding.AwayFromZero);
         QuantityText = newQty % 1m == 0m ? $"{newQty:0.###}" : newQty.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public void DecrementQuantity()
     {
+        if (!IsProductLine) return;
         decimal newQty = Math.Round(_saleItem.Quantity - StepAmount, 3, MidpointRounding.AwayFromZero);
 
         // Piso de cantidad: por debajo de un paso la resta se ignora (antes forzaba 0.001,

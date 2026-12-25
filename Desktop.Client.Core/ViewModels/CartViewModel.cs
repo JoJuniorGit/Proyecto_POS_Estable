@@ -497,6 +497,11 @@ public partial class CartViewModel : ObservableObject, System.IDisposable
 
     public Task CommitItemQuantityFromTextAsync(int itemId, string? rawText)
     {
+        if (CartItems.FirstOrDefault(item => item.Id == itemId) is { IsProductLine: false })
+        {
+            return Task.CompletedTask;
+        }
+
         decimal q = 0m;
         if (!decimal.TryParse(rawText, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out q))
         {
@@ -524,6 +529,7 @@ public partial class CartViewModel : ObservableObject, System.IDisposable
     public async Task CommitItemQuantityAsync(int itemId, decimal newQty)
     {
         if (CurrentSale == null) return;
+        if (CartItems.FirstOrDefault(item => item.Id == itemId) is { IsProductLine: false }) return;
         try
         {
             newQty = System.Math.Round(newQty, 3, System.MidpointRounding.AwayFromZero);

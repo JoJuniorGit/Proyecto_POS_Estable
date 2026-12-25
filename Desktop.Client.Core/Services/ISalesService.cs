@@ -514,6 +514,19 @@ public interface ISalesService
         CreditPaymentRequestClientDto request,
         CancellationToken cancellationToken = default);
 
+    /// <summary>8.254 (S2): registra una deuda de crédito desde CxC (productos o monto manual).</summary>
+    Task<CreateCreditDebtResultClientDto> CreateCreditDebtAsync(
+        CreateCreditDebtRequestClientDto request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>8.254 (S4): agrega al carrito una línea cobrable de deuda CxC (requiere hub).</summary>
+    Task<SaleDto> AddReceivableCollectionItemAsync(
+        int saleId,
+        int receivableId,
+        decimal amountUSD,
+        decimal exchangeRate,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Anula una venta a crédito sin abonos (restituye stock y cupo; sin movimiento de caja).</summary>
     Task<CreditCancelClientResultDto> CancelCreditSaleAsync(
         int saleId,

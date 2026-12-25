@@ -265,29 +265,52 @@
                            PopupAnimation="Slide">
                         <materialDesign:Card MaxHeight="340" Width="{Binding ElementName=SearchInput, Path=ActualWidth}">
                             <DockPanel>
-                                <Button DockPanel.Dock="Bottom"
-                                        Command="{Binding AddManualPriceSuggestionCommand}"
-                                        Style="{DynamicResource MaterialDesignFlatButton}"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Center"
-                                        Height="34"
-                                        Margin="6,2,6,6"
-                                        AutomationProperties.AutomationId="Pos_ManualPriceButton"
-                                        AutomationProperties.Name="Precio manual"
-                                        AutomationProperties.HelpText="Agregar el producto seleccionado con un precio manual."
-                                        ToolTip="Agregar el producto seleccionado con un precio manual (F6)">
-                                    <StackPanel Orientation="Horizontal">
-                                        <materialDesign:PackIcon Kind="PencilOutline"
-                                                                 Width="16" Height="16"
-                                                                 VerticalAlignment="Center"
-                                                                 Foreground="{DynamicResource PrimaryHueMidBrush}"/>
-                                        <TextBlock Text="Precio manual (F6)"
-                                                   Margin="6,0,0,0"
-                                                   FontSize="12"
-                                                   FontWeight="SemiBold"
-                                                   VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Button>
+                                <StackPanel DockPanel.Dock="Bottom">
+                                    <Button Command="{Binding ShowSupplierPricesCommand}"
+                                            Style="{DynamicResource MaterialDesignFlatButton}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            Height="34"
+                                            Margin="6,6,6,2"
+                                            AutomationProperties.AutomationId="Pos_SupplierPricesButton"
+                                            AutomationProperties.Name="Precios de distribuidoras"
+                                            AutomationProperties.HelpText="Mostrar los precios de las diferentes distribuidoras para el producto seleccionado."
+                                            ToolTip="Ver precios de las diferentes distribuidoras para el producto seleccionado">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="TagOutline"
+                                                                     Width="16" Height="16"
+                                                                     VerticalAlignment="Center"
+                                                                     Foreground="{DynamicResource PrimaryHueMidBrush}"/>
+                                            <TextBlock Text="Precios de distribuidoras"
+                                                       Margin="6,0,0,0"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Command="{Binding AddManualPriceSuggestionCommand}"
+                                            Style="{DynamicResource MaterialDesignFlatButton}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            Height="34"
+                                            Margin="6,2,6,6"
+                                            AutomationProperties.AutomationId="Pos_ManualPriceButton"
+                                            AutomationProperties.Name="Precio manual"
+                                            AutomationProperties.HelpText="Agregar el producto seleccionado con un precio manual."
+                                            ToolTip="Agregar el producto seleccionado con un precio manual (F6)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <materialDesign:PackIcon Kind="PencilOutline"
+                                                                     Width="16" Height="16"
+                                                                     VerticalAlignment="Center"
+                                                                     Foreground="{DynamicResource PrimaryHueMidBrush}"/>
+                                            <TextBlock Text="Precio manual (F6)"
+                                                       Margin="6,0,0,0"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
                                 <ListBox x:Name="SuggestionsList"
                                      AutomationProperties.AutomationId="Pos_SuggestionsList"
                                      ItemsSource="{Binding Suggestions}"
@@ -448,6 +471,10 @@
                                                     Visibility="{Binding IsWholesaleApplied, Converter={StaticResource BoolToVis}}">
                                                 <TextBlock Text="Mayorista" Foreground="White" FontSize="10" FontWeight="Bold"/>
                                             </Border>
+                                            <Border Grid.Column="1" Margin="6,0,0,0" Padding="4,1" CornerRadius="3" Background="#6D28D9"
+                                                    Visibility="{Binding IsReceivableCollection, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="Deuda" Foreground="White" FontSize="10" FontWeight="Bold"/>
+                                            </Border>
                                         </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -465,11 +492,11 @@
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <!-- Piso de cantidad (paridad carrito web): en el minimo de un paso la resta
-                                             se deshabilita; quitar del carrito es solo el 🗑 o la tecla Supr. -->
+                                             se deshabilita; quitar del carrito es solo el 🗑 o la tecla Supr.
+                                             8.254: la línea cobrable de deuda es de monto fijo; no muestra pasos. -->
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,2">
                                         <StackPanel Orientation="Horizontal"
-                                                    HorizontalAlignment="Center"
-                                                    VerticalAlignment="Center"
-                                                    Margin="0,2">
+                                                    Visibility="{Binding IsProductLine, Converter={StaticResource BoolToVis}}">
                                             <Button Command="{Binding Data.Cart.DecreaseQuantityCommand, Source={StaticResource Proxy}}"
                                                     CommandParameter="{Binding}"
                                                     IsEnabled="{Binding CanDecrease}"
@@ -513,6 +540,12 @@
                                                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Button>
                                         </StackPanel>
+                                        <TextBlock Text="1" Margin="8,0"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   FontWeight="Bold" Typography.NumeralAlignment="Tabular"
+                                                   Visibility="{Binding IsReceivableCollection, Converter={StaticResource BoolToVis}}"
+                                                   ToolTip="La línea de deuda es de monto fijo"/>
+                                        </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                                 <DataGridTemplateColumn.CellEditingTemplate>
@@ -651,6 +684,7 @@
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
                                 <!-- Label -->
@@ -703,6 +737,22 @@
                                     <StackPanel Orientation="Horizontal">
                                         <materialDesign:PackIcon Kind="AccountSwitch" Width="14" Height="14" VerticalAlignment="Center"/>
                                         <TextBlock Text="Cambiar" Margin="4,0,0,0" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- 8.254 (S4): línea cobrable de deuda CxC -->
+                                <Button Grid.Row="3" Grid.ColumnSpan="3"
+                                        Height="30" Margin="0,8,0,0" Padding="10,0"
+                                        HorizontalAlignment="Stretch"
+                                        Style="{DynamicResource MaterialDesignOutlinedButton}"
+                                        Foreground="#5B21B6" BorderBrush="#C4B5FD"
+                                        materialDesign:ButtonAssist.CornerRadius="6"
+                                        Command="{Binding AddReceivableLineCommand}"
+                                        AutomationProperties.AutomationId="Pos_AddReceivableLineButton"
+                                        ToolTip="Elegir una deuda abierta del cliente (total o parte) para cobrarla en esta venta">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <materialDesign:PackIcon Kind="CashPlus" Width="14" Height="14" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Agregar deuda" Margin="5,0,0,0" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
                             </Grid>

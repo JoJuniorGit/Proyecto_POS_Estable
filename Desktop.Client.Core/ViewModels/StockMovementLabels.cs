@@ -18,6 +18,7 @@ public static class StockMovementLabels
         StockMovementReason.Return => "Devolución",
         StockMovementReason.InitialLoad => "Carga inicial",
         StockMovementReason.ImportAdjustment => "Ajuste de Importación",
+        StockMovementReason.CreditDebt => "Deuda CxC",
         _ => "Sin clasificar"
     };
 }

@@ -912,6 +912,61 @@ public class SalesService : ISalesService
             ?? throw new System.Exception("No se pudo leer el resultado del abono.");
     }
 
+    public async Task<CreateCreditDebtResultClientDto> CreateCreditDebtAsync(
+        CreateCreditDebtRequestClientDto request,
+        System.Threading.CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        string effectiveKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
+            ? Guid.NewGuid().ToString("N")
+            : request.IdempotencyKey!;
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "api/sales/credit-debts")
+        {
+            Content = JsonContent.Create(request)
+        };
+        httpRequest.Headers.Add("Idempotency-Key", effectiveKey);
+
+        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            await ThrowCreditErrorAsync(response, "No se pudo registrar la deuda.");
+        }
+
+        return await response.Content.ReadFromJsonAsync<CreateCreditDebtResultClientDto>(cancellationToken: cancellationToken)
+            ?? throw new System.Exception("No se pudo leer el resultado de la deuda.");
+    }
+
+    public async Task<SaleDto> AddReceivableCollectionItemAsync(
+        int saleId,
+        int receivableId,
+        decimal amountUSD,
+        decimal exchangeRate,
+        System.Threading.CancellationToken cancellationToken = default)
+    {
+        EnsureOnlineSaleOperation(saleId, "Agregar una deuda al carrito requiere conexión con el hub.");
+
+        var request = new { ReceivableId = receivableId, AmountUSD = amountUSD, ExchangeRate = exchangeRate };
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"api/sales/{saleId}/receivable-lines")
+        {
+            Content = JsonContent.Create(request)
+        };
+        httpRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+
+        using var response = await _httpClient.SendAsync(httpRequest, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            string body = await response.Content.ReadAsStringAsync(cancellationToken);
+            throw new System.InvalidOperationException(
+                ApiErrorParser.FromBody(body, "No se pudo agregar la deuda al carrito."));
+        }
+
+        var sale = await response.Content.ReadFromJsonAsync<SaleDto>(cancellationToken: cancellationToken)
+            ?? throw new System.Exception("No se pudo leer la venta actualizada.");
+        SetCurrentSale(sale);
+        return sale;
+    }
+
     public async Task<CreditCancelClientResultDto> CancelCreditSaleAsync(
         int saleId,
         string? reason,

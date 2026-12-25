@@ -39,7 +39,27 @@ public partial class PosViewModel
     partial void OnSelectedSuggestionChanged(ProductQuickInfoDto? value)
     {
         AddManualPriceSuggestionCommand.NotifyCanExecuteChanged();
+        ShowSupplierPricesCommand.NotifyCanExecuteChanged();
     }
+
+    /// <summary>
+    /// Muestra los precios registrados de las distribuidoras para el producto seleccionado en
+    /// las sugerencias de búsqueda. Solo lectura; las listas se cargan desde Importación.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanShowSupplierPrices))]
+    private async Task ShowSupplierPricesAsync()
+    {
+        var product = SelectedSuggestion;
+        if (product == null || product.Id <= 0 || _dialogService == null) return;
+
+        var dialogVm = new SupplierPricesDialogViewModel(_productService, product.Id, product.Name, product.SKU);
+        await dialogVm.LoadAsync();
+        _dialogService.ShowSupplierPricesDialog(dialogVm);
+    }
+
+    private bool CanShowSupplierPrices()
+        => SelectedSuggestion is { Id: > 0 }
+           && (_userSession == null || _userSession.CanMutateCatalog);
 
     [RelayCommand]
     private async Task AddSelectedSuggestionAsync(ProductQuickInfoDto? value)
@@ -278,15 +298,11 @@ public partial class PosViewModel
 
         var checkoutVm = new CheckoutViewModel(Cart.CurrentSale, ActivePaymentMethods, _salesService, CurrentExchangeRate, _userSession, overrideSale: null, dialogService: _dialogService);
         object? result = null;
-        bool wasCreditSale = false;
         bool wasPendingPickup = false;
-        decimal financedUsd = 0m;
         if (_dialogService != null)
         {
             result = await _dialogService.ShowModalAsync(checkoutVm, "RootDialog");
-            wasCreditSale = checkoutVm.IsCreditMode;
             wasPendingPickup = checkoutVm.IsPendingPickup;
-            financedUsd = checkoutVm.FinancedUSD;
         }
         checkoutVm.Dispose();
 
@@ -305,65 +321,94 @@ public partial class PosViewModel
 
             bool invoicingEnabled = _settingsService is null || await _settingsService.GetInvoicingEnabledAsync();
             string documentLabel = invoicingEnabled ? "Factura" : "Comprobante";
-            string creditVerb = invoicingEnabled ? "emitida" : "generado";
-            string formattedMessage;
-            string receiptActionLabel;
-
-            if (wasCreditSale)
-            {
-                formattedMessage = $"¡Venta a crédito completada! {documentLabel} N° {realInvoice:D5} {creditVerb}; " +
-                    $"saldo financiado USD {financedUsd:N2}.";
-                receiptActionLabel = "Guardar Comprobante de Crédito";
-            }
-            else
-            {
-                formattedMessage = wasPendingPickup
-                    ? $"{documentLabel} N° {realInvoice:D5}: Cuenta liquidada, stock descontado y enviada a Mercancía en Custodia."
-                    : (invoicingEnabled
-                        ? $"¡Factura N° {realInvoice:D5} completada con éxito!"
-                        : $"¡Comprobante N° {realInvoice:D5} generado con éxito!");
-                receiptActionLabel = "Guardar Recibo";
-            }
+            string formattedMessage = wasPendingPickup
+                ? $"{documentLabel} N° {realInvoice:D5}: Cuenta liquidada, stock descontado y enviada a Mercancía en Custodia."
+                : (invoicingEnabled
+                    ? $"¡Factura N° {realInvoice:D5} completada con éxito!"
+                    : $"¡Comprobante N° {realInvoice:D5} generado con éxito!");
+            string receiptActionLabel = "Guardar Recibo";
 
             var completedSaleId = Cart.CurrentSale?.Id;
             bool wantsReceipt = _dialogService?.ShowSuccessDialog(formattedMessage, receiptActionLabel) == true;
 
             if (wantsReceipt && completedSaleId.HasValue)
             {
-                if (wasCreditSale)
-                {
-                    await OpenCreditSaleReceiptAsync(completedSaleId.Value);
-                }
-                else
-                {
-                    await OpenSaleReceiptAsync(completedSaleId.Value);
-                }
+                await OpenSaleReceiptAsync(completedSaleId.Value);
             }
 
             StartNewSaleAsync().SafeFireAndForget("PosViewModel.Orders.PostCheckoutStartNewSale");
         }
     }
 
-    private async Task OpenCreditSaleReceiptAsync(int saleId)
+    /// <summary>
+    /// 8.254 (S4): elige una deuda abierta del cliente de la venta (total o parcial) y la agrega
+    /// como línea cobrable del carrito. Requiere hub y cliente registrado.
+    /// </summary>
+    [RelayCommand]
+    private async Task AddReceivableLineAsync()
     {
+        if (IsProcessing) return;
+        var sale = Cart.CurrentSale;
+        if (sale == null) return;
+
+        if (Desktop.Client.Sync.OfflineSalesService.IsLocalSaleId(sale.Id))
+        {
+            _dialogService?.ShowWarning("Deuda CxC", "Agregar una deuda al carrito requiere conexión con el hub.");
+            return;
+        }
+
+        bool isDefaultCustomer = !sale.CustomerId.HasValue
+            || sale.Customer?.IsDefault == true
+            || string.IsNullOrWhiteSpace(sale.CustomerName)
+            || sale.CustomerName.Contains("Consumidor Final", StringComparison.OrdinalIgnoreCase)
+            || sale.CustomerName.Contains("Cliente General", StringComparison.OrdinalIgnoreCase)
+            || sale.CustomerName.Contains("general", StringComparison.OrdinalIgnoreCase);
+        if (isDefaultCustomer)
+        {
+            _dialogService?.ShowWarning("Deuda CxC", "Seleccione un cliente registrado en la venta para agregar una deuda.");
+            return;
+        }
+
+        if (CurrentExchangeRate <= 0)
+        {
+            _dialogService?.ShowWarning("Tasa Requerida", "No se puede agregar la deuda sin una tasa de cambio válida.");
+            return;
+        }
+
+        if (_dialogService == null) return;
+
         try
         {
-            var bytes = await _salesService.GetCreditSaleReceiptAsync(saleId);
-            if (bytes == null || bytes.Length == 0)
+            var book = await _salesService.GetCreditReceivablesAsync(new CreditReceivablesFilterClientDto
             {
-                _dialogService?.ShowWarning("Comprobante de Crédito", "El comprobante de venta a crédito aún no está disponible.");
+                CustomerId = sale.CustomerId!.Value,
+                Page = 1,
+                PageSize = 200
+            });
+            var openReceivables = book.Items.Where(item => item.IsOpen).ToList();
+            if (openReceivables.Count == 0)
+            {
+                _dialogService.ShowWarning("Deuda CxC", "El cliente no posee deudas abiertas con saldo pendiente.");
                 return;
             }
 
-            var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CommandCenterReceipts");
-            System.IO.Directory.CreateDirectory(dir);
-            var filePath = System.IO.Path.Combine(dir, $"Comprobante_Venta_Credito_{saleId}_{DateTime.Now:yyyyMMdd_HHmmss}.pdf");
-            System.IO.File.WriteAllBytes(filePath, bytes);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(filePath) { UseShellExecute = true });
+            var dialogVm = new AddReceivableLineDialogViewModel(
+                _salesService,
+                _dialogService,
+                sale.Id,
+                sale.CustomerId!.Value,
+                sale.CustomerName ?? "Cliente",
+                CurrentExchangeRate,
+                openReceivables);
+            var updatedSale = await _dialogService.ShowModalAsync(dialogVm, "RootDialog") as SaleDto;
+            if (updatedSale != null)
+            {
+                Cart.CurrentSale = updatedSale;
+            }
         }
-        catch (System.Exception ex)
+        catch (Exception ex)
         {
-            _dialogService?.ShowError("Comprobante de Crédito", $"No se pudo abrir el comprobante: {ex.Message}");
+            _dialogService.ShowError("Deuda CxC", $"No se pudo agregar la deuda al carrito: {ex.Message}");
         }
     }
 

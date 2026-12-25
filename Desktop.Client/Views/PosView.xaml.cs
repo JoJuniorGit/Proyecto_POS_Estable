@@ -170,6 +170,7 @@ public partial class PosView : UserControl
 
         if (e.Row.DataContext is ViewModels.CartItemViewModel itemVm && DataContext is ViewModels.PosViewModel posVm)
         {
+            if (!itemVm.IsProductLine) return;
             if (e.EditingElement is TextBox tb)
             {
                 _ = posVm.Cart.CommitItemQuantityFromTextAsync(itemVm.Id, tb.Text);

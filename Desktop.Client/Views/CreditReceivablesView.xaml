@@ -321,6 +321,16 @@
                     </StackPanel>
                 </Border>
 
+                <Button Command="{Binding CreateDebtCommand}"
+                        AutomationProperties.AutomationId="CreditReceivables_NewDebtButton"
+                        Style="{StaticResource EnterprisePrimaryButtonStyle}"
+                        Height="34" Padding="12,0" Margin="0,0,8,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <materialDesign:PackIcon Kind="CashPlus" Width="14" Height="14" VerticalAlignment="Center"/>
+                        <TextBlock Text="Nueva deuda" FontWeight="SemiBold" FontSize="12" Margin="5,0,0,0"/>
+                    </StackPanel>
+                </Button>
+
                 <Button Command="{Binding RefreshCommand}"
                         AutomationProperties.AutomationId="CreditReceivables_RefreshButton"
                         Style="{StaticResource EnterpriseSecondaryButtonStyle}"
@@ -640,6 +650,54 @@
                 <TextBlock Text="{Binding ErrorMessage}" Foreground="#991B1B"
                            FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"/>
             </Border>
+
+            <!-- 8.254 (S1): deudores frecuentes = acceso rápido a clientes con deuda abierta -->
+            <Border Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10"
+                    Padding="12,8" Margin="0,6,0,0" AutomationProperties.AutomationId="CreditReceivables_FrequentDebtors">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsPendingSelected}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding HasFrequentDebtors}" Value="False">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel>
+                    <TextBlock Text="DEUDORES FRECUENTES · acceso rápido para nueva deuda" FontSize="10.5" FontWeight="Bold"
+                               Foreground="#6D28D9" Margin="0,0,0,6"/>
+                    <ItemsControl ItemsSource="{Binding FrequentDebtors}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Command="{Binding DataContext.CreateDebtForDebtorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"
+                                        AutomationProperties.AutomationId="CreditReceivables_FrequentDebtorButton"
+                                        Margin="0,0,8,4" Padding="10,6" Background="#F8FAFC" BorderBrush="#CBD5E1"
+                                        BorderThickness="1" Cursor="Hand"
+                                        ToolTip="Registrar una nueva deuda para este cliente">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding CustomerName}" FontSize="12" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                        <TextBlock FontSize="11" Foreground="#475569" Margin="0,1,0,0">
+                                            <Run Text="{Binding BalanceDisplay, Mode=OneWay}"/>
+                                            <Run Text=" · "/>
+                                            <Run Text="{Binding MetricDisplay, Mode=OneWay}"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
         </StackPanel>
 
         <!-- 3. TARJETA ÚNICA: buscador + tabla + paginación -->
@@ -774,8 +832,9 @@
                                     <StackPanel Margin="12,0" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding InvoiceDisplay}" FontSize="12"
                                                    FontWeight="SemiBold" Foreground="#0F172A"/>
-                                        <TextBlock Text="{Binding SaleId, StringFormat='Venta #{0}'}"
-                                                   FontSize="11.5" Foreground="#475569" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding DocumentSubtitle}"
+                                                   FontSize="11.5" Foreground="#475569" Margin="0,2,0,0"
+                                                   TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>

@@ -1,0 +1,107 @@
+<UserControl x:Class="Desktop.Client.Views.AddReceivableLineDialog"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vm="clr-namespace:Desktop.Client.ViewModels;assembly=Desktop.Client.Core"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:AddReceivableLineDialogViewModel}"
+             Width="640" MinWidth="560"
+             Background="#FFFFFF"
+             VerticalAlignment="Center"
+             TextElement.FontSize="13"
+             PreviewKeyDown="Dialog_PreviewKeyDown">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="SettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Border Background="#FFFFFF" CornerRadius="16" BorderBrush="#E2E8F0" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border Grid.Row="0" Background="#F5F3FF" BorderBrush="#DDD6FE" BorderThickness="0,0,0,1"
+                    CornerRadius="16,16,0,0" Padding="20,14">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="Agregar deuda a la venta" FontSize="17" FontWeight="Bold" Foreground="#0F172A"/>
+                        <TextBlock Text="{Binding CustomerDisplay}" FontSize="12" Foreground="#64748B" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="✕" Width="30" Height="30" FontSize="16"
+                            Background="Transparent" BorderThickness="0" Foreground="#64748B"
+                            Command="{Binding CloseCommand}" AutomationProperties.AutomationId="AddReceivableLine_CloseButton"/>
+                </Grid>
+            </Border>
+
+            <StackPanel Grid.Row="1" Margin="20,14">
+                <TextBlock Text="DEUDAS ABIERTAS DEL CLIENTE" FontSize="10.5" FontWeight="Bold" Foreground="#6D28D9" Margin="0,0,0,6"/>
+                <ListBox ItemsSource="{Binding OpenReceivables}"
+                         SelectedItem="{Binding SelectedReceivable, Mode=TwoWay}"
+                         AutomationProperties.AutomationId="AddReceivableLine_DebtsList"
+                         MaxHeight="190" BorderBrush="#CBD5E1" BorderThickness="1" Background="#FFFFFF"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="4,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock FontSize="12.5" FontWeight="SemiBold" Foreground="#0F172A">
+                                        <Run Text="{Binding InvoiceDisplay, Mode=OneWay}"/>
+                                        <Run Text=" · "/>
+                                        <Run Text="{Binding ConceptDisplay, Mode=OneWay}"/>
+                                    </TextBlock>
+                                    <TextBlock FontSize="11" Foreground="#64748B" Margin="0,2,0,0">
+                                        <Run Text="Vence: "/>
+                                        <Run Text="{Binding DueDateDisplay, Mode=OneWay}"/>
+                                        <Run Text=" · "/>
+                                        <Run Text="{Binding StatusDisplay, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding BalanceDisplay}" FontSize="13" FontWeight="Bold"
+                                           Foreground="#6D28D9" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="{Binding SelectedBalanceDisplay}" FontSize="11.5" Foreground="#475569" Margin="2,6,0,0"/>
+
+                <TextBlock Text="Monto a cobrar en esta venta (USD)" FontSize="12" FontWeight="SemiBold" Foreground="#334155" Margin="0,12,0,4"/>
+                <TextBox Text="{Binding AmountText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         Height="36" Padding="10,0" VerticalContentAlignment="Center"
+                         AutomationProperties.AutomationId="AddReceivableLine_AmountInput"/>
+                <TextBlock Text="{Binding AmountHint}" FontSize="11.5" Foreground="#64748B" Margin="2,4,0,0" TextWrapping="Wrap"/>
+
+                <Border Background="#FEF2F2" BorderBrush="#FCA5A5" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,10,0,0"
+                        Visibility="{Binding ErrorMessage, Converter={StaticResource StringToVisibilityConverter}}">
+                    <TextBlock Text="{Binding ErrorMessage}" Foreground="#991B1B" FontSize="12" TextWrapping="Wrap"/>
+                </Border>
+            </StackPanel>
+
+            <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" CornerRadius="0,0,16,16" Padding="20,12">
+                <Grid>
+                    <Button Content="Cancelar" Command="{Binding CloseCommand}" HorizontalAlignment="Left"
+                            Style="{StaticResource SettingsSecondaryButtonStyle}" Height="36" Padding="18,0"
+                            AutomationProperties.AutomationId="AddReceivableLine_CancelButton"/>
+                    <Button Content="Agregar al carrito" Command="{Binding ConfirmCommand}" HorizontalAlignment="Right"
+                            IsEnabled="{Binding CanSubmit}" Style="{StaticResource SettingsPrimaryButtonStyle}" Height="36" Padding="18,0"
+                            AutomationProperties.AutomationId="AddReceivableLine_ConfirmButton"/>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

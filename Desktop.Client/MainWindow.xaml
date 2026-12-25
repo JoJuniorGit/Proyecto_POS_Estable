@@ -89,6 +89,12 @@
         <DataTemplate DataType="{x:Type vm:CreditReturnDialogViewModel}">
             <views:CreditReturnDialog/>
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:NewCreditDebtDialogViewModel}">
+            <views:NewCreditDebtDialog/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:AddReceivableLineDialogViewModel}">
+            <views:AddReceivableLineDialog/>
+        </DataTemplate>
     </Window.Resources>
 
 

@@ -38,9 +38,8 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             : OverrideSale.TotalUSD - OverrideSale.TotalPaidUSD))
         : TotalUSD;
 
-    public string FinalizeSaleButtonLabel => IsCreditMode
-        ? "Registrar venta a crédito"
-        : (IsPendingPickup && IsCustodyAllowed)
+    public string FinalizeSaleButtonLabel =>
+        (IsPendingPickup && IsCustodyAllowed)
             ? "Cobrar y enviar a retiro"
             : IsOverrideMode
                 ? (IsFullLiquidation ? "Liquidar pedido" : "Registrar abono")
@@ -102,9 +101,12 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         decimal total = 0m;
         foreach (var item in items)
         {
-            decimal unitPriceBsS = item.IsCustomPrice
-                ? PricingHelper.ToBsSCeiling(item.UnitPrice, rate)
-                : EffectivePriceVesHelper.EffectiveBsS(item.UnitPrice, rate, item.RoundingRuleCashBs, neverRoundDown: true);
+            // 8.254: la línea cobrable de deuda se proyecta a la tasa sin política cash (espejo del servidor).
+            decimal unitPriceBsS = string.Equals(item.LineKind, "ReceivableCollection", System.StringComparison.OrdinalIgnoreCase)
+                ? PricingHelper.ToBsS(item.UnitPrice, rate)
+                : item.IsCustomPrice
+                    ? PricingHelper.ToBsSCeiling(item.UnitPrice, rate)
+                    : EffectivePriceVesHelper.EffectiveBsS(item.UnitPrice, rate, item.RoundingRuleCashBs, neverRoundDown: true);
             total += PricingHelper.RoundToDigital(item.Quantity * unitPriceBsS);
         }
 
@@ -246,308 +248,6 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         set => SetProperty(ref _focusAmountInput, value);
     }
 
-    // ── Paso 11/12 (F3): modo crédito y perfil de solvencia ──
-
-    private bool _isCreditMode;
-    /// <summary>Contado (por defecto) o Crédito total/mixto. Solo aplica al checkout de una venta nueva.</summary>
-    public bool IsCreditMode
-    {
-        get => _isCreditMode;
-        set
-        {
-            if (SetProperty(ref _isCreditMode, value))
-            {
-                OnIsCreditModeChanged(value);
-            }
-        }
-    }
-
-    // Los pedidos guardados (override) también pueden cerrarse como crédito total o mixto;
-    // el backend ya acepta OnHold en CompleteCreditSaleAsync.
-    // 04-B: el crédito y la custodia exigen hub (D12/D14); una venta local solo cobra contado.
-    public bool IsOfflineSale => OfflineSalesService.IsLocalSaleId((OverrideSale ?? _sale).Id);
-    public bool CanUseCreditMode => !IsFullLiquidation && !IsOfflineSale;
-
-    private CreditProfileClientDto? _creditProfile;
-    public CreditProfileClientDto? CreditProfile
-    {
-        get => _creditProfile;
-        private set
-        {
-            if (SetProperty(ref _creditProfile, value))
-            {
-                NotifyCreditDependentProperties();
-            }
-        }
-    }
-
-    private bool _isCreditProfileLoading;
-    public bool IsCreditProfileLoading
-    {
-        get => _isCreditProfileLoading;
-        private set
-        {
-            if (SetProperty(ref _isCreditProfileLoading, value))
-            {
-                NotifyCreditDependentProperties();
-            }
-        }
-    }
-
-    private string? _creditProfileError;
-    public string? CreditProfileError
-    {
-        get => _creditProfileError;
-        private set
-        {
-            if (SetProperty(ref _creditProfileError, value))
-            {
-                NotifyCreditDependentProperties();
-            }
-        }
-    }
-
-    private int _creditProfileVersion;
-
-    /// <summary>Seam determinista de tests: última carga del perfil crediticio.</summary>
-    public Task? PendingCreditProfile { get; private set; }
-
-    public bool HasRegisteredCustomer => _sale.CustomerId.HasValue && !IsDefaultCustomer;
-
-    public string CustomerDisplay => string.IsNullOrWhiteSpace(_sale.CustomerName)
-        ? "Sin cliente"
-        : _sale.CustomerName!;
-
-    public string CustomerContextDisplay
-    {
-        get
-        {
-            if (IsDefaultCustomer)
-            {
-                return "CLIENTE GENERAL · V-00000000";
-            }
-
-            var cedula = _sale.CustomerCedula;
-            if (string.IsNullOrWhiteSpace(cedula))
-            {
-                cedula = _sale.Customer?.CedulaOrRif;
-            }
-
-            return $"{CustomerDisplay} · {(string.IsNullOrWhiteSpace(cedula) ? "—" : cedula)}";
-        }
-    }
-
-    public string ExchangeRateContextDisplay =>
-        $"1 {DisplayCode(CurrencyDisplay.PrimaryCurrencyCode)} = {CurrencyDisplay.Number(CurrentExchangeRate, 2)} {DisplayCode(CurrencyDisplay.LocalCurrencyCode)}";
-
-    private static string DisplayCode(string? code) =>
-        string.Equals(code, "VES", System.StringComparison.OrdinalIgnoreCase) ? "Bs.S" : code ?? string.Empty;
-
-    /// <summary>
-    /// Monto efectivo que se financia. Con preview fresco rige el saldo canónico del servidor;
-    /// sin preview se deriva como respaldo de presentación (el cierre siempre valida en servidor).
-    /// </summary>
-    public decimal FinancedUSD => IsPreviewFresh
-        ? System.Math.Max(0m, _preview!.RemainingBalanceUSD)
-        : System.Math.Max(0m, System.Math.Round(TotalUsdEffective - PaidAmountUsd, 2, System.MidpointRounding.AwayFromZero));
-
-    public decimal FinancedBsS => IsPreviewFresh
-        ? System.Math.Max(0m, _preview!.RemainingBalanceBsS)
-        : System.Math.Max(0m, TotalAmountLocal - PaidAmountLocal);
-
-    public decimal? AvailableCreditUSD => CreditProfile?.AvailableCreditUSD;
-
-    public System.DateTime? CreditDueDate => CreditProfile == null
-        ? null
-        : System.DateTime.Today.AddDays(CreditProfile.PaymentTermDays);
-
-    public bool IsCreditOverLimit => CreditProfile != null
-        && FinancedUSD > CreditProfile.AvailableCreditUSD + 0.005m;
-
-    public string? CreditOverLimitMessage => IsCreditOverLimit
-        ? $"El monto financiado ($ {FinancedUSD:N2}) excede el crédito disponible ($ {CreditProfile!.AvailableCreditUSD:N2}). Se solicitará autorización de un Administrador o Supervisor."
-        : null;
-
-    public string CreditStatusDisplay => CreditProfile?.StatusLabel ?? "Sin perfil";
-
-    /// <summary>true cuando el perfil del cliente impide operar a crédito (el cupo no bloquea aquí).</summary>
-    public bool IsCreditProfileBlocked => CreditProfile == null
-        || !CreditProfile.IsActive
-        || !CreditProfile.IsCreditEnabled
-        || CreditProfile.Status != Core.Entities.CreditStatus.Active
-        || CreditProfile.OverdueCount > 0;
-
-    /// <summary>Mensaje de bloqueo del modo crédito; null cuando el cliente puede financiar.</summary>
-    public string? CreditValidationMessage
-    {
-        get
-        {
-            if (!IsCreditMode) return null;
-            if (!HasRegisteredCustomer)
-                return "La venta a crédito exige un cliente registrado y con perfil crediticio activo. Seleccione un cliente para continuar.";
-            if (IsCreditProfileLoading)
-                return "Consultando el perfil crediticio del cliente...";
-            if (!string.IsNullOrWhiteSpace(CreditProfileError))
-                return CreditProfileError;
-            if (CreditProfile == null)
-                return "No se pudo consultar el perfil crediticio del cliente.";
-            if (!CreditProfile.IsActive)
-                return "El cliente está inactivo y no puede operar bajo modalidad de crédito.";
-            if (!CreditProfile.IsCreditEnabled)
-                return "El cliente no tiene la línea de crédito habilitada.";
-            if (CreditProfile.Status == Core.Entities.CreditStatus.SuspendedByMora)
-                return "El crédito del cliente está suspendido por mora. Regularice la deuda para rehabilitar la línea.";
-            if (CreditProfile.Status == Core.Entities.CreditStatus.ManuallyBlocked)
-                return "El crédito del cliente está bloqueado manualmente por un administrador.";
-            if (CreditProfile.OverdueCount > 0)
-                return "El cliente presenta obligaciones vencidas (mora) y no puede operar a crédito.";
-            return null;
-        }
-    }
-
-    [RelayCommand]
-    private void UseCashMode()
-    {
-        IsCreditMode = false;
-    }
-
-    [RelayCommand]
-    private void UseCreditMode()
-    {
-        if (CanUseCreditMode)
-        {
-            IsCreditMode = true;
-        }
-    }
-
-    /// <summary>
-    /// Selección/cambio de cliente dentro del checkout cuando el operador activa el modo crédito
-    /// sin un cliente registrado. El cliente se persiste en la venta antes de consultar el perfil.
-    /// </summary>
-    [RelayCommand]
-    private async Task SelectCreditCustomerAsync()
-    {
-        if (_dialogService == null) return;
-
-        var customer = await _dialogService.ShowCustomerPickerAsync(_sale.CustomerId);
-        if (customer == null) return;
-
-        try
-        {
-            var updated = await _salesService.UpdateSaleCustomerAsync(_sale.Id, customer.Id);
-            _sale.CustomerId = updated.CustomerId ?? customer.Id;
-            _sale.CustomerName = updated.CustomerName ?? customer.Name;
-            _sale.Customer = updated.Customer;
-            NotifyCreditDependentProperties();
-            TriggerCreditProfileFetch();
-        }
-        catch (System.Exception ex)
-        {
-            ShowError("Cliente", $"No se pudo asignar el cliente a la venta: {ex.Message}");
-        }
-    }
-
-    private void OnIsCreditModeChanged(bool value)
-    {
-        // Si el cobro ya cubre el 100%, la operación es contado: no se permite registrarla
-        // como crédito ni siquiera seleccionando el modo manualmente.
-        if (value && IsFullLiquidation)
-        {
-            IsCreditMode = false;
-            return;
-        }
-
-        if (value)
-        {
-            IsPendingPickup = false;
-            if (HasRegisteredCustomer)
-            {
-                TriggerCreditProfileFetch();
-            }
-            else
-            {
-                ClearCreditProfile();
-            }
-        }
-        else
-        {
-            ClearCreditProfile();
-        }
-
-        NotifyCreditDependentProperties();
-    }
-
-    private void ClearCreditProfile()
-    {
-        _creditProfileVersion++;
-        PendingCreditProfile = Task.CompletedTask;
-        CreditProfile = null;
-        CreditProfileError = null;
-        IsCreditProfileLoading = false;
-    }
-
-    private void TriggerCreditProfileFetch()
-    {
-        if (_sale.CustomerId is not int customerId || customerId <= 0 || IsDefaultCustomer)
-        {
-            ClearCreditProfile();
-            return;
-        }
-
-        int version = ++_creditProfileVersion;
-        PendingCreditProfile = FetchCreditProfileAsync(customerId, version);
-    }
-
-    private async Task FetchCreditProfileAsync(int customerId, int version)
-    {
-        IsCreditProfileLoading = true;
-        CreditProfileError = null;
-
-        try
-        {
-            var profile = await _salesService.GetCreditProfileAsync(customerId);
-            if (version != _creditProfileVersion || _sale.CustomerId != customerId) return;
-
-            CreditProfile = profile;
-        }
-        catch (System.Exception ex)
-        {
-            if (version != _creditProfileVersion || _sale.CustomerId != customerId) return;
-
-            CreditProfile = null;
-            CreditProfileError = $"No se pudo cargar el perfil crediticio: {ex.Message}";
-        }
-        finally
-        {
-            if (version == _creditProfileVersion && _sale.CustomerId == customerId)
-            {
-                IsCreditProfileLoading = false;
-                NotifyCreditDependentProperties();
-            }
-        }
-    }
-
-    private void NotifyCreditDependentProperties()
-    {
-        OnPropertyChanged(nameof(CustomerDisplay));
-        OnPropertyChanged(nameof(CustomerContextDisplay));
-        OnPropertyChanged(nameof(HasRegisteredCustomer));
-        OnPropertyChanged(nameof(CanUseCreditMode));
-        OnPropertyChanged(nameof(FinancedUSD));
-        OnPropertyChanged(nameof(FinancedBsS));
-        OnPropertyChanged(nameof(AvailableCreditUSD));
-        OnPropertyChanged(nameof(CreditDueDate));
-        OnPropertyChanged(nameof(IsCreditOverLimit));
-        OnPropertyChanged(nameof(CreditOverLimitMessage));
-        OnPropertyChanged(nameof(CreditStatusDisplay));
-        OnPropertyChanged(nameof(IsCreditProfileBlocked));
-        OnPropertyChanged(nameof(CreditValidationMessage));
-        OnPropertyChanged(nameof(CanFinalize));
-        OnPropertyChanged(nameof(FinalizeSaleButtonLabel));
-        OnPropertyChanged(nameof(ValidationHelperMessage));
-        FinalizeSaleCommand.NotifyCanExecuteChanged();
-    }
-
     private readonly UserSession? _userSession;
     private readonly IDialogService? _dialogService;
 
@@ -600,20 +300,7 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(CustomerDisplay));
         OnPropertyChanged(nameof(CustomerContextDisplay));
         OnPropertyChanged(nameof(HasRegisteredCustomer));
-        OnPropertyChanged(nameof(CreditValidationMessage));
         FinalizeSaleCommand.NotifyCanExecuteChanged();
-
-        if (IsCreditMode)
-        {
-            if (HasRegisteredCustomer)
-            {
-                TriggerCreditProfileFetch();
-            }
-            else
-            {
-                ClearCreditProfile();
-            }
-        }
     }
 
     private void RecalculateBalances()
@@ -644,7 +331,6 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
 
         SetAmountToRemainingBalance();
         TriggerPreviewFetch();
-        NotifyCreditDependentProperties();
         FinalizeSaleCommand.NotifyCanExecuteChanged();
     }
 
@@ -731,13 +417,6 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
             _previewFailed = true;
         }
 
-        // Regla de negocio: si el pago cubrió el total del pedido, el modo Crédito se corrige a
-        // Contado automáticamente antes de notificar el nuevo estado a la vista.
-        if (IsCreditMode && IsPreviewFresh && _preview?.IsFullyPaid == true)
-        {
-            IsCreditMode = false;
-        }
-
         NotifyPreviewDependentProperties();
     }
 
@@ -746,7 +425,6 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         OnPropertyChanged(nameof(IsPreviewFresh));
         OnPropertyChanged(nameof(IsFullLiquidation));
         OnPropertyChanged(nameof(IsCustodyAllowed));
-        OnPropertyChanged(nameof(CanUseCreditMode));
         OnPropertyChanged(nameof(CanFinalize));
         OnPropertyChanged(nameof(RoundingAdjustment));
         OnPropertyChanged(nameof(TotalAmountLocal));
@@ -778,11 +456,10 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
                 OnPropertyChanged(nameof(PendingPickupErrorMessage));
                 OnPropertyChanged(nameof(IsCustodyAllowed));
                 OnPropertyChanged(nameof(CanFinalize));
-        OnPropertyChanged(nameof(FinalizeSaleButtonLabel));
-        OnPropertyChanged(nameof(ValidationHelperMessage));
-        NotifyCreditDependentProperties();
-        FinalizeSaleCommand.NotifyCanExecuteChanged();
-    }
+                OnPropertyChanged(nameof(FinalizeSaleButtonLabel));
+                OnPropertyChanged(nameof(ValidationHelperMessage));
+                FinalizeSaleCommand.NotifyCanExecuteChanged();
+            }
         }
     }
 
@@ -807,36 +484,51 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         || string.IsNullOrWhiteSpace(_sale.CustomerName) 
         || _sale.CustomerName.ToLower().Contains("consumidor final") 
         || _sale.CustomerName.ToLower().Contains("general");
-    public bool IsCustodyAllowed => IsFullLiquidation && !IsDefaultCustomer;
+    public bool HasReceivableCollectionLines => _sale.Items?.Any(item =>
+        string.Equals(item.LineKind, "ReceivableCollection", System.StringComparison.OrdinalIgnoreCase)) == true;
 
-    public bool CanFinalize => IsCreditMode
-        ? CanUseCreditMode
-            && IsPreviewFresh
-            && HasRegisteredCustomer
-            && CreditProfile != null
-            && !IsCreditProfileBlocked
-            && CreditValidationMessage == null
-        : HasValidPayments &&
-            IsPreviewFresh &&
-            (IsOverrideMode ? true : IsFullLiquidation) &&
-            (!IsPendingPickup || IsCustodyAllowed);
+    public bool IsCustodyAllowed => IsFullLiquidation && !IsDefaultCustomer && !HasReceivableCollectionLines;
+
+    public bool HasRegisteredCustomer => _sale.CustomerId.HasValue && !IsDefaultCustomer;
+
+    public string CustomerDisplay => string.IsNullOrWhiteSpace(_sale.CustomerName)
+        ? "Sin cliente"
+        : _sale.CustomerName!;
+
+    public string CustomerContextDisplay
+    {
+        get
+        {
+            if (IsDefaultCustomer)
+            {
+                return "CLIENTE GENERAL · V-00000000";
+            }
+
+            var cedula = _sale.CustomerCedula;
+            if (string.IsNullOrWhiteSpace(cedula))
+            {
+                cedula = _sale.Customer?.CedulaOrRif;
+            }
+
+            return $"{CustomerDisplay} · {(string.IsNullOrWhiteSpace(cedula) ? "—" : cedula)}";
+        }
+    }
+
+    public string ExchangeRateContextDisplay =>
+        $"1 {DisplayCode(CurrencyDisplay.PrimaryCurrencyCode)} = {CurrencyDisplay.Number(CurrentExchangeRate, 2)} {DisplayCode(CurrencyDisplay.LocalCurrencyCode)}";
+
+    private static string DisplayCode(string? code) =>
+        string.Equals(code, "VES", System.StringComparison.OrdinalIgnoreCase) ? "Bs.S" : code ?? string.Empty;
+
+    public bool CanFinalize => HasValidPayments &&
+        IsPreviewFresh &&
+        (IsOverrideMode ? true : IsFullLiquidation) &&
+        (!IsPendingPickup || IsCustodyAllowed);
 
     public string? ValidationHelperMessage
     {
         get
         {
-            if (IsCreditMode)
-            {
-                if (CreditValidationMessage != null)
-                    return CreditValidationMessage;
-
-                // Misma validación canónica del cobro que el modo contado.
-                if (_previewFailed)
-                    return "No se pudo validar el cobro con el servidor. Verifique la conexión e intente nuevamente (la transacción no puede cerrarse sin la validación canónica).";
-
-                return null;
-            }
-
             if (!HasValidPayments)
                 return "Agregue al menos un método de pago antes de continuar.";
             // Misma prioridad y texto exacto del web cuando falla la validación canónica.
@@ -884,12 +576,6 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         try
         {
             var rawPayments = Payments.Select(p => new SalePaymentDto(p.Dto.PaymentMethodId, p.Dto.Amount, p.AmountBsS, p.Dto.ReferenceNumber)).ToList();
-
-            if (IsCreditMode)
-            {
-                await FinalizeCreditSaleAsync(targetSale, rawPayments);
-                return;
-            }
 
             if (IsOverrideMode)
             {
@@ -955,99 +641,4 @@ public partial class CheckoutViewModel : ObservableObject, IRecipient<CartUpdate
         }
     }
 
-    /// <summary>
-    /// Cierre a crédito: envía solo los pagos iniciales y el remanente queda financiado. El 403 de
-    /// sobregiro se resuelve con el flujo de espera bloqueante y el token de un supervisor.
-    /// </summary>
-    private async Task FinalizeCreditSaleAsync(SaleDto targetSale, IReadOnlyList<SalePaymentDto> payments)
-    {
-        try
-        {
-            int invoiceNumber = await _salesService.CompleteCreditSaleAsync(
-                targetSale.Id,
-                CurrentExchangeRate,
-                payments,
-                _userSession?.CurrentUser?.Id,
-                authorizationToken: null,
-                idempotencyKey: null,
-                cancellationToken: _cts?.Token ?? default);
-
-            CloseAfterCreditSale(invoiceNumber);
-        }
-        catch (CreditOverLimitAuthorizationException ex)
-        {
-            await RunCreditOverLimitAuthorizationAsync(targetSale, payments, ex);
-        }
-    }
-
-    private async Task RunCreditOverLimitAuthorizationAsync(
-        SaleDto targetSale,
-        IReadOnlyList<SalePaymentDto> payments,
-        CreditOverLimitAuthorizationException overLimit)
-    {
-        var dialogService = _dialogService;
-        if (dialogService == null)
-        {
-            return;
-        }
-
-        int? authorizedInvoice = null;
-        AuthorizationWaitResult? result;
-        try
-        {
-            result = await dialogService.ShowAuthorizationWaitAsync(overLimit.Context, async token =>
-            {
-                authorizedInvoice = await _salesService.CompleteCreditSaleAsync(
-                    targetSale.Id,
-                    CurrentExchangeRate,
-                    payments,
-                    _userSession?.CurrentUser?.Id,
-                    authorizationToken: token,
-                    idempotencyKey: null,
-                    cancellationToken: _cts?.Token ?? default);
-            });
-        }
-        catch (System.Exception ex)
-        {
-            ShowError("Autorización", $"No se pudo iniciar la autorización remota: {ex.Message}");
-            return;
-        }
-
-        if (result?.Outcome == AuthorizationWaitOutcome.Granted && authorizedInvoice.HasValue)
-        {
-            CloseAfterCreditSale(authorizedInvoice.Value);
-            return;
-        }
-
-        switch (result?.Outcome)
-        {
-            case AuthorizationWaitOutcome.Rejected:
-                ShowError("Autorización", string.IsNullOrWhiteSpace(result.RejectionReason)
-                    ? AuthorizationWaitViewModel.RejectedMessage
-                    : $"{AuthorizationWaitViewModel.RejectedMessage} {result.RejectionReason}");
-                break;
-
-            case AuthorizationWaitOutcome.Expired:
-                ShowWarning("Autorización", AuthorizationWaitViewModel.ExpiredMessage);
-                break;
-
-            case AuthorizationWaitOutcome.Failed:
-                ShowError("Autorización", string.IsNullOrWhiteSpace(result.Message)
-                    ? "No se pudo iniciar la autorización remota."
-                    : result.Message);
-                break;
-
-            case AuthorizationWaitOutcome.Granted:
-                // La aprobación sin comprobante de cierre no puede dejar el POS en silencio.
-                ShowWarning("Autorización", "La autorización fue concedida, pero la venta no se completó. Intente nuevamente.");
-                break;
-        }
-    }
-
-    private void CloseAfterCreditSale(int invoiceNumber)
-    {
-        _currentIdempotencyKey = null;
-        WeakReferenceMessenger.Default.Unregister<CartUpdatedMessage>(this);
-        _dialogService?.CloseCurrentModal(invoiceNumber);
-    }
 }

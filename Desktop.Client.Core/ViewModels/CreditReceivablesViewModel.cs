@@ -27,6 +27,9 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     private readonly IPaymentService _paymentService;
     private readonly IDialogService _dialogService;
     private readonly UserSession? _userSession;
+    private readonly IProductService? _productService;
+    private readonly ICategoryService? _categoryService;
+    private readonly IExchangeRateService? _exchangeRateService;
     private int _loadGeneration;
     private int? _reloadPage;
     private CancellationTokenSource? _orderDetailCts;
@@ -36,17 +39,28 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         ISalesService salesService,
         IPaymentService paymentService,
         IDialogService dialogService,
-        UserSession? userSession = null)
+        UserSession? userSession = null,
+        IProductService? productService = null,
+        ICategoryService? categoryService = null,
+        IExchangeRateService? exchangeRateService = null)
         : base(PaginationSupport.DefaultPageSize, "obligación", "obligaciones")
     {
         _salesService = salesService ?? throw new ArgumentNullException(nameof(salesService));
         _paymentService = paymentService ?? throw new ArgumentNullException(nameof(paymentService));
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _userSession = userSession;
+        _productService = productService;
+        _categoryService = categoryService;
+        _exchangeRateService = exchangeRateService;
         ReceiptOpener = OpenPdfAsync;
         Receivables.CollectionChanged += (_, _) => NotifyDerivedPresentation();
         MonetaryProfilePresenter.Instance.PropertyChanged += OnMonetaryProfileChanged;
     }
+
+    /// <summary>8.254 (S1): acceso rápido a clientes con deuda abierta (global a los filtros).</summary>
+    public ObservableCollection<CreditFrequentDebtorClientDto> FrequentDebtors { get; } = new();
+
+    public bool HasFrequentDebtors => FrequentDebtors.Count > 0;
 
     public IReadOnlyList<string> StatusOptions { get; } = new[]
     {
@@ -222,6 +236,16 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
                 Receivables.Add(item);
             }
 
+            FrequentDebtors.Clear();
+            if (result.FrequentDebtors != null)
+            {
+                foreach (var debtor in result.FrequentDebtors)
+                {
+                    FrequentDebtors.Add(debtor);
+                }
+            }
+
+            OnPropertyChanged(nameof(HasFrequentDebtors));
             TotalOpenUSD = result.TotalOpenUSD;
             TotalOverdueUSD = result.TotalOverdueUSD;
             OpenCount = result.OpenCount;
@@ -380,6 +404,14 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
     {
         if (row == null) return;
 
+        if (row.IsCxCOnlyDebt)
+        {
+            _dialogService.ShowWarning(
+                "Comprobante de Crédito",
+                $"La deuda #{row.ReceivableId} se creó desde Cuentas por Cobrar sin factura; no posee comprobante de venta a crédito.");
+            return;
+        }
+
         try
         {
             var bytes = await _salesService.GetCreditSaleReceiptAsync(row.SaleId);
@@ -417,6 +449,46 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         }
     }
 
+    /// <summary>8.254 (S2): abre el alta de deuda sin cliente precargado.</summary>
+    [RelayCommand]
+    public Task CreateDebtAsync() => OpenCreateDebtAsync(null);
+
+    /// <summary>8.254 (S1/S2): acceso rápido desde deudores frecuentes con el cliente precargado.</summary>
+    [RelayCommand]
+    public Task CreateDebtForDebtorAsync(CreditFrequentDebtorClientDto? debtor) => OpenCreateDebtAsync(debtor);
+
+    private async Task OpenCreateDebtAsync(CreditFrequentDebtorClientDto? debtor)
+    {
+        if (_productService == null)
+        {
+            _dialogService.ShowError("Nueva deuda", "El selector de productos no está disponible en este equipo.");
+            return;
+        }
+
+        try
+        {
+            var dialogVm = new NewCreditDebtDialogViewModel(
+                _salesService,
+                _dialogService,
+                _productService,
+                _categoryService,
+                _exchangeRateService,
+                debtor);
+            var result = await _dialogService.ShowModalAsync(dialogVm, "RootDialog") as CreateCreditDebtResultClientDto;
+            if (result == null) return;
+
+            await EnsureLoadedAsync();
+            string concept = string.IsNullOrWhiteSpace(result.Concept) ? string.Empty : $" · {result.Concept}";
+            SuccessMessage = $"Deuda #{result.ReceivableId} registrada para {result.CustomerName}: " +
+                $"{CurrencyDisplay.FormatPrimary(result.BalanceUSD)} ({CurrencyDisplay.FormatSecondary(result.OriginalBsS)}){concept}. " +
+                "Sin factura ni historial de ventas hasta su cobro.";
+        }
+        catch (Exception ex)
+        {
+            _dialogService.ShowError("Nueva deuda", $"No se pudo registrar la deuda: {ex.Message}");
+        }
+    }
+
     [RelayCommand]
     public async Task CancelAsync(CreditReceivableClientItemDto? row)
     {
@@ -431,9 +503,10 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
             return;
         }
 
+        string documentLabel = row.IsCxCOnlyDebt ? $"la deuda #{row.ReceivableId}" : $"la venta a crédito {row.InvoiceDisplay}";
         if (!_dialogService.ShowConfirm(
                 "Anulación CxC",
-                $"¿Desea anular la venta a crédito {row.InvoiceDisplay} del cliente '{row.CustomerName}'? " +
+                $"¿Desea anular {documentLabel} del cliente '{row.CustomerName}'? " +
                 "Se restituirán el stock y el cupo, sin movimientos de caja."))
         {
             return;
@@ -443,7 +516,9 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
         {
             await _salesService.CancelCreditSaleAsync(row.SaleId, "Anulación desde la cartera CxC");
             await EnsureLoadedAsync();
-            SuccessMessage = $"Venta a crédito {row.InvoiceDisplay} anulada correctamente. El cupo fue restituido.";
+            SuccessMessage = row.IsCxCOnlyDebt
+                ? $"Deuda #{row.ReceivableId} anulada correctamente. El cupo fue restituido."
+                : $"Venta a crédito {row.InvoiceDisplay} anulada correctamente. El cupo fue restituido.";
         }
         catch (Exception ex)
         {
