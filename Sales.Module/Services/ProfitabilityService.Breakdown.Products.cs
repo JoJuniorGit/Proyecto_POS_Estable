@@ -27,7 +27,8 @@ public partial class ProfitabilityService
         var fromUtc = window.FromUtc;
         var toUtc = window.ToUtc;
         var filteredSales = ApplySaleFilters(_context.Sales.AsNoTracking(), filter);
-        var merchandiseSales = filteredSales.Where(sale => sale.SaleType == SaleType.Merchandise);
+        var merchandiseSales = filteredSales.Where(sale =>
+            sale.SaleType == SaleType.Merchandise && sale.InvoiceNumber != null);
 
         var grossSalesQuery = filteredSales.Where(sale =>
             sale.SaleType == SaleType.Merchandise

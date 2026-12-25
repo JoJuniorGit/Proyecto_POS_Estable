@@ -47,5 +47,8 @@ public enum StockMovementReason
     InitialLoad,
 
     /// <summary>Ajuste de stock producido por una importación masiva desde archivo.</summary>
-    ImportAdjustment
+    ImportAdjustment,
+
+    /// <summary>Salida por deuda de credito creada desde Cuentas por Cobrar (sin factura).</summary>
+    CreditDebt
 }

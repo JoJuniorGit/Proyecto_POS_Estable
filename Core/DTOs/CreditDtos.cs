@@ -131,6 +131,24 @@ public class CreditReceivablesListDto
 
     /// <summary>8.202-H4 (S7): true cuando quedan más filas después de la página devuelta.</summary>
     public bool HasMore { get; set; }
+
+    /// <summary>
+    /// 8.254: acceso rápido a clientes con deuda abierta (deudores frecuentes), global a los
+    /// filtros de la cartera y ordenado por recurrencia/saldo.
+    /// </summary>
+    public System.Collections.Generic.List<CreditFrequentDebtorDto> FrequentDebtors { get; set; } = new();
+}
+
+/// <summary>8.254 (S1): cliente con deuda abierta para el acceso rápido de CxC.</summary>
+public class CreditFrequentDebtorDto
+{
+    public int CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string CustomerCedulaOrRif { get; set; } = string.Empty;
+    public int OpenCount { get; set; }
+    public decimal TotalBalanceUSD { get; set; }
+    public decimal TotalBalanceTodayBsS { get; set; }
+    public bool HasOverdue { get; set; }
 }
 
 /// <summary>Obligación CxC de la cartera global con su snapshot de emisión y saldo proyectado al día.</summary>
@@ -164,6 +182,12 @@ public class CreditReceivableListItemDto
 
     /// <summary>true cuando está abierta y superó vencimiento + días de gracia del cliente.</summary>
     public bool IsOverdue { get; set; }
+
+    /// <summary>8.254: CreditSale (venta a crédito legacy), ProductDebt o ManualDebt.</summary>
+    public string Origin { get; set; } = "CreditSale";
+
+    /// <summary>8.254: concepto o resumen de la deuda creada desde CxC.</summary>
+    public string? Concept { get; set; }
 }
 
 /// <summary>
@@ -276,6 +300,12 @@ public class CreditStatementReceivableDto
 
     /// <summary>true cuando la obligación está abierta y superó el vencimiento más los días de gracia (mora).</summary>
     public bool IsOverdue { get; set; }
+
+    /// <summary>8.254: CreditSale (venta a crédito legacy), ProductDebt o ManualDebt.</summary>
+    public string Origin { get; set; } = "CreditSale";
+
+    /// <summary>8.254: concepto o resumen de la deuda creada desde CxC.</summary>
+    public string? Concept { get; set; }
 }
 
 /// <summary>
@@ -296,6 +326,69 @@ public class CreditMoraEvaluationResultDto
 
     /// <summary>Clientes con IsCreditEnabled evaluados en esta corrida.</summary>
     public int EvaluatedCustomersCount { get; set; }
+}
+
+/// <summary>
+/// 8.254 (S2): alta de deuda de crédito desde Cuentas por Cobrar. Modo productos: Items con
+/// ProductId/Quantity; modo manual: AmountUSD o AmountBsS + Concept. La tasa se ancla con la
+/// misma política del checkout y nunca se confía en montos calculados por el cliente.
+/// </summary>
+public class CreateCreditDebtRequest
+{
+    public int CustomerId { get; set; }
+
+    /// <summary>Tasa BCV informada por el cliente; el servicio la ancla con la política compartida.</summary>
+    public decimal ExchangeRate { get; set; }
+
+    /// <summary>Concepto obligatorio en modo manual; opcional/resumen en modo productos.</summary>
+    public string? Concept { get; set; }
+
+    /// <summary>Productos del inventario a entregar por la deuda (descuenta stock al registrar).</summary>
+    public System.Collections.Generic.List<CreditDebtItemRequestDto> Items { get; set; } = new();
+
+    /// <summary>Monto manual en USD (modo manual, excluyente con AmountBsS).</summary>
+    public decimal? AmountUSD { get; set; }
+
+    /// <summary>Monto manual en Bs.S (modo manual, excluyente con AmountUSD).</summary>
+    public decimal? AmountBsS { get; set; }
+
+    /// <summary>Clave de idempotencia opcional en el cuerpo (promovida a header por el controlador).</summary>
+    public string? IdempotencyKey { get; set; }
+}
+
+public class CreditDebtItemRequestDto
+{
+    public int ProductId { get; set; }
+    public decimal Quantity { get; set; }
+}
+
+/// <summary>Resultado del alta de una deuda CxC (sin factura; documento oculto sin historial de ventas).</summary>
+public class CreateCreditDebtResultDto
+{
+    public int ReceivableId { get; set; }
+    public int SaleId { get; set; }
+    public int CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string? Concept { get; set; }
+    public string Origin { get; set; } = string.Empty;
+    public decimal OriginalUSD { get; set; }
+    public decimal BalanceUSD { get; set; }
+    public decimal OriginalBsS { get; set; }
+    public decimal HistoricalRate { get; set; }
+    public System.DateTime IssuedAtUtc { get; set; }
+    public System.DateTime DueDateUtc { get; set; }
+    public string Status { get; set; } = string.Empty;
+}
+
+/// <summary>8.254 (S4): línea cobrable de deuda agregada al carrito de una venta.</summary>
+public class AddReceivableLineRequest
+{
+    public int ReceivableId { get; set; }
+
+    /// <summary>Monto USD a cobrar de la deuda (total o parcial, tope = saldo pendiente).</summary>
+    public decimal AmountUSD { get; set; }
+
+    public decimal ExchangeRate { get; set; }
 }
 
 /// <summary>Abono del historial del estado de cuenta: totales, tasa congelada y FX realizado.</summary>
@@ -379,6 +472,8 @@ public class PaidReceivableItemDto
     public decimal TotalPaidLocalHistorical { get; set; }
     public int PaymentsCount { get; set; }
     public string PaymentMethodsSummary { get; set; } = string.Empty;
+    public string Origin { get; set; } = "CreditSale";
+    public string? Concept { get; set; }
 }
 
 /// <summary>Cronologia completa de abonos de una obligacion (pagada o parcial).</summary>
@@ -395,6 +490,8 @@ public class ReceivablePaymentTimelineDto
     public decimal BalanceUsd { get; set; }
     public System.DateTime IssuedAt { get; set; }
     public System.DateTime DueDate { get; set; }
+    public string Origin { get; set; } = "CreditSale";
+    public string? Concept { get; set; }
     public System.Collections.Generic.List<ObligationPaymentTimelineItemDto> Payments { get; set; } = new();
 }
 

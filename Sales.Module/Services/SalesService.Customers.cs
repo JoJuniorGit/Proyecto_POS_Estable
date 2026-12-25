@@ -19,6 +19,9 @@ public partial class SalesService
         if (sale.Status == SaleStatus.OnHold && sale.Payments.Any())
             throw new InvalidOperationException("Una cuenta abierta con pagos registrados no permite cambio de titular.");
 
+        if (sale.Items.Any(item => item.Kind == SaleItemKind.ReceivableCollection))
+            throw new InvalidOperationException("La venta tiene líneas de cobro de deuda; quite esas líneas antes de cambiar el cliente.");
+
         var customer = await _context.Customers.FindAsync(new object[] { customerId }, cancellationToken);
         if (customer == null) throw new KeyNotFoundException($"Cliente con ID {customerId} no encontrado.");
         if (!customer.IsActive) throw new InvalidOperationException("No se puede asignar un cliente inactivo a la venta.");

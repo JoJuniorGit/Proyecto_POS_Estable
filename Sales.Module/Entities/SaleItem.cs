@@ -3,6 +3,17 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Sales.Module.Entities;
 
+/// <summary>
+/// Naturaleza de una linea de venta: producto inventariable, concepto de deuda CxC (sin stock)
+/// o cobro de una cuenta por cobrar agregado como linea cobrable del carrito.
+/// </summary>
+public enum SaleItemKind
+{
+    Product = 0,
+    Concept = 1,
+    ReceivableCollection = 2
+}
+
 public class SaleItem
 {
     public int Id { get; set; }
@@ -44,6 +55,14 @@ public class SaleItem
     public Core.DTOs.RoundingRuleType? RoundingRuleCashBs { get; set; }
 
     public int ProductId { get; set; }
+
+    // 8.254: tipo de linea. Las lineas Concept (deuda manual) y ReceivableCollection (cobro de
+    // deuda en carrito) no tocan inventario ni se fusionan con lineas de producto.
+    public SaleItemKind Kind { get; set; } = SaleItemKind.Product;
+
+    // 8.254: obligacion imputada por una linea ReceivableCollection (null en lineas de producto).
+    public int? ReceivableId { get; set; }
+    public Receivable? Receivable { get; set; }
 
     [Required]
     public string ProductName { get; set; } = string.Empty;

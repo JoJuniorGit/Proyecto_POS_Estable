@@ -124,10 +124,13 @@ public partial class DailyClosureService : IDailyClosureService, IAtomicIdempote
             .Select(g => new { PaymentMethodId = g.Key, TotalBsS = g.Sum(sp => sp.AmountBsS) })
             .ToDictionaryAsync(x => x.PaymentMethodId, x => x.TotalBsS, cancellationToken);
 
-        // Abonos CxC por la fecha de recepción real (incluye métodos electrónicos).
+        // Abonos CxC por la fecha de recepción real (incluye métodos electrónicos). Los cobros
+        // que vinieron como línea de una venta (SaleId != null) ya están en SalePayments de esa
+        // venta: excluirlos evita contarlos dos veces en el Cierre Z (8.254, S5).
         var creditPaymentTotals = await _context.ReceivablePayments
             .AsNoTracking()
-            .Where(payment => payment.PaymentMethodId != null
+            .Where(payment => payment.SaleId == null
+                && payment.PaymentMethodId != null
                 && payment.ReceivedAtUtc >= startUtc
                 && payment.ReceivedAtUtc < endUtc)
             .GroupBy(payment => payment.PaymentMethodId!.Value)

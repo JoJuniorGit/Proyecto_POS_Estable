@@ -59,7 +59,10 @@ public partial class ProfitabilityService
                 && creditReturn.CreatedAtUtc >= fromUtc
                 && creditReturn.CreatedAtUtc < toUtc));
 
-        var merchandiseSalesQuery = filteredSales.Where(sale => sale.SaleType == SaleType.Merchandise);
+        // 8.254: la deuda oculta (sin factura) no participa de devoluciones de rentabilidad;
+        // solo las ventas emitidas con InvoiceNumber son base valida de devolucion.
+        var merchandiseSalesQuery = filteredSales.Where(sale =>
+            sale.SaleType == SaleType.Merchandise && sale.InvoiceNumber != null);
 
         var grossSaleRows = hasProductFilter
             ? new List<SaleAmountRow>()
@@ -430,7 +433,10 @@ public partial class ProfitabilityService
                 })
             .ToListAsync(cancellationToken);
 
-        var receivablePaymentSource = _context.ReceivablePayments.AsNoTracking();
+        // 8.254: las lineas cobradas como parte de una venta ya estan en SalePayments de esa
+        // venta; excluirlas evita doble conteo en comisiones y bases del realizado.
+        var receivablePaymentSource = _context.ReceivablePayments.AsNoTracking()
+            .Where(payment => payment.SaleId == null);
         if (hasPaymentMethodFilter)
         {
             receivablePaymentSource = receivablePaymentSource.Where(payment =>

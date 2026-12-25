@@ -477,6 +477,9 @@ public partial class SalesService
             if (sale.Status != SaleStatus.OnHold)
                 throw new InvalidOperationException("Solo se pueden modificar productos en ventas que estén en estado en espera (OnHold).");
 
+            if (sale.Items.Any(item => item.Kind == SaleItemKind.ReceivableCollection))
+                throw new InvalidOperationException("El pedido tiene líneas de cobro de deuda; quite esas líneas antes de editar los productos.");
+
             // 8.211-T6-U4: the edit request carries the client's current quote. Resolve it with
             // the same anchor/snapshot/calculation split as HoldSaleAsync, so the manual pair's
             // 8dp calculation rate survives the 4dp AppliedRate snapshot.

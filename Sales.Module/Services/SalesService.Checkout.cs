@@ -475,6 +475,7 @@ public partial class SalesService
                 throw new ArgumentException("Para registrar una venta a crédito se requiere seleccionar o crear un cliente registrado (Nombre, Cédula y Teléfono).");
             }
 
+            bool hasReceivableCollectionLines = sale.Items.Any(item => item.Kind == SaleItemKind.ReceivableCollection);
             if (exchangeRate <= 0)
             {
                 throw new InvalidOperationException("Rechazo Defensivo: Tasa de cambio AppliedRate inválida o no inicializada (<= 0).");
@@ -558,7 +559,9 @@ public partial class SalesService
                 // por venta no impide que dos ventas concurrentes del mismo cliente crucen el cupo;
                 // este advisory lock transaccional serializa la evaluación de solvencia y el alta de
                 // la obligación (misma técnica del lock por venta; clase 3 = cartera CxC).
-                if (allowFinancedRemainder && _context.Database.IsNpgsql())
+                if ((allowFinancedRemainder || hasReceivableCollectionLines)
+                    && _context.Database.IsNpgsql()
+                    && sale.CustomerId.HasValue)
                 {
                     await _context.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock({0}, {1})", new object[] { 3, sale.CustomerId!.Value }, cancellationToken);
                 }
@@ -568,6 +571,11 @@ public partial class SalesService
 
                 if (isPendingPickup)
                 {
+                    if (hasReceivableCollectionLines)
+                    {
+                        throw new ArgumentException("La mercancía en custodia (pendiente por retirar) no está disponible para ventas que cobran deudas.");
+                    }
+
                     if (!sale.CustomerId.HasValue)
                     {
                         throw new ArgumentException("Para registrar un apartado pagado (mercancía en custodia), se requiere seleccionar o crear un cliente real (Nombre, Cédula y Teléfono).");
@@ -875,12 +883,26 @@ public partial class SalesService
                 await CreateCreditReceivableAsync(sale, financedBsS, financedUsd, creditOverLimitAuthorized, cancellationToken);
             }
 
+            // 8.254 (S4/S5): las lineas cobrables de deuda imputan el saldo de la obligacion y
+            // crean ReceivablePayment con SaleId (sin CashTransaction propio: el cobro ya entro
+            // como SalePayment de esta venta, asi el Cierre Z lo cuenta una sola vez).
+            if (hasReceivableCollectionLines)
+            {
+                await ApplyReceivableCollectionLinesAsync(sale, exchangeRate, actingUserId, cancellationToken);
+            }
+
             // Synchronous Stock Deduction inside Transaction (H-SAL-2 / H-INV-1 / A1)
             var productsDict = new Dictionary<int, SaleProductInfoDto>();
             if (_inventoryService != null && sale.Items != null)
             {
-                var productIds = sale.Items.Select(i => i.ProductId).Distinct().ToList();
-                var fetched = await _inventoryService.GetSaleProductsByIdsAsync(productIds, cancellationToken);
+                var productIds = sale.Items
+                    .Where(i => i.Kind == SaleItemKind.Product)
+                    .Select(i => i.ProductId)
+                    .Distinct()
+                    .ToList();
+                var fetched = productIds.Count > 0
+                    ? await _inventoryService.GetSaleProductsByIdsAsync(productIds, cancellationToken)
+                    : null;
                 if (fetched != null)
                 {
                     productsDict = fetched.ToDictionary(p => p.Id);
@@ -889,6 +911,13 @@ public partial class SalesService
                 var stockDeductions = new List<StockDeductionRequest>();
                 foreach (var item in sale.Items)
                 {
+                    // 8.254: solo los productos inventariables descuentan stock; la linea de
+                    // cobro de deuda no es inventario.
+                    if (item.Kind != SaleItemKind.Product)
+                    {
+                        continue;
+                    }
+
                     if (productsDict.TryGetValue(item.ProductId, out var product) && product.IsCashAdvance)
                     {
                         continue;
@@ -986,6 +1015,7 @@ public partial class SalesService
             try
             {
                 var itemsSnapshot = (sale.Items ?? Enumerable.Empty<SaleItem>())
+                    .Where(i => i.Kind == SaleItemKind.Product)
                     .Where(i => !productsDict.TryGetValue(i.ProductId, out var prod) || !prod.IsCashAdvance)
                     .Select(i => new SaleItemSnapshot(i.ProductId, i.Quantity))
                     .ToList();
@@ -1035,7 +1065,11 @@ public partial class SalesService
         var allItems = sales.Where(s => s.Items != null).SelectMany(s => s.Items).ToList();
         if (!allItems.Any()) return;
 
-        var productIds = allItems.Select(i => i.ProductId).Distinct().ToList();
+        var productIds = allItems
+            .Where(i => i.Kind == SaleItemKind.Product)
+            .Select(i => i.ProductId)
+            .Distinct()
+            .ToList();
         var productsDict = new Dictionary<int, SaleProductInfoDto>();
 
         try

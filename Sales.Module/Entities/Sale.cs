@@ -17,7 +17,14 @@ public enum SaleStatus
     /// Handoff 03: venta offline aplicada sin descontar stock por conflicto de negativos (setting
     /// apagado). Se conserva completa para revisión; no participa de historial ni de cierres.
     /// </summary>
-    Quarantined
+    Quarantined,
+
+    /// <summary>
+    /// Deuda de credito creada desde Cuentas por Cobrar: respalda la obligacion (Receivable) y
+    /// conserva productos o concepto sin factura ni historial de ventas. Cada cobro se registra
+    /// como una venta Completed independiente con linea de cobro; este documento queda oculto.
+    /// </summary>
+    CreditDebt
 }
 
 /// <summary>

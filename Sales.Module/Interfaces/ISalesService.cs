@@ -46,6 +46,34 @@ public interface ISalesService
     Task<CreditPaymentResultDto> RegisterCreditPaymentAsync(CreditPaymentRequest request, int? actingUserId = null, System.Threading.CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 8.254 (S2): registra una deuda de crédito desde Cuentas por Cobrar, con productos del
+    /// inventario (descuenta stock al crear) o con monto manual + concepto. Genera un documento
+    /// oculto sin factura ni historial de ventas y su obligación CxC; exige elegibilidad vigente.
+    /// </summary>
+    Task<CreateCreditDebtResultDto> CreateCreditDebtAsync(
+        CreateCreditDebtRequest request,
+        int? actingUserId = null,
+        System.Threading.CancellationToken cancellationToken = default,
+        string? idempotencyKey = null,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null);
+
+    /// <summary>
+    /// 8.254 (S4): agrega al carrito una línea cobrable de deuda CxC (total o parcial) sin tocar
+    /// stock; al completar la venta se registra el abono/imputación sobre la obligación elegida.
+    /// </summary>
+    Task<SaleDto> AddReceivableCollectionItemAsync(
+        int saleId,
+        int receivableId,
+        decimal amountUSD,
+        decimal exchangeRate,
+        int? actingUserId = null,
+        System.Threading.CancellationToken cancellationToken = default,
+        string? idempotencyKey = null,
+        byte[]? idempotencyPayloadHash = null,
+        string? requestPath = null);
+
+    /// <summary>
     /// T3b2 (F2b, S5/S7): anula una venta a crédito SIN abonos (saldo vigente igual al original,
     /// sin asignaciones de cobro). Restituye TODO el stock por el camino de inventario (motivo
     /// Return), marca la obligación Anulada con saldo 0 y la venta Cancelada; no genera

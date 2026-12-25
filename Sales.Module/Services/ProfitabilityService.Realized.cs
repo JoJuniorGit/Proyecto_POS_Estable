@@ -79,7 +79,8 @@ public partial class ProfitabilityService
                 join receivable in _context.Receivables.AsNoTracking()
                     on allocation.ReceivableId equals receivable.Id
                 join sale in merchandiseSales on receivable.SaleId equals sale.Id
-                where payment.ReceivedAtUtc >= fromUtc && payment.ReceivedAtUtc < toUtc
+                where payment.SaleId == null
+                    && payment.ReceivedAtUtc >= fromUtc && payment.ReceivedAtUtc < toUtc
                 select new RealizedCollectionRow
                 {
                     SaleId = sale.Id,

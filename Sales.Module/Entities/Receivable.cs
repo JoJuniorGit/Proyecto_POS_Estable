@@ -1,9 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Core.Entities;
 
 namespace Sales.Module.Entities;
+
+/// <summary>Origen de la obligacion CxC: venta a credito legacy (con factura) o deuda creada desde CxC.</summary>
+public enum ReceivableOrigin
+{
+    CreditSale = 0,
+    ProductDebt = 1,
+    ManualDebt = 2
+}
 
 /// <summary>
 /// Obligacion de deuda CxC (Paso 11/12, S5/S6): una por venta a credito. La deuda se
@@ -40,6 +49,13 @@ public class Receivable
     public DateTime DueDateUtc { get; set; }
 
     public ReceivableStatus Status { get; set; } = ReceivableStatus.Vigente;
+
+    /// <summary>Origen de la deuda: venta a credito legacy, deuda con productos o deuda manual.</summary>
+    public ReceivableOrigin Origin { get; set; } = ReceivableOrigin.CreditSale;
+
+    /// <summary>Concepto o descripcion de la deuda creada desde CxC (manual o resumen de productos).</summary>
+    [MaxLength(200)]
+    public string? Concept { get; set; }
 
     public List<CreditPaymentAllocation> PaymentAllocations { get; set; } = new();
 }

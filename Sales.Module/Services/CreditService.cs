@@ -198,7 +198,9 @@ public partial class CreditService : ICreditService
             Status = receivable.Status.ToString(),
             IsOverdue = receivable.BalanceUSD > BalanceToleranceUsd
                 && OpenStatuses.Contains(receivable.Status)
-                && IsOverdueBeyondGrace(receivable.DueDateUtc, profile.CreditGraceDays, venezuelaToday)
+                && IsOverdueBeyondGrace(receivable.DueDateUtc, profile.CreditGraceDays, venezuelaToday),
+            Origin = receivable.Origin.ToString(),
+            Concept = receivable.Concept
         }).ToList();
 
         var paymentEntities = await _context.ReceivablePayments
@@ -294,11 +296,58 @@ public partial class CreditService : ICreditService
         // 8.202-H4 (S7): PostgreSQL resuelve filtros, mora, totales y página en SQL. Los
         // proveedores de test (SQLite/InMemory) conservan el camino en memoria para no depender
         // de traducciones que no soportan (DateOnly/AddDays con columna).
-        return _context.Database.IsNpgsql()
+        var result = _context.Database.IsNpgsql()
             ? await GetCreditReceivablesFromPostgresAsync(
                 filter, statusFilter, search, page, pageSize, venezuelaToday, todayRate, cancellationToken)
             : await GetCreditReceivablesFromMemoryAsync(
                 filter, statusFilter, search, page, pageSize, venezuelaToday, todayRate, cancellationToken);
+
+        // 8.254 (S1): deudores frecuentes = acceso rápido global a clientes con deuda abierta.
+        result.FrequentDebtors = await GetFrequentDebtorsAsync(todayRate, venezuelaToday, cancellationToken);
+        return result;
+    }
+
+    private async Task<List<CreditFrequentDebtorDto>> GetFrequentDebtorsAsync(
+        decimal todayRate,
+        DateOnly venezuelaToday,
+        CancellationToken cancellationToken)
+    {
+        var openRows = await _context.Receivables
+            .AsNoTracking()
+            .Where(receivable => OpenStatuses.Contains(receivable.Status)
+                && receivable.BalanceUSD > BalanceToleranceUsd)
+            .Select(receivable => new
+            {
+                receivable.CustomerId,
+                CustomerName = receivable.Customer!.Name,
+                CustomerCedulaOrRif = receivable.Customer!.CedulaOrRif,
+                receivable.BalanceUSD,
+                receivable.DueDateUtc,
+                GraceDays = receivable.Customer!.CreditGraceDays
+            })
+            .ToListAsync(cancellationToken);
+
+        return openRows
+            .GroupBy(row => row.CustomerId)
+            .Select(group =>
+            {
+                decimal totalBalanceUsd = RoundUsd(group.Sum(row => row.BalanceUSD));
+                return new CreditFrequentDebtorDto
+                {
+                    CustomerId = group.Key,
+                    CustomerName = group.First().CustomerName,
+                    CustomerCedulaOrRif = group.First().CustomerCedulaOrRif,
+                    OpenCount = group.Count(),
+                    TotalBalanceUSD = totalBalanceUsd,
+                    TotalBalanceTodayBsS = PricingCalculator.ToBsS(totalBalanceUsd, todayRate),
+                    HasOverdue = group.Any(row => IsOverdueBeyondGrace(row.DueDateUtc, row.GraceDays, venezuelaToday))
+                };
+            })
+            .OrderByDescending(debtor => debtor.OpenCount)
+            .ThenByDescending(debtor => debtor.TotalBalanceUSD)
+            .ThenBy(debtor => debtor.CustomerName, StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToList();
     }
 
     /// <summary>
@@ -351,6 +400,7 @@ public partial class CreditService : ICreditService
             query = query.Where(receivable =>
                 EF.Functions.ILike(receivable.Customer!.Name, pattern)
                 || EF.Functions.ILike(receivable.Customer!.CedulaOrRif, pattern)
+                || (receivable.Concept != null && EF.Functions.ILike(receivable.Concept, pattern))
                 || (receivable.Sale != null
                     && receivable.Sale.InvoiceNumber != null
                     && receivable.Sale.InvoiceNumber.Value.ToString().Contains(search))
@@ -430,6 +480,8 @@ public partial class CreditService : ICreditService
                 receivable.IssuedAtUtc,
                 receivable.DueDateUtc,
                 receivable.Status,
+                receivable.Origin,
+                receivable.Concept,
                 GraceDays = receivable.Customer!.CreditGraceDays
             })
             .ToListAsync(cancellationToken);
@@ -468,7 +520,9 @@ public partial class CreditService : ICreditService
                 IssuedAtUtc = row.IssuedAtUtc,
                 DueDateUtc = row.DueDateUtc,
                 Status = row.Status.ToString(),
-                IsOverdue = isOverdue
+                IsOverdue = isOverdue,
+                Origin = row.Origin.ToString(),
+                Concept = row.Concept
             });
         }
 
@@ -612,7 +666,9 @@ public partial class CreditService : ICreditService
             IssuedAtUtc = receivable.IssuedAtUtc,
             DueDateUtc = receivable.DueDateUtc,
             Status = receivable.Status.ToString(),
-            IsOverdue = isOverdue
+            IsOverdue = isOverdue,
+            Origin = receivable.Origin.ToString(),
+            Concept = receivable.Concept
         };
     }
 
@@ -690,6 +746,7 @@ public partial class CreditService : ICreditService
         string term = search.Trim();
         return (receivable.Customer?.Name?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
             || (receivable.Customer?.CedulaOrRif?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (receivable.Concept?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)
             || (receivable.Sale?.InvoiceNumber?.ToString(CultureInfo.InvariantCulture)
                 .Contains(term, StringComparison.OrdinalIgnoreCase) ?? false);
     }

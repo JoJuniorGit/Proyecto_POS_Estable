@@ -1149,6 +1149,10 @@ namespace Sales.Module.Migrations
                     b.Property<decimal>("BalanceUSD")
                         .HasColumnType("decimal(18,4)");
 
+                    b.Property<string>("Concept")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<int>("CustomerId")
                         .HasColumnType("integer");
 
@@ -1160,6 +1164,9 @@ namespace Sales.Module.Migrations
 
                     b.Property<DateTime>("IssuedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Origin")
+                        .HasColumnType("integer");
 
                     b.Property<decimal>("OriginalBsS")
                         .HasColumnType("decimal(18,2)");
@@ -1271,6 +1278,9 @@ namespace Sales.Module.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<int?>("SaleId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("VoidReason")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -1299,6 +1309,9 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("ReceivedByUserId")
                         .HasDatabaseName("IX_ReceivablePayments_ReceivedByUserId");
+
+                    b.HasIndex("SaleId")
+                        .HasDatabaseName("IX_ReceivablePayments_SaleId");
 
                     b.HasIndex("CustomerId", "ReceivedAtUtc")
                         .HasDatabaseName("IX_ReceivablePayments_CustomerId_ReceivedAtUtc");
@@ -1570,6 +1583,9 @@ namespace Sales.Module.Migrations
                     b.Property<bool>("IsCustomPrice")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
                     b.Property<int>("ProductId")
                         .HasColumnType("integer");
 
@@ -1579,6 +1595,9 @@ namespace Sales.Module.Migrations
 
                     b.Property<decimal>("Quantity")
                         .HasColumnType("numeric(18,3)");
+
+                    b.Property<int?>("ReceivableId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("RoundingRuleCashBs")
                         .HasMaxLength(32)
@@ -1615,6 +1634,9 @@ namespace Sales.Module.Migrations
 
                     b.HasIndex("ProductId")
                         .HasDatabaseName("IX_SaleItems_ProductId");
+
+                    b.HasIndex("ReceivableId")
+                        .HasDatabaseName("IX_SaleItems_ReceivableId");
 
                     b.HasIndex("SaleId")
                         .HasDatabaseName("IX_SaleItems_SaleId");
@@ -1977,6 +1999,11 @@ namespace Sales.Module.Migrations
                         .HasForeignKey("ReceivedByUserId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Sales.Module.Entities.Sale", "Sale")
+                        .WithMany()
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("CashTransaction");
 
                     b.Navigation("Customer");
@@ -1986,6 +2013,8 @@ namespace Sales.Module.Migrations
                     b.Navigation("PaymentMethodFeeRule");
 
                     b.Navigation("ReceivedByUser");
+
+                    b.Navigation("Sale");
                 });
 
             modelBuilder.Entity("Sales.Module.Entities.Sale", b =>
@@ -2036,11 +2065,18 @@ namespace Sales.Module.Migrations
 
             modelBuilder.Entity("Sales.Module.Entities.SaleItem", b =>
                 {
+                    b.HasOne("Sales.Module.Entities.Receivable", "Receivable")
+                        .WithMany()
+                        .HasForeignKey("ReceivableId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Sales.Module.Entities.Sale", "Sale")
                         .WithMany("Items")
                         .HasForeignKey("SaleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Receivable");
 
                     b.Navigation("Sale");
                 });

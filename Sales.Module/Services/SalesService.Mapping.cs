@@ -96,6 +96,8 @@ public partial class SalesService
                 SubtotalBsS = i.SubtotalBsS,
                 IsWholesaleApplied = i.IsWholesaleApplied,
                 IsCustomPrice = i.IsCustomPrice,
+                LineKind = i.Kind.ToString(),
+                ReceivableId = i.ReceivableId,
                 RoundingRuleCashBs = i.RoundingRuleCashBs
             }).ToList(),
             Payments = sale.Payments.Select(p => new SalePaymentDto

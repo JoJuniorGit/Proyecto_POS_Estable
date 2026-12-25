@@ -397,7 +397,7 @@ public partial class SalesController
     /// movimientos.
     /// </summary>
     [RequireSecurityStampValidation]
-    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [Authorize(Roles = "Admin,Manager")]
     [HttpPost("{id}/credit-return")]
     [ProducesResponseType(typeof(CreditReturnResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -530,6 +530,148 @@ public partial class SalesController
         catch (System.ArgumentException ex)
         {
             return this.ApiBadRequest(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 8.254 (S2): registra una deuda de credito desde Cuentas por Cobrar, con productos del
+    /// inventario (descuenta stock al crear) o con monto manual + concepto. No emite factura ni
+    /// afecta el historial de ventas; exige elegibilidad crediticia vigente y clave de idempotencia.
+    /// </summary>
+    [RequireSecurityStampValidation]
+    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [HttpPost("credit-debts")]
+    [ProducesResponseType(typeof(CreateCreditDebtResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CreateCreditDebtResultDto>> CreateCreditDebtAsync(
+        [FromBody] CreateCreditDebtRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null)
+        {
+            return this.ApiBadRequest("La solicitud de deuda es requerida.");
+        }
+
+        int? actingUserId = GetActorUserId();
+        string requestPath = "/api/sales/credit-debts";
+        if (Request?.Headers != null && string.IsNullOrWhiteSpace(Request.Headers["Idempotency-Key"]) && !string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        {
+            Request.Headers["Idempotency-Key"] = request.IdempotencyKey;
+        }
+
+        string bodyJson = actingUserId + "|" + System.Text.Json.JsonSerializer.Serialize(request);
+        var resolved = await _idempotencyResolver.ResolveAsync(
+            this,
+            requestPath,
+            bodyJson,
+            missingKeyMessage: "El encabezado Idempotency-Key es obligatorio para registrar una deuda.",
+            parseNumericBodyAsInvoice: false);
+        if (resolved.ShouldStop)
+        {
+            return (ActionResult<CreateCreditDebtResultDto>)resolved.BlockingResult!;
+        }
+
+        try
+        {
+            var result = await _salesService.CreateCreditDebtAsync(
+                request,
+                actingUserId,
+                HttpContext?.RequestAborted ?? default,
+                resolved.Key,
+                resolved.PayloadHash,
+                requestPath);
+
+            if (Response?.Headers != null)
+            {
+                Response.Headers["X-Cache-Lookup"] = "MISS";
+            }
+
+            return Ok(result);
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
+        {
+            var collisionResult = await _idempotencyResolver.HandleCollisionAsync(
+                this, ex, requestPath, resolved.Key, resolved.PayloadHash, parseNumericBodyAsInvoice: false);
+            return (ActionResult<CreateCreditDebtResultDto>)collisionResult;
+        }
+        catch (System.Collections.Generic.KeyNotFoundException ex)
+        {
+            return this.ApiNotFound(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 8.254 (S4): agrega al carrito una linea cobrable de deuda CxC (total o parcial) sin tocar
+    /// inventario. Al completar la venta, el monto se imputa a la obligacion y la venta entra al
+    /// historial con factura (cada cobro entra como venta).
+    /// </summary>
+    [RequireSecurityStampValidation]
+    [Authorize(Roles = "Admin,Manager,Cashier")]
+    [HttpPost("{id}/receivable-lines")]
+    [ProducesResponseType(typeof(SaleDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<SaleDto>> AddReceivableCollectionLineAsync(
+        int id,
+        [FromBody] AddReceivableLineRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null)
+        {
+            return this.ApiBadRequest("La solicitud de línea de deuda es requerida.");
+        }
+
+        if (!await IsAuthorizedForSaleAsync(id, cancellationToken))
+        {
+            return this.ApiForbidden("Acceso denegado: no tiene permisos para modificar esta venta.");
+        }
+
+        int? actingUserId = GetActorUserId();
+        string requestPath = $"/api/sales/{id}/receivable-lines";
+        string bodyJson = actingUserId + "|" + System.Text.Json.JsonSerializer.Serialize(request);
+        var resolved = await _idempotencyResolver.ResolveAsync(
+            this,
+            requestPath,
+            bodyJson,
+            missingKeyMessage: "El encabezado Idempotency-Key es obligatorio para agregar una línea de deuda.",
+            parseNumericBodyAsInvoice: false);
+        if (resolved.ShouldStop)
+        {
+            return (ActionResult<SaleDto>)resolved.BlockingResult!;
+        }
+
+        try
+        {
+            var sale = await _salesService.AddReceivableCollectionItemAsync(
+                id,
+                request.ReceivableId,
+                request.AmountUSD,
+                request.ExchangeRate,
+                actingUserId,
+                cancellationToken,
+                resolved.Key,
+                resolved.PayloadHash,
+                requestPath);
+
+            if (Response?.Headers != null)
+            {
+                Response.Headers["X-Cache-Lookup"] = "MISS";
+            }
+
+            return Ok(sale);
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (IdempotencyRequestResolver.IsIdempotencyUniqueViolation(ex))
+        {
+            var collisionResult = await _idempotencyResolver.HandleCollisionAsync(
+                this, ex, requestPath, resolved.Key, resolved.PayloadHash, parseNumericBodyAsInvoice: false);
+            return (ActionResult<SaleDto>)collisionResult;
+        }
+        catch (System.Collections.Generic.KeyNotFoundException ex)
+        {
+            return this.ApiNotFound(ex.Message);
         }
     }
 }

@@ -51,7 +51,8 @@ public partial class ProfitabilityService
             join method in _context.PaymentMethods.AsNoTracking()
                 on payment.PaymentMethodId equals (int?)method.Id into methods
             from method in methods.DefaultIfEmpty()
-            where payment.ReceivedAtUtc >= fromUtc && payment.ReceivedAtUtc < toUtc
+            where payment.SaleId == null
+                && payment.ReceivedAtUtc >= fromUtc && payment.ReceivedAtUtc < toUtc
             select new PaymentMethodRow
             {
                 PaymentMethodId = payment.PaymentMethodId ?? 0,

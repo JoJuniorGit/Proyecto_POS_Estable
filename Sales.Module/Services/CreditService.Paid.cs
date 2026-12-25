@@ -175,7 +175,8 @@ public partial class CreditService
                 PaymentId = payment.Id,
                 SequenceNumber = sequence++,
                 PaidAt = payment.ReceivedAtUtc,
-                PaymentMethodName = payment.PaymentMethod?.Name ?? "Método no disponible",
+                PaymentMethodName = payment.PaymentMethod?.Name
+                    ?? (payment.SaleId.HasValue ? "Cobro en venta" : "Método no disponible"),
                 PaymentCurrency = currency,
                 AmountPaidInCurrency = amountPaidInCurrency,
                 ExchangeRateApplied = payment.PaymentRate,
@@ -206,6 +207,8 @@ public partial class CreditService
             BalanceUsd = receivable.BalanceUSD,
             IssuedAt = receivable.IssuedAtUtc,
             DueDate = receivable.DueDateUtc,
+            Origin = receivable.Origin.ToString(),
+            Concept = receivable.Concept,
             Payments = timeline
         };
     }
@@ -331,7 +334,9 @@ public partial class CreditService
             TotalPaidUsd = totalPaidUsd,
             TotalPaidLocalHistorical = totalPaidLocal,
             PaymentsCount = ordered.Select(allocation => allocation.ReceivablePaymentId).Distinct().Count(),
-            PaymentMethodsSummary = string.Join(" · ", methods)
+            PaymentMethodsSummary = string.Join(" · ", methods),
+            Origin = receivable.Origin.ToString(),
+            Concept = receivable.Concept
         };
     }
 

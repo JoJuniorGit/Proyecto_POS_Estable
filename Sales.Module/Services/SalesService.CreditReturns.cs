@@ -711,13 +711,19 @@ public partial class SalesService
         }
 
         var productsDict = await LoadSaleProductsDictionaryAsync(
-            sale.Items.Select(item => item.ProductId),
+            sale.Items.Where(item => item.Kind == SaleItemKind.Product).Select(item => item.ProductId),
             cancellationToken);
 
         string reasonLabel = $"Anulación venta a crédito N° {sale.InvoiceNumber}";
         var requests = new List<StockDeductionRequest>();
         foreach (var saleItem in sale.Items)
         {
+            // 8.254: las lineas de concepto no tocan inventario; solo productos descuentan/restockean.
+            if (saleItem.Kind != SaleItemKind.Product)
+            {
+                continue;
+            }
+
             if (productsDict.TryGetValue(saleItem.ProductId, out var product) && product.IsCashAdvance)
             {
                 continue;
@@ -767,7 +773,7 @@ public partial class SalesService
             .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
 
         var saleItems = sale.Items
-            .Where(item => returnedBySaleItemId.ContainsKey(item.Id))
+            .Where(item => item.Kind == SaleItemKind.Product && returnedBySaleItemId.ContainsKey(item.Id))
             .ToList();
         var productsDict = await LoadSaleProductsDictionaryAsync(
             saleItems.Select(item => item.ProductId),

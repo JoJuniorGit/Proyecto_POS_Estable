@@ -72,6 +72,12 @@ public class SaleItemDto
     public bool IsWholesaleApplied { get; set; }
     public bool IsCustomPrice { get; set; }
 
+    /// <summary>Product (default), Concept (deuda manual CxC) o ReceivableCollection (cobro de deuda en carrito).</summary>
+    public string LineKind { get; set; } = "Product";
+
+    /// <summary>Obligacion imputada por una linea ReceivableCollection; null en lineas de producto/concepto.</summary>
+    public int? ReceivableId { get; set; }
+
     // 8.185-T2 (S8): regla de efectivo resuelta al agregar la línea (null = línea previa a 8.185).
     public RoundingRuleType? RoundingRuleCashBs { get; set; }
 

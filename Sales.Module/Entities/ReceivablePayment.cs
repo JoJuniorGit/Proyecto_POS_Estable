@@ -35,6 +35,14 @@ public class ReceivablePayment
     public int? CashTransactionId { get; set; }
     public CashTransaction? CashTransaction { get; set; }
 
+    /// <summary>
+    /// Venta que cobro la deuda mediante una linea del carrito. Null = abono CxC independiente
+    /// (que registra su propio CashTransaction si es efectivo). Cuando tiene venta, el cobro ya
+    /// esta dentro de los SalePayments de esa venta: no genera caja extra ni suma doble en cierres.
+    /// </summary>
+    public int? SaleId { get; set; }
+    public Sale? Sale { get; set; }
+
     public int? PaymentMethodId { get; set; }
     public PaymentMethod? PaymentMethod { get; set; }
 

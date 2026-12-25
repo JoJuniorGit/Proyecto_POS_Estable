@@ -146,8 +146,11 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         // El toggle se lee UNA vez y solo si la moneda de precio es VES y alguna línea no-custom
         // tiene política cash (misma condición del completar venta); sin reglas VES es irrelevante.
         bool neverRoundDown = true;
-        if (useVesCashRules
-            && items.Any(i => !i.IsCustomPrice && SalesService.IsCashFriendlyRule(i.RoundingRuleCashBs)))
+        bool hasVesCashFriendlyLine = useVesCashRules
+            && items.Any(i => string.Equals(i.LineKind, "Product", StringComparison.Ordinal)
+                && !i.IsCustomPrice
+                && SalesService.IsCashFriendlyRule(i.RoundingRuleCashBs));
+        if (hasVesCashFriendlyLine)
         {
             neverRoundDown = await ResolveNeverRoundDownAsync();
         }
@@ -155,13 +158,17 @@ public class CheckoutCalculationService : ICheckoutCalculationService
         decimal total = 0m;
         foreach (var item in items)
         {
-            decimal unitPriceBsS = SalesService.ApplyCashRoundingPolicy(
-                item.UnitPrice,
-                item.IsCustomPrice,
-                item.RoundingRuleCashBs,
-                rate,
-                neverRoundDown,
-                useVesCashRules);
+            // 8.254: lineas no inventariables (concepto/cobro de deuda) se proyectan a la tasa
+            // del preview sin politica cash, espejo de RecalculateTotalAsync.
+            decimal unitPriceBsS = string.Equals(item.LineKind, "Product", StringComparison.Ordinal)
+                ? SalesService.ApplyCashRoundingPolicy(
+                    item.UnitPrice,
+                    item.IsCustomPrice,
+                    item.RoundingRuleCashBs,
+                    rate,
+                    neverRoundDown,
+                    useVesCashRules)
+                : PricingCalculator.ToBsS(item.UnitPrice, rate);
 
             total += PricingCalculator.RoundToDigital(item.Quantity * unitPriceBsS);
         }

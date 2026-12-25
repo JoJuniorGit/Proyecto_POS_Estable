@@ -511,6 +511,11 @@ public partial class SalesService : ISalesService
         var item = sale.Items.FirstOrDefault(i => i.Id == itemId);
         if (item != null)
         {
+            if (item.Kind != SaleItemKind.Product)
+            {
+                throw new InvalidOperationException("No se puede cambiar la cantidad de una línea de cobro de deuda; quite la línea y agréguela de nuevo con el monto deseado.");
+            }
+
             if (quantity <= 0m)
             {
                 sale.Items.Remove(item);

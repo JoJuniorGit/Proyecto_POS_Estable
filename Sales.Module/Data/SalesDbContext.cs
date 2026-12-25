@@ -327,6 +327,17 @@ modelBuilder.Entity<User>().HasData(
         modelBuilder.Entity<SaleItem>().Property(i => i.UnitCostUSD).HasColumnType("decimal(18,2)");
         // Paso 14 (S4): snapshot de costo en la moneda del regimen de la venta (4dp).
         modelBuilder.Entity<SaleItem>().Property(i => i.UnitCostLocal).HasColumnType("decimal(18,4)");
+
+        // 8.254: linea cobrable de deuda CxC vinculada a su obligacion (FK Restrict, sin cascade).
+        modelBuilder.Entity<SaleItem>()
+            .HasOne(i => i.Receivable)
+            .WithMany()
+            .HasForeignKey(i => i.ReceivableId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SaleItem>()
+            .HasIndex(i => i.ReceivableId)
+            .HasDatabaseName("IX_SaleItems_ReceivableId");
         // 8.185-T2 (S5): regla de efectivo por línea persistida por NOMBRE (estilo 8.184 Product);
         // nullable = línea previa a 8.185 sin política registrada (techo canónico 8.104).
         modelBuilder.Entity<SaleItem>().Property(i => i.RoundingRuleCashBs).HasConversion<string>().HasMaxLength(32);
@@ -747,6 +758,7 @@ modelBuilder.Entity<User>().HasData(
             entity.Property(receivable => receivable.BalanceUSD).HasColumnType("decimal(18,4)");
             entity.Property(receivable => receivable.OriginalBsS).HasColumnType("decimal(18,2)");
             entity.Property(receivable => receivable.HistoricalRate).HasColumnType("decimal(18,4)");
+            entity.Property(receivable => receivable.Concept).HasMaxLength(200);
         });
 
         modelBuilder.Entity<ReceivablePayment>(entity =>
@@ -770,6 +782,16 @@ modelBuilder.Entity<User>().HasData(
                 .WithMany()
                 .HasForeignKey(payment => payment.ReceivedByUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            // 8.254: venta cobradora cuando el abono vino de una linea del carrito (null = abono
+            // CxC independiente). No genera caja extra ni doble conteo en cierres.
+            entity.HasOne(payment => payment.Sale)
+                .WithMany()
+                .HasForeignKey(payment => payment.SaleId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasIndex(payment => payment.SaleId)
+                .HasDatabaseName("IX_ReceivablePayments_SaleId");
 
             entity.HasMany(payment => payment.Allocations)
                 .WithOne(allocation => allocation.ReceivablePayment)

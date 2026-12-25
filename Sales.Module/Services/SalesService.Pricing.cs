@@ -182,8 +182,14 @@ public partial class SalesService
 
             if (preloadedProducts == null && _inventoryService != null)
             {
-                var productIds = sale.Items.Select(i => i.ProductId).Distinct().ToList();
-                var fetched = await _inventoryService.GetSaleProductsByIdsAsync(productIds);
+                var productIds = sale.Items
+                    .Where(i => i.Kind == SaleItemKind.Product)
+                    .Select(i => i.ProductId)
+                    .Distinct()
+                    .ToList();
+                var fetched = productIds.Count > 0
+                    ? await _inventoryService.GetSaleProductsByIdsAsync(productIds)
+                    : null;
                 if (fetched != null && fetched.Count > 0)
                 {
                     products = fetched.ToDictionary(p => p.Id);
@@ -195,7 +201,8 @@ public partial class SalesService
             // techo canónico 8.104 como hoy, S7 default-safe).
             // 8.211-T3c3c1 (S5): las reglas cash-friendly son VES-específicas. El perfil vigente
             // (o el snapshot de la venta completada) decide si se aplican; el resto usa 2dp.
-            bool hasCashFriendlyLine = sale.Items.Any(i => !i.IsCustomPrice && IsCashFriendlyRule(i.RoundingRuleCashBs));
+            bool hasCashFriendlyLine = sale.Items.Any(i =>
+                i.Kind == SaleItemKind.Product && !i.IsCustomPrice && IsCashFriendlyRule(i.RoundingRuleCashBs));
             bool useVesCashRules = false;
             if (hasCashFriendlyLine)
             {
@@ -211,6 +218,22 @@ public partial class SalesService
 
             foreach (var item in sale.Items)
             {
+                // 8.254: lineas no inventariables (concepto de deuda o cobro de deuda en carrito):
+                // no se buscan en catalogo ni aplican politica de redondeo cash. El cobro de deuda
+                // se proyecta a Bs.S a la tasa de la venta; el concepto conserva su Bs.S exacto.
+                if (item.Kind != SaleItemKind.Product)
+                {
+                    item.IsWholesaleApplied = false;
+                    if (item.Kind == SaleItemKind.ReceivableCollection)
+                    {
+                        item.UnitPriceBsS = PricingCalculator.ToBsS(item.UnitPrice, effectiveRate);
+                    }
+
+                    item.Subtotal = Math.Round(item.Quantity * item.UnitPrice, 4, MidpointRounding.AwayFromZero);
+                    item.SubtotalBsS = PricingCalculator.RoundToDigital(item.Quantity * item.UnitPriceBsS);
+                    continue;
+                }
+
                 // Regla 1: Lookup O(1) desde el batch fetch
                 products.TryGetValue(item.ProductId, out var product);
                 if (product != null)
