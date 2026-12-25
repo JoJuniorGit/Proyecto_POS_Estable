@@ -128,6 +128,7 @@ public class CreditDebtWpfTests
 
         Assert.NotNull(captured);
         Assert.Equal(7, captured!.CustomerId);
+        Assert.Null(captured.NewCustomerName);
         Assert.Equal(50m, captured.ExchangeRate);
         Assert.Equal("Préstamo personal", captured.Concept);
         Assert.Equal(25m, captured.AmountUSD);
@@ -149,7 +150,7 @@ public class CreditDebtWpfTests
         var vm = new NewCreditDebtDialogViewModel(sales.Object, dialog.Object, productService.Object, exchangeRateService: rate.Object);
 
         await vm.SubmitCommand.ExecuteAsync(null);
-        Assert.Contains("cliente", vm.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("deudor", vm.ErrorMessage, StringComparison.OrdinalIgnoreCase);
 
         vm.CustomerId = 7;
         vm.CustomerName = "Ana";
@@ -170,6 +171,44 @@ public class CreditDebtWpfTests
 
         sales.Verify(s => s.CreateCreditDebtAsync(It.IsAny<CreateCreditDebtRequestClientDto>(), It.IsAny<CancellationToken>()), Times.Never);
         dialog.Verify(d => d.CloseCurrentModal(It.IsAny<object?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task NewCreditDebtDialog_TypedName_ClearsSelectionAndSubmitsNewDebtorName()
+    {
+        var sales = new Mock<ISalesService>();
+        var dialog = new Mock<IDialogService>();
+        var productService = new Mock<IProductService>();
+        var rate = new Mock<IExchangeRateService>();
+        rate.SetupGet(r => r.CurrentRate).Returns(50m);
+        CreateCreditDebtRequestClientDto? captured = null;
+        var expected = new CreateCreditDebtResultClientDto { ReceivableId = 22, CustomerName = "Pedro Nuevo", TotalOpenDebtUSD = 12m };
+        sales.Setup(s => s.CreateCreditDebtAsync(It.IsAny<CreateCreditDebtRequestClientDto>(), It.IsAny<CancellationToken>()))
+            .Callback<CreateCreditDebtRequestClientDto, CancellationToken>((request, _) => captured = request)
+            .ReturnsAsync(expected);
+
+        using var vm = new NewCreditDebtDialogViewModel(sales.Object, dialog.Object, productService.Object, exchangeRateService: rate.Object);
+        var existing = new CustomerDto { Id = 7, Name = "Ana Pérez", CedulaOrRif = "V-12345678" };
+        vm.SelectCustomerSuggestionCommand.Execute(existing);
+        Assert.Equal(7, vm.CustomerId);
+        Assert.Equal("Ana Pérez", vm.CustomerNameInput);
+        Assert.True(vm.HasCustomer);
+
+        vm.CustomerNameInput = "Pedro Nuevo";
+        Assert.Null(vm.CustomerId);
+        Assert.False(vm.HasCustomer);
+        Assert.Contains("se creará uno nuevo", vm.NewCustomerHint, StringComparison.OrdinalIgnoreCase);
+
+        vm.SelectManualModeCommand.Execute(null);
+        vm.Concept = "Fiado";
+        vm.AmountText = "12";
+        await vm.SubmitCommand.ExecuteAsync(null);
+
+        Assert.NotNull(captured);
+        Assert.Equal(0, captured!.CustomerId);
+        Assert.Equal("Pedro Nuevo", captured.NewCustomerName);
+        Assert.Equal(12m, captured.AmountUSD);
+        dialog.Verify(d => d.CloseCurrentModal(expected), Times.Once);
     }
 
     [Fact]

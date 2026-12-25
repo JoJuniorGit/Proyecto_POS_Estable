@@ -399,6 +399,7 @@ describe('creditApi — 8.254 alta de deuda desde CxC', () => {
     const body = JSON.parse(fetchCalls[0].config.body);
     assert.deepStrictEqual(body, {
       customerId: 7,
+      newCustomerName: null,
       exchangeRate: 50,
       concept: 'Préstamo',
       items: [{ productId: 101, quantity: 2 }],

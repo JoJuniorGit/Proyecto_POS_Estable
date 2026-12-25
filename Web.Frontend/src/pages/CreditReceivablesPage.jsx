@@ -443,11 +443,12 @@ function CreditReceivablesPageContent() {
     setActionError(null);
     await loadList();
     setSuccessMessage({
-      text: `Deuda #${result?.receivableId ?? '—'} registrada para ${result?.customerName || 'el cliente'}: `
+      text: `Deuda #${result?.receivableId ?? '—'} registrada para ${result?.customerName || 'el deudor'}: `
         + `${formatPrimary(result?.balanceUSD || 0)}`
         + (isDual ? ` (${formatSecondary(result?.originalBsS || 0)})` : '')
         + (result?.concept ? ` · ${result.concept}` : '')
-        + '. Sin factura ni historial de ventas hasta su cobro.',
+        + `. Deuda total acumulada: ${formatPrimary(result?.totalOpenDebtUSD || 0)}.`
+        + ' Sin factura ni historial de ventas hasta su cobro.',
       paymentId: null,
     });
   };

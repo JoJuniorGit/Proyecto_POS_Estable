@@ -108,8 +108,12 @@ export async function createCreditDebt(payload = {}, idempotencyKey = null) {
   const concept = typeof payload.concept === 'string' && payload.concept.trim().length > 0
     ? payload.concept.trim()
     : null;
+  const newCustomerName = typeof payload.newCustomerName === 'string' && payload.newCustomerName.trim().length > 0
+    ? payload.newCustomerName.trim()
+    : null;
   return await api.post('/api/sales/credit-debts', {
-    customerId: payload.customerId,
+    customerId: Number(payload.customerId) || 0,
+    newCustomerName,
     exchangeRate: payload.exchangeRate,
     concept,
     items: (payload.items || []).map((item) => ({

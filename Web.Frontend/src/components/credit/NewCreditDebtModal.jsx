@@ -159,7 +159,10 @@ export default function NewCreditDebtModal({ isOpen, onClose, presetDebtor = nul
   };
 
   const validate = useCallback(() => {
-    if (!customer?.id) return 'Seleccione un cliente registrado para registrar la deuda.';
+    const typedName = customerQuery.trim();
+    if (!customer?.id && typedName.length < 2) {
+      return 'Escriba el nombre del deudor o seleccione uno existente.';
+    }
     if (exchangeRate <= 0) return 'No hay una tasa de cambio vigente. Actualícela antes de registrar la deuda.';
     if (isProductMode) {
       if (products.length === 0) return 'Agregue al menos un producto a la deuda.';
@@ -169,7 +172,7 @@ export default function NewCreditDebtModal({ isOpen, onClose, presetDebtor = nul
       if (parsedAmount <= 0) return 'Ingrese un monto de deuda mayor a cero.';
     }
     return null;
-  }, [customer, exchangeRate, isProductMode, products, concept, parsedAmount]);
+  }, [customer, customerQuery, exchangeRate, isProductMode, products, concept, parsedAmount]);
 
   const handleSubmit = useCallback(async () => {
     if (isSubmitting) return;
@@ -180,7 +183,8 @@ export default function NewCreditDebtModal({ isOpen, onClose, presetDebtor = nul
     }
 
     const payload = {
-      customerId: customer.id,
+      customerId: customer?.id ?? 0,
+      newCustomerName: customer ? null : customerQuery.trim(),
       exchangeRate,
       concept: concept.trim() || null,
     };
@@ -210,13 +214,13 @@ export default function NewCreditDebtModal({ isOpen, onClose, presetDebtor = nul
     } finally {
       setIsSubmitting(false);
     }
-  }, [isSubmitting, validate, customer, exchangeRate, concept, isProductMode, products, isAmountBsS, parsedAmount, onSuccess, onClose]);
+  }, [isSubmitting, validate, customer, customerQuery, exchangeRate, concept, isProductMode, products, isAmountBsS, parsedAmount, onSuccess, onClose]);
 
   return (
     <Modal isOpen={isOpen} onClose={() => !isSubmitting && onClose?.(false)} title="Nueva deuda de crédito" maxWidth="640px">
       <div className="new-debt-modal">
         <p className="text-xs text-muted mb-3">
-          Sin factura ni historial de ventas hasta su cobro. El cupo y la elegibilidad se validan al registrar.
+          Sin factura ni historial de ventas hasta su cobro. Si el nombre no existe, se crea un deudor nuevo y las deudas del mismo deudor se acumulan.
         </p>
 
         {/* Cliente */}
@@ -238,14 +242,21 @@ export default function NewCreditDebtModal({ isOpen, onClose, presetDebtor = nul
                 <input
                   type="text"
                   className="form-control"
-                  placeholder="Buscar cliente por nombre o cédula/RIF..."
+                  placeholder="Escriba el nombre del deudor o cédula/RIF..."
                   value={customerQuery}
-                  onChange={(e) => setCustomerQuery(e.target.value)}
+                  onChange={(e) => { setCustomerQuery(e.target.value); setError(null); }}
                   disabled={isSubmitting}
-                  aria-label="Buscar cliente"
+                  aria-label="Nombre del deudor"
                 />
               </div>
-              {isLoadingCustomers && <span className="text-xs text-muted">Cargando clientes...</span>}
+              {!isLoadingCustomers && customerQuery.trim().length >= 2 && (
+                <span className="text-xs text-muted">
+                  {customerResults.length > 0
+                    ? 'Seleccione un deudor existente o continúe para crear uno nuevo con ese nombre.'
+                    : `No existe un deudor con ese nombre: se creará uno nuevo ("${customerQuery.trim()}").`}
+                </span>
+              )}
+              {isLoadingCustomers && <span className="text-xs text-muted">Buscando deudores...</span>}
               {!isLoadingCustomers && customerResults.length > 0 && (
                 <div className="new-debt-results" role="listbox" aria-label="Clientes">
                   {customerResults.map((item) => (

@@ -481,6 +481,7 @@ public partial class CreditReceivablesViewModel : PaginatedListViewModelBase, ID
             string concept = string.IsNullOrWhiteSpace(result.Concept) ? string.Empty : $" · {result.Concept}";
             SuccessMessage = $"Deuda #{result.ReceivableId} registrada para {result.CustomerName}: " +
                 $"{CurrencyDisplay.FormatPrimary(result.BalanceUSD)} ({CurrencyDisplay.FormatSecondary(result.OriginalBsS)}){concept}. " +
+                $"Deuda total acumulada del deudor: {CurrencyDisplay.FormatPrimary(result.TotalOpenDebtUSD)}. " +
                 "Sin factura ni historial de ventas hasta su cobro.";
         }
         catch (Exception ex)

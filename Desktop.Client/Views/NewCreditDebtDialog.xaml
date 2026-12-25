@@ -39,7 +39,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel>
                         <TextBlock Text="Nueva deuda de crédito" FontSize="18" FontWeight="Bold" Foreground="#0F172A"/>
-                        <TextBlock Text="Sin factura ni historial de ventas hasta su cobro. El cupo y la elegibilidad se validan al registrar."
+                        <TextBlock Text="Sin factura ni historial de ventas hasta su cobro. Si el nombre no existe, se crea el deudor; las deudas del mismo deudor se acumulan."
                                    FontSize="11.5" Foreground="#64748B" Margin="0,3,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                     <Button Grid.Column="1" Content="✕" Width="32" Height="32" FontSize="16"
@@ -51,24 +51,40 @@
             <!-- Body -->
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="22,16" MaxHeight="560">
                 <StackPanel>
-                    <!-- Customer -->
+                    <!-- Deudor: escribir nombre para buscar existentes o crear uno nuevo -->
                     <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,12">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <materialDesign:PackIcon Kind="AccountCircle" Width="22" Height="22" Foreground="#6D28D9" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="CLIENTE" FontSize="10" FontWeight="Bold" Foreground="#6D28D9"/>
-                                <TextBlock Text="{Binding CustomerDisplay}" FontSize="13.5" FontWeight="SemiBold" Foreground="#0F172A"
-                                           AutomationProperties.AutomationId="NewCreditDebt_Customer"/>
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                <materialDesign:PackIcon Kind="AccountCircle" Width="18" Height="18" Foreground="#6D28D9" VerticalAlignment="Center"/>
+                                <TextBlock Text="DEUDOR · escriba el nombre para buscar o crear uno nuevo" FontSize="10" FontWeight="Bold" Foreground="#6D28D9"
+                                           VerticalAlignment="Center" Margin="6,0,0,0"/>
                             </StackPanel>
-                            <Button Grid.Column="2" Content="Elegir cliente" Command="{Binding SelectCustomerCommand}"
-                                    Style="{StaticResource SettingsSecondaryButtonStyle}" Height="32" Padding="12,0" FontSize="12"
-                                    AutomationProperties.AutomationId="NewCreditDebt_SelectCustomerButton"/>
-                        </Grid>
+                            <TextBox Text="{Binding CustomerNameInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     Height="34" Padding="10,0" VerticalContentAlignment="Center" FontSize="13"
+                                     AutomationProperties.AutomationId="NewCreditDebt_CustomerInput"/>
+                            <TextBlock Text="{Binding CustomerDisplay}" FontSize="12" FontWeight="SemiBold" Foreground="#334155"
+                                       Margin="2,5,0,0" AutomationProperties.AutomationId="NewCreditDebt_Customer"/>
+                            <TextBlock Text="{Binding NewCustomerHint}" FontSize="11" Foreground="#64748B"
+                                       TextWrapping="Wrap" Margin="2,3,0,0"/>
+                            <ItemsControl ItemsSource="{Binding CustomerSuggestions}"
+                                          Visibility="{Binding HasCustomerSuggestions, Converter={StaticResource BoolToVis}}"
+                                          Margin="0,6,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Command="{Binding DataContext.SelectCustomerSuggestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                HorizontalContentAlignment="Stretch"
+                                                Style="{StaticResource SettingsSecondaryButtonStyle}"
+                                                Height="30" Padding="10,0" Margin="0,0,0,4" FontSize="12">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                                <TextBlock Text="{Binding CedulaOrRif, StringFormat=' · {0}'}" Foreground="#64748B"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </Border>
 
                     <!-- Mode -->

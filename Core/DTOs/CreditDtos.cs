@@ -335,7 +335,14 @@ public class CreditMoraEvaluationResultDto
 /// </summary>
 public class CreateCreditDebtRequest
 {
+    /// <summary>Cliente registrado existente; 0/omitido cuando se informa <see cref="NewCustomerName"/>.</summary>
     public int CustomerId { get; set; }
+
+    /// <summary>
+    /// Nombre del deudor cuando se escribe uno nuevo: si existe un cliente activo con ese nombre
+    /// se reutiliza (acumula); si no existe se crea un deudor nuevo con cedula interna unica.
+    /// </summary>
+    public string? NewCustomerName { get; set; }
 
     /// <summary>Tasa BCV informada por el cliente; el servicio la ancla con la política compartida.</summary>
     public decimal ExchangeRate { get; set; }
@@ -378,6 +385,9 @@ public class CreateCreditDebtResultDto
     public System.DateTime IssuedAtUtc { get; set; }
     public System.DateTime DueDateUtc { get; set; }
     public string Status { get; set; } = string.Empty;
+
+    /// <summary>8.254: saldo abierto total acumulado del deudor tras registrar esta deuda.</summary>
+    public decimal TotalOpenDebtUSD { get; set; }
 }
 
 /// <summary>8.254 (S4): línea cobrable de deuda agregada al carrito de una venta.</summary>

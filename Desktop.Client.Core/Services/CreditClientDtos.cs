@@ -133,6 +133,7 @@ public class CreditFrequentDebtorClientDto
 public class CreateCreditDebtRequestClientDto
 {
     public int CustomerId { get; set; }
+    public string? NewCustomerName { get; set; }
     public decimal ExchangeRate { get; set; }
     public string? Concept { get; set; }
     public List<CreateCreditDebtItemClientDto> Items { get; set; } = new();
@@ -162,6 +163,7 @@ public class CreateCreditDebtResultClientDto
     public DateTime IssuedAtUtc { get; set; }
     public DateTime DueDateUtc { get; set; }
     public string Status { get; set; } = string.Empty;
+    public decimal TotalOpenDebtUSD { get; set; }
 }
 
 /// <summary>Obligación CxC con snapshot de emisión y equivalente Bs.S del saldo a la tasa del día.</summary>

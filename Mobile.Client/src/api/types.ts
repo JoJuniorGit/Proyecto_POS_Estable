@@ -343,6 +343,7 @@ export interface CustomerSummaryDto {
 
 export interface CreateCreditDebtRequestDto {
   customerId: number;
+  newCustomerName?: string | null;
   exchangeRate: number;
   concept?: string | null;
   items?: Array<{ productId: number; quantity: number }>;
@@ -365,6 +366,7 @@ export interface CreateCreditDebtResultDto {
   issuedAtUtc?: string | null;
   dueDateUtc?: string | null;
   status?: string | null;
+  totalOpenDebtUSD?: number | string | null;
 }
 
 export interface CreditPaymentRegisterRequestDto {

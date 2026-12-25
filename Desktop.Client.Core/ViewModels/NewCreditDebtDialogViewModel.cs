@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -35,7 +36,8 @@ public partial class NewCreditDebtProductRow : ObservableObject
 /// <summary>
 /// 8.254 (S2): alta de deuda de crédito desde Cuentas por Cobrar. Dos modos excluyentes: productos
 /// del inventario (descuenta stock al registrar) o monto manual + concepto. La deuda no emite
-/// factura ni aparece en historial de ventas; el servidor valida precios, cupo y elegibilidad.
+/// factura ni aparece en historial de ventas; el deudor se busca por nombre entre los existentes
+/// o se crea uno nuevo si no existe, y las deudas del mismo deudor se acumulan.
 /// </summary>
 public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposable
 {
@@ -45,6 +47,8 @@ public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposabl
     private readonly ICategoryService? _categoryService;
     private readonly IExchangeRateService? _exchangeRateService;
     private string? _pendingIdempotencyKey;
+    private CancellationTokenSource? _customerSearchCts;
+    private bool _isSettingCustomerInput;
 
     public NewCreditDebtDialogViewModel(
         ISalesService salesService,
@@ -62,13 +66,25 @@ public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposabl
 
         if (debtor != null)
         {
+            _isSettingCustomerInput = true;
+            try
+            {
+                CustomerNameInput = debtor.CustomerName ?? string.Empty;
+            }
+            finally
+            {
+                _isSettingCustomerInput = false;
+            }
+
             CustomerId = debtor.CustomerId;
-            CustomerName = debtor.CustomerName;
-            CustomerCedulaOrRif = debtor.CustomerCedulaOrRif;
+            CustomerName = debtor.CustomerName ?? string.Empty;
+            CustomerCedulaOrRif = debtor.CustomerCedulaOrRif ?? string.Empty;
         }
     }
 
     public ObservableCollection<NewCreditDebtProductRow> Products { get; } = new();
+
+    public ObservableCollection<CustomerDto> CustomerSuggestions { get; } = new();
 
     [ObservableProperty]
     private int? _customerId;
@@ -78,6 +94,13 @@ public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty]
     private string _customerCedulaOrRif = string.Empty;
+
+    /// <summary>Nombre/cédula escrita por el operador: filtra deudores existentes o crea uno nuevo.</summary>
+    [ObservableProperty]
+    private string _customerNameInput = string.Empty;
+
+    [ObservableProperty]
+    private bool _isSearchingCustomers;
 
     [ObservableProperty]
     private bool _isProductMode = true;
@@ -97,12 +120,26 @@ public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposabl
     private bool _isProcessing;
 
     public bool HasCustomer => CustomerId.HasValue && CustomerId.Value > 0;
+    public bool HasCustomerSuggestions => CustomerSuggestions.Count > 0;
     public bool IsManualMode => !IsProductMode;
     public bool HasProducts => Products.Count > 0;
     public string ProductsCountLabel => Products.Count == 1 ? "1 producto" : $"{Products.Count} productos";
     public string CustomerDisplay => HasCustomer
         ? $"{CustomerName}{(string.IsNullOrWhiteSpace(CustomerCedulaOrRif) ? string.Empty : $" · {CustomerCedulaOrRif}")}"
         : "Sin cliente seleccionado";
+
+    public string NewCustomerHint
+    {
+        get
+        {
+            if (HasCustomer) return string.Empty;
+            string typed = CustomerNameInput?.Trim() ?? string.Empty;
+            if (typed.Length < 2) return "Escriba al menos 2 caracteres para buscar deudores existentes.";
+            if (IsSearchingCustomers) return "Buscando deudores existentes...";
+            if (CustomerSuggestions.Count > 0) return "Seleccione un deudor existente o continúe para crear uno nuevo con ese nombre.";
+            return $"No existe un deudor con ese nombre: se creará uno nuevo (\"{typed}\").";
+        }
+    }
 
     public string ModeHint => IsProductMode
         ? "Los productos salen del inventario al registrar la deuda (sin factura ni historial de ventas)."
@@ -179,11 +216,98 @@ public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposabl
     {
         OnPropertyChanged(nameof(HasCustomer));
         OnPropertyChanged(nameof(CustomerDisplay));
+        OnPropertyChanged(nameof(NewCustomerHint));
         ErrorMessage = null;
     }
 
     partial void OnCustomerNameChanged(string value) => OnPropertyChanged(nameof(CustomerDisplay));
     partial void OnCustomerCedulaOrRifChanged(string value) => OnPropertyChanged(nameof(CustomerDisplay));
+
+    partial void OnCustomerNameInputChanged(string value)
+    {
+        if (_isSettingCustomerInput) return;
+
+        // Al editar el nombre se deselecciona cualquier deudor previo: la coincidencia exacta o
+        // el alta nueva se resuelven al confirmar (el backend reutiliza por nombre o crea).
+        CustomerId = null;
+        CustomerName = value?.Trim() ?? string.Empty;
+        CustomerCedulaOrRif = string.Empty;
+        OnPropertyChanged(nameof(CustomerDisplay));
+        OnPropertyChanged(nameof(NewCustomerHint));
+        ErrorMessage = null;
+        _ = SearchCustomersAsync(value);
+    }
+
+    partial void OnIsSearchingCustomersChanged(bool value)
+    {
+        OnPropertyChanged(nameof(NewCustomerHint));
+    }
+
+    private async Task SearchCustomersAsync(string? term)
+    {
+        _customerSearchCts?.Cancel();
+        _customerSearchCts?.Dispose();
+        _customerSearchCts = null;
+
+        string query = term?.Trim() ?? string.Empty;
+        if (query.Length < 2)
+        {
+            CustomerSuggestions.Clear();
+            OnPropertyChanged(nameof(HasCustomerSuggestions));
+            OnPropertyChanged(nameof(NewCustomerHint));
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _customerSearchCts = cts;
+        try
+        {
+            await Task.Delay(200, cts.Token);
+            IsSearchingCustomers = true;
+            var result = await _salesService.GetCustomersAsync(
+                query,
+                page: 1,
+                pageSize: 8,
+                recentOnly: false,
+                isActive: true);
+            if (cts.IsCancellationRequested) return;
+
+            CustomerSuggestions.Clear();
+            foreach (var item in result.Items ?? Enumerable.Empty<CustomerDto>())
+            {
+                if (item.Id > 0 && !item.IsDefault)
+                {
+                    CustomerSuggestions.Add(item);
+                }
+            }
+
+            OnPropertyChanged(nameof(HasCustomerSuggestions));
+            OnPropertyChanged(nameof(NewCustomerHint));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+            if (!cts.IsCancellationRequested)
+            {
+                CustomerSuggestions.Clear();
+                OnPropertyChanged(nameof(HasCustomerSuggestions));
+                OnPropertyChanged(nameof(NewCustomerHint));
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_customerSearchCts, cts))
+            {
+                _customerSearchCts = null;
+                IsSearchingCustomers = false;
+                OnPropertyChanged(nameof(NewCustomerHint));
+            }
+
+            cts.Dispose();
+        }
+    }
 
     private void NotifyProductsChanged()
     {
@@ -201,16 +325,28 @@ public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposabl
     private void ToggleAmountCurrency() => IsAmountInBsS = !IsAmountInBsS;
 
     [RelayCommand]
-    private async Task SelectCustomerAsync()
+    private void SelectCustomerSuggestion(CustomerDto? customer)
     {
-        if (_dialogService == null) return;
-
-        var customer = await _dialogService.ShowCustomerPickerAsync(CustomerId);
         if (customer == null) return;
+
+        _isSettingCustomerInput = true;
+        try
+        {
+            CustomerNameInput = customer.Name ?? string.Empty;
+        }
+        finally
+        {
+            _isSettingCustomerInput = false;
+        }
 
         CustomerId = customer.Id;
         CustomerName = customer.Name ?? string.Empty;
         CustomerCedulaOrRif = customer.CedulaOrRif ?? string.Empty;
+        CustomerSuggestions.Clear();
+        OnPropertyChanged(nameof(HasCustomerSuggestions));
+        OnPropertyChanged(nameof(NewCustomerHint));
+        OnPropertyChanged(nameof(CustomerDisplay));
+        ErrorMessage = null;
     }
 
     [RelayCommand]
@@ -289,9 +425,11 @@ public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposabl
     {
         request = null;
 
-        if (!HasCustomer)
+        bool hasSelectedCustomer = CustomerId is > 0;
+        string typedName = CustomerNameInput?.Trim() ?? string.Empty;
+        if (!hasSelectedCustomer && typedName.Length < 2)
         {
-            return "Seleccione un cliente registrado para registrar la deuda.";
+            return "Escriba el nombre del deudor o seleccione uno existente.";
         }
 
         decimal rate = CurrentRate;
@@ -302,7 +440,8 @@ public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposabl
 
         var dto = new CreateCreditDebtRequestClientDto
         {
-            CustomerId = CustomerId!.Value,
+            CustomerId = hasSelectedCustomer ? CustomerId!.Value : 0,
+            NewCustomerName = hasSelectedCustomer ? null : typedName,
             ExchangeRate = rate,
             Concept = string.IsNullOrWhiteSpace(Concept) ? null : Concept.Trim()
         };
@@ -371,5 +510,8 @@ public partial class NewCreditDebtDialogViewModel : ObservableObject, IDisposabl
 
     public void Dispose()
     {
+        _customerSearchCts?.Cancel();
+        _customerSearchCts?.Dispose();
+        _customerSearchCts = null;
     }
 }

@@ -45,19 +45,32 @@ public partial class SalesService
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (request.CustomerId <= 0)
+        string? newCustomerName = string.IsNullOrWhiteSpace(request.NewCustomerName)
+            ? null
+            : request.NewCustomerName.Trim();
+        if (request.CustomerId > 0)
         {
-            throw new ArgumentException("Debe seleccionar un cliente registrado para registrar la deuda.");
+            newCustomerName = null;
+        }
+
+        if (newCustomerName is { Length: > 100 })
+        {
+            throw new ArgumentException("El nombre del deudor no puede exceder 100 caracteres.");
+        }
+
+        if (newCustomerName is { Length: < 2 })
+        {
+            throw new ArgumentException("El nombre del deudor debe tener al menos 2 caracteres.");
+        }
+
+        if (request.CustomerId <= 0 && newCustomerName == null)
+        {
+            throw new ArgumentException("Debe seleccionar un deudor existente o escribir el nombre de uno nuevo.");
         }
 
         if (request.ExchangeRate <= 0m)
         {
             throw new ArgumentException("La tasa de cambio debe ser mayor a cero.");
-        }
-
-        if (_creditService == null)
-        {
-            throw new InvalidOperationException("El servicio de crédito no está configurado; no es posible registrar la deuda.");
         }
 
         if (_inventoryService == null)
@@ -144,13 +157,15 @@ public partial class SalesService
 
             try
             {
-                // Seccion critica por cliente (clase 3 = cartera CxC): serializa elegibilidad, cupo
-                // y alta con abonos/anulaciones concurrentes del mismo cliente.
+                // Seccion critica por cliente (clase 3 = cartera CxC): serializa altas con
+                // abonos/anulaciones concurrentes del mismo cliente. Para deudor nuevo por nombre
+                // se usa la clave global 0 (resuelve/crea bajo lock antes de tocar cartera).
                 if (_context.Database.IsNpgsql())
                 {
+                    int lockKey = request.CustomerId > 0 ? request.CustomerId : 0;
                     await _context.Database.ExecuteSqlRawAsync(
                         "SELECT pg_advisory_xact_lock({0}, {1})",
-                        new object[] { 3, request.CustomerId },
+                        new object[] { 3, lockKey },
                         cancellationToken);
                 }
 
@@ -166,10 +181,14 @@ public partial class SalesService
                     return replay;
                 }
 
-                var customer = await _context.Customers
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(candidate => candidate.Id == request.CustomerId, cancellationToken)
-                    ?? throw new KeyNotFoundException($"Cliente {request.CustomerId} no encontrado.");
+                var customer = await ResolveDebtorForCreditDebtAsync(
+                    request.CustomerId,
+                    newCustomerName,
+                    cancellationToken);
+                if (!customer.IsActive)
+                {
+                    throw new InvalidOperationException("El cliente está inactivo y no puede recibir deudas.");
+                }
 
                 var issuedAtUtc = DateTime.UtcNow;
                 var sale = new Sale
@@ -297,12 +316,6 @@ public partial class SalesService
                     throw new ArgumentException("El monto de la deuda excede el límite permitido.");
                 }
 
-                var eligibility = await _creditService!.EvaluateEligibilityAsync(customer.Id, originalUsd, cancellationToken);
-                if (!eligibility.IsEligible)
-                {
-                    throw new InvalidOperationException(string.Join(" ", eligibility.Blockers));
-                }
-
                 sale.PrimaryAmount = sale.TotalUSD;
                 sale.SecondaryAmount = string.Equals(monetaryProfile.MonetaryMode, "Dual", StringComparison.Ordinal)
                     ? sale.TotalBsS
@@ -358,6 +371,16 @@ public partial class SalesService
                     }
                 }
 
+                // Saldo abierto total acumulado del deudor tras registrar la nueva obligacion:
+                // varias deudas del mismo cliente se suman en cartera/perfil/frecuentes.
+                decimal totalOpenDebtUsd = await _context.Receivables
+                    .AsNoTracking()
+                    .Where(receivable => receivable.CustomerId == customer.Id
+                        && OpenDebtStatuses.Contains(receivable.Status)
+                        && receivable.BalanceUSD > DebtBalanceToleranceUsd)
+                    .SumAsync(receivable => (decimal?)receivable.BalanceUSD, cancellationToken) ?? 0m;
+                totalOpenDebtUsd = Math.Round(totalOpenDebtUsd, 4, MidpointRounding.AwayFromZero);
+
                 var result = new CreateCreditDebtResultDto
                 {
                     ReceivableId = receivable.Id,
@@ -372,7 +395,8 @@ public partial class SalesService
                     HistoricalRate = receivable.HistoricalRate,
                     IssuedAtUtc = receivable.IssuedAtUtc,
                     DueDateUtc = receivable.DueDateUtc,
-                    Status = receivable.Status.ToString()
+                    Status = receivable.Status.ToString(),
+                    TotalOpenDebtUSD = totalOpenDebtUsd
                 };
 
                 if (!string.IsNullOrWhiteSpace(idempotencyKey) && idempotencyPayloadHash != null)
@@ -582,6 +606,56 @@ public partial class SalesService
                 throw;
             }
         });
+    }
+
+    /// <summary>
+    /// Resuelve el deudor de una deuda CxC: cliente existente por id, o por nombre (si ya existe
+    /// un cliente activo con ese nombre se reutiliza para acumular; si no, se crea un deudor
+    /// nuevo con cedula interna unica valida).
+    /// </summary>
+    private async Task<Customer> ResolveDebtorForCreditDebtAsync(
+        int customerId,
+        string? newCustomerName,
+        CancellationToken cancellationToken)
+    {
+        if (customerId > 0)
+        {
+            return await _context.Customers
+                .AsNoTracking()
+                .FirstOrDefaultAsync(candidate => candidate.Id == customerId, cancellationToken)
+                ?? throw new KeyNotFoundException($"Cliente {customerId} no encontrado.");
+        }
+
+        string normalizedName = (newCustomerName ?? string.Empty).Trim();
+        string lowerName = normalizedName.ToLowerInvariant();
+        var existing = await _context.Customers
+            .AsNoTracking()
+            .FirstOrDefaultAsync(candidate => candidate.IsActive
+                && candidate.Name != null
+                && candidate.Name.ToLower() == lowerName, cancellationToken);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        string placeholderCedula;
+        do
+        {
+            placeholderCedula = $"V-{Random.Shared.Next(10_000_000, 100_000_000)}";
+        }
+        while (await _context.Customers.AnyAsync(candidate => candidate.CedulaOrRif == placeholderCedula, cancellationToken));
+
+        var created = new Customer
+        {
+            CedulaOrRif = placeholderCedula,
+            Name = normalizedName,
+            Phone = string.Empty,
+            CreditLimitUSD = 0m,
+            IsActive = true
+        };
+        _context.Customers.Add(created);
+        await _context.SaveChangesAsync(cancellationToken);
+        return created;
     }
 
     private static readonly JsonSerializerOptions IdempotencyJsonOptions = new(JsonSerializerDefaults.Web);

@@ -252,47 +252,97 @@ public class CreditDebtCxcTests
     }
 
     [Fact]
-    public async Task CreateCreditDebt_OverCreditLimit_IsBlockedWithoutCreatingSaleOrReceivable()
+    public async Task CreateCreditDebt_CustomerWithoutCreditEnabledOrOverLimit_StillRegistersAndAccumulates()
     {
         using var context = TestDatabaseFactory.CreateSalesDbContext();
         await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
-        var customer = await SeedCustomerAsync(context, creditLimitUsd: 10m);
+        var customer = await SeedCustomerAsync(context, creditLimitUsd: 0m, isCreditEnabled: false);
         var item = BuildProduct(101, "Harina Pan", usdPrice: 25m, bsvPrice: 1250m);
         var (service, inventory, _) = CreateHarness(context, new[] { item }, bcvRate: 50m);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateCreditDebtAsync(new CreateCreditDebtRequest
+        var first = await service.CreateCreditDebtAsync(new CreateCreditDebtRequest
         {
             CustomerId = customer.Id,
             ExchangeRate = 50m,
             Items = new List<CreditDebtItemRequestDto> { new() { ProductId = 101, Quantity = 1m } }
-        }));
+        });
+        Assert.Equal(customer.Id, first.CustomerId);
+        Assert.Equal(25m, first.OriginalUSD);
+        Assert.Equal(25m, first.TotalOpenDebtUSD);
 
-        Assert.Contains("Crédito insuficiente", error.Message);
-        Assert.Empty(await context.Sales.AsNoTracking().ToListAsync());
-        Assert.Empty(await context.Receivables.AsNoTracking().ToListAsync());
-        Assert.DoesNotContain(inventory.Invocations, i => i.Method.Name == nameof(IInventoryService.UpdateStockBatchAsync));
-    }
-
-    [Fact]
-    public async Task CreateCreditDebt_CreditDisabled_IsBlocked()
-    {
-        using var context = TestDatabaseFactory.CreateSalesDbContext();
-        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
-        var customer = await SeedCustomerAsync(context, isCreditEnabled: false);
-        var (service, _, _) = CreateHarness(context, Array.Empty<SaleProductInfoDto>(), bcvRate: 50m);
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateCreditDebtAsync(new CreateCreditDebtRequest
+        var second = await service.CreateCreditDebtAsync(new CreateCreditDebtRequest
         {
             CustomerId = customer.Id,
             ExchangeRate = 50m,
-            AmountUSD = 5m,
-            Concept = "Deuda"
-        }));
+            AmountUSD = 10m,
+            Concept = "Otra deuda"
+        });
+        Assert.Equal(customer.Id, second.CustomerId);
+        Assert.Equal(35m, second.TotalOpenDebtUSD);
+        Assert.Equal(2, await context.Receivables.AsNoTracking().Where(r => r.CustomerId == customer.Id).CountAsync());
+        Assert.Equal(1, inventory.Invocations.Count(i => i.Method.Name == nameof(IInventoryService.UpdateStockBatchAsync)));
 
-        Assert.Contains("línea de crédito", error.Message);
-        Assert.Empty(await context.Receivables.AsNoTracking().ToListAsync());
+        var list = await new CreditService(context).GetCreditReceivablesAsync(new CreditReceivablesFilterDto
+        {
+            CustomerId = customer.Id,
+            Page = 1,
+            PageSize = 20
+        });
+        Assert.Equal(35m, list.FrequentDebtors.Single(d => d.CustomerId == customer.Id).TotalBalanceUSD);
     }
 
+    [Fact]
+    public async Task CreateCreditDebt_NewCustomerName_CreatesOnceThenReusesAndAccumulates()
+    {
+        using var context = TestDatabaseFactory.CreateSalesDbContext();
+        await TestDatabaseFactory.SeedStandardSalesDataAsync(context);
+        var existing = await SeedCustomerAsync(context, name: "Ana Existente");
+        var (service, _, _) = CreateHarness(context, Array.Empty<SaleProductInfoDto>(), bcvRate: 50m);
+        int customersBefore = await context.Customers.AsNoTracking().CountAsync();
+
+        var first = await service.CreateCreditDebtAsync(new CreateCreditDebtRequest
+        {
+            CustomerId = 0,
+            NewCustomerName = "  Juan Pérez  ",
+            ExchangeRate = 50m,
+            AmountUSD = 15m,
+            Concept = "Fiado inicial"
+        });
+
+        Assert.True(first.CustomerId > 0);
+        Assert.Equal("Juan Pérez", first.CustomerName);
+        Assert.Equal(15m, first.TotalOpenDebtUSD);
+        var created = await context.Customers.AsNoTracking().SingleAsync(c => c.Id == first.CustomerId);
+        Assert.Matches("^V-[0-9]{8}$", created.CedulaOrRif);
+        Assert.True(created.IsActive);
+        Assert.Equal(customersBefore + 1, await context.Customers.AsNoTracking().CountAsync());
+
+        var second = await service.CreateCreditDebtAsync(new CreateCreditDebtRequest
+        {
+            CustomerId = 0,
+            NewCustomerName = "juan pérez",
+            ExchangeRate = 50m,
+            AmountUSD = 10m,
+            Concept = "Segunda deuda"
+        });
+        Assert.Equal(first.CustomerId, second.CustomerId);
+        Assert.Equal(25m, second.TotalOpenDebtUSD);
+        Assert.Equal(customersBefore + 1, await context.Customers.AsNoTracking().CountAsync());
+        Assert.Equal(2, await context.Receivables.AsNoTracking().Where(r => r.CustomerId == first.CustomerId).CountAsync());
+
+        // Un nombre que coincide con un cliente existente lo reutiliza (no crea duplicado).
+        var reused = await service.CreateCreditDebtAsync(new CreateCreditDebtRequest
+        {
+            CustomerId = 0,
+            NewCustomerName = "Ana Existente",
+            ExchangeRate = 50m,
+            AmountUSD = 5m,
+            Concept = "Deuda Ana"
+        });
+        Assert.Equal(existing.Id, reused.CustomerId);
+        Assert.Equal(5m, reused.TotalOpenDebtUSD);
+        Assert.Equal(customersBefore + 1, await context.Customers.AsNoTracking().CountAsync());
+    }
     [Fact]
     public async Task AddReceivableLine_AndCompleteSale_CollectsDebtOnceAsSaleWithoutDoubleCashOrStock()
     {

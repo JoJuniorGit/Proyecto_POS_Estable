@@ -95,8 +95,9 @@ export function CreditScreen() {
 
   const handleDebtCreated = async (result: CreateCreditDebtResultDto) => {
     setBanner(
-      `Deuda #${result?.receivableId ?? '—'} registrada para ${result?.customerName ?? 'el cliente'}: `
-      + `${formatUsd(num(result?.balanceUSD))}${result?.concept ? ` · ${result.concept}` : ''}. Sin factura ni historial hasta su cobro.`,
+      `Deuda #${result?.receivableId ?? '—'} registrada para ${result?.customerName ?? 'el deudor'}: `
+      + `${formatUsd(num(result?.balanceUSD))}${result?.concept ? ` · ${result.concept}` : ''}. `
+      + `Deuda total acumulada: ${formatUsd(num(result?.totalOpenDebtUSD))}. Sin factura ni historial hasta su cobro.`,
     );
     await load();
   };
@@ -396,14 +397,19 @@ function NewDebtSheet({
   const submit = async () => {
     if (busy) return;
     setError(null);
-    if (!customer?.id) {
-      setError('Seleccione un cliente registrado para registrar la deuda.');
+    const typedName = customerQuery.trim();
+    const hasSelectedCustomer = Boolean(customer?.id);
+    if (!hasSelectedCustomer && typedName.length < 2) {
+      setError('Escriba el nombre del deudor o seleccione uno existente.');
       return;
     }
     if (rate <= 0) {
       setError('No hay tasa de cambio vigente. Sincronice el equipo antes de registrar la deuda.');
       return;
     }
+
+    const customerId = hasSelectedCustomer ? Number(customer!.id) : 0;
+    const newCustomerName = hasSelectedCustomer ? null : typedName;
 
     setBusy(true);
     try {
@@ -424,7 +430,8 @@ function NewDebtSheet({
           items.push({ productId: Number(hit.id), quantity: num(row.quantity) });
         }
         result = await api.createCreditDebt({
-          customerId: Number(customer.id),
+          customerId,
+          newCustomerName,
           exchangeRate: rate,
           concept: concept.trim() || null,
           items,
@@ -434,7 +441,8 @@ function NewDebtSheet({
         if (!concept.trim()) throw new Error('El concepto es obligatorio para una deuda de monto manual.');
         if (parsedAmount <= 0) throw new Error('Ingrese un monto de deuda mayor a cero.');
         result = await api.createCreditDebt({
-          customerId: Number(customer.id),
+          customerId,
+          newCustomerName,
           exchangeRate: rate,
           concept: concept.trim(),
           amountUSD: currency === 'USD' ? parsedAmount : null,
@@ -454,7 +462,9 @@ function NewDebtSheet({
 
   return (
     <ModalSheet visible={visible} title="Nueva deuda de crédito" onClose={onClose}>
-      <Text style={styles.meta}>Sin factura ni historial de ventas hasta su cobro. El cupo y la elegibilidad se validan al registrar.</Text>
+      <Text style={styles.meta}>
+        Sin factura ni historial de ventas hasta su cobro. Si el nombre no existe, se crea el deudor; las deudas del mismo deudor se acumulan.
+      </Text>
 
       {customer ? (
         <Card>
@@ -468,7 +478,22 @@ function NewDebtSheet({
         </Card>
       ) : (
         <>
-          <Field label="Buscar cliente" placeholder="Nombre o cédula/RIF" value={customerQuery} onChangeText={setCustomerQuery} />
+          <Field
+            label="Deudor (nombre o cédula/RIF)"
+            placeholder="Escriba el nombre para buscar o crear"
+            value={customerQuery}
+            onChangeText={(value) => {
+              setCustomerQuery(value);
+              setError(null);
+            }}
+          />
+          {customerQuery.trim().length >= 2 ? (
+            <Text style={styles.meta}>
+              {customerResults.length > 0
+                ? 'Seleccione un deudor existente o continúe para crear uno nuevo con ese nombre.'
+                : `No existe un deudor con ese nombre: se creará uno nuevo ("${customerQuery.trim()}").`}
+            </Text>
+          ) : null}
           {customerResults.map((row) => (
             <Pressable
               key={String(row.id)}
@@ -556,7 +581,12 @@ function NewDebtSheet({
       {rate <= 0 ? <Text style={styles.error}>No hay tasa de cambio vigente. Sincronice el equipo.</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
-      <Button title="Registrar deuda" onPress={() => void submit()} loading={busy} disabled={!customer?.id || rate <= 0} />
+      <Button
+        title="Registrar deuda"
+        onPress={() => void submit()}
+        loading={busy}
+        disabled={(!customer?.id && customerQuery.trim().length < 2) || rate <= 0}
+      />
       <Button title="Cancelar" variant="secondary" onPress={onClose} />
     </ModalSheet>
   );
