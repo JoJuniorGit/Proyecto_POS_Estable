@@ -1,0 +1,126 @@
+.new-debt-customer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+  margin-bottom: 12px;
+}
+
+.new-debt-customer-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.new-debt-customer-info > span {
+  flex: 1;
+}
+
+.new-debt-customer-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.new-debt-customer-search svg {
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.new-debt-results {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 4px;
+}
+
+.new-debt-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: #0f172a;
+}
+
+.new-debt-result:hover {
+  background: #f1f5f9;
+}
+
+.new-debt-mode-toggle {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.new-debt-products,
+.new-debt-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.new-debt-product-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.new-debt-product-row {
+  display: grid;
+  grid-template-columns: 1fr 84px 32px;
+  align-items: center;
+  gap: 8px;
+}
+
+.new-debt-product-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.new-debt-qty {
+  height: 34px;
+  padding: 0 8px;
+}
+
+.new-debt-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: #fee2e2;
+  color: #b91c1c;
+  cursor: pointer;
+}
+
+.new-debt-amount-row {
+  display: flex;
+  gap: 8px;
+}
+
+.new-debt-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}

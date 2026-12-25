@@ -20,6 +20,7 @@ import CreditPaymentModal from '../components/credit/CreditPaymentModal';
 import CreditStatementModal from '../components/credit/CreditStatementModal';
 import CreditReturnModal from '../components/credit/CreditReturnModal';
 import CreditReceivablesPaidSection from '../components/credit/CreditReceivablesPaidSection';
+import NewCreditDebtModal from '../components/credit/NewCreditDebtModal';
 import {
   canReturnReceivable,
   formatDateVe,
@@ -46,6 +47,7 @@ import {
   FileText,
   HandCoins,
   Loader2,
+  Plus,
   RefreshCw,
   Search,
   Trash2,
@@ -130,6 +132,7 @@ function CreditReceivablesPageContent() {
   const isElevated = normalizedRole === 'Admin' || normalizedRole === 'Manager';
 
   const [items, setItems] = useState([]);
+  const [frequentDebtors, setFrequentDebtors] = useState([]);
   const [totals, setTotals] = useState({ totalOpenUSD: 0, totalOverdueUSD: 0, openCount: 0, todayRate: 0 });
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -172,6 +175,8 @@ function CreditReceivablesPageContent() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [orderDetail, setOrderDetail] = useState(null);
+  const [isNewDebtOpen, setIsNewDebtOpen] = useState(false);
+  const [presetDebtor, setPresetDebtor] = useState(null);
   const orderDetailRequestRef = useRef(0);
 
   const openOrderDetail = useCallback(async (row, sourceType = 'pending') => {
@@ -265,6 +270,7 @@ function CreditReceivablesPageContent() {
         openCount: Number(result?.openCount || 0),
         todayRate: Number(result?.todayRate || 0),
       });
+      setFrequentDebtors(Array.isArray(result?.frequentDebtors) ? result.frequentDebtors : []);
 
       // S5: clamp an out-of-range page after the reload (the new page refetches).
       if (pagination.currentPage !== currentPage) {
@@ -425,7 +431,31 @@ function CreditReceivablesPageContent() {
     }
   };
 
-  const invoiceLabel = (row) => (row.invoiceNumber ? `F${String(row.invoiceNumber).padStart(5, '0')}` : `V${row.saleId}`);
+  const invoiceLabel = (row) => {
+    if (row?.invoiceNumber) return `F${String(row.invoiceNumber).padStart(5, '0')}`;
+    if (isCxCOnlyDebt(row)) return `Deuda #${row.receivableId ?? row.saleId}`;
+    return `V${row?.saleId ?? ''}`;
+  };
+
+  const isCxCOnlyDebt = (row) => Boolean(row?.origin) && row.origin !== 'CreditSale';
+
+  const handleDebtCreated = async (result) => {
+    setActionError(null);
+    await loadList();
+    setSuccessMessage({
+      text: `Deuda #${result?.receivableId ?? '—'} registrada para ${result?.customerName || 'el cliente'}: `
+        + `${formatPrimary(result?.balanceUSD || 0)}`
+        + (isDual ? ` (${formatSecondary(result?.originalBsS || 0)})` : '')
+        + (result?.concept ? ` · ${result.concept}` : '')
+        + '. Sin factura ni historial de ventas hasta su cobro.',
+      paymentId: null,
+    });
+  };
+
+  const openNewDebt = (debtor = null) => {
+    setPresetDebtor(debtor);
+    setIsNewDebtOpen(true);
+  };
 
   const pendingTable = (
     <>
@@ -450,7 +480,11 @@ function CreditReceivablesPageContent() {
                 <tr key={row.receivableId}>
                   <td>
                     <span className="cxc-doc-main">{invoiceLabel(row)}</span>
-                    <span className="ent-cell-meta">Venta #{row.saleId} · Emisión: {formatDateVe(row.issuedAtUtc)}</span>
+                    <span className="ent-cell-meta">
+                      {isCxCOnlyDebt(row)
+                        ? `CxC · ${row.concept || 'Deuda de crédito'}`
+                        : `Venta #${row.saleId}`} · Emisión: {formatDateVe(row.issuedAtUtc)}
+                    </span>
                     <span className={`ent-cell-meta cxc-due${row.isOverdue ? ' is-overdue' : ''}`}>
                       Vence: {formatDateVe(row.dueDateUtc)}
                     </span>
@@ -517,6 +551,7 @@ function CreditReceivablesPageContent() {
                             key: 'receipt',
                             label: 'Descargar comprobante',
                             icon: <Download size={15} />,
+                            hidden: isCxCOnlyDebt(row),
                             disabled: isDownloading,
                             onClick: () => handleDownloadCreditSaleReceipt(row),
                           },
@@ -612,6 +647,7 @@ function CreditReceivablesPageContent() {
                       key: 'receipt',
                       label: 'Descargar comprobante',
                       icon: <Download size={15} />,
+                      hidden: isCxCOnlyDebt(row),
                       disabled: isDownloading,
                       onClick: () => handleDownloadCreditSaleReceipt(row),
                     },
@@ -693,9 +729,19 @@ function CreditReceivablesPageContent() {
       </span>
     ),
     actions: (
-      <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadList} disabled={isLoading}>
-        <RefreshCw size={15} className={isLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
-      </button>
+      <>
+        <button
+          type="button"
+          className="ent-btn ent-btn-primary ent-btn-sm"
+          onClick={() => openNewDebt()}
+          disabled={isLoading}
+        >
+          <Plus size={15} aria-hidden="true" /> Nueva deuda
+        </button>
+        <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadList} disabled={isLoading}>
+          <RefreshCw size={15} className={isLoading ? 'spin' : ''} aria-hidden="true" /> Actualizar
+        </button>
+      </>
     ),
   }), [primaryLabel, activeSection, totals.openCount, paidCount, loadList, isLoading]);
 
@@ -779,6 +825,28 @@ function CreditReceivablesPageContent() {
               <span><AlertTriangle size={16} /> {loadError}</span>
               <button type="button" className="ent-btn ent-btn-secondary ent-btn-sm" onClick={loadList}>Reintentar</button>
             </div>
+          )}
+
+          {frequentDebtors.length > 0 && (
+            <section className="cxc-frequent-debtors" aria-label="Deudores frecuentes">
+              <span className="cxc-frequent-title">Deudores frecuentes · acceso rápido para nueva deuda</span>
+              <div className="cxc-frequent-list">
+                {frequentDebtors.map((debtor) => (
+                  <button
+                    key={debtor.customerId}
+                    type="button"
+                    className="cxc-frequent-debtor"
+                    onClick={() => openNewDebt(debtor)}
+                    title="Registrar una nueva deuda para este cliente"
+                  >
+                    <span className="cxc-frequent-name">{debtor.customerName}</span>
+                    <span className="cxc-frequent-meta">
+                      {formatPrimary(debtor.totalBalanceUSD)} · {debtor.openCount} {debtor.openCount === 1 ? 'deuda' : 'deudas'}{debtor.hasOverdue ? ' · en mora' : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
 
           <section className="ent-table-card cxc-table-card">
@@ -926,6 +994,15 @@ function CreditReceivablesPageContent() {
             </Modal>
           )}
         </>
+      )}
+
+      {isNewDebtOpen && (
+        <NewCreditDebtModal
+          isOpen={isNewDebtOpen}
+          onClose={() => { setIsNewDebtOpen(false); setPresetDebtor(null); }}
+          presetDebtor={presetDebtor}
+          onSuccess={handleDebtCreated}
+        />
       )}
 
       <div className={activeSection === 'paid' ? 'credit-paid-section' : 'credit-section-hidden'}>

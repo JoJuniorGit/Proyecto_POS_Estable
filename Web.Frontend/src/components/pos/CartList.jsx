@@ -17,6 +17,7 @@ export default function CartList({ items, selectedItemId, onSelectItem, onUpdate
         const { unitBsS, subtotalBsS } = getLineAmounts(item, selectEffectiveRate(exchangeRate, currentSale?.appliedRate));
 
         const isSelected = selectedItemId === item.id;
+        const isReceivableLine = item.lineKind === 'ReceivableCollection';
 
         return (
           <div
@@ -25,7 +26,10 @@ export default function CartList({ items, selectedItemId, onSelectItem, onUpdate
             onClick={() => onSelectItem(item.id)}
           >
             <div className="cart-card-header">
-              <span className="cart-card-title">{item.productName}</span>
+              <span className="cart-card-title">
+                {item.productName}
+                {isReceivableLine && <span className="ct-badge ct-badge-debt">Deuda</span>}
+              </span>
               <button
                 type="button"
                 className="delete-btn"
@@ -45,6 +49,10 @@ export default function CartList({ items, selectedItemId, onSelectItem, onUpdate
 
               <div className="cart-card-bottom">
                 <div className="qty-controls" onClick={(e) => e.stopPropagation()}>
+                  {isReceivableLine ? (
+                    <span className="ct-debt-qty" title="La línea de deuda es de monto fijo">1</span>
+                  ) : (
+                  <>
                   {(() => {
                     const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
                     const isAtMin = item.quantity <= step;
@@ -77,6 +85,8 @@ export default function CartList({ items, selectedItemId, onSelectItem, onUpdate
                   >
                     <Plus size={14} />
                   </button>
+                  </>
+                  )}
                 </div>
 
                 <div className="cart-card-subtotal">

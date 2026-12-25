@@ -9,6 +9,7 @@ import {
   getCreditStatement,
   buildCreditReceivablesQuery,
   getCreditReceivables,
+  createCreditDebt,
   completeCreditSale,
   registerCreditPayment,
   cancelCreditSale,
@@ -364,3 +365,47 @@ describe('creditApi — 403 de sobregiro (authorizationAction=CreditOverLimit)',
     );
   });
 });
+
+describe('creditApi — 8.254 alta de deuda desde CxC', () => {
+  let originalFetch;
+  let fetchCalls;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+    fetchCalls = [];
+    global.fetch = async (url, config) => {
+      fetchCalls.push({ url, config });
+      return jsonResponse({ receivableId: 14, saleId: 20, balanceUSD: 25 });
+    };
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('POSTs /api/sales/credit-debts with Idempotency-Key and normalized concept/items', async () => {
+    await createCreditDebt({
+      customerId: 7,
+      exchangeRate: 50,
+      concept: '  Préstamo  ',
+      items: [{ productId: 101, quantity: 2 }],
+      idempotencyKey: 'debt-key-1',
+    });
+
+    assert.strictEqual(fetchCalls.length, 1);
+    assert.strictEqual(fetchCalls[0].url, 'http://localhost:5000/api/sales/credit-debts');
+    assert.strictEqual(fetchCalls[0].config.method, 'POST');
+    assert.strictEqual(fetchCalls[0].config.headers['Idempotency-Key'], 'debt-key-1');
+    const body = JSON.parse(fetchCalls[0].config.body);
+    assert.deepStrictEqual(body, {
+      customerId: 7,
+      exchangeRate: 50,
+      concept: 'Préstamo',
+      items: [{ productId: 101, quantity: 2 }],
+      amountUSD: null,
+      amountBsS: null,
+      idempotencyKey: 'debt-key-1',
+    });
+  });
+});
+

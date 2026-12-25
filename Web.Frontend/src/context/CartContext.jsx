@@ -5,6 +5,7 @@ import {
   startSale,
   getSale,
   addItemToSale,
+  addReceivableLineToSale,
   updateItemQuantity,
   removeItemFromSale,
   updateSaleExchangeRate,
@@ -393,6 +394,10 @@ export function CartProvider({ children }) {
 
     const currentItems = currentSale.items || [];
     const targetItem = currentItems.find(i => i.id === itemId);
+    // 8.254: la línea cobrable de deuda es de monto fijo (no admite cambio de cantidad).
+    if (targetItem?.lineKind === 'ReceivableCollection') {
+      return;
+    }
     const isFrac = Boolean(targetItem?.isFractional);
     const validatedQty = isFrac ? Math.round(newQuantity * 1000) / 1000 : Math.max(1, Math.trunc(newQuantity));
 
@@ -521,6 +526,30 @@ const resetCart = useCallback(async () => {
     }
   }, [currentSale?.id]);
 
+  // 8.254 (S4): agregar una línea cobrable de deuda CxC a la venta activa.
+  const addReceivableLine = useCallback(async (receivableId, amountUSD) => {
+    if (!currentSale?.id) return null;
+    setLoading(true);
+    setError(null);
+    try {
+      const rateToUse = selectEffectiveRate(exchangeRate, currentSale.appliedRate);
+      const updatedSale = await addReceivableLineToSale(currentSale.id, {
+        receivableId,
+        amountUSD,
+        exchangeRate: rateToUse,
+      });
+      setCurrentSale(updatedSale);
+      return updatedSale;
+    } catch (err) {
+      console.error('[CartContext] Error agregando deuda al carrito:', err);
+      const message = err.message || 'Error al agregar la deuda al carrito';
+      setError(message);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, [currentSale?.id, currentSale?.appliedRate, exchangeRate]);
+
 const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
   const subtotalUSD = useMemo(
     () => currentSale?.subtotal ?? items.reduce((acc, item) => acc + (item.subtotal || 0), 0),
@@ -567,11 +596,12 @@ const items = useMemo(() => currentSale?.items || [], [currentSale?.items]);
     createNewSale,
     loadExistingSale,
     updateCustomer,
+    addReceivableLine,
     changePriceList,
     recoverPendingSale,
     discardPendingRecovery,
     flushSaleState,
-  }), [addItem, updateQuantity, removeItem, resetCart, createNewSale, loadExistingSale, updateCustomer, changePriceList, recoverPendingSale, discardPendingRecovery, flushSaleState]);
+  }), [addItem, updateQuantity, removeItem, resetCart, createNewSale, loadExistingSale, updateCustomer, addReceivableLine, changePriceList, recoverPendingSale, discardPendingRecovery, flushSaleState]);
 
   return (
     <CartStateContext.Provider value={stateValue}>

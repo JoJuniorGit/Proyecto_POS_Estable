@@ -12,13 +12,14 @@ import CartTable from '../components/pos/CartTable';
 import CartList from '../components/pos/CartList';
 import SummaryPanel from '../components/pos/SummaryPanel';
 import CustomerModal from '../components/pos/CustomerModal';
+import AddReceivableLineModal from '../components/pos/AddReceivableLineModal';
 import BarcodeScannerModal from '../components/pos/BarcodeScannerModal';
 import VariantSelectorModal from '../components/pos/VariantSelectorModal';
 import ConfirmModal from '../components/ui/ConfirmModal';
 import { getProductBySku } from '../services/productsApi';
 import { getCategories, toCategoryOptions } from '../services/categoriesApi';
 import { isValidBarcode } from '../utils/barcodeValidator';
-import { Edit2, ScanLine } from 'lucide-react';
+import { Edit2, HandCoins, ScanLine } from 'lucide-react';
 import RoleGuard from '../navigation/RoleGuard';
 
 const PRODUCT_REF_CACHE_TTL_MS = 1200;
@@ -61,6 +62,7 @@ function PosPageContent({
   const resolveScannedProduct = useCallback((code) => resolveProductRefDeduped(code), []);
   const { syncBcvRate } = useExchangeRate();
   const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
+  const [isAddDebtOpen, setIsAddDebtOpen] = useState(false);
 
   // 8.179-T3 (S4): categorías para filtrar las sugerencias de búsqueda. Carga no bloqueante:
   // si falla, el selector no se renderiza y el POS sigue operativo ("Todas" implícito).
@@ -84,6 +86,14 @@ function PosPageContent({
     changePriceList,
   } = useCartActions();
 
+  const closePosOverlayModal = useCallback(() => {
+    if (isAddDebtOpen) {
+      setIsAddDebtOpen(false);
+      return true;
+    }
+    return onCloseExternalModal ? onCloseExternalModal() : undefined;
+  }, [isAddDebtOpen, onCloseExternalModal]);
+
   const {
     activeModal,
     isCustomerModalOpen,
@@ -93,7 +103,7 @@ function PosPageContent({
     variantParentProduct,
     setVariantParentProduct,
     handleCloseActiveModal,
-  } = usePosModalFlow(isExternalModalOpen, onCloseExternalModal);
+  } = usePosModalFlow(isExternalModalOpen || isAddDebtOpen, closePosOverlayModal);
 
   usePosHotkeys({
     activeModal,
@@ -137,7 +147,7 @@ function PosPageContent({
       const targetId = selectedItemId || (items.length > 0 ? items[items.length - 1].id : null);
       if (targetId) {
         const item = items.find((i) => i.id === targetId);
-        if (item) {
+        if (item && item.lineKind !== 'ReceivableCollection') {
           const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
           const newQty = Math.round((item.quantity + step) * 1000) / 1000;
           updateQuantity(item.id, newQty);
@@ -148,7 +158,7 @@ function PosPageContent({
       const targetId = selectedItemId || (items.length > 0 ? items[items.length - 1].id : null);
       if (targetId) {
         const item = items.find((i) => i.id === targetId);
-        if (item) {
+        if (item && item.lineKind !== 'ReceivableCollection') {
           const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
           const newQty = Math.round((item.quantity - step) * 1000) / 1000;
           if (newQty >= step) {
@@ -271,6 +281,15 @@ return (
           <Edit2 size={12} />
           <span>Cambiar (F3)</span>
         </button>
+        <button
+          type="button"
+          className="btn btn-sm d-inline-flex align-items-center justify-content-center gap-1 ms-1 pos-customer-debt-btn"
+          onClick={() => setIsAddDebtOpen(true)}
+          title="Elegir una deuda abierta del cliente (total o parte) para cobrarla en esta venta"
+        >
+          <HandCoins size={13} />
+          <span>Agregar deuda</span>
+        </button>
       </div>
 
       <div className="pos-search-bar mb-3 pos-search-row">
@@ -354,6 +373,13 @@ return (
         onClose={() => setIsCustomerModalOpen(false)}
         onSelectCustomer={handleSelectCustomer}
       />
+
+      {isAddDebtOpen && (
+        <AddReceivableLineModal
+          isOpen={isAddDebtOpen}
+          onClose={() => setIsAddDebtOpen(false)}
+        />
+      )}
 
       <BarcodeScannerModal
         isOpen={isScannerOpen}

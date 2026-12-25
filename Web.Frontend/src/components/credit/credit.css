@@ -2125,3 +2125,13 @@
   border-color: #334155;
   color: #C4B5FD;
 }
+
+/* 8.254: deudores frecuentes (acceso rapido a clientes con deuda) */
+.cxc-frequent-debtors { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; margin-bottom: 10px; border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff; }
+.cxc-frequent-title { font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: #6d28d9; }
+.cxc-frequent-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.cxc-frequent-debtor { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f8fafc; cursor: pointer; text-align: left; }
+.cxc-frequent-debtor:hover { background: #f5f3ff; border-color: #c4b5fd; }
+.cxc-frequent-name { font-size: 12px; font-weight: 600; color: #0f172a; }
+.cxc-frequent-meta { font-size: 11px; color: #475569; }
+

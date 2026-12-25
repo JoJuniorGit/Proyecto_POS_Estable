@@ -71,6 +71,21 @@ export async function removeItemFromSale(saleId, itemId, exchangeRate) {
 }
 
 /**
+ * 8.254 (S4): agrega al carrito una línea cobrable de deuda CxC (total o parcial) sin tocar
+ * inventario. Al completar la venta se imputa a la obligación y la venta entra al historial.
+ */
+export async function addReceivableLineToSale(saleId, { receivableId, amountUSD, exchangeRate }, idempotencyKey = null) {
+  const key = idempotencyKey || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `add-debt-line-${saleId}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`);
+  return await api.post(`/api/sales/${saleId}/receivable-lines`, {
+    receivableId,
+    amountUSD,
+    exchangeRate,
+  }, {
+    headers: { 'Idempotency-Key': key },
+  });
+}
+
+/**
  * Actualiza la lista de precios de la venta ("Retail" o "Wholesale").
  * @param {number} saleId
  * @param {string} priceListType

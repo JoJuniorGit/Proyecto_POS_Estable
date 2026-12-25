@@ -34,6 +34,7 @@ export default function CartTable({ items, selectedItemId, onSelectItem, onUpdat
 
             const isSelected = selectedItemId === item.id;
             const isWholesaleApplied = isWholesaleMode && item.quantity >= 6;
+            const isReceivableLine = item.lineKind === 'ReceivableCollection';
 
             return (
               <tr
@@ -43,7 +44,10 @@ export default function CartTable({ items, selectedItemId, onSelectItem, onUpdat
               >
                 <td className="font-medium">
                   {item.displayProductName || (item.unitOfMeasure && item.unitOfMeasure !== 'Und' ? `${item.productName} (${item.unitOfMeasure})` : item.productName)}
-                  {isWholesaleMode && (
+                  {isReceivableLine && (
+                    <span className="ct-badge ct-badge-debt">Deuda</span>
+                  )}
+                  {!isReceivableLine && isWholesaleMode && (
                     isWholesaleApplied ? (
                       <span className="ct-badge ct-badge-wholesale">
                         Mayorista
@@ -57,6 +61,9 @@ export default function CartTable({ items, selectedItemId, onSelectItem, onUpdat
                 </td>
 
                 <td className="text-center ct-valign-middle">
+                  {isReceivableLine ? (
+                    <span className="ct-debt-qty" title="La línea de deuda es de monto fijo">1</span>
+                  ) : (
                   <div className="qty-controls ct-qty-center" onClick={(e) => e.stopPropagation()}>
                     {(() => {
                       const step = !item.isFractional ? 1 : (item.unitOfMeasure === 'Grs' || item.unitOfMeasure === 'Ml' ? 100 : item.unitOfMeasure === 'Lb' ? 0.25 : 0.100);
@@ -92,6 +99,7 @@ export default function CartTable({ items, selectedItemId, onSelectItem, onUpdat
                       <Plus size={14} />
                     </button>
                   </div>
+                  )}
                 </td>
 
                 <td className="text-right font-medium text-nowrap ct-price-col">

@@ -95,6 +95,36 @@ export async function getCreditReceivables(filter = {}, signal) {
 }
 
 /**
+ * 8.254 (S2): registra una deuda de crédito desde CxC con productos del inventario o monto
+ * manual + concepto. No emite factura ni historial de ventas; clave de idempotencia en header y
+ * cuerpo. El servidor valida precios, cupo y elegibilidad.
+ * @param {{customerId: number, exchangeRate: number, concept?: string|null, items?: Array<{productId: number, quantity: number}>, amountUSD?: number|null, amountBsS?: number|null}} payload
+ * @param {string|null} [idempotencyKey]
+ */
+export async function createCreditDebt(payload = {}, idempotencyKey = null) {
+  const key = idempotencyKey
+    || (typeof payload.idempotencyKey === 'string' && payload.idempotencyKey.trim())
+    || createIdempotencyKey('credit-debt');
+  const concept = typeof payload.concept === 'string' && payload.concept.trim().length > 0
+    ? payload.concept.trim()
+    : null;
+  return await api.post('/api/sales/credit-debts', {
+    customerId: payload.customerId,
+    exchangeRate: payload.exchangeRate,
+    concept,
+    items: (payload.items || []).map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+    })),
+    amountUSD: payload.amountUSD ?? null,
+    amountBsS: payload.amountBsS ?? null,
+    idempotencyKey: key,
+  }, {
+    headers: { 'Idempotency-Key': key },
+  });
+}
+
+/**
  * Cierra una venta a crédito (total o mixta): los pagos iniciales que se informen atraviesan el
  * mismo camino del contado; el remanente no cubierto se financia como Cuenta por Cobrar. El
  * `authorizationToken` (flujo de espera) es opcional y viaja en X-Authorization-Token; la
